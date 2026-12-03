@@ -163,7 +163,7 @@ internal static partial class RegularProfileFile
         // the final reparse point rather than its target closes the name-swap gap.
         try
         {
-            SafeFileHandle handle = WindowsCreateFile(path, 0x80000000 /* GENERIC_READ */,
+            SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x80000000 /* GENERIC_READ */,
                 1 /* FILE_SHARE_READ */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
             if (handle.IsInvalid)
@@ -208,6 +208,18 @@ internal static partial class RegularProfileFile
         {
             throw new IOException("The profile file could not be read.");
         }
+    }
+
+    private static string WindowsReadPath(string path)
+    {
+        // Managed copy/restore can create paths beyond MAX_PATH even when the host
+        // has not opted in to long paths for native Win32 calls. Normalize before
+        // adding the prefix, which disables Win32's normal path processing.
+        if (path.Length < 260) return path;
+        string full = Path.GetFullPath(path);
+        if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
     internal static Exception WindowsOpenError(int error) => error switch

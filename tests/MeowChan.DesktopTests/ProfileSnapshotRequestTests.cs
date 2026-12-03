@@ -7,6 +7,9 @@ using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 using Microsoft.Data.Sqlite;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace MeowChan.DesktopTests;
 
@@ -20,7 +23,13 @@ public sealed class ProfileSnapshotRequestTests
     public async Task ForeignMediaJournalNamesSurviveUpgradeScheduledBackupAndRestore(string conflict)
     {
         using TempDirectory folder = new();
-        string profile = CreateProfile(folder.Path, legacy: true);
+        // Keep the manual trial restore over MAX_PATH for the foreign staging
+        // journal even when the Windows runner uses a short temp location.
+        const int minimumWindowsParentLength = 70;
+        string parent = folder.Path;
+        if (OperatingSystem.IsWindows() && parent.Length < minimumWindowsParentLength)
+            parent = Path.Combine(parent, new string('p', Math.Max(1, minimumWindowsParentLength - parent.Length - 1)));
+        string profile = CreateProfile(parent, legacy: true);
         string image = Path.Combine(folder.Path, "import.bmp");
         await File.WriteAllBytesAsync(image, CompressibleBmp());
         Dictionary<string, byte[]> expected = new(StringComparer.Ordinal);
@@ -70,11 +79,21 @@ public sealed class ProfileSnapshotRequestTests
         }
 
         string restored = Path.Combine(folder.Path, "restored-current");
-        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        bool copiedLongTrialJournal = false;
+        BackupFailureLog backupLog = new();
+        using var logger = new LoggerConfiguration().WriteTo.Sink(backupLog).CreateLogger();
+        await using (DesktopSessionHost host = new(profile, providers: [], logger: logger, admitProfileUpgrade: true,
+            upgradeProgress: (path, bytes) =>
+            {
+                if (bytes > 0 && path.Length >= 260 && Path.GetFileName(path) == staging + "-journal"
+                    && Path.GetFileName(Path.GetDirectoryName(path))?.StartsWith("trial-restore.pending-", StringComparison.Ordinal) == true)
+                    copiedLongTrialJournal = true;
+            }))
         {
             await host.StartAsync();
             ProfileSnapshotStatus status = await host.ReadProfileBackupsAsync();
-            Assert.False(status.Pending);
+            Assert.False(status.Pending, backupLog.Failure?.ToString());
+            if (OperatingSystem.IsWindows()) Assert.True(copiedLongTrialJournal);
             ProfileSnapshotEntry manual = Assert.Single(status.Entries.Where(entry => !entry.BeforeUpgrade));
             ProfileSnapshot.Read(manual.Path).Restore(manual.Path, restored);
             await CheckBytesAsync(restored);
@@ -107,6 +126,17 @@ public sealed class ProfileSnapshotRequestTests
                 Assert.False(Path.Exists(Path.Combine(current, ManagedMediaDatabase.FileName)));
                 Assert.False(Path.Exists(Path.Combine(current, LegacyTrashStore.FileName)));
             }
+        }
+    }
+
+    private sealed class BackupFailureLog : ILogEventSink
+    {
+        internal Exception? Failure { get; private set; }
+
+        public void Emit(LogEvent logEvent)
+        {
+            if (logEvent.MessageTemplate.Text == "The scheduled profile backup failed and will be retried on the next startup.")
+                Failure = logEvent.Exception;
         }
     }
 
