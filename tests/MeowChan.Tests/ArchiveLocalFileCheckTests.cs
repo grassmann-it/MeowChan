@@ -12,6 +12,45 @@ public sealed class ArchiveLocalFileCheckTests
     private static readonly ResourceId Selected = new("stub", "g", "123");
     private const string Volume = "recorded-volume";
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOfflineOrRedirectedManifestOrOriginalIsUnverifiable(bool manifest)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile"), directory = Path.Combine(temp.Path, "media");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        var saved = await SaveAsync(catalog, provider, Selected, directory, "original");
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        string path = Path.Combine(directory, manifest ? MediaStore.ManifestFileName : "original.png");
+        byte[] content = await File.ReadAllBytesAsync(path);
+        var attributes = File.GetAttributes(path);
+        string displaced = Path.Combine(temp.Path, "displaced");
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(path, attributes | FileAttributes.Offline);
+            Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.Offline));
+        }
+        else
+        {
+            File.Move(path, displaced);
+            File.CreateSymbolicLink(path, displaced);
+        }
+
+        var report = await ArchiveLocalFileCheck.RunAsync(reader, Selected, [saved], null, default, readVolume: _ => Volume);
+        Assert.Equal((0L, 0L, 0L, 1L), (report.Verified, report.Missing, report.Damaged, report.Unverifiable));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.Offline));
+            File.SetAttributes(path, attributes);
+        }
+        else Assert.Equal(displaced, File.ResolveLinkTarget(path, returnFinalTarget: false)?.FullName);
+        Assert.Equal(content, await File.ReadAllBytesAsync(path));
+    }
+
     [Fact]
     public async Task OfflineCheckReadsALocalLegacyManifestWithoutMigratingIt()
     {

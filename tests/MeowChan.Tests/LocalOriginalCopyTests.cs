@@ -276,9 +276,8 @@ public sealed class LocalOriginalCopyTests
     [InlineData("manifest")]
     [InlineData("destination")]
     [InlineData("conflict")]
-    public async Task LocalTargetProbesRefuseAnEntryReplacedByALink(string entry)
+    public async Task LocalTargetProbesRefuseAnOfflineOrRedirectedEntry(string entry)
     {
-        if (OperatingSystem.IsWindows()) return; // Windows link creation requires Developer Mode or symlink rights.
         await using Fixture fixture = new();
         DownloadItem original = fixture.Item(1001, Bytes, strong: false);
         fixture.Bind(original);
@@ -291,8 +290,11 @@ public sealed class LocalOriginalCopyTests
         Assert.NotNull(volume);
         target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
         string outside = Path.Combine(fixture.Root, "external-content");
-        await File.WriteAllBytesAsync(outside, Bytes);
-        string link = entry switch
+        byte[] content = entry == "manifest"
+            ? await File.ReadAllBytesAsync(Path.Combine(Path.GetDirectoryName(original.DestinationPath)!, MediaStore.ManifestFileName))
+            : Bytes;
+        await File.WriteAllBytesAsync(outside, content);
+        string candidate = entry switch
         {
             "manifest" => Path.Combine(directory, MediaStore.ManifestFileName),
             "destination" => destination,
@@ -305,15 +307,27 @@ public sealed class LocalOriginalCopyTests
         {
             if (uri != target.DownloadUri) return;
             Assert.True(installed);
-            Assert.NotNull(File.ResolveLinkTarget(link, returnFinalTarget: false));
-            File.Delete(link);
+            if (OperatingSystem.IsWindows())
+            {
+                var attributes = File.GetAttributes(candidate);
+                Assert.True(attributes.HasFlag(FileAttributes.Offline));
+                File.SetAttributes(candidate, attributes & ~FileAttributes.Offline);
+            }
+            else Assert.NotNull(File.ResolveLinkTarget(candidate, returnFinalTarget: false));
+            File.Delete(candidate);
             Assert.False(File.Exists(Path.Combine(directory, MediaStore.ManifestFileName)));
         };
         MediaStore media = new(File.Move, readTargetVolume: path =>
         {
             if (!installed && path == directory && Directory.GetFiles(directory, ".meowchan-media-*.part").Length > 0)
             {
-                File.CreateSymbolicLink(link, outside);
+                if (OperatingSystem.IsWindows())
+                {
+                    File.Copy(outside, candidate);
+                    File.SetAttributes(candidate, File.GetAttributes(candidate) | FileAttributes.Offline);
+                    Assert.True(File.GetAttributes(candidate).HasFlag(FileAttributes.Offline));
+                }
+                else File.CreateSymbolicLink(candidate, outside);
                 installed = true;
             }
             return DownloadVolumeIdentity.Read(path);
@@ -324,7 +338,7 @@ public sealed class LocalOriginalCopyTests
         Assert.Equal(2, fixture.Requests);
         MediaCommitResult saved = Assert.IsType<MediaCommitResult>(worker.CompletedResult);
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(saved.Path));
-        Assert.Equal(Bytes, await File.ReadAllBytesAsync(outside));
+        Assert.Equal(content, await File.ReadAllBytesAsync(outside));
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
         if (entry == "conflict") Assert.Equal(Changed, await File.ReadAllBytesAsync(destination));
     }
