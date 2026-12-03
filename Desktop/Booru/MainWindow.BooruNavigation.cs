@@ -88,6 +88,7 @@ public partial class MainWindow
         {
             if (_selectedPage == WorkspacePage.Booru) OpenBooruAccount(scope, stillRequested);
         };
+        page.View.AttachSearchMemory(session.GetBooruSearchMemoryStore());
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.

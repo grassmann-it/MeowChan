@@ -128,6 +128,8 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     /// <summary>Raised after every state change, from whatever thread caused it.</summary>
     internal event Action? Changed;
+    internal Func<BooruSearchScope, string, Task>? RememberSearch { get; set; }
+    internal Func<bool>? SearchMemoryIsPrivate { get; set; }
 
     internal BooruSearchView View { get { lock (_gate) return _view; } }
     internal Func<BooruPagerLimits> ReadPagerLimits { get; set; } = () => BooruPagerLimits.Default;
@@ -236,7 +238,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     // ---- search / one-shot ---------------------------------------------------------------
 
     /// <summary>The Search button and the Enter key: a tag search, or a one-shot post lookup.</summary>
-    internal async Task SubmitAsync()
+    internal async Task SubmitAsync(bool remember = false)
     {
         BooruParsedInput parsed;
         bool refused = false;
@@ -259,7 +261,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         if (refused) { RaiseChanged(); return; }
         EnsureSearchTab?.Invoke();
         if (parsed.Kind == BooruInputKind.Post) await RunPostAsync(parsed.PostId!).ConfigureAwait(false);
-        else await RunSearchAsync(parsed.Canonical!, 1, ReadPagerLimits(), newSearch: true).ConfigureAwait(false);
+        else await RunSearchAsync(parsed.Canonical!, 1, ReadPagerLimits(), newSearch: true, remember: remember).ConfigureAwait(false);
     }
 
     /// <summary>Previous/next page of the search that is displayed (not of unsent edits in the field).</summary>
@@ -294,7 +296,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             limits = _view.PagerLimits;
         }
         if (postId is not null) return RunPostAsync(postId);
-        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits);
+        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits, remember: page == 1);
     }
 
     internal void Cancel()
@@ -308,13 +310,14 @@ internal sealed partial class BooruSearchModel : IDisposable
         RaiseChanged();
     }
 
-    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false)
+    private async Task RunSearchAsync(string query, int page, BooruPagerLimits requestedLimits, bool newSearch = false, bool remember = false)
     {
         (long id, RequestLifetime? lifetime, Binding? binding, BooruPagerLimits limits) =
             Begin(BooruSearchStatus.Searching, query, null, page, requestedLimits, newSearch);
         using RequestLifetime? request = lifetime;
         if (request is null || binding is null) return;
         CancellationToken token = request.Token;
+        remember = remember && SearchMemoryIsPrivate?.Invoke() != true;
         RaiseChanged();
         BooruCallResult<BooruResultPage> result;
         try
@@ -328,6 +331,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         }
 
         bool follow = false;
+        bool completed = false;
         lock (_gate)
         {
             if (id != _requestId || _disposed) return;
@@ -347,11 +351,15 @@ internal sealed partial class BooruSearchModel : IDisposable
                     Code = null, RetryAt = null
                 });
                 follow = !_view.Rows.IsEmpty;
+                completed = true;
             }
             else _view = ApplyFailure(_view, result);
         }
+        Task? saved = remember && completed && SearchMemoryIsPrivate?.Invoke() != true
+            ? RememberSearch?.Invoke(new(binding.Search.ProviderId, binding.Search.InstanceId), query) : null;
         RaiseChanged();
         if (follow) StartFollowUps(id, request);
+        if (saved is not null) await saved.ConfigureAwait(false);
     }
 
     private async Task RunPostAsync(string postId)

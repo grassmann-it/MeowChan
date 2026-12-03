@@ -252,7 +252,7 @@ internal sealed partial class BooruWorkbenchView
         }
         else ClearTabLimitNotice();
         bool keepInputFocus = SearchTabs.ActiveId is null && _input.IsKeyboardFocusWithin;
-        Task pending = search.SubmitAsync();
+        Task pending = search.SubmitAsync(remember: true);
         if (keepInputFocus && SearchTabs.ActiveId is { } first) QueueSearchInputFocus(first);
         await pending;
     }

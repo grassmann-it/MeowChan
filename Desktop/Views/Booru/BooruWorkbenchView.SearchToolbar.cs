@@ -169,8 +169,11 @@ internal sealed partial class BooruWorkbenchView
             _ratingButtons.Children.Add(rating.Button);
             rating.Button.Click += (_, _) => ToggleRating(rating.Code);
         }
+        BuildSearchMemoryActions();
         SearchAction[] actions =
         [
+            new(_searchHistory, _searchHistoryItem),
+            new(_pinnedSearchTags, _pinnedSearchTagsItem),
             SearchAction.ForCommand(_alternateSubmit, AlternateSubmitCommand),
             SearchAction.ForCommand(_createWatcher, WatchSearchCommand),
             SearchAction.ForCommand(_downloadAll, DownloadAllCommand),
@@ -203,6 +206,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderSearchToolbar(BooruSearchView view)
     {
+        RenderSearchMemoryActions(view);
         string label = Texts.T("workview.more");
         ToolTip.SetTip(_searchOverflow, label);
         AutomationProperties.SetName(_searchOverflow, label);

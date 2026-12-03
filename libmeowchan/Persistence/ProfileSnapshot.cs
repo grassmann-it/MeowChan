@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Lifecycle;
 using MeowChan.Secrets;
 using MeowChan.Storage;
@@ -354,7 +355,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             operation.Token.ThrowIfCancellationRequested();
             string path = Child(source, file.Name);
-            if (normalizeTabState && BooruTabSnapshot.IsLocalResidue(file.Name))
+            if (normalizeTabState && IsLocalProfileResidue(file.Name))
             {
                 operation.Verify(path, file);
                 continue;
@@ -389,7 +390,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)),
             excludedDirectories: excluded,
             excludeAccounts: !Files.Any(file => BooruSecretReference.IsLocalProfileFile(file.Name)),
-            excludeTabResidue: !Files.Any(file => BooruTabSnapshot.IsLocalResidue(file.Name)));
+            excludeTabResidue: !Files.Any(file => IsLocalProfileResidue(file.Name)));
         // Earlier snapshots could include media directories in the profile payload itself.
         var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
         var identities = CaptureMediaDirectoryIdentities(excluded, captureEntry);
@@ -469,6 +470,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         }
     }
 
+    private static bool IsLocalProfileResidue(string name) =>
+        BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name);
+
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
         bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,
         bool excludeTabResidue = false, bool excludeRelocationOwnership = false)
@@ -486,14 +490,14 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 {
                     using FileStream stream = RegularProfileFile.OpenRead(entry);
                     if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
-                    if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
+                    if (excludeTabResidue && IsLocalProfileResidue(name)) continue;
                     if (excludeTabResidue && StorageRelocationJournal.IsLocalMetadata(name, stream)) continue;
                     if (excludeTabResidue && ManagedMediaDatabase.IsStagingFile(name, entry, stream)) continue;
                     if (excludeRelocationOwnership && StorageRelocationOwnership.IsLocalMetadata(name)) continue;
                     files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
                 }
                 catch (Exception error) when (excludeTabResidue
-                    && (BooruTabSnapshot.IsLocalResidue(name) || BooruTabSnapshot.IsOptionalTabFile(name))
+                    && (IsLocalProfileResidue(name) || BooruTabSnapshot.IsOptionalTabFile(name))
                     && error is IOException or UnauthorizedAccessException && error is not ProfileLinkedEntryException)
                 {
                     continue;

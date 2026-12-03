@@ -89,6 +89,48 @@ public sealed class BooruSearchModelTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlySuccessfulExplicitTagSearchesAreRememberedAndPrivateRequestsStayPrivate()
+    {
+        List<string> remembered = [];
+        bool privateSearch = false;
+        _model.SearchMemoryIsPrivate = () => privateSearch;
+        _model.RememberSearch = (scope, query) =>
+        {
+            Assert.Equal(_h.Search.ProviderId, scope.Source);
+            Assert.Equal(_h.Search.InstanceId, scope.Instance);
+            remembered.Add(query);
+            return Task.CompletedTask;
+        };
+        _h.Serve(pages: 3);
+        await BooruTestSupport.SearchAsync(_model, "internal_navigation");
+        _model.SetInput("ordinary");
+        await _model.SubmitAsync(remember: true);
+        await _model.GoToPageAsync(2);
+
+        var provider = new TaskCompletionSource<BooruCallResult<BooruResultPage>>();
+        _h.Search.OnSearch = (_, _, _) => provider.Task;
+        privateSearch = true;
+        _model.SetInput("private_at_start");
+        Task running = _model.SubmitAsync(remember: true);
+        privateSearch = false;
+        provider.SetResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("private_at_start", 1, true)));
+        await running;
+
+        provider = new();
+        _model.SetInput("private_at_finish");
+        running = _model.SubmitAsync(remember: true);
+        privateSearch = true;
+        provider.SetResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page("private_at_finish", 1, true)));
+        await running;
+        privateSearch = false;
+
+        _h.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, true)));
+        _model.SetInput("zero_matches");
+        await _model.SubmitAsync(remember: true);
+        Assert.Equal(new[] { "ordinary", "zero_matches" }, remembered);
+    }
+
+    [Fact]
     public async Task NextPageRepeatsTheDisplayedQueryNotUnsentEdits()
     {
         _h.Serve(pages: 3);
