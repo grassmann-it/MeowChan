@@ -3544,6 +3544,23 @@ nur ein bestätigter nutzbarer Ordner.
 
 ## Missing media and finished threads
 
+To check a thread’s originals, select one thread in **Archive** and choose
+**Check local files…** from its context menu, or open **Thread** in the reader.
+In **Downloads**, the context menu of one thread or board offers the same check.
+A board check covers that source’s archived threads and their registered media
+locations. The report separates missing, damaged and unverifiable originals.
+A disconnected drive can yield **Unverifiable**. Paths reserved by the recycle
+bin have their own count. Checking reads the files without queuing a download.
+
+Wähle im **Archiv** einen Thread und im Kontextmenü **Lokale Dateien prüfen…**
+oder öffne im Reader das Menü **Thread**. Unter **Downloads** bietet das
+Kontextmenü eines einzelnen Threads oder Boards dieselbe Prüfung. Bei einem
+Board werden dessen archivierte Threads dieser Quelle und ihre registrierten
+Medienorte geprüft. Der Bericht unterscheidet fehlende, beschädigte und nicht
+prüfbare Originale. Bei einem getrennten Laufwerk kann **Nicht prüfbar**
+erscheinen. **Durch Papierkorb reserviert** hat einen eigenen Zähler.
+Die Prüfung liest die Dateien, ohne Downloads einzureihen.
+
 **New in 1.1.0:** Download rows reuse known locally saved thread
 titles on restart without waiting for the source website. When a thread truly
 has no title, a short cleaned opening-post excerpt is shown; without available
