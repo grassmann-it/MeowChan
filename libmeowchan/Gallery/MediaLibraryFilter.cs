@@ -102,7 +102,7 @@ internal sealed record MediaLibraryFilter
         bool withoutMediaTags = false, IEnumerable<MediaLibraryKindFilter>? kinds = null,
         IEnumerable<string>? excludeSources = null, IEnumerable<MediaLibraryBoardKey>? excludeBoards = null,
         MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null, string? label = null,
-        int? exactRating = null, bool unratedOnly = false)
+        int? exactRating = null, bool unratedOnly = false, IEnumerable<Guid>? personIds = null)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (minimumRating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(minimumRating), "Ratings are whole values from 1 to 5.");
@@ -123,6 +123,8 @@ internal sealed record MediaLibraryFilter
         string[] words = name == null ? [] : WordsOf(name);
         if (words.Length == 0) name = null;
         Tags = tags;
+        PersonIds = (personIds ?? []).ToFrozenSet();
+        if (PersonIds.Contains(Guid.Empty)) throw new ArgumentException("A person filter needs a person ID.", nameof(personIds));
         Kinds = kindSet;
         FavoritesOnly = favoritesOnly;
         MinimumRating = exactRating.HasValue ? null : minimumRating;
@@ -256,14 +258,17 @@ internal sealed record MediaLibraryFilter
     /// <summary>Only media that could carry media tags but carry none yet (<see cref="MediaLibraryUserData.LacksMediaTags"/>); thread tags do not count.</summary>
     internal bool WithoutMediaTags { get; }
 
-    internal bool IsEmpty => Tags == null && Kinds.Count == 0 && !FavoritesOnly && !FiltersRatings && Label == null
+    /// <summary>All selected performers must be assigned to the same occurrence.</summary>
+    internal IReadOnlySet<Guid> PersonIds { get; }
+
+    internal bool IsEmpty => Tags == null && PersonIds.Count == 0 && Kinds.Count == 0 && !FavoritesOnly && !FiltersRatings && Label == null
         && Source == null && Board == null && ExcludeSources.Count == 0 && ExcludeBoards.Count == 0
         && NameContains == null && Thread == null && Threads == null && Sound == MediaLibrarySoundFilter.Any && !WithoutMediaTags;
 
     // The sets compare by content (the synthesized record equality would compare the set objects).
     public bool Equals(MediaLibraryFilter? other) => other != null && Equals(Tags, other.Tags) && Kinds.SetEquals(other.Kinds)
         && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating
-        && ExactRating == other.ExactRating && UnratedOnly == other.UnratedOnly && Label == other.Label && Source == other.Source && Board == other.Board
+        && PersonIds.SetEquals(other.PersonIds) && ExactRating == other.ExactRating && UnratedOnly == other.UnratedOnly && Label == other.Label && Source == other.Source && Board == other.Board
         && ExcludeSources.SetEquals(other.ExcludeSources) && ExcludeBoards.SetEquals(other.ExcludeBoards)
         && (Threads == null ? other.Threads == null : other.Threads != null && Threads.SetEquals(other.Threads))
         && NameContains == other.NameContains && TextFields == other.TextFields && Equals(Thread, other.Thread) && Sound == other.Sound && WithoutMediaTags == other.WithoutMediaTags;
@@ -272,6 +277,7 @@ internal sealed record MediaLibraryFilter
     {
         HashCode hash = new();
         hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(ExactRating); hash.Add(UnratedOnly); hash.Add(Label); hash.Add(Source); hash.Add(Board);
+        foreach (Guid person in PersonIds.Order()) hash.Add(person);
         hash.Add(NameContains); hash.Add(TextFields); hash.Add(Thread); hash.Add(Sound); hash.Add(WithoutMediaTags);
         // Order-independent over the sets, so equal sets hash alike whatever their enumeration order.
         int kinds = 0, sources = 0, boards = 0;
@@ -290,7 +296,7 @@ internal sealed record MediaLibraryFilter
 }
 
 /// <summary>Why a filter could not be applied. The page then shows nothing instead of a wider list.</summary>
-internal enum MediaLibraryFilterError { TagsUnavailable, UnknownTag, FavoritesUnavailable, RatingsUnavailable, LabelsUnavailable }
+internal enum MediaLibraryFilterError { TagsUnavailable, UnknownTag, FavoritesUnavailable, RatingsUnavailable, LabelsUnavailable, PeopleUnavailable, UnknownPerson }
 
 internal sealed class MediaLibraryFilterException : Exception
 {
@@ -299,6 +305,8 @@ internal sealed class MediaLibraryFilterException : Exception
         MediaLibraryFilterError.UnknownTag => "The filter refers to a tag that no longer exists.",
         MediaLibraryFilterError.TagsUnavailable => "The filter uses tags, but the tag index is unavailable.",
         MediaLibraryFilterError.FavoritesUnavailable => "The filter uses favorites, but favorites are unavailable.",
+        MediaLibraryFilterError.PeopleUnavailable => "The performer catalog is unavailable.",
+        MediaLibraryFilterError.UnknownPerson => "The filter refers to an unknown performer.",
         MediaLibraryFilterError.LabelsUnavailable => "The filter uses colour labels, but labels are unavailable.",
         _ => "The filter uses ratings, but ratings are unavailable."
     }) => Error = error;
@@ -320,8 +328,9 @@ internal sealed class MediaLibraryUserData
     private readonly Dictionary<FavoriteAssetKey, string>? _labels;
 
     internal MediaLibraryUserData(PrivateTagStoreSnapshot? tags, IReadOnlyList<FavoriteEntry>? favorites,
-        IReadOnlyList<MediaRatingEntry>? ratings, IReadOnlyList<MediaLabelEntry>? labels = null)
+        IReadOnlyList<MediaRatingEntry>? ratings, IReadOnlyList<MediaLabelEntry>? labels = null, MediaPersonSnapshot? people = null)
     {
+        PersonSnapshot = people;
         LabelSource = labels;
         if (labels != null) _labels = labels.ToDictionary(entry => entry.Key, entry => entry.Color);
         TagSnapshot = tags;
@@ -352,6 +361,7 @@ internal sealed class MediaLibraryUserData
     internal bool FavoritesAvailable => _favorites != null;
     internal bool RatingsAvailable => _ratings != null;
     internal PrivateTagStoreSnapshot? TagSnapshot { get; }
+    internal MediaPersonSnapshot? PersonSnapshot { get; }
     internal IReadOnlyList<FavoriteEntry>? FavoriteSource { get; }
     internal IReadOnlyList<MediaRatingEntry>? RatingSource { get; }
     internal IReadOnlyList<MediaLabelEntry>? LabelSource { get; }
@@ -369,7 +379,15 @@ internal sealed class MediaLibraryUserData
     /// <summary>True when both views were built from the very same store states.</summary>
     internal bool SameSourcesAs(MediaLibraryUserData? other) => other != null && ReferenceEquals(TagSnapshot, other.TagSnapshot)
         && ReferenceEquals(FavoriteSource, other.FavoriteSource) && ReferenceEquals(RatingSource, other.RatingSource)
-        && ReferenceEquals(LabelSource, other.LabelSource);
+        && ReferenceEquals(LabelSource, other.LabelSource) && ReferenceEquals(PersonSnapshot, other.PersonSnapshot);
+
+    internal bool CarriesPeople(MediaLibraryEntry entry, IReadOnlySet<Guid> people)
+    {
+        if (MediaTagSubjects.Of(entry) is not { } subject) return false;
+        foreach (Guid person in people)
+            if (!PersonSnapshot!.Carries(person, subject)) return false;
+        return true;
+    }
 
     /// <summary>
     /// Own tags of the occurrence (its bound version, or its registered local revision) plus the tags of its thread.
@@ -519,6 +537,11 @@ internal static class MediaLibraryFilterEngine
     /// <summary>Checks that every store the filter needs is available and every tag still exists.</summary>
     internal static void Validate(MediaLibraryFilter filter, MediaLibraryUserData data)
     {
+        if (filter.PersonIds.Count > 0)
+        {
+            if (data.PersonSnapshot is not { } people) throw new MediaLibraryFilterException(MediaLibraryFilterError.PeopleUnavailable);
+            if (filter.PersonIds.Any(id => people.Find(id) == null)) throw new MediaLibraryFilterException(MediaLibraryFilterError.UnknownPerson);
+        }
         if (filter.Tags is { } tags)
         {
             if (data.TagSnapshot is not { } snapshot) throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
@@ -577,6 +600,7 @@ internal static class MediaLibraryFilterEngine
         if (filter.ExcludeSources.Count > 0 && filter.ExcludeSources.Contains(entry.Thread.Source)) return false;
         if (filter.ExcludeBoards.Count > 0 && filter.ExcludeBoards.Contains(new MediaLibraryBoardKey(entry.Thread.Source, entry.Thread.Board))) return false;
         if (filter.Kinds.Count > 0 && !filter.Kinds.Contains(KindOf(entry))) return false;
+        if (filter.PersonIds.Count > 0 && !data.CarriesPeople(entry, filter.PersonIds)) return false;
         if (text != null)
         {
             outcome = text.Evaluate(entry);

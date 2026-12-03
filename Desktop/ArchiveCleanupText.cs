@@ -26,6 +26,7 @@ internal static class ArchiveCleanupText
         ArchiveCleanupReason.PostBookmark => Texts.T("archive.cleanup.reason.postBookmark"),
         ArchiveCleanupReason.ReaderGroup => Texts.T("archive.cleanup.reason.readerGroup"),
         ArchiveCleanupReason.GalleryMetadata => Texts.T("archive.cleanup.reason.galleryMetadata"),
+        ArchiveCleanupReason.MediaPerson => Texts.T("archive.cleanup.reason.mediaPerson"),
         ArchiveCleanupReason.PrivateTag => Texts.T("archive.cleanup.reason.privateTag"),
         ArchiveCleanupReason.ReadingPosition => Texts.T("archive.cleanup.reason.readingPosition"),
         ArchiveCleanupReason.OpenView => Texts.T("archive.cleanup.reason.openView"),

@@ -220,7 +220,7 @@ public sealed partial class MediaPage
             held |= WorkViewGate.HiddenByView(field);
         }
         _moreFilters.IsVisible = held || opened;
-        WorkViewGate.Apply(_filterAdd, view, stateVisible: ActiveFilterCount > 0); // shown with the chip row
+        WorkViewGate.Apply(_filterAdd, view, stateVisible: ShowFilterAdd);
         AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
         // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
         WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));

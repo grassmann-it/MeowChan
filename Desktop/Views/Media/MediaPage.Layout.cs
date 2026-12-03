@@ -250,8 +250,7 @@ public sealed partial class MediaPage
         if (focusLost) FocusGrid();
     }
 
-    // The chip row shows only when the layout wants it and filters are active.
-    private bool ChipRowShown(MediaPageLayoutPlan plan) => plan.FilterChips && ActiveFilterCount > 0;
+    private bool ChipRowShown(MediaPageLayoutPlan plan) => plan.FilterChips && ShowFilterAdd;
 
     // Chips or results changed. A layout that hides the row keeps it hidden.
     private void UpdateChipRowVisibility()

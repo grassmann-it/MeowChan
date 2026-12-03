@@ -28,6 +28,7 @@ public sealed class StorageRelocationStartupHostTests
         await ArchiveCleanupFixtures.AssetsAsync(source, new ArchiveCleanupFixtures.Asset(mediaId, "original", name, name, [21, 33]));
         MediaAssetReference asset = Assert.Single((await MediaAssetReader.OpenAsync(source)).GetPage());
         await ArchiveCleanupFixtures.RegisterAsync(profile, sourceRoot, thread);
+        Guid personId = Guid.NewGuid();
         string target;
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
@@ -39,6 +40,9 @@ public sealed class StorageRelocationStartupHostTests
             Assert.True(LocalMediaObservation.TryCreate(thread, source, name, asset.AssetId, asset.Length, asset.Sha256,
                 out LocalMediaObservation? observation));
             tags.SetMediaSubjects(tags.Define("local").Tag, [new MediaTagSubject.Local(observation!, null)], assigned: true);
+            using (var admission = lease.Admission.EnterStoreWriter())
+                new MediaPersonStore(profile, lease).SetAdmitted(personId, new(personId, "Alex", null, []),
+                    [new MediaTagSubject.Local(observation!, null)], true, 0, admission);
             TagQueueStore queue = new(profile, lease);
             Assert.Equal(1, queue.Add([new(thread, source, asset.AssetId, asset.Sha256.ToLowerInvariant(), asset.Length,
                 mediaId, "original", null, null, null, null, false, name, name, SavedMediaKind.Other,
@@ -60,6 +64,9 @@ public sealed class StorageRelocationStartupHostTests
             Assert.True(host.CatalogReadable);
             Assert.Equal(target, Assert.Single((await host.LoadTagQueueAsync()).Items).Directory);
             Assert.Equal(target, Assert.Single(host.GetPrivateTagSnapshot().Snapshot!.LocalRegistry.Occurrences).Locator.Directory);
+            var persons = Assert.IsType<MediaPersonSnapshot>(host.GetPublishedMediaPersonSnapshot());
+            Assert.Equal(target, Assert.Single(persons.LocalRegistry.Occurrences).Locator.Directory);
+            Assert.Equal(personId, Assert.Single(persons.Assignments).PersonId);
             ProfileSnapshotStatus pending = await host.ReadProfileBackupsAsync();
             Assert.True(pending.Pending);
             Assert.Empty(pending.Entries);
@@ -83,6 +90,11 @@ public sealed class StorageRelocationStartupHostTests
             await using ArchiveReader reader = await recovered.OpenArchiveReaderAsync();
             Assert.Equal(target, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
             Assert.Equal(target, Assert.Single((await recovered.LoadTagQueueAsync()).Items).Directory);
+            var persons = Assert.IsType<MediaPersonSnapshot>(recovered.GetMediaPersonSnapshot());
+            var locator = Assert.Single(persons.LocalRegistry.Occurrences).Locator;
+            Assert.Equal(target, locator.Directory);
+            Assert.Equal(new byte[] { 21, 33 }, File.ReadAllBytes(Path.Combine(locator.Directory, locator.RequestedFileName)));
+            Assert.Equal(personId, Assert.Single(persons.Assignments).PersonId);
             Assert.Equal(target, Assert.Single(recovered.GetPrivateTagSnapshot().Snapshot!.LocalRegistry.Occurrences).Locator.Directory);
         }
     }

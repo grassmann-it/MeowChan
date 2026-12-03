@@ -106,6 +106,7 @@ public partial class MainWindow
             DragOriginalAsync = StartMediaOriginalDragAsync,
             PendingFavorite = PendingMediaFavorite,
             ReadUserData = ReadMediaLibraryUserData,
+            PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
             TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
@@ -200,7 +201,9 @@ public partial class MainWindow
     private void OnMediaSessionChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isClosing) return;
-        _mediaPage?.RefreshTagQueue();
+        if (_mediaPage is not { } page) return;
+        page.RefreshPeopleIfChanged(_session.GetPublishedMediaPersonSnapshot());
+        page.RefreshTagQueue();
     });
 
     private void OnLocalMediaContentChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: false);
@@ -264,7 +267,8 @@ public partial class MainWindow
         IReadOnlyList<Ratings.MediaLabelEntry>? labels;
         try { labels = _session.GetMediaLabels(); }
         catch (InvalidDataException) { labels = null; }
-        return new MediaLibraryUserData(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels);
+        return new MediaLibraryUserData(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels,
+            _session.GetPublishedMediaPersonSnapshot());
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
@@ -435,7 +439,8 @@ public partial class MainWindow
         EditMediaLibraryTagsForMenuAsync(entry, () => true);
 
     private async Task EditMediaLibraryTagsForMenuAsync(MediaLibraryEntry indexed, Func<bool> presentationCurrent,
-        GalleryEntry? alreadyResolved = null, Control? returnTo = null, CancellationToken sidebarToken = default)
+        GalleryEntry? alreadyResolved = null, Control? returnTo = null, CancellationToken sidebarToken = default,
+        bool performersOnly = false)
     {
         Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
         bool Current() => !sidebarToken.IsCancellationRequested && hostCurrent() && presentationCurrent();
@@ -458,8 +463,13 @@ public partial class MainWindow
                     NotificationType.Warning, operation: "media.tags");
                 return;
             }
+            string label = match.Asset.OriginalFileName ?? Path.GetFileName(match.Asset.Path);
+            MediaPersonEditorRow personRow = MediaPersonEditor.RowOf(match, target, label);
+            Task ShowPerformers(Window owner) => MediaPersonEditor.ShowAsync(owner, _session, [personRow], Current, sidebarToken, showOccurrences: false);
+            if (performersOnly) { await ShowPerformers(this); return; }
+
             MediaTagSession session = NewPopoverTagSession(target, Current, sidebarToken);
-            using MediaTagDialog dialog = new(session, match.Asset.OriginalFileName ?? Path.GetFileName(match.Asset.Path), _session.ReadBooruCatalog);
+            using MediaTagDialog dialog = new(session, label, _session.ReadBooruCatalog, ShowPerformers);
             MediaPageTagWindow = dialog;
             Task shown = dialog.ShowDialog(this);
             using CancellationTokenRegistration closeOnTargetChange = sidebarToken.Register(() =>

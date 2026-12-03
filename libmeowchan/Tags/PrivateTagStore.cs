@@ -327,7 +327,96 @@ internal sealed partial class PrivateTagStore
     /// <summary>The configured write limits this instance enforces (defaults when none were given).</summary>
     internal PrivateTagLimits Limits { get; }
 
-    private sealed class Model
+    internal class LocalState
+    {
+        internal readonly List<LocalMediaOccurrence> Occurrences = new();
+        internal readonly Dictionary<LocalMediaLocator, int> OccurrenceByLocator = new();
+        internal readonly Dictionary<LocalMediaOccurrenceId, int> OccurrenceById = new();
+        internal readonly HashSet<Guid> LocalIds = new();
+        internal int LocalRevisionCount;
+
+        internal LocalMediaResolution Resolve(LocalMediaObservation observation) => LocalMediaRegistry.Resolve(
+            OccurrenceByLocator.TryGetValue(observation.Locator, out int index) ? Occurrences[index] : null, observation);
+
+        internal bool Registered(LocalMediaTagTarget target) => OccurrenceById.TryGetValue(target.Occurrence, out int index)
+            && Occurrences[index].Find(target.Revision) != null;
+
+        /// <summary>
+        /// Registers the observed file: a new occurrence for an unknown locator, or a new revision of the occurrence at that
+        /// locator for an asset record it has not seen. Only called inside a write that also publishes an assignment.
+        /// </summary>
+        internal LocalMediaTagTarget Adopt(LocalMediaObservation observation)
+        {
+            LocalMediaResolution resolution = Resolve(observation);
+            if (resolution is { IsRegistered: true, Target: { } known }) return known;
+            if (resolution.State == LocalMediaResolutionState.Conflict)
+                throw new PrivateTagStoreException(PrivateTagStoreError.InvalidTarget);
+            if (LocalRevisionCount >= MaximumLocalRevisions)
+                throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
+            LocalMediaRevision revision = new(new LocalMediaRevisionId(NewId()), observation.AssetId, observation.Length, observation.Sha256);
+            if (resolution.State == LocalMediaResolutionState.NewRevision)
+            {
+                int index = OccurrenceByLocator[observation.Locator];
+                if (Occurrences[index].Revisions.Count >= MaximumLocalRevisionsPerOccurrence)
+                    throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
+                Occurrences[index] = Occurrences[index].WithRevision(revision);
+                LocalRevisionCount++;
+                return new(Occurrences[index].Id, revision.Id);
+            }
+            if (Occurrences.Count >= MaximumLocalOccurrences)
+                throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
+            LocalMediaOccurrence occurrence = new(new LocalMediaOccurrenceId(NewId()), observation.Locator, [revision]);
+            AddOccurrence(occurrence);
+            return new(occurrence.Id, revision.Id);
+        }
+
+        internal void AddOccurrence(LocalMediaOccurrence occurrence)
+        {
+            OccurrenceByLocator.Add(occurrence.Locator, Occurrences.Count);
+            OccurrenceById.Add(occurrence.Id, Occurrences.Count);
+            Occurrences.Add(occurrence);
+            LocalRevisionCount += occurrence.Revisions.Count;
+        }
+
+        internal bool RelocateOccurrences(IReadOnlySet<ResourceId> threads, string source, string destination,
+            IReadOnlySet<string> allowedNames)
+        {
+            List<LocalMediaOccurrence>? updated = null;
+            HashSet<LocalMediaLocator>? claimed = null;
+            for (int i = 0; i < Occurrences.Count; i++)
+            {
+                LocalMediaOccurrence current = Occurrences[i];
+                if (!threads.Contains(current.Locator.Thread)
+                    || !allowedNames.Contains(current.Locator.RequestedFileName)
+                    || !Path.IsPathFullyQualified(current.Locator.Directory)
+                    || !StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(current.Locator.Directory), source))
+                    continue;
+                LocalMediaLocator nextLocator = current.Locator with { Directory = destination };
+                if (nextLocator == current.Locator) continue;
+                if (updated is null && !LocalMediaObservation.ValidText(destination, LocalMediaObservation.MaximumDirectoryLength))
+                    throw new InvalidDataException("The relocation destination is invalid for private tag occurrences.");
+                claimed ??= new HashSet<LocalMediaLocator>();
+                if (OccurrenceByLocator.ContainsKey(nextLocator) || !claimed.Add(nextLocator))
+                    throw new InvalidDataException("A private tag local occurrence already exists at the relocation destination.");
+                updated ??= new List<LocalMediaOccurrence>(Occurrences);
+                updated[i] = new LocalMediaOccurrence(current.Id, nextLocator, current.Revisions);
+            }
+            if (updated is null) return false;
+            Occurrences.Clear(); OccurrenceByLocator.Clear(); OccurrenceById.Clear(); LocalRevisionCount = 0;
+            foreach (LocalMediaOccurrence occurrence in updated) AddOccurrence(occurrence);
+            return true;
+        }
+
+        private Guid NewId()
+        {
+            // Occurrence and revision IDs are unique across the whole registry document.
+            Guid id;
+            do id = Guid.NewGuid(); while (!LocalIds.Add(id));
+            return id;
+        }
+    }
+
+    private sealed class Model : LocalState
     {
         internal int Version = BoundOnlyVersion;
         internal long Revision;
@@ -336,11 +425,6 @@ internal sealed partial class PrivateTagStore
         internal readonly HashSet<PrivateThreadTagAssignment> ThreadSet = new();
         internal readonly List<PrivateMediaTagAssignment> Media = new();
         internal readonly HashSet<PrivateMediaTagAssignment> MediaSet = new();
-        internal readonly List<LocalMediaOccurrence> Occurrences = new();
-        internal readonly Dictionary<LocalMediaLocator, int> OccurrenceByLocator = new();
-        internal readonly Dictionary<LocalMediaOccurrenceId, int> OccurrenceById = new();
-        internal readonly HashSet<Guid> LocalIds = new();
-        internal int LocalRevisionCount;
         internal readonly List<PrivateLocalMediaTagAssignment> Local = new();
         internal readonly HashSet<PrivateLocalMediaTagAssignment> LocalSet = new();
         internal readonly List<PrivateTagAlias> Aliases = new();
@@ -403,49 +487,6 @@ internal sealed partial class PrivateTagStore
             Formers.Clear(); Formers.AddRange(other.Formers);
         }
 
-        internal LocalMediaResolution Resolve(LocalMediaObservation observation) => LocalMediaRegistry.Resolve(
-            OccurrenceByLocator.TryGetValue(observation.Locator, out int index) ? Occurrences[index] : null, observation);
-
-        internal bool Registered(LocalMediaTagTarget target) => OccurrenceById.TryGetValue(target.Occurrence, out int index)
-            && Occurrences[index].Find(target.Revision) != null;
-
-        /// <summary>
-        /// Registers the observed file: a new occurrence for an unknown locator, or a new revision of the occurrence at that
-        /// locator for an asset record it has not seen. Only called inside a write that also publishes an assignment.
-        /// </summary>
-        internal LocalMediaTagTarget Adopt(LocalMediaObservation observation)
-        {
-            LocalMediaResolution resolution = Resolve(observation);
-            if (resolution is { IsRegistered: true, Target: { } known }) return known;
-            if (resolution.State == LocalMediaResolutionState.Conflict)
-                throw new PrivateTagStoreException(PrivateTagStoreError.InvalidTarget);
-            if (LocalRevisionCount >= MaximumLocalRevisions)
-                throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
-            LocalMediaRevision revision = new(new LocalMediaRevisionId(NewId()), observation.AssetId, observation.Length, observation.Sha256);
-            if (resolution.State == LocalMediaResolutionState.NewRevision)
-            {
-                int index = OccurrenceByLocator[observation.Locator];
-                if (Occurrences[index].Revisions.Count >= MaximumLocalRevisionsPerOccurrence)
-                    throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
-                Occurrences[index] = Occurrences[index].WithRevision(revision);
-                LocalRevisionCount++;
-                return new(Occurrences[index].Id, revision.Id);
-            }
-            if (Occurrences.Count >= MaximumLocalOccurrences)
-                throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
-            LocalMediaOccurrence occurrence = new(new LocalMediaOccurrenceId(NewId()), observation.Locator, [revision]);
-            AddOccurrence(occurrence);
-            return new(occurrence.Id, revision.Id);
-        }
-
-        internal void AddOccurrence(LocalMediaOccurrence occurrence)
-        {
-            OccurrenceByLocator.Add(occurrence.Locator, Occurrences.Count);
-            OccurrenceById.Add(occurrence.Id, Occurrences.Count);
-            Occurrences.Add(occurrence);
-            LocalRevisionCount += occurrence.Revisions.Count;
-        }
-
         /// <summary>Drops the given occurrences with every assignment that names them; tags stay.</summary>
         internal int RemoveOccurrences(Func<LocalMediaOccurrence, bool> selected)
         {
@@ -459,42 +500,6 @@ internal sealed partial class PrivateTagStore
             return removed + gone.Count;
         }
 
-        internal bool RelocateOccurrences(IReadOnlySet<ResourceId> threads, string source, string destination,
-            IReadOnlySet<string> allowedNames)
-        {
-            List<LocalMediaOccurrence>? updated = null;
-            HashSet<LocalMediaLocator>? claimed = null;
-            for (int i = 0; i < Occurrences.Count; i++)
-            {
-                LocalMediaOccurrence current = Occurrences[i];
-                if (!threads.Contains(current.Locator.Thread)
-                    || !allowedNames.Contains(current.Locator.RequestedFileName)
-                    || !Path.IsPathFullyQualified(current.Locator.Directory)
-                    || !StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(current.Locator.Directory), source))
-                    continue;
-                LocalMediaLocator nextLocator = current.Locator with { Directory = destination };
-                if (nextLocator == current.Locator) continue;
-                if (updated is null && !LocalMediaObservation.ValidText(destination, LocalMediaObservation.MaximumDirectoryLength))
-                    throw new InvalidDataException("The relocation destination is invalid for private tag occurrences.");
-                claimed ??= new HashSet<LocalMediaLocator>();
-                if (OccurrenceByLocator.ContainsKey(nextLocator) || !claimed.Add(nextLocator))
-                    throw new InvalidDataException("A private tag local occurrence already exists at the relocation destination.");
-                updated ??= new List<LocalMediaOccurrence>(Occurrences);
-                updated[i] = new LocalMediaOccurrence(current.Id, nextLocator, current.Revisions);
-            }
-            if (updated is null) return false;
-            Occurrences.Clear(); OccurrenceByLocator.Clear(); OccurrenceById.Clear(); LocalRevisionCount = 0;
-            foreach (LocalMediaOccurrence occurrence in updated) AddOccurrence(occurrence);
-            return true;
-        }
-
-        private Guid NewId()
-        {
-            // Occurrence and revision IDs are unique across the whole registry document.
-            Guid id;
-            do id = Guid.NewGuid(); while (!LocalIds.Add(id));
-            return id;
-        }
     }
 
     /// <summary>Test seam: called at each phase of a changing write; throwing there aborts (or, after the replace, simulates a crash).</summary>
@@ -1294,7 +1299,7 @@ internal sealed partial class PrivateTagStore
 
     // Targets are created by their own syntax validator; persistence additionally needs
     // well-formed UTF-16 so the document can always be written and read back exactly.
-    private static bool IsTarget(PrivateMediaTagTarget? target) => target is not null
+    internal static bool IsTarget(PrivateMediaTagTarget? target) => target is not null
         && IsThread(target.Reference.Resource) && WellFormed(target.Reference.PostId)
         && WellFormed(target.MediaId) && WellFormed(target.Variant);
 
@@ -1343,7 +1348,7 @@ internal sealed partial class PrivateTagStore
         return Parse(bytes);
     }
 
-    private static byte[] ReadDocumentBytes(string path)
+    internal static byte[] ReadDocumentBytes(string path)
     {
         try { return ReadDocumentCore(path); }
         // Paths and parser messages can expose private profile values; never attach raw exceptions.
@@ -1450,7 +1455,7 @@ internal sealed partial class PrivateTagStore
         { throw new InvalidDataException(Invalid); }
     }
 
-    private static void ParseLocal(JsonElement root, Model model)
+    internal static void ReadOccurrences(JsonElement root, LocalState model)
     {
         foreach (JsonElement item in Items(root.GetProperty("LocalOccurrences"), MaximumLocalOccurrences))
         {
@@ -1483,6 +1488,11 @@ internal sealed partial class PrivateTagStore
                 throw new InvalidDataException(Invalid);
             model.AddOccurrence(new LocalMediaOccurrence(new LocalMediaOccurrenceId(id), locator, parsed));
         }
+    }
+
+    private static void ParseLocal(JsonElement root, Model model)
+    {
+        ReadOccurrences(root, model);
         foreach (JsonElement item in Items(root.GetProperty("LocalMedia"), MaximumLocalAssignments))
         {
             Guid? owner = CheckReviewAssignment(item, model.Version, ["Tag", "Occurrence", "Revision"]);
@@ -1546,7 +1556,7 @@ internal sealed partial class PrivateTagStore
             .OfType<ResourceId>().Distinct().ToArray();
     }
 
-    private static IEnumerable<JsonElement> Items(JsonElement array, int maximum)
+    internal static IEnumerable<JsonElement> Items(JsonElement array, int maximum)
     {
         if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > maximum)
             throw new InvalidDataException(Invalid);
@@ -1555,7 +1565,7 @@ internal sealed partial class PrivateTagStore
 
     private static TagId ReadTagId(JsonElement value) => new(ReadGuid(value));
 
-    private static Guid ReadGuid(JsonElement value)
+    internal static Guid ReadGuid(JsonElement value)
     {
         string text = Text(value);
         // Exactly the lowercase hyphenated form this store writes; no alternative spellings.
@@ -1565,14 +1575,14 @@ internal sealed partial class PrivateTagStore
         return id;
     }
 
-    private static ResourceId ReadThread(JsonElement item) => new(Text(item.GetProperty("Source")),
+    internal static ResourceId ReadThread(JsonElement item) => new(Text(item.GetProperty("Source")),
         Text(item.GetProperty("Board")), Text(item.GetProperty("Thread")));
 
-    private static string Text(JsonElement value) =>
+    internal static string Text(JsonElement value) =>
         value.ValueKind == JsonValueKind.String && value.GetString() is string text
             ? text : throw new InvalidDataException(Invalid);
 
-    private static void CheckObject(JsonElement value, string[] required)
+    internal static void CheckObject(JsonElement value, string[] required)
     {
         if (value.ValueKind != JsonValueKind.Object) throw new InvalidDataException(Invalid);
         HashSet<string> names = new(StringComparer.Ordinal);
@@ -1628,28 +1638,7 @@ internal sealed partial class PrivateTagStore
             writer.WriteEndArray();
             if (model.Version >= LocalVersion)
             {
-                writer.WriteStartArray("LocalOccurrences");
-                foreach (LocalMediaOccurrence occurrence in model.Occurrences)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("Id", occurrence.Id.Value.ToString("D"));
-                    WriteThread(writer, occurrence.Locator.Thread);
-                    writer.WriteString("Directory", occurrence.Locator.Directory);
-                    writer.WriteString("RequestedFile", occurrence.Locator.RequestedFileName);
-                    writer.WriteStartArray("Revisions");
-                    foreach (LocalMediaRevision revision in occurrence.Revisions)
-                    {
-                        writer.WriteStartObject();
-                        writer.WriteString("Id", revision.Id.Value.ToString("D"));
-                        writer.WriteString("AssetId", revision.AssetId);
-                        writer.WriteNumber("Length", revision.Length);
-                        writer.WriteString("Sha256", revision.Sha256);
-                        writer.WriteEndObject();
-                    }
-                    writer.WriteEndArray();
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray();
+                WriteOccurrences(writer, model.Occurrences);
                 writer.WriteStartArray("LocalMedia");
                 foreach (PrivateLocalMediaTagAssignment item in model.Local)
                 {
@@ -1696,7 +1685,33 @@ internal sealed partial class PrivateTagStore
         return buffer.WrittenSpan.ToArray();
     }
 
-    private static void WriteThread(Utf8JsonWriter writer, ResourceId thread)
+    internal static void WriteOccurrences(Utf8JsonWriter writer, IEnumerable<LocalMediaOccurrence> occurrences)
+    {
+        writer.WriteStartArray("LocalOccurrences");
+        foreach (LocalMediaOccurrence occurrence in occurrences)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("Id", occurrence.Id.Value.ToString("D"));
+            WriteThread(writer, occurrence.Locator.Thread);
+            writer.WriteString("Directory", occurrence.Locator.Directory);
+            writer.WriteString("RequestedFile", occurrence.Locator.RequestedFileName);
+            writer.WriteStartArray("Revisions");
+            foreach (LocalMediaRevision revision in occurrence.Revisions)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("Id", revision.Id.Value.ToString("D"));
+                writer.WriteString("AssetId", revision.AssetId);
+                writer.WriteNumber("Length", revision.Length);
+                writer.WriteString("Sha256", revision.Sha256);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    internal static void WriteThread(Utf8JsonWriter writer, ResourceId thread)
     {
         writer.WriteString("Source", thread.Source);
         writer.WriteString("Board", thread.Board);

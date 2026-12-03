@@ -194,7 +194,7 @@ internal sealed partial class DesktopSessionHost
         new(GetPublishedPrivateTagSnapshot,
             (name, subjects, revision, token) => DefineAndSetMediaSubjectTagsAsync(name, subjects, revision, allowsWrite, token),
             (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token),
-            allowsWrite);
+            allowsWrite, this);
 
     private PrivateTagCommit WriteAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
         Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, Func<PrivateTagCommit> write)
@@ -365,7 +365,9 @@ internal sealed partial class DesktopSessionHost
         try
         {
             if (_disposed) return;
-            if (GetPrivateTagSnapshot().State == PrivateTagLoadState.Ready) SignalChanged();
+            GetMediaPersonSnapshot();
+            GetPrivateTagSnapshot();
+            SignalChanged();
         }
         catch (ObjectDisposedException) { /* Stopped meanwhile. */ }
         catch (Exception error) { _logger.Debug(error, "Could not refresh the private tag view."); }
@@ -392,14 +394,17 @@ internal sealed partial class DesktopSessionHost
         {
             using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.tags.reconcile", epoch: _epoch);
             PrivateTagStoreSnapshot? tags = GetPrivateTagSnapshot().Snapshot;
-            if (tags == null || tags.MediaAssignments.Count == 0) return;
+            MediaPersonSnapshot? persons = GetMediaPersonSnapshot();
+            var targets = (tags?.MediaAssignments.Select(a => a.Target) ?? [])
+                .Concat(persons?.Assignments.Select(a => a.Bound).OfType<PrivateMediaTagTarget>() ?? []).ToArray();
+            if (targets.Length == 0) return;
             ArchiveReader? reader = null;
             IReadOnlyList<MediaTagKeyHandover> pending;
             try
             {
                 try { reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false); }
                 catch (FileNotFoundException) { /* A profile may keep tags without an archive catalog. */ }
-                pending = await MediaTagKeyCarryOver.FindPendingAsync(tags, async (thread, ct) =>
+                pending = await MediaTagKeyCarryOver.FindPendingAsync(targets, async (thread, ct) =>
                 {
                     List<string> directories = new();
                     if (reader != null) directories.AddRange(await reader.GetMediaDirectoriesAsync(thread, ct).ConfigureAwait(false));
@@ -411,7 +416,17 @@ internal sealed partial class DesktopSessionHost
             finally { if (reader != null) await reader.DisposeAsync().ConfigureAwait(false); }
             if (pending.Count == 0) return;
             await RunInteractiveWithAdmissionAsync("reconcile-media-tags", "profile",
-                admission => MutatePrivateTagsAsync(store => store.CarryMediaAssignmentsAdmitted(pending, admission, token), token),
+                async admission =>
+                {
+                    if (persons != null && EnsureMediaPersonStore().CarryAssignments(pending, admission, token))
+                    {
+                        GetMediaPersonSnapshot();
+                        SignalChanged();
+                    }
+                    if (tags != null)
+                        await MutatePrivateTagsAsync(store => store.CarryMediaAssignmentsAdmitted(pending, admission, token), token)
+                            .ConfigureAwait(false);
+                },
                 captureAfter: false).ConfigureAwait(false);
         }
         catch (Exception error) when (error is OperationCanceledException or ObjectDisposedException

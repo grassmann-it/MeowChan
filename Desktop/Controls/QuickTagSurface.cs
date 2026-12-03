@@ -593,12 +593,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         return base.MeasureOverride(availableSize);
     }
 
-    internal void UseWrappingActions()
+    internal void UseWrappingActions(Button? additional = null)
     {
         Footer.Children.Clear();
         Footer.ColumnDefinitions.Clear();
         Footer.RowDefinitions.Clear();
-        Button[] buttons = [_undo, _stamp, _advanced];
+        Button[] buttons = additional == null ? [_undo, _stamp, _advanced] : [_undo, _stamp, _advanced, additional];
         PanelActionStack actions = new(_name + "FooterActions");
         foreach (Button button in buttons)
         {

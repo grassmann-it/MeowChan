@@ -140,6 +140,7 @@ public partial class MainWindow
                 restoreFocus: true, "MediaTagPopover") with
             {
                 Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback,
+                PerformersAvailable = target != null,
                 ColorLabelEditor = labelCurrent == null ? null
                     : CreateMediaPopoverLabelEditor(indexed, labelCurrent, labelLifetime.Token, showOccurrence: false)
             };
@@ -180,7 +181,7 @@ public partial class MainWindow
             Release();
             // The page rebuilds its tiles after a change; it places the focus again (a tile that is gone gives it to the grid). A popover opened again in the
             // meantime (R right after Esc) keeps the focus.
-            if (reason != QuickTagPopoverCloseReason.Advanced && !_isClosing)
+            if (reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing)
             {
                 bool changed = session?.Changed == true || decision?.HasChanged?.Invoke() == true;
                 // A sidebar button survives the grid rebuild. The popover already returned focus to that button.
@@ -192,8 +193,12 @@ public partial class MainWindow
                     _mediaPage?.RestoreMediaMenuActionFocus(origin, () => hostCurrent() && QuickTagPopover.Current == null && !OwnedWindows.Any(window => window.IsVisible));
             }
         }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_isClosing && match != null)
-            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar ? Current : () => true, match, origin, request.SidebarToken);
+        if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && match != null)
+        {
+            bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
+            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar || performersOnly ? Current : () => true, match, origin,
+                request.SidebarToken, performersOnly);
+        }
     }
 
     private async Task OpenArchiveMediaTagPopoverAsync(GalleryEntry entry, Control anchor, TagContext context, Func<bool> isCurrent,
@@ -230,7 +235,7 @@ public partial class MainWindow
             MediaTagSession session = NewPopoverTagSession(target, isCurrent, request.SidebarToken);
             QuickTagPopoverOptions options = PopoverOptions(context, isCurrent, restoreFocus: true, "ArchiveTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback
+                Decision = decision, TooltipKeyContext = "reader", FocusFallback = request.FocusFallback, PerformersAvailable = true
             };
             using QuickTagSession quickSession = options.NewSession(QuickTagTarget.For(session));
             QuickTagPopover popover = QuickTagPopover.Open(anchor, quickSession, label, options);
@@ -241,8 +246,8 @@ public partial class MainWindow
             reason = await popover.Result;
         }
         finally { Release(); }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_isClosing && isCurrent())
-            await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken);
+        if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && isCurrent())
+            await EditGalleryMediaTagsAsync(entry, origin, isCurrent, request.SidebarToken, reason == QuickTagPopoverCloseReason.Performers);
     }
 
     private MediaTagSession NewPopoverTagSession(MediaTagSubject target, Func<bool> current, CancellationToken sidebarToken)

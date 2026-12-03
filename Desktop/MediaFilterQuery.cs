@@ -24,7 +24,9 @@ internal enum MediaFilterQueryProblem
     /// <summary>The term itself is fine but does not make one filter with the others (page-side, <see cref="MediaFilterQuery.Apply"/>).</summary>
     Refused,
     /// <summary>One more tag than the filter's tag lists hold (page-side).</summary>
-    TooManyTags
+    TooManyTags,
+    PersonAmbiguous,
+    PeopleUnavailable
 }
 
 internal enum MediaFilterQueryTokenKind { Text, Term, Problem }
@@ -35,7 +37,7 @@ internal enum MediaFilterQueryTokenKind { Text, Term, Problem }
 /// phrase that holds white space keeps its quotes (it is one word), an empty phrase is empty, any other token is its raw or unquoted spelling.
 /// </summary>
 internal sealed record MediaFilterQueryToken(MediaFilterQueryTokenKind Kind, string Raw, string Text, MediaFilterTerm? Term = null,
-    MediaFilterQueryProblem? Problem = null);
+    MediaFilterQueryProblem? Problem = null, IReadOnlyList<Guid>? PersonCandidates = null);
 
 /// <summary>
 /// What the query parser needs to know besides the text: the localized field aliases and how names become identities. Every member
@@ -55,6 +57,7 @@ internal sealed class MediaFilterQueryVocabulary
     internal IReadOnlyDictionary<string, MediaTextFields> ScopeAliases { get; init; } = new Dictionary<string, MediaTextFields>();
     /// <summary>The own tag with this name (compared the way tag names are), or null.</summary>
     internal Func<string, Guid?> FindTag { get; init; } = _ => null;
+    internal Func<string, IReadOnlyList<Guid>?> FindPeople { get; init; } = _ => [];
     /// <summary>The display name of an own tag, or null when it is unknown (the query then carries the id).</summary>
     internal Func<Guid, string?> TagName { get; init; } = _ => null;
     /// <summary>The source an identifier or display name stands for (ignoring case), or null.</summary>
@@ -261,6 +264,18 @@ internal static class MediaFilterQuery
         {
             case MediaFilterField.Tag:
                 return vocabulary.FindTag(value) is { } tag ? Term(raw.Text, MediaFilterTerm.Tag(tag, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Person:
+                if (Guid.TryParseExact(value, "D", out Guid person) && person != Guid.Empty)
+                    return Term(raw.Text, MediaFilterTerm.Person(person));
+                if (vocabulary.FindPeople(value) is not { } candidates)
+                    return Problem(raw.Text, MediaFilterQueryProblem.PeopleUnavailable);
+                Guid[] people = candidates.Distinct().ToArray();
+                return people.Length switch
+                {
+                    1 => Term(raw.Text, MediaFilterTerm.Person(people[0])),
+                    > 1 => Problem(raw.Text, MediaFilterQueryProblem.PersonAmbiguous) with { PersonCandidates = people },
+                    _ => Problem(raw.Text, MediaFilterQueryProblem.UnknownValue)
+                };
             case MediaFilterField.Type:
                 return MediaFilterTerm.TypeOf(value) is { } kind ? Term(raw.Text, MediaFilterTerm.Type(kind, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Orientation:
@@ -428,6 +443,9 @@ internal static class MediaFilterQuery
                     break;
                 case MediaFilterField.Sound:
                     parts.Add(key + ":" + (term.Value == "with" ? "with" : "none"));
+                    break;
+                case MediaFilterField.Person:
+                    parts.Add(key + ":" + Guid.ParseExact(term.Value, "D").ToString("D"));
                     break;
                 case MediaFilterField.Orientation or MediaFilterField.Source or MediaFilterField.Type or MediaFilterField.Label:
                     parts.Add(minus + key + ":" + Quote(term.Value));

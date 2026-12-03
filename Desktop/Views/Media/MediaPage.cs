@@ -662,6 +662,8 @@ public sealed partial class MediaPage : UserControl
                 tally = null;
                 errorKey = exception.Error switch
                 {
+                    MediaLibraryFilterError.PeopleUnavailable => "media.filter.peopleUnavailable",
+                    MediaLibraryFilterError.UnknownPerson => "media.filter.error.unknownPerson",
                     MediaLibraryFilterError.UnknownTag => "media.filter.error.unknownTag",
                     MediaLibraryFilterError.TagsUnavailable => "media.filter.error.tags",
                     MediaLibraryFilterError.FavoritesUnavailable => "media.filter.error.favorites",

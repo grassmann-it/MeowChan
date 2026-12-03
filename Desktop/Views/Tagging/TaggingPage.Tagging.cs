@@ -110,6 +110,7 @@ public sealed partial class TaggingPage
             QuickTagPopoverOptions openOptions = options with
             {
                 ReadSourceTags = ReadBooruCatalog,
+                PerformersAvailable = TagServices?.Persons != null,
                 IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !token.IsCancellationRequested,
                 RestoreFocus = true,
                 FocusFallback = () => FocusListNow(focusAfterClose ?? lead.Key),
@@ -134,8 +135,11 @@ public sealed partial class TaggingPage
                 else Show();
             }
         }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_queueWork.Ended && !token.IsCancellationRequested)
-            await TagRowsDialogAsync(token.CanBeCanceled ? rows : Selected);
+        if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_queueWork.Ended && !token.IsCancellationRequested)
+        {
+            bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
+            await TagRowsDialogAsync(token.CanBeCanceled || performersOnly ? rows : Selected, performersOnly, token, focusAfterClose ?? lead.Key);
+        }
     }
 
     /// <summary>
@@ -172,16 +176,29 @@ public sealed partial class TaggingPage
     /// <summary>Adds or removes an own tag on the occurrences of the selection; the dialog lists them and tags all by default.</summary>
     internal Task TagSelectionDialogAsync() => TagRowsDialogAsync(Selected);
 
-    private async Task TagRowsDialogAsync(IReadOnlyList<TaggingQueueRow> rows)
+    private async Task TagRowsDialogAsync(IReadOnlyList<TaggingQueueRow> rows, bool performersOnly = false,
+        CancellationToken scope = default, TagQueueKey? returnTo = null)
     {
         if (!CanTag || TopLevel.GetTopLevel(this) is not Window owner) return;
         IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(rows);
         if (NewTagSession(taggable, out IReadOnlyList<MediaLibraryTile> tiles) is not { } session) return;
-        MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog);
-        _tagDialog = dialog;
+        DesktopSessionHost? host = TagServices?.Persons;
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope, _lifetime.Token);
+        bool Current() => !_queueWork.Ended && IsEffectivelyVisible && !lifetime.IsCancellationRequested;
+        Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
+            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), Current, lifetime.Token);
         _tagBusy = true;
         UpdateActions();
-        try { await dialog.ShowDialog(owner); }
+        try
+        {
+            if (performersOnly && host != null) await ShowPerformers(owner);
+            else
+            {
+                using MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog, host != null ? ShowPerformers : null);
+                _tagDialog = dialog;
+                await dialog.ShowDialog(owner);
+            }
+        }
         finally
         {
             _tagDialog = null;
@@ -190,6 +207,7 @@ public sealed partial class TaggingPage
             {
                 if (session.Changed) Show();
                 else UpdateActions();
+                if (returnTo is { } key && !scope.IsCancellationRequested) FocusListNow(key);
             }
         }
     }

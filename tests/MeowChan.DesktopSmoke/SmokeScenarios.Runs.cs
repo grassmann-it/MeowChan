@@ -156,6 +156,7 @@ internal static partial class SmokeScenarios
         ["tagging-mode"] = new(SmokeStage.Ready, mainWindow => TaggingModeChecks.RunAsync(mainWindow)),
         ["tagging-cards"] = new(SmokeStage.Ready, mainWindow => TaggingCardsChecks.RunAsync(mainWindow)),
         ["local-media-tags"] = new(SmokeStage.Ready, mainWindow => LocalMediaTagChecks.RunAsync(mainWindow)),
+        ["media-performers"] = new(SmokeStage.Ready, mainWindow => MediaPageChecks.PerformersAsync(mainWindow)),
         ["manual-import"] = new(SmokeStage.Ready, mainWindow => ManualImportChecks.RunAsync(mainWindow)),
         ["profile-switch"] = new(SmokeStage.Ready, mainWindow => ProfileSwitchChecks.RunAsync(mainWindow)),
         ["folder-source"] = new(SmokeStage.Ready, mainWindow => FolderSourceChecks.RunAsync(mainWindow)),

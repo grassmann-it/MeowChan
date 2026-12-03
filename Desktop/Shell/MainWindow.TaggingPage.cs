@@ -58,9 +58,7 @@ public partial class MainWindow
             OpenPanelManifestAsync = _session.OpenMediaManifestAsync,
             StartTagging = OpenFocusTaggingWalkAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
             // TG1: the same tag services, ranking and stamp as the media page's selection, and the passive profile data for the tag counts.
-            TagServices = new(_session.GetPublishedPrivateTagSnapshot,
-                (name, subjects, expectedRevision, token) => _session.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),
-                (tag, subjects, assigned, expectedRevision, token) => _session.SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, token)),
+            TagServices = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects),
             TagPopoverOptions = TagPopoverDefaults,
             // R ("Rate and tag…"): the stars of the selected entries ride on top of the tag field, as on the media page.
             DecisionForEntries = DecisionForMediaEntries,
