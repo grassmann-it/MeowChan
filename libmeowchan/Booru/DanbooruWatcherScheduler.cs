@@ -68,6 +68,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
     // from the provider backoff on purpose (CX2-R1): it is not a provider pause, it never blocks a manual check
     // (which then fails honestly with persist_failed), and the next successful write ends it.
     private DateTimeOffset? _persistBackoffUntil;
+    private DateTimeOffset? _timedPauseRetryAt;
     private DateTimeOffset? _lastAutomaticStart;
     private RunningCheck? _running;
     // The watcher picked for the next check, held from the pick until the check has finished. The pick and
@@ -185,12 +186,16 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             {
                 // A check interrupted by a crash returns to its resume target with its cursor intact,
                 // before any selection could see a stale Checking watcher (preflight G14).
-                DanbooruWatcher recovered = DanbooruWatcher.ResumeExpiredPause(
-                    DanbooruWatcher.RecoverAfterRestart(watcher), now);
+                DanbooruWatcher recovered = DanbooruWatcher.RecoverAfterRestart(watcher);
                 if (recovered.State == DanbooruWatcherState.Cooldown && recovered.CooldownUntilUtc is { } persistedUntil
                     && persistedUntil > providerCap)
                     recovered = recovered with { CooldownUntilUtc = providerCap };
-                if (!ReferenceEquals(recovered, watcher))
+                DanbooruWatcher resumed = DanbooruWatcher.ResumeExpiredPause(recovered, now);
+                if (!ReferenceEquals(resumed, recovered) && TryPersistLocked(resumed, out _, admission))
+                {
+                    recovered = resumed;
+                }
+                else if (!ReferenceEquals(recovered, watcher))
                 {
                     if (!TryPersistLocked(recovered, out _, admission))
                     {
@@ -701,7 +706,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 wakeAt = EarlierWake(wakeAt, deadline);
                 continue;
             }
-            if (_persistBackoffUntil is { } quiet && quiet > now)
+            if (_timedPauseRetryAt is { } quiet && quiet > now)
             {
                 wakeAt = EarlierWake(wakeAt, quiet);
                 continue;
@@ -714,7 +719,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             else if (!profileUnavailable)
             {
                 DateTimeOffset retry = AddSaturating(now, _options.UnavailableRetry);
-                _persistBackoffUntil = retry;
+                _timedPauseRetryAt = retry;
                 wakeAt = EarlierWake(wakeAt, retry);
             }
         }

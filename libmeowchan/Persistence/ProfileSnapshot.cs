@@ -204,6 +204,11 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             Directory.CreateDirectory(Child(destination, directory));
         }
         var replacements = BooruTabSnapshot.PrepareSnapshotFiles(root, tree.Files.Select(file => file.Name), operation);
+        if (tree.Files.Exists(file => file.Name == BooruWatcherPauseFile.FileName)
+            && BooruWatcherPauseFile.PrepareSnapshotFile(Path.Combine(root, BooruCatalogStore.FileName)) is { } pauses)
+            replacements.Add(BooruWatcherPauseFile.FileName,
+                new(pauses.Source.LongLength, Convert.ToHexString(SHA256.HashData(pauses.Source)), pauses.Portable));
+
         // The source is still verified against its original checksums.
         var copied = new ProfileSnapshotFile[tree.Files.Count];
         var originals = new ProfileSnapshotFile[tree.Files.Count];
@@ -316,9 +321,12 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
             CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation, normalizeTabState: true);
+            string stagedCatalog = Path.Combine(staging, BooruCatalogStore.FileName);
+            BooruWatcherPauseFile.Generation? pauses = BooruWatcherPauseFile.ReadPortable(stagedCatalog);
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
             LegacyTrashStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
+            if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
             operation.Token.ThrowIfCancellationRequested();
             Directory.Move(staging, target);
         }
@@ -473,7 +481,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
-        || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase);
+        || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
         bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,

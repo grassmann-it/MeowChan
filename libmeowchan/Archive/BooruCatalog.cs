@@ -241,7 +241,7 @@ internal sealed record BooruWatcherRecord(
     [JsonIgnore]
     internal BooruWatcherCheckReport? LastCheckReport { get; init; }
 
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonIgnore]
     public DateTimeOffset? PauseUntilUtc { get; init; }
 }
 
@@ -858,11 +858,13 @@ internal sealed class BooruCatalogStore
     /// </summary>
     private sealed class Cache
     {
-        internal Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity)
+        internal Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
+            BooruWatcherPauseFile.Generation? timedPauses = null)
         {
             Snapshot = snapshot;
             DocumentBytes = documentBytes;
             Identity = identity;
+            TimedPauses = timedPauses;
             Posts = new Dictionary<BooruPostKey, int>(snapshot.Posts.Count);
             for (int index = 0; index < snapshot.Posts.Count; index++)
                 Posts[snapshot.Posts[index].Identity] = index;
@@ -872,11 +874,12 @@ internal sealed class BooruCatalogStore
         }
 
         private Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers)
+            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers, BooruWatcherPauseFile.Generation? timedPauses)
         {
             Snapshot = snapshot;
             DocumentBytes = documentBytes;
             Identity = identity;
+            TimedPauses = timedPauses;
             Posts = posts;
             Watchers = watchers;
         }
@@ -887,14 +890,15 @@ internal sealed class BooruCatalogStore
         internal RegularProfileFileIdentity? Identity { get; }
         internal Dictionary<BooruPostKey, int> Posts { get; }
         internal Dictionary<string, int> Watchers { get; }
+        internal BooruWatcherPauseFile.Generation? TimedPauses { get; }
 
         /// <summary>The entry after a successful write; this entry is no longer used afterwards.</summary>
         internal Cache Next(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            BooruPostKey? addedPostKey, string? addedWatcherId)
+            BooruPostKey? addedPostKey, string? addedWatcherId, BooruWatcherPauseFile.Generation? timedPauses)
         {
             if (addedPostKey is { } key) Posts.Add(key, snapshot.Posts.Count - 1);
             if (addedWatcherId is not null) Watchers.Add(addedWatcherId, snapshot.Watchers.Count - 1);
-            return new Cache(snapshot, documentBytes, identity, Posts, Watchers);
+            return new Cache(snapshot, documentBytes, identity, Posts, Watchers, timedPauses);
         }
     }
 
@@ -919,12 +923,24 @@ internal sealed class BooruCatalogStore
         catch (FileNotFoundException) { return new Cache(BooruCatalogSnapshot.Empty, 0, null); }
         Interlocked.Increment(ref _fullReads);
         BooruCatalogSnapshot snapshot = Parse(bytes);
-        // Only an entry whose file did not change while it was read may be reused.
         RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
-        Cache loaded = new(snapshot, bytes.Length, before is { } stable && after == stable ? stable : null);
+        RegularProfileFileIdentity? identity = before is { } stable && after == stable ? stable : null;
+        BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);
+        if (timedPauses is not null)
+            snapshot = snapshot with { Watchers = RestorePauseDeadlines(snapshot.Watchers, timedPauses.Deadlines) };
+        // Only an entry whose file did not change while it was read may be reused.
+        Cache loaded = new(snapshot, bytes.Length, identity, timedPauses);
         if (loaded.Identity is not null) _cache = loaded;
         return loaded;
     }
+
+    private static IReadOnlyList<BooruWatcherRecord> RestorePauseDeadlines(IReadOnlyList<BooruWatcherRecord> watchers,
+        Dictionary<string, DateTimeOffset> deadlines) =>
+        Array.AsReadOnly(watchers.Select(watcher =>
+            watcher.ResumeState == nameof(DanbooruWatcherState.Paused)
+            && watcher.State is not ("Active" or "Removed")
+            && deadlines.TryGetValue(watcher.WatcherId, out DateTimeOffset until)
+                ? watcher with { PauseUntilUtc = until.ToUniversalTime() } : watcher).ToArray());
 
     private static int IndexOf(Cache cache, BooruPostKey identity) =>
         cache.Posts.TryGetValue(identity, out int index) ? index : -1;
@@ -1075,6 +1091,8 @@ internal sealed class BooruCatalogStore
         ProfileAdmissionToken admission, CancellationToken cancellationToken, bool stateChangeOnly = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        var deadlines = snapshot.Watchers.Where(watcher => watcher.PauseUntilUtc.HasValue)
+            .ToDictionary(watcher => watcher.WatcherId, watcher => watcher.PauseUntilUtc!.Value, StringComparer.Ordinal);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, _json);
         long limit = DocumentLimitBytes;
         // The limit stops growth only: a write that does not enlarge the document (pause, resume, a shrinking
@@ -1097,11 +1115,15 @@ internal sealed class BooruCatalogStore
                 stream.Flush(flushToDisk: true);
             }
             cancellationToken.ThrowIfCancellationRequested();
+            BooruWatcherPauseFile.Generation? timedPauses = deadlines.Count == 0 ? null
+                : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, bytes, deadlines, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             BeforeAdmittedMutationForTests?.Invoke(admission);
             File.Move(temporary, _path, overwrite: true);
             Interlocked.Increment(ref _writes);
+            if (timedPauses is null && previous.TimedPauses is not null) BooruWatcherPauseFile.Remove(_path);
             AfterAdmittedMutationForTests?.Invoke(admission);
-            _cache = previous.Next(snapshot, bytes.Length, RegularProfileFile.TryGetIdentity(_path), addedPostKey, addedWatcherId);
+            _cache = previous.Next(snapshot, bytes.Length, RegularProfileFile.TryGetIdentity(_path), addedPostKey, addedWatcherId, timedPauses);
         }
         finally
         {

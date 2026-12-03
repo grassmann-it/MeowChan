@@ -1072,6 +1072,10 @@ if you close and reopen MeowChan. **Resume now** ends the pause early. Any
 provider cooldown still applies. The regular **Pause** lasts until you choose
 **Resume**.
 
+Restoring a MeowChan profile backup keeps its saved pause deadlines. If an
+older MeowChan version rewrites the watcher catalog, choose **Resume** for
+watchers whose saved deadlines can no longer be matched.
+
 **Local findings** lists posts recorded for this watcher that pass your content
 rules. The newest findings appear first, eight per page. Use **Previous page**
 and **Next page** to move through the list. **Found** counts all listed posts.
@@ -1122,6 +1126,10 @@ Ortszeit. Danach laufen automatische Prüfungen wieder nach Plan, auch wenn
 du MeowChan zwischenzeitlich schließt. **Jetzt fortsetzen** beendet die Pause
 vorzeitig. Eine Wartezeit des Anbieters gilt weiter. **Pausieren** ohne Frist
 gilt bis **Fortsetzen**.
+
+Eine MeowChan-Profilsicherung übernimmt beim Wiederherstellen die gespeicherten
+Pausenfristen. Wenn eine ältere MeowChan-Version den Watcher-Katalog neu
+schreibt, wähle für Suchbeobachtungen ohne zuordenbare Frist **Fortsetzen**.
 
 **Lokale Funde** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
 Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite.
