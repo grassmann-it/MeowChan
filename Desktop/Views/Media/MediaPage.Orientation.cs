@@ -16,29 +16,31 @@ public sealed partial class MediaPage
     private Func<MediaLibraryEntry, CancellationToken, bool>? CaptureOrientationFilter()
     {
         if (Included(MediaFilterField.Orientation) is not { Value: string wanted }) return null;
-        // The text tally and the actual results can contain the same occurrence. Probe it once per presentation.
-        Dictionary<MediaLibraryEntry, string?> orientations = new();
+        // The text tally and the result rows can refer to the same saved asset, even through different occurrences.
+        Dictionary<(string Directory, string AssetId, string Sha256, long Length), string?> orientations = new();
         return (entry, token) =>
         {
             token.ThrowIfCancellationRequested();
             if (entry.Presence != MediaLibraryPresence.Present || MediaLibraryFilterEngine.KindOf(entry) != MediaLibraryKindFilter.Image)
                 return false;
-            if (!orientations.TryGetValue(entry, out string? orientation))
+            if (entry.Directory == null || entry.AssetId == null || entry.Sha256 == null || entry.Length is not long length)
+                return wanted == "unknown";
+            var assetKey = (entry.Directory, entry.AssetId, entry.Sha256, length);
+            if (!orientations.TryGetValue(assetKey, out string? orientation))
             {
-                orientation = ProbeOrientation(entry, token);
-                orientations.Add(entry, orientation);
+                orientation = ProbeOrientation(entry, assetKey.Directory, token);
+                orientations.Add(assetKey, orientation);
             }
             return string.Equals(orientation, wanted, StringComparison.Ordinal);
         };
     }
 
     // Only the background presentation calls this, after projecting the current content boundary.
-    private string? ProbeOrientation(MediaLibraryEntry entry, CancellationToken token)
+    private string? ProbeOrientation(MediaLibraryEntry entry, string directory, CancellationToken token)
     {
-        if (entry.Directory == null || entry.AssetId == null || entry.Sha256 == null || entry.Length == null) return "unknown";
         try
         {
-            MediaAssetSnapshot manifest = OpenManifestAsync(entry.Directory, token).GetAwaiter().GetResult();
+            MediaAssetSnapshot manifest = OpenManifestAsync(directory, token).GetAwaiter().GetResult();
             if (MediaTileThumbnails.Matching(manifest, entry) is not { } asset) return "unknown";
             token.ThrowIfCancellationRequested();
             using Stream bytes = manifest.OpenSessionVerifiedReadAsync(asset.AssetId, _orientationVerification, token).GetAwaiter().GetResult();
