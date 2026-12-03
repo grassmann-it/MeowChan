@@ -32,8 +32,10 @@ internal sealed class MediaTagDialog : Window, IDisposable
     private readonly Button _add = new() { Name = "MediaTagAdd" };
     private readonly TextBlock _status = new() { Name = "MediaTagStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _close = new() { Name = "MediaTagClose" };
+    private readonly Button _performers = new() { Name = "MediaTagPerformers" };
     private readonly TagToggleSurface _surface;
     private bool _closed;
+    private bool _openingPerformers;
     private readonly SourceTagSuggestions _sources = new();
 
     internal MediaTagSession Session => _session;
@@ -46,7 +48,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
     internal SourceTagSuggestions SourceTags => _sources;
     internal TextBlock Status => _status;
 
-    internal MediaTagDialog(MediaTagSession session, string mediaLabel, Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null)
+    internal MediaTagDialog(MediaTagSession session, string mediaLabel, Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null, Func<Window, System.Threading.Tasks.Task>? showPerformers = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _sources.Read = readSourceTags;
@@ -70,13 +72,31 @@ internal sealed class MediaTagDialog : Window, IDisposable
         body.Children.Add(_surface.SummaryRow); Grid.SetRow(_surface.SummaryRow, 1);
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         // The last change's notice on the left, then Undo, and Close right-most.
-        var footer = DialogFooter.Build(_close, new Control[] { _surface.Undo }, _surface.Notice);
+        var footer = DialogFooter.Build(_close, new Control[] { _performers, _surface.Undo }, _surface.Notice);
         // Every status of this dialog is a failure (unavailable index or refused change).
         var frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaTagChrome");
 
         MeowChan.Desktop.Controls.IconButtons.WithText(_add, "plus"); // I1b: the add tool carries a catalog icon before its text.
         _add.Click += OnAdd; _close.Click += OnClose; _surface.Undo.Click += OnUndo;
+        _performers.IsVisible = showPerformers != null;
+        if (showPerformers != null)
+            _performers.Click += async (_, _) =>
+            {
+                if (_openingPerformers || _closed) return;
+                _openingPerformers = true;
+                _performers.IsEnabled = false;
+                try { await showPerformers(this); }
+                finally
+                {
+                    _openingPerformers = false;
+                    if (!_closed)
+                    {
+                        _performers.IsEnabled = !_session.Busy && !_openingPerformers;
+                        _performers.Focus();
+                    }
+                }
+            };
         _surface.List.Toggled += OnToggled;
         // Own tags as suggestions while typing; the tags of this medium are not offered again.
         TagSuggestionInput.Attach(_input, () => _session.Busy ? null : _session.Snapshot,
@@ -167,6 +187,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         _scope.Text = Texts.T(_session.IsLocal ? "tags.media.scopeLocal" : "tags.media.scope");
         TagSuggestionInput.Localize(_input);
         _add.Content = Texts.T("tags.add"); AutomationProperties.SetName(_add, Texts.T("tags.add"));
+        _performers.Content = Texts.T("media.persons.edit");
         _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
         _surface.Localize();
     }
@@ -177,6 +198,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         if (_closed) return;
         bool ready = _session.Snapshot != null && !_session.Busy;
         _surface.Sync(ready);
+        _performers.IsEnabled = !_session.Busy && !_openingPerformers;
         _input.IsEnabled = _add.IsEnabled = ready;
         if (!ready) _input.Dismiss();
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")

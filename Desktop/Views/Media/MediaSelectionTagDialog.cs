@@ -40,8 +40,10 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     private readonly Button _add = new() { Name = "MediaSelectionTagAdd" };
     private readonly TextBlock _status = new() { Name = "MediaSelectionTagStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _close = new() { Name = "MediaSelectionTagClose" };
+    private readonly Button _performers = new() { Name = "MediaSelectionTagPerformers" };
     private readonly TagToggleSurface _surface;
     private bool _closed;
+    private bool _openingPerformers;
     private readonly SourceTagSuggestions _sources = new();
     private bool _syncing;
 
@@ -56,7 +58,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     internal SourceTagSuggestions SourceTags => _sources;
     internal TextBlock Status => _status;
 
-    internal MediaSelectionTagDialog(MediaSelectionTagSession session, int tiles, Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null)
+    internal MediaSelectionTagDialog(MediaSelectionTagSession session, int tiles, Func<MeowChan.Archive.BooruCatalogSnapshot?>? readSourceTags = null, Func<Window, System.Threading.Tasks.Task>? showPerformers = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _sources.Read = readSourceTags;
@@ -92,13 +94,31 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         body.Children.Add(_occurrenceFrame); Grid.SetRow(_occurrenceFrame, 3);
         // The last change's notice on the left, then Undo, and Close right-most.
-        Border footer = DialogFooter.Build(_close, new Control[] { _surface.Undo }, _surface.Notice);
+        Border footer = DialogFooter.Build(_close, new Control[] { _performers, _surface.Undo }, _surface.Notice);
         Grid frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaSelectionTagChrome");
 
         _all.Click += (_, _) => _session.ChooseAll(true);
         _none.Click += (_, _) => _session.ChooseAll(false);
         _add.Click += OnAdd; _close.Click += OnClose; _surface.Undo.Click += OnUndo;
+        _performers.IsVisible = showPerformers != null;
+        if (showPerformers != null)
+            _performers.Click += async (_, _) =>
+            {
+                if (_openingPerformers || _closed) return;
+                _openingPerformers = true;
+                _performers.IsEnabled = false;
+                try { await showPerformers(this); }
+                finally
+                {
+                    _openingPerformers = false;
+                    if (!_closed)
+                    {
+                        _performers.IsEnabled = !_session.Busy && !_openingPerformers;
+                        _performers.Focus();
+                    }
+                }
+            };
         _surface.List.Toggled += OnToggled;
         // Own tags as suggestions while typing; a tag every chosen file already carries is not offered again.
         TagSuggestionInput.Attach(_input, () => _session.Busy ? null : _session.Snapshot, CarriedByAllChosen, () => OnAdd(null, new RoutedEventArgs()), _sources);
@@ -193,7 +213,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
 
     internal void CloseForLifetime() { if (!_closed) Close(); }
 
-    private string Describe(MediaTagCandidate candidate)
+    internal static string Describe(MediaTagCandidate candidate)
     {
         MediaLibraryEntry entry = candidate.Entry;
         string where = Texts.T("media.filter.boardOfSource", entry.Thread.Board, entry.Thread.Source) + " · "
@@ -216,6 +236,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         TagSuggestionInput.Localize(_input);
         _add.Content = Texts.T("tags.add"); AutomationProperties.SetName(_add, Texts.T("tags.add"));
         _all.Content = Texts.T("media.selection.tag.all"); _none.Content = Texts.T("media.selection.tag.none");
+        _performers.Content = Texts.T("media.persons.edit");
         _close.Content = Texts.T("action.close"); AutomationProperties.SetName(_close, Texts.T("action.close"));
         for (int index = 0; index < _rows.Count; index++)
         {
@@ -250,6 +271,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         finally { _syncing = false; }
         _all.IsEnabled = _none.IsEnabled = !_session.Busy;
         _surface.Sync(ready);
+        _performers.IsEnabled = !_session.Busy;
 
         _input.IsEnabled = _add.IsEnabled = ready && chosen;
         if (!_input.IsEnabled) _input.Dismiss();

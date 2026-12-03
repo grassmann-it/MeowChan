@@ -29,6 +29,7 @@ internal enum QuickTagPopoverCloseReason
     Closed,
     /// <summary>"Advanced…": the host opens the full tag dialog for the same target.</summary>
     Advanced,
+    Performers,
     /// <summary>The target is gone: the page changed, the file was replaced, the host's guard no longer holds.</summary>
     Stale,
     /// <summary>Another popover opened.</summary>
@@ -96,6 +97,7 @@ internal sealed record QuickTagPopoverOptions
     internal Func<bool>? IsCurrent { get; init; }
     /// <summary>False hides "Advanced…" (a host without a full dialog for the target).</summary>
     internal bool AdvancedAvailable { get; init; } = true;
+    internal bool PerformersAvailable { get; init; }
     /// <summary>False when the host restores the keyboard focus itself (the media page rebuilds its tiles after a change).</summary>
     internal bool RestoreFocus { get; init; } = true;
     /// <summary>
@@ -299,6 +301,15 @@ internal sealed class QuickTagPopover
             createdSurface.CloseRequested += () => popover.Close(QuickTagPopoverCloseReason.Closed);
             createdSurface.ConfirmStamp = options.ConfirmStamp;
             createdSurface.AdvancedRequested += () => popover.Close(QuickTagPopoverCloseReason.Advanced);
+            if (performers != null)
+            {
+                void LocalizePerformers() => performers.Content = Texts.T("media.persons.edit");
+                EventHandler language = (_, _) => Dispatcher.UIThread.Post(LocalizePerformers);
+                LocalizePerformers();
+                Texts.Changed += language;
+                popover.WhenClosed(() => Texts.Changed -= language);
+                performers.Click += (_, _) => popover.Close(QuickTagPopoverCloseReason.Performers);
+            }
             return popover;
         }
         catch
@@ -539,7 +550,7 @@ internal sealed class QuickTagPopover
     /// takes the focus from where the person or the page put it.
     /// </summary>
     internal static bool RestoresFocus(QuickTagPopoverCloseReason reason) =>
-        reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Replaced);
+        reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers or QuickTagPopoverCloseReason.Replaced);
 
     // The focus goes back to where it was (the post card, the tile, the row, the gallery picture), at once and again once the flyout has handed the
     // focus back itself (Loaded runs before the next key: ↑/↓ and R pressed right after Esc reach the page, audit 16.11.2026). Before, the focus was
