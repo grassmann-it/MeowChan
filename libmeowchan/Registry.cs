@@ -281,7 +281,7 @@ public sealed partial class Registry : IAsyncDisposable
                 EnsureRestoredForPersistence();
                 AdmissionStatus status = Resolve(url, out Resource? resource);
                 if (resource == null) return new AdmissionResult(status);
-                if (archiveOnce && (_contentRuntime == null || resource.Thread is not BaseThread { SupportsContent: true }))
+                if (archiveOnce && !SupportsArchiveOnce(resource))
                     return new AdmissionResult(AdmissionStatus.Unsupported);
                 Watch? current;
                 lock (_state) { _watches.TryGetValue(resource.Key, out current); }
@@ -628,6 +628,8 @@ public sealed partial class Registry : IAsyncDisposable
                 if (_workStore != null)
                 {
                     durable ??= _workResources[resource.Key];
+                    if (durable.ArchiveOnce && !SupportsArchiveOnce(resource))
+                        throw new NotSupportedException("The saved one-time request requires thread archive services.");
                     if (resource.Thread is BaseThread durableThread)
                     {
                         durableThread.SetTimeProvider(_queue.Clock);

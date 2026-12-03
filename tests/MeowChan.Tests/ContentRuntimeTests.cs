@@ -320,6 +320,29 @@ public sealed class ContentRuntimeTests
     }
 
     [Fact]
+    public async Task ASessionWithoutArchiveServicesLeavesTheOneTimeRequestIntact()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore journal = new(profile.Path, lease);
+        string output = Path.Combine(profile.Path, "media");
+        WorkResource pending = journal.CommitIntent(new WorkResource { Url = Url, OutputRoot = output, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true, ArchiveOnce = true, CapturePending = true });
+        ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "must not be discarded" }) };
+        using HttpClient client = new(transport);
+        await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
+            output, TimeSpan.FromHours(1), 60, persistSession: false, workStore: journal);
+
+        await registry.StartAsync(lease);
+
+        Assert.Empty(registry.Threads);
+        Assert.Equal(pending, Assert.Single(journal.LoadResources()));
+        Assert.Contains(registry.GetSnapshot().Warnings, warning => warning.Contains("requires thread archive services", StringComparison.Ordinal));
+        Assert.Equal(AdmissionStatus.ArchiveOncePending, (await registry.AddAsync(Url)).Status);
+        Assert.Equal(0, transport.ThreadRequests);
+    }
+
+    [Fact]
     public async Task OneTimeArchiveReportsAFailedReadAndOnlyRetriesByRequest()
     {
         using TempDirectory profile = new();

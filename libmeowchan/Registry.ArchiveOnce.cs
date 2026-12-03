@@ -5,11 +5,15 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
 public sealed partial class Registry
 {
+    private bool SupportsArchiveOnce(Resource resource) =>
+        _contentRuntime != null && resource.Thread is BaseThread { SupportsContent: true };
+
     private static bool HasUnfinishedArchive(WorkResource? work) =>
         work is { ArchiveOnce: true, Intent: WorkIntent.Watching or WorkIntent.Repairing };
 
