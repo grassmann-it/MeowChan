@@ -532,6 +532,18 @@ See the [bundled-pack limitations](../Desktop/Localization/Packs/README.md#known
 
 ### Add results and rejected URLs
 
+To review several addresses before adding them, open **Downloads → ⋯ → Collect
+links…**. The window starts with the URL field’s contents. Paste or type more
+addresses, choose **Review clipboard links**, or drop links on the list. Review
+targets and duplicates locally, optionally **Group by target**, then choose
+**Add selected links** to submit the checked entries.
+
+Um mehrere Adressen vor dem Hinzufügen zu prüfen, öffne **Downloads → ⋯ →
+Links sammeln …**. Der Inhalt des URL-Felds wird übernommen. Füge weitere
+Adressen ein, wähle **Links aus Zwischenablage prüfen** oder ziehe Links auf
+die Liste. Prüfe Ziele und Duplikate lokal. Du kannst **Nach Ziel gruppieren**
+und mit **Ausgewählte Links hinzufügen** die markierten Einträge übergeben.
+
 After adding a batch in Downloads, each URL has its own result. If accepted or
 already-present entries are mixed with rejected ones, **Problems only (n)**
 (German: **Nur Probleme (n)**) hides the non-problem rows in the report; it changes
