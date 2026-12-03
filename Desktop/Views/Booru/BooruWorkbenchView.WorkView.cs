@@ -109,7 +109,14 @@ internal sealed partial class BooruWorkbenchView
                 }
             }
         }
-        entries.AddRange(WorkViewMoreSurface.ForButtons(_watcherWorkViewActions, _workView));
+        else if (ReferenceEquals(tab, _watchersTab))
+        {
+            BooruWorkbenchModel.WatcherBinding binding = DisplayedWatcherBinding;
+            entries.AddRange(WorkViewMoreSurface.ForButtons(_watcherWorkViewActions, _workView, button =>
+                !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+                && ReferenceEquals(DisplayedWatcherBinding, binding) && _watcherWorkViewActions.Contains(button)
+                && WorkViewPolicy.Resolve(WorkViewElement.GetId(button)!, _workView) == Presence.Overflow));
+        }
         WorkViewEntry storage = WorkViewPolicy.Get("booru.catalog.usage");
         if (WorkViewElement.GetStateVisible(_storageHost)
             && storage.For(_workView) == Presence.Overflow)

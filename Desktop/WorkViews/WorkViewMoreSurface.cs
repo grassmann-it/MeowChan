@@ -25,14 +25,24 @@ public static class WorkViewMoreSurface
     }
 
     /// <summary>Entries for the buttons the policy puts under More in <paramref name="view"/> (state-hidden buttons are skipped).</summary>
-    public static IEnumerable<Entry> ForButtons(IEnumerable<Button> buttons, WorkView view) => buttons
-        .Select(button => (Button: button, Id: WorkViewElement.GetId(button)))
-        .Where(item => item.Id != null && WorkViewElement.GetStateVisible(item.Button))
-        .Select(item => (item.Button, Entry: WorkViewPolicy.Get(item.Id!)))
-        .Where(item => item.Entry.For(view) == Presence.Overflow)
-        .Select(item => new Entry(item.Entry.OverflowOrder, item.Entry.CommandId, () => LabelOf(item.Button),
-            () => WorkViewActionStateGuard.Invoke(item.Button), () => WorkViewActionStateGuard.CanInvoke(item.Button),
-            IconButtons.KeyOf(item.Button)));
+    public static IEnumerable<Entry> ForButtons(IEnumerable<Button> buttons, WorkView view) => ForButtons(buttons, view, null);
+
+    internal static IEnumerable<Entry> ForButtons(IEnumerable<Button> buttons, WorkView view, Func<Button, bool>? availableWhen)
+    {
+        foreach (Button button in buttons)
+        {
+            if (WorkViewElement.GetId(button) is not { } id || !WorkViewElement.GetStateVisible(button)) continue;
+            WorkViewEntry policy = WorkViewPolicy.Get(id);
+            if (policy.For(view) != Presence.Overflow) continue;
+            bool IsCurrent() => availableWhen?.Invoke(button) != false;
+            void Run()
+            {
+                if (IsCurrent()) WorkViewActionStateGuard.Invoke(button);
+            }
+            yield return new Entry(policy.OverflowOrder, policy.CommandId, () => LabelOf(button), Run,
+                () => IsCurrent() && WorkViewActionStateGuard.CanInvoke(button), IconButtons.KeyOf(button));
+        }
+    }
 
     /// <summary>
     /// The one way every page builds its "More" button: the drawn <see cref="WorkspaceIcons.More"/> icon in the icon-only square

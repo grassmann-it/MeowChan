@@ -489,6 +489,57 @@ public sealed class MediaStampScopeTests
         Assert.All(fixture.Subjects[2..], subject => Assert.Empty(restored.TagsOf(subject)));
     });
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void EscapeCancelsMediaBulkConfirmationOpenedFromMore(bool queue, bool focusMode) => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        page.Grid.Selection.SelectAll();
+        int selected = page.Grid.Selection.Count;
+        Assert.True(selected > 1);
+        int writes = 0;
+        page.AddToTagQueue = _ => { writes++; return Task.FromResult(string.Empty); };
+        page.ExportOriginals = (_, _, _) => { writes++; return Task.CompletedTask; };
+        page.TagQueueConfirmAbove = 0;
+        page.ExportAllConfirmAbove = (0, 0);
+
+        MenuFlyout flyout = OpenMediaMatchMenu(page);
+        MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), candidate => queue
+            ? CommandBindings.ActionId(candidate) == "media.queue.all"
+            : Equals(candidate.Tag, "media.toolbar.export-all"));
+        Assert.True(item.IsEnabled && item.Command!.CanExecute(null));
+        item.Command!.Execute(null);
+        flyout.Hide();
+
+        string prefix = queue ? "MediaQueueConfirm" : "MediaExportAllConfirm";
+        Button cancel = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == prefix + "No");
+        await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "Cancel to receive focus after More closes");
+        Button escapeSource = cancel;
+        if (focusMode)
+        {
+            page.SetFocusMode(true);
+            escapeSource = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == prefix + "Yes");
+            Assert.True(escapeSource.Focus(NavigationMethod.Tab));
+        }
+        KeyEventArgs key = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        escapeSource.RaiseEvent(key);
+
+        Assert.True(key.Handled);
+        Assert.False(queue ? page.QueueAsking : page.ExportAllAsking);
+        Assert.Equal(focusMode, page.IsFocusMode);
+        Assert.Equal(selected, page.Grid.Selection.Count);
+        Assert.Equal(0, writes);
+        if (focusMode)
+            await BooruTestSupport.WaitAsync(() => page.Grid.IsKeyboardFocusWithin, "the grid to regain focus while More is hidden");
+        else
+            Assert.True(ById<Button>(page, "MediaMore").IsFocused);
+    });
+
     [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {

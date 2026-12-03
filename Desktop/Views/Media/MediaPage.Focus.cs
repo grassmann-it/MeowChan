@@ -4,7 +4,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -92,8 +91,6 @@ public sealed partial class MediaPage
         _focusExit.Click += (_, _) => SetFocusMode(false);
         _focusFilters.Click += (_, _) => ToolTip.SetIsOpen(_focusFilters, !ToolTip.GetIsOpen(_focusFilters));
         _focusFilters.LostFocus += (_, _) => ToolTip.SetIsOpen(_focusFilters, false);
-        // Escape anywhere on the page ends the mode (the grid's own handler does it first when the grid has the focus, MediaPage.Selection.cs).
-        AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnFocusEscape(e); }, RoutingStrategies.Bubble);
     }
 
     // A visible empty panel still takes an item gap in the surrounding header stack.

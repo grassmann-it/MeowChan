@@ -292,6 +292,63 @@ public sealed class BooruResultActionsTests
         Assert.Empty(fixture.Queue.Loads);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeaderMoreKeepsWatcherActionsOnTheWatcherTab(bool withResults) => Run(() =>
+    {
+        using Fixture fixture = new();
+        fixture.Harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "watcher_query", clock: fixture.Harness.Clock,
+            errorCode: BooruCodes.ContinuationBlocked) with { LatestPostId = "999" });
+        BooruComponentDispatcher.Wait(fixture.View.ActivateAsync());
+        fixture.View.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+        if (withResults) fixture.Search("cat");
+        TabControl tabs = ByAutomationId<TabControl>(fixture.View, BooruWorkbenchView.TabsName);
+        object? searchTab = tabs.SelectedItem;
+        Button more = Find<Button>(fixture.View, "BooruMore");
+        Assert.Equal(withResults, more.IsVisible);
+
+        fixture.View.ShowWatchers();
+        fixture.Settle();
+        TabItem watchersTab = ByAutomationId<TabItem>(fixture.View, BooruWorkbenchView.WatchersTabName);
+        Assert.Same(watchersTab, tabs.SelectedItem);
+        ContextMenu watcherMenu = fixture.OpenMore();
+        string copyName = Texts.T("booru.ui.watcher.latestCopyFor", "999", "watcher_query");
+        string restartName = Texts.T("booru.ui.watcher.restartFor", "watcher_query");
+        MenuItem oldCopy = Entry(watcherMenu, copyName);
+        MenuItem oldRestart = Entry(watcherMenu, restartName);
+        Assert.True(oldRestart.IsEnabled);
+
+        tabs.SelectedItem = searchTab;
+        fixture.Settle();
+        Assert.False(watcherMenu.IsOpen);
+        Assert.Equal(withResults, more.IsVisible);
+        foreach (MenuItem stale in new[] { oldCopy, oldRestart })
+        {
+            Assert.False(stale.Command!.CanExecute(stale.CommandParameter));
+            stale.Command.Execute(stale.CommandParameter);
+        }
+        Assert.Empty(fixture.Harness.Links.Copied);
+        if (withResults)
+        {
+            ContextMenu searchMenu = fixture.OpenMore();
+            Assert.DoesNotContain(searchMenu.Items.OfType<MenuItem>(), item => AutomationProperties.GetName(item) == copyName
+                || AutomationProperties.GetName(item) == restartName);
+            Click(MoreCopy(searchMenu, "101"));
+            Assert.Equal(Url("101"), Assert.Single(fixture.Harness.Links.Copied));
+        }
+
+        tabs.SelectedItem = watchersTab;
+        fixture.Settle();
+        ContextMenu returnedMenu = fixture.OpenMore();
+        Assert.True(Entry(returnedMenu, restartName).IsEnabled);
+        Click(Entry(returnedMenu, copyName));
+        Assert.Equal(Url("999"), fixture.Harness.Links.Copied.Last());
+
+        static MenuItem Entry(ContextMenu menu, string name) => Assert.Single(menu.Items.OfType<MenuItem>(),
+            item => AutomationProperties.GetName(item) == name);
+    });
+
     [Fact]
     public void TheContextGestureResolvesOnMacAndMenuKeyWorksOnTheWorkbench() => Run(() =>
     {
