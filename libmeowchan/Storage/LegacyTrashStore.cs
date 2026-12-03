@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
@@ -14,16 +15,21 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
 {
     internal const string FileName = "legacy-media-trash.db";
     private const int ApplicationId = 0x4D434C54;
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
 
     private string DatabasePath => Path.Combine(lease.ProfileDirectory, FileName);
 
     internal IReadOnlyList<LegacyTrashEntry> Read() => lease.RunExclusive<IReadOnlyList<LegacyTrashEntry>>(() =>
     {
-        using SqliteConnection? db = Open(DatabasePath, create: false, readOnly: false);
-        if (db == null) return Array.Empty<LegacyTrashEntry>();
+        lease.EnsureDirectoryIdentity();
+        using SqliteConnection? db = Open(DatabasePath, create: false, readOnly: false, out bool bound);
+        if (db == null || !bound) return Array.Empty<LegacyTrashEntry>();
         using SqliteCommand command = db.CreateCommand();
-        command.CommandText = "SELECT id,original_path,phase,entry_json FROM legacy_trash WHERE phase<>$purged ORDER BY ordinal DESC";
+        command.CommandText = """
+            SELECT id,original_path,phase,entry_json FROM legacy_trash
+            WHERE owner_profile=$profile AND phase<>$purged ORDER BY ordinal DESC
+            """;
+        command.Parameters.AddWithValue("$profile", ProfileOwner(lease.ProfileDirectory));
         command.Parameters.AddWithValue("$purged", (int)LegacyTrashPhase.Purged);
         using SqliteDataReader rows = command.ExecuteReader();
         List<LegacyTrashEntry> entries = new();
@@ -32,15 +38,42 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     });
 
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => lease.RunExclusive(() =>
-        Find(DatabasePath, absolutePath));
+        FindByOriginalPath(lease.ProfileDirectory, absolutePath));
 
-    internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) =>
-        Find(Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName), absolutePath);
+    internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath)
+    {
+        string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
+        using SqliteConnection? db = Open(path, create: false, readOnly: true, out bool bound);
+        if (db == null || !bound) return null;
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = """
+            SELECT id,original_path,phase,entry_json FROM legacy_trash WHERE original_path=$path AND owner_profile=$profile
+            """;
+        command.Parameters.AddWithValue("$path", Key(absolutePath));
+        command.Parameters.AddWithValue("$profile", ProfileOwner(profileDirectory));
+        using SqliteDataReader row = command.ExecuteReader();
+        return row.Read() ? ReadEntry(row) : null;
+    }
+
+    internal void RequireUnreserved(string absolutePath) => lease.RunExclusive(() =>
+    {
+        using SqliteConnection? db = Open(DatabasePath, create: false, readOnly: true, out _);
+        if (db != null)
+        {
+            using SqliteCommand command = db.CreateCommand();
+            command.CommandText = "SELECT 1 FROM legacy_trash WHERE original_path=$path";
+            command.Parameters.AddWithValue("$path", Key(absolutePath));
+            if (command.ExecuteScalar() != null) throw new LegacyTrashRecoveryRequiredException();
+        }
+        return true;
+    });
 
     internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory, string? directory = null)
     {
         string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
-        using SqliteConnection? db = Open(path, create: false, readOnly: true);
+        // Reservations carry over to copies so their producers leave the original names alone.
+        // They confer no access to the staged file.
+        using SqliteConnection? db = Open(path, create: false, readOnly: true, out _);
         if (db == null) return FrozenSet<string>.Empty;
         using SqliteCommand command = db.CreateCommand();
         command.CommandText = directory == null ? "SELECT original_path FROM legacy_trash"
@@ -57,15 +90,47 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
         return paths.ToFrozenSet(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     }
 
-    private static LegacyTrashEntry? Find(string databasePath, string absolutePath)
+    internal static void PrepareProfileCopy(string profile)
     {
-        using SqliteConnection? db = Open(databasePath, create: false, readOnly: true);
-        if (db == null) return null;
+        string path = Path.Combine(profile, FileName);
+        // A legacy profile can contain an unrelated file at the same name.
+        // Let the regular snapshot inventory retain it as ordinary profile data.
+        if (!HasApplicationHeader(path)) return;
+        if (SidecarExists(path + "-journal"))
+            throw new InvalidDataException("Open the legacy media recycle bin to recover its journal before copying this profile.");
+        using SqliteConnection? db = Open(path, create: false, readOnly: true, out bool bound);
+        if (db == null || !bound) return;
         using SqliteCommand command = db.CreateCommand();
-        command.CommandText = "SELECT id,original_path,phase,entry_json FROM legacy_trash WHERE original_path=$path";
-        command.Parameters.AddWithValue("$path", Key(absolutePath));
-        using SqliteDataReader row = command.ExecuteReader();
-        return row.Read() ? ReadEntry(row) : null;
+        command.CommandText = """
+            SELECT id,original_path,phase,entry_json FROM legacy_trash
+            WHERE owner_profile=$profile AND phase NOT IN ($preparing,$parked,$purged)
+            """;
+        command.Parameters.AddWithValue("$profile", ProfileOwner(profile));
+        command.Parameters.AddWithValue("$preparing", (int)LegacyTrashPhase.Preparing);
+        command.Parameters.AddWithValue("$parked", (int)LegacyTrashPhase.Parked);
+        command.Parameters.AddWithValue("$purged", (int)LegacyTrashPhase.Purged);
+        using SqliteDataReader rows = command.ExecuteReader();
+        while (rows.Read())
+        {
+            LegacyTrashEntry entry = ReadEntry(rows);
+            if (entry.Phase != LegacyTrashPhase.RecoveryRequired
+                || entry.RecoveryReason is not (LegacyTrashRecoveryReason.Returned or LegacyTrashRecoveryReason.MismatchReturned))
+                throw new InvalidDataException("Resolve unfinished legacy media moves before copying this profile.");
+        }
+    }
+
+    private static bool HasApplicationHeader(string path)
+    {
+        ProfileSnapshot.CheckProfileEntry(path);
+        try
+        {
+            using FileStream file = RegularProfileFile.OpenRead(path);
+            Span<byte> header = stackalloc byte[72];
+            return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+                && header.StartsWith("SQLite format 3\0"u8)
+                && BinaryPrimitives.ReadInt32BigEndian(header[68..]) == ApplicationId;
+        }
+        catch (FileNotFoundException) { return false; }
     }
 
     private static LegacyTrashEntry ReadEntry(SqliteDataReader row)
@@ -81,7 +146,10 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     internal void Insert(LegacyTrashEntry entry)
     {
         Validate(entry);
-        Edit("INSERT INTO legacy_trash(id,original_path,original_directory,phase,entry_json) VALUES ($id,$path,$directory,$phase,$entry)",
+        Edit("""
+            INSERT INTO legacy_trash(id,original_path,original_directory,phase,entry_json,owner_profile)
+            VALUES ($id,$path,$directory,$phase,$entry,$profile)
+            """,
             ("$id", entry.Id.ToString("N")), ("$path", Key(entry.OriginalPath)), ("$phase", (int)entry.Phase),
             ("$directory", Key(entry.Snapshot.Original.AbsoluteDirectory)),
             ("$entry", JsonSerializer.Serialize(entry)));
@@ -90,29 +158,40 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     internal void Update(LegacyTrashEntry previous, LegacyTrashEntry next)
     {
         Validate(next);
-        Edit("UPDATE legacy_trash SET phase=$phase,entry_json=$entry WHERE id=$id AND phase=$oldPhase",
+        Edit("UPDATE legacy_trash SET phase=$phase,entry_json=$entry WHERE id=$id AND phase=$oldPhase AND owner_profile=$profile",
             ("$phase", (int)next.Phase), ("$entry", JsonSerializer.Serialize(next)),
             ("$id", previous.Id.ToString("N")), ("$oldPhase", (int)previous.Phase));
     }
 
-    internal void Remove(LegacyTrashEntry entry) => Edit("DELETE FROM legacy_trash WHERE id=$id AND phase=$phase",
+    internal void Remove(LegacyTrashEntry entry) => Edit("DELETE FROM legacy_trash WHERE id=$id AND phase=$phase AND owner_profile=$profile",
         ("$id", entry.Id.ToString("N")), ("$phase", (int)entry.Phase));
 
     private void Edit(string sql, params (string Name, object Value)[] parameters)
     {
         lease.EnsureDirectoryIdentity();
-        using SqliteConnection db = Open(DatabasePath, create: true, readOnly: false)!;
+        using SqliteConnection db = Open(DatabasePath, create: true, readOnly: false, out _)!;
         using SqliteCommand command = db.CreateCommand();
         command.CommandText = sql;
+        command.Parameters.AddWithValue("$profile", ProfileOwner(lease.ProfileDirectory));
         foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException("The legacy trash entry changed.");
     }
 
-    private static SqliteConnection? Open(string path, bool create, bool readOnly)
+    private static SqliteConnection? Open(string path, bool create, bool readOnly, out bool bound)
     {
-        foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" }) ProfileSnapshot.CheckProfileEntry(path + suffix);
+        bound = false;
+        ProfileSnapshot.CheckProfileEntry(path);
+        if (SidecarExists(path + "-wal") || SidecarExists(path + "-shm"))
+            throw new InvalidDataException("Unexpected legacy trash journal sidecar.");
+        _ = SidecarExists(path + "-journal");
         bool exists;
-        try { using FileStream file = RegularProfileFile.OpenRead(path); exists = true; }
+        try
+        {
+            using FileStream file = RegularProfileFile.OpenRead(path);
+            if (!RegularProfileFile.HasSingleLink(file.SafeFileHandle))
+                throw new InvalidDataException("The legacy trash journal is not a private file.");
+            exists = true;
+        }
         catch (FileNotFoundException) { exists = false; }
         if (!exists && !create) return null;
 
@@ -135,7 +214,27 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
             int application = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
             command.CommandText = "PRAGMA user_version";
             int version = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-            if (application == ApplicationId && version == SchemaVersion) return db;
+            if (application == ApplicationId && version == SchemaVersion)
+            {
+                bound = true;
+                return db;
+            }
+            if (application == ApplicationId && version == 1)
+            {
+                if (!create) return db;
+                // Earlier rows have no evidence of the profile that created them.
+                // Keep them as reservations. Only a new operation records a physical owner.
+                using SqliteTransaction migration = db.BeginTransaction();
+                command.Transaction = migration;
+                command.CommandText = FormattableString.Invariant($"""
+                    ALTER TABLE legacy_trash ADD COLUMN owner_profile TEXT;
+                    PRAGMA user_version={SchemaVersion};
+                    """);
+                command.ExecuteNonQuery();
+                migration.Commit();
+                bound = true;
+                return db;
+            }
             if (application != 0 || version != 0) throw new InvalidDataException("Unknown legacy trash journal version.");
             command.CommandText = "SELECT count(*) FROM sqlite_schema";
             if (Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0)
@@ -153,16 +252,34 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
                     original_path TEXT NOT NULL UNIQUE,
                     original_directory TEXT NOT NULL,
                     phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 7),
-                    entry_json TEXT NOT NULL
+                    entry_json TEXT NOT NULL,
+                    owner_profile TEXT NOT NULL
                 );
                 CREATE INDEX legacy_trash_directory ON legacy_trash(original_directory);
                 """);
             command.ExecuteNonQuery();
             transaction.Commit();
+            bound = true;
             return db;
         }
         catch { db.Dispose(); throw; }
     }
+
+    private static bool SidecarExists(string path)
+    {
+        ProfileSnapshot.CheckProfileEntry(path);
+        try
+        {
+            using FileStream file = RegularProfileFile.OpenRead(path);
+            if (!RegularProfileFile.HasSingleLink(file.SafeFileHandle))
+                throw new InvalidDataException("The legacy trash journal is not a private file.");
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    private static string ProfileOwner(string profile) =>
+        ProfileDirectoryIdentity.Capture(ProfileLease.NormalizeDirectory(profile)).RelocationToken;
 
     private static string Key(string path) => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
         ? path.ToUpperInvariant() : path;

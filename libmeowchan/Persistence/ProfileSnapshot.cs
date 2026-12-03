@@ -141,6 +141,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
             ManagedMediaDatabase.PrepareProfileCopy(source.ProfileDirectory, recover: true);
+            LegacyTrashStore.PrepareProfileCopy(source.ProfileDirectory);
             new StorageRelocationOwnership(source).RevokeForProfileCopy();
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
@@ -167,6 +168,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     {
         verifySource();
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
+        LegacyTrashStore.PrepareProfileCopy(root);
         // A current owner with a missing manifest is not a legacy source.
         // Copying its references without revocation could leave them releasable.
         if (StorageRelocationOwnership.ReadOwnerEpoch(root) is not null)
@@ -314,6 +316,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
             CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation, normalizeTabState: true);
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
+            LegacyTrashStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             operation.Token.ThrowIfCancellationRequested();
             Directory.Move(staging, target);

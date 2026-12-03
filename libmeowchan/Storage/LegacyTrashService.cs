@@ -47,6 +47,7 @@ internal sealed class LegacyTrashService
         string name = Path.GetFileName(path);
         ValidatePaths(root, directory, name);
         token.ThrowIfCancellationRequested();
+        _store.RequireUnreserved(path);
         string rootToken = _backend.CaptureDirectoryToken(root);
         LegacyTrashLocation original = new(directory, _backend.CaptureDirectoryToken(directory), name);
         using ILegacyTrashFile opened = _backend.OpenVerified(original, expected: null, token)
@@ -65,6 +66,7 @@ internal sealed class LegacyTrashService
         ValidateSnapshot(approved);
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
+        _store.RequireUnreserved(approved.OriginalPath);
         RequireRoot(approved);
         using ILegacyTrashFile original = OpenExact(approved.Original, approved.Evidence, token);
         authorize();

@@ -1,13 +1,150 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Desktop;
+using MeowChan.Lifecycle;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
 public sealed class ProfileSnapshotRequestTests
 {
+    [Fact]
+    public async Task ScheduledBackupRestoresManagedBytesWithoutInheritingExternalTrashAuthority()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string mediaRoot = Directory.CreateDirectory(Path.Combine(root.Path, "shared-downloads")).FullName;
+        string album = Directory.CreateDirectory(Path.Combine(mediaRoot, "album")).FullName;
+        string original = Path.Combine(album, "external.bmp");
+        byte[] image = CompressibleBmp();
+        await File.WriteAllBytesAsync(original, image);
+
+        LegacyTrashEntry parked;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+        {
+            Config settings = Config.LoadConfig(profile, lease);
+            settings.DownloadPath = mediaRoot;
+            settings.MinimumFreeSpaceGiB = 0;
+            settings.SaveConfig(profile);
+            LegacyTrashService trash = new(lease);
+            LegacyTrashSnapshot selection = trash.Prepare(mediaRoot, original, Convert.ToHexString(SHA256.HashData(image)),
+                image.Length, default);
+            parked = trash.Park(selection, "source archive", ["source image"], () => { }, admission, default);
+        }
+
+        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+        Assert.False(File.Exists(original));
+        Assert.Equal(image, await File.ReadAllBytesAsync(payload));
+        ManagedMediaEntry compressed;
+        ManagedMediaEntry managedTrash;
+        string input = Path.Combine(root.Path, "managed.bmp");
+        await File.WriteAllBytesAsync(input, image);
+        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            ManagedMediaEntry active = await host.ImportManagedImagePathAsync(input, default);
+            compressed = Assert.IsType<ManagedMediaEntry>((await host.CompressManagedImageAsync(active, default)).Entry);
+            Assert.True(compressed.IsCompressed);
+            managedTrash = await host.MoveManagedImageToTrashAsync(
+                await host.ImportManagedImagePathAsync(input, default), default);
+            await host.ScheduleProfileBackupAsync();
+        }
+
+        await using DesktopSessionHost source = new(profile, providers: [], admitProfileUpgrade: true);
+        await source.StartAsync();
+        ProfileSnapshotStatus status = await source.ReadProfileBackupsAsync();
+        Assert.False(status.Pending);
+        ProfileSnapshotEntry backup = Assert.Single(status.Entries);
+        Assert.False(backup.BeforeUpgrade);
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup.Path);
+        snapshot.VerifyData(backup.Path);
+        Assert.Contains(snapshot.Files, file => file.Name == ManagedMediaDatabase.FileName);
+        Assert.Contains(snapshot.Files, file => file.Name == LegacyTrashStore.FileName);
+        Assert.DoesNotContain(snapshot.Files, file => file.Name.Contains(parked.StageName, StringComparison.Ordinal));
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.Restore(backup.Path, restored);
+
+        using (ProfileLease restoredLease = ProfileLease.Acquire(restored))
+        {
+            LegacyTrashService restoredTrash = new(restoredLease);
+            Assert.Throws<LegacyTrashRecoveryRequiredException>(() => restoredTrash.Prepare(mediaRoot, original,
+                parked.Snapshot.Evidence.Sha256, image.Length, default));
+        }
+        await using DesktopSessionHost clone = new(restored, providers: [], admitProfileUpgrade: true);
+        await clone.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, clone.State);
+        Assert.Equal(mediaRoot, clone.Config.DownloadPath);
+        Assert.True(LegacyTrashService.ReadReservedPaths(restored, album).Contains(original));
+        Assert.Null(LegacyTrashService.FindByOriginalPath(restored, original));
+        Assert.Empty(await clone.ReadLegacyTrashAsync());
+        Assert.Empty(await clone.RecoverLegacyTrashAsync());
+        await Assert.ThrowsAsync<LegacyTrashRecoveryRequiredException>(() => clone.RestoreLegacyTrashAsync(parked));
+        if (clone.CanPurgeLegacyTrash)
+            await Assert.ThrowsAsync<LegacyTrashRecoveryRequiredException>(() => clone.PurgeLegacyTrashAsync(parked));
+        Assert.Equal(parked.Id, Assert.Single(await source.ReadLegacyTrashAsync()).Id);
+        Assert.False(File.Exists(original));
+        Assert.Equal(image, await File.ReadAllBytesAsync(payload));
+
+        ManagedMediaEntry retained = Assert.Single(await clone.ListManagedImagesAsync(false, default));
+        Assert.Equal(compressed, retained);
+        await using Stream opened = await clone.OpenManagedImageAsync(retained, default);
+        byte[] decoded = new byte[image.Length];
+        await opened.ReadExactlyAsync(decoded);
+        Assert.Equal(image, decoded);
+        Assert.Equal(managedTrash, Assert.Single(await clone.ListManagedImagesAsync(true, default)));
+        await clone.PurgeManagedImageAsync(managedTrash, default);
+        Assert.Empty(await clone.ListManagedImagesAsync(true, default));
+        Assert.Equal(managedTrash, Assert.Single(await source.ListManagedImagesAsync(true, default)));
+        Assert.Equal(image, await File.ReadAllBytesAsync(payload));
+    }
+
+    [Fact]
+    public async Task AnUnsettledLegacyMoveDefersTheScheduledBackupWithoutBlockingStartup()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string mediaRoot = Directory.CreateDirectory(Path.Combine(root.Path, "shared-downloads")).FullName;
+        string album = Directory.CreateDirectory(Path.Combine(mediaRoot, "album")).FullName;
+        string original = Path.Combine(album, "external.bmp");
+        byte[] image = CompressibleBmp();
+        await File.WriteAllBytesAsync(original, image);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+        {
+            LegacyTrashService trash = new(lease);
+            LegacyTrashSnapshot approved = trash.Prepare(mediaRoot, original, Convert.ToHexString(SHA256.HashData(image)),
+                image.Length, default);
+            LegacyTrashEntry parked = trash.Park(approved, "source archive", ["source image"], () => { }, admission, default);
+            // A crash leaves the completed physical rename and its pre-completion journal phase.
+            lease.RunStoreWrite(admission, () =>
+            {
+                new LegacyTrashStore(lease).Update(parked, parked with { Phase = LegacyTrashPhase.Parking });
+                ProfileSnapshotRequest.Schedule(lease, admission);
+                return true;
+            });
+        }
+
+        await using (DesktopSessionHost deferred = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            await deferred.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, deferred.State);
+            Assert.True((await deferred.ReadProfileBackupsAsync()).Pending);
+            Assert.Empty((await deferred.ReadProfileBackupsAsync()).Entries);
+            Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(await deferred.RecoverLegacyTrashAsync()).Phase);
+        }
+        await using DesktopSessionHost settled = new(profile, providers: [], admitProfileUpgrade: true);
+        await settled.StartAsync();
+        ProfileSnapshotStatus completed = await settled.ReadProfileBackupsAsync();
+        Assert.False(completed.Pending);
+        Assert.Single(completed.Entries);
+        Assert.False(File.Exists(original));
+    }
+
     [Fact]
     public async Task SchedulingCreatesExactlyOneVerifiedBackupBeforeTheNextHostOpensItsStores()
     {
@@ -514,6 +651,22 @@ public sealed class ProfileSnapshotRequestTests
         released.CheckAndEditNonTabData(restored, downloads, name, edit: false);
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, name)));
         Assert.Equal(1L << 30, new FileInfo(large).Length);
+    }
+
+    private static byte[] CompressibleBmp()
+    {
+        const int edge = 256;
+        byte[] bytes = new byte[54 + edge * edge * 3];
+        "BM"u8.CopyTo(bytes);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2), bytes.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10), 54);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(14), 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18), edge);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22), edge);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(26), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(28), 24);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34), bytes.Length - 54);
+        return bytes;
     }
 
     private static string CreateProfile(string parent, bool legacy)
