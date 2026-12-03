@@ -97,6 +97,12 @@ public partial class SettingsEditor
             nameof(BooruTabSourcePrefixDefault), nameof(BooruTabTitlePreview)]);
     }
 
+    internal void SelectBooruTabSource(string sourceKey)
+    {
+        if (BooruTabSourceChoices.FirstOrDefault(source => source.Key == sourceKey) is { } choice)
+            BooruTabSourceSelection = choice;
+    }
+
     private void LoadBooruTabTitleDraft(Config config)
     {
         _booruTabSourcePrefixes = new(config.BooruTabSourcePrefixes, StringComparer.Ordinal);

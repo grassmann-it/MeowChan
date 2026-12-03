@@ -102,6 +102,58 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Theory]
+    [InlineData(WorkView.Barebones)]
+    [InlineData(WorkView.Simple)]
+    [InlineData(WorkView.Advanced)]
+    public void TabSettingsMenuRoutesToTheExistingFieldsAndTheClickedSource(WorkView workView) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort source = new()
+        {
+            ProviderId = DanbooruPostReference.ProviderId, ProviderName = "Danbooru", InstanceId = "second-instance"
+        };
+        BooruWorkbenchServices secondInstance = new(source, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        using BooruPage page = new(harness.Services, [harness.Services, secondInstance]);
+        BooruWorkbenchView view = page.View;
+        List<(string FieldId, string? SourceKey)> visits = new();
+        view.ShowTabSettings = (fieldId, sourceKey) => visits.Add((fieldId, sourceKey));
+        Window window = new() { Content = page, Width = 900, Height = 550 };
+        try
+        {
+            window.Show();
+            view.ApplyWorkView(workView, viewChanged: true);
+            Assert.True(view.TryShowQueryInNewTab("wolf", source, isSafebooru: true));
+            int clicked = view.SearchTabs.ActiveId!.Value;
+            Assert.True(view.TryShowQueryInNewTab("cat"));
+            int active = view.SearchTabs.ActiveId!.Value;
+            Settle(window);
+            TabItem tab = Tab(view.Tabs, clicked);
+
+            Invoke("booru.tabs.settings.format");
+            Invoke("booru.tabs.settings.prefix");
+
+            string sourceKey = BooruTabTitles.SourceKey(BooruTabTitles.SafeSource, source.InstanceId);
+            Assert.Collection(visits,
+                visit => Assert.Equal((SettingsFieldId.BooruTabTitleFormat, (string?)null), visit),
+                visit => Assert.Equal((SettingsFieldId.BooruTabSourcePrefix, (string?)sourceKey), visit));
+            Assert.Equal(active, view.SearchTabs.ActiveId);
+            Assert.Equal(0, harness.ProviderRequests);
+            Assert.Equal(0, source.Requests);
+
+            void Invoke(string id)
+            {
+                tab.ContextMenu?.Close();
+                OpenTabMenu(tab);
+                MenuItem item = Assert.Single(tab.ContextMenu!.Items.OfType<MenuItem>(), entry => Equals(entry.Tag, id));
+                Assert.True(item.Command!.CanExecute(item.CommandParameter));
+                item.Command.Execute(item.CommandParameter);
+            }
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
     [InlineData("menu")]
     [InlineData("double tap")]
     [InlineData("F2")]

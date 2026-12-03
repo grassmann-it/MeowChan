@@ -104,6 +104,7 @@ internal static class ReaderQuickSettings
         Row(SettingsFieldId.ReaderFocusedMediaEnlarge, shortcut: "reader.view.focused-enlarge"),
         Row(SettingsFieldId.ReaderFocusedMediaScalePercent, when: SettingsFieldId.ReaderFocusedMediaEnlarge),
         Row(SettingsFieldId.ReaderHoverEnlarge, shortcut: "reader.view.hover-enlarge"),
+        Row(SettingsFieldId.ReaderHoverEnlargeDelayMs, when: SettingsFieldId.ReaderHoverEnlarge),
         Row(SettingsFieldId.ReaderThumbnailWidth),
         // Videos: the ones in posts (inline) and the ones in the media sidebar are separate groups; the volume is one memory for both.
         new QuickSettingsSection("quicksettings.reader.section.postVideo"),

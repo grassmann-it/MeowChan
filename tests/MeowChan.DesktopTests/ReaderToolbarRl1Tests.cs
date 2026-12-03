@@ -211,7 +211,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
             (SettingsFieldId.MediaSidebarInfo, SettingsFieldId.ReaderMediaSidebar),
             (SettingsFieldId.ReaderMediaSidebarSide, SettingsFieldId.ReaderMediaSidebar),
             (SettingsFieldId.ReaderTextlessMediaWidth, SettingsFieldId.ReaderTextlessLargeImages),
-            (SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderFocusedMediaEnlarge)],
+            (SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderFocusedMediaEnlarge),
+            (SettingsFieldId.ReaderHoverEnlargeDelayMs, SettingsFieldId.ReaderHoverEnlarge)],
             conditional.Select(entry => (entry.Field.Id, entry.WhenFieldId!)));
         Assert.All(conditional, entry => Assert.Equal(QuickSettingKind.Toggle, ReaderQuickSettings.Fields.Single(field => field.Id == entry.WhenFieldId).Kind));
         // The first row of the media section is "Clicking a medium" (bound to the temporary field until the inline video package is merged).

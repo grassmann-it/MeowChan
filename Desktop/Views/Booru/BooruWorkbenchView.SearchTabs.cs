@@ -624,16 +624,36 @@ internal sealed partial class BooruWorkbenchView
         OnModelChanged();
     }
 
-    private ContextMenuBuilder BuildSearchTabMenu(int id) => new ContextMenuBuilder()
-        .Item("booru.tabs.rename", Texts.T("booru.tabs.rename"), () => RequestSearchTabRename(id), icon: "edit-2")
-        .Item("booru.tabs.duplicate", Texts.T("booru.tabs.duplicate"), () => OpenSearchTab(id),
-            SearchTabs.CanAdd, reason: SearchTabs.CanAdd ? null : Texts.T("booru.tabs.limit", SearchTabs.Limit),
-            availableWhen: () => SearchTabs.CanAdd && _searchItems.ContainsKey(id), icon: "copy")
-        .Item("booru.tabs.close", Texts.T("booru.tabs.close"), () => CloseSearchTab(id), icon: "x")
-        .Item("booru.tabs.closeOthers", Texts.T("booru.tabs.closeOthers"), () =>
+    internal Action<string, string?>? ShowTabSettings { get; set; }
+
+    private ContextMenuBuilder BuildSearchTabMenu(int id)
+    {
+        ContextMenuBuilder menu = new ContextMenuBuilder()
+            .Item("booru.tabs.rename", Texts.T("booru.tabs.rename"), () => RequestSearchTabRename(id), icon: "edit-2")
+            .Item("booru.tabs.duplicate", Texts.T("booru.tabs.duplicate"), () => OpenSearchTab(id),
+                SearchTabs.CanAdd, reason: SearchTabs.CanAdd ? null : Texts.T("booru.tabs.limit", SearchTabs.Limit),
+                availableWhen: () => SearchTabs.CanAdd && _searchItems.ContainsKey(id), icon: "copy");
+
+        if (ShowTabSettings is { } showSettings)
         {
-            foreach (int other in SearchTabs.Ids.Where(other => other != id)) CloseSearchTab(other);
-        }, SearchTabs.Ids.Count > 1, availableWhen: () => _searchItems.ContainsKey(id) && SearchTabs.Ids.Count > 1, icon: "x");
+            menu.Section()
+                .Item("booru.tabs.settings.format", Texts.T("settings.booru.tabTitleFormat") + "…",
+                    () => showSettings(SettingsFieldId.BooruTabTitleFormat, null), availableWhen: CanShowSettings, icon: "settings")
+                .Item("booru.tabs.settings.prefix", Texts.T("settings.booru.tabSourcePrefix") + "…",
+                    () => showSettings(SettingsFieldId.BooruTabSourcePrefix, SearchTabs.TitleSourceKey(id)),
+                    availableWhen: CanShowSettings, icon: "settings")
+                .Section();
+        }
+
+        return menu
+            .Item("booru.tabs.close", Texts.T("booru.tabs.close"), () => CloseSearchTab(id), icon: "x")
+            .Item("booru.tabs.closeOthers", Texts.T("booru.tabs.closeOthers"), () =>
+            {
+                foreach (int other in SearchTabs.Ids.Where(other => other != id)) CloseSearchTab(other);
+            }, SearchTabs.Ids.Count > 1, availableWhen: () => _searchItems.ContainsKey(id) && SearchTabs.Ids.Count > 1, icon: "x");
+
+        bool CanShowSettings() => !_closed && _searchItems.ContainsKey(id);
+    }
 
     private TabHeader MakeClosableHeader(TabItem item, Action closeTab, string? closeName = null)
     {

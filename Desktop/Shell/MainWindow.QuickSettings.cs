@@ -52,13 +52,15 @@ public partial class MainWindow
         if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId);
     }
 
-    private void RevealSettingsField(string? fieldId)
+    private void RevealSettingsField(string? fieldId, string? booruSourceKey = null)
     {
         if (fieldId == null) return;
         // The page takes its own first focus while it is shown; the reveal comes after it.
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isClosing && _selectedPage == WorkspacePage.Settings) _settingsEditor?.RevealSetting(fieldId);
+            if (_isClosing || _selectedPage != WorkspacePage.Settings || _settingsEditor is not { } editor) return;
+            if (booruSourceKey != null) editor.SelectBooruTabSource(booruSourceKey);
+            editor.RevealSetting(fieldId);
         }, DispatcherPriority.Loaded);
     }
 }
