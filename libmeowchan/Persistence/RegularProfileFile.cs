@@ -243,6 +243,16 @@ internal static partial class RegularProfileFile
         { throw new PlatformNotSupportedException("The runtime cannot safely inspect profile files."); }
     }
 
+    private static int UnixReadFlags => GetUnixReadFlags(OperatingSystem.IsMacOS(), RuntimeInformation.ProcessArchitecture);
+
+    internal static int GetUnixReadFlags(bool macOS, Architecture architecture)
+    {
+        // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC. Linux arm64 overrides the generic O_NOFOLLOW bit.
+        if (macOS) return 0x0004 | 0x0100 | 0x1000000;
+        int noFollow = architecture == Architecture.Arm64 ? 0x8000 : 0x20000;
+        return 0x0800 | noFollow | 0x80000;
+    }
+
     private static FileStream OpenUnixCore(string path, bool lockShared)
     {
         FileStatus status;
@@ -254,10 +264,7 @@ internal static partial class RegularProfileFile
         // O_NONBLOCK is deliberately supplied to the real open. The lstat check is
         // needed for fail-closed diagnostics, while this handle-open boundary means
         // a path swap to a FIFO cannot park the thread before fstat can reject it.
-        int flags = OperatingSystem.IsMacOS()
-            ? 0x0004 | 0x0100 | 0x1000000 // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (Darwin)
-            : 0x0800 | 0x20000 | 0x80000; // same flags on Linux
-        int descriptor = UnixOpen(path, flags, 0);
+        int descriptor = UnixOpen(path, UnixReadFlags, 0);
         if (descriptor == -1)
             ThrowUnixError(Marshal.GetLastPInvokeError(), path);
 

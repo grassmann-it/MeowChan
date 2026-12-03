@@ -42,11 +42,7 @@ internal static partial class RegularProfileFile
 
     private static SafeFileHandle OpenUnixRelative(SafeFileHandle directory, string name)
     {
-        // Linux ARM64 inherits ARM's O_NOFOLLOW bit, not the asm-generic bit used by x64.
-        int flags = OperatingSystem.IsMacOS()
-            ? 0x0004 | 0x0100 | 0x1000000 // O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC (Darwin)
-            : 0x0800 | (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000) | 0x80000; // Linux
-        int descriptor = UnixOpenAt(directory, name, flags, 0);
+        int descriptor = UnixOpenAt(directory, name, UnixReadFlags, 0);
         if (descriptor >= 0) return new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
         int error = Marshal.GetLastPInvokeError();
         if (error == ErrorNoSuchFile) throw new FileNotFoundException("The saved file is missing.");

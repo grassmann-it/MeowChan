@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using MeowChan.Persistence;
 
@@ -5,6 +6,30 @@ namespace MeowChan.Tests.Transfer;
 
 public sealed class RegularProfileFileTests
 {
+    [Theory]
+    [InlineData(false, Architecture.X64, 0xA0800)]
+    [InlineData(false, Architecture.Arm64, 0x88800)]
+    [InlineData(true, Architecture.X64, 0x1000104)]
+    [InlineData(true, Architecture.Arm64, 0x1000104)]
+    public void UnixReadFlagsMatchTheSupportedPlatform(bool macOS, Architecture architecture, int expected)
+        => Assert.Equal(expected, RegularProfileFile.GetUnixReadFlags(macOS, architecture));
+
+    [Fact]
+    public void LinuxOpenReadRetainsNoFollowOnTheRegularFileHandle()
+    {
+        if (!OperatingSystem.IsLinux() || !Directory.Exists("/proc/self/fdinfo")) return;
+        using TempDirectory folder = new();
+        string path = Path.Combine(folder.Path, "profile.txt");
+        File.WriteAllBytes(path, [42]);
+        using FileStream file = RegularProfileFile.OpenRead(path);
+        string fd = file.SafeFileHandle.DangerousGetHandle().ToInt32().ToString(CultureInfo.InvariantCulture);
+        string flags = File.ReadLines(Path.Combine("/proc/self/fdinfo", fd)).Single(line => line.StartsWith("flags:", StringComparison.Ordinal));
+        int status = Convert.ToInt32(flags["flags:".Length..].Trim(), 8);
+        int noFollow = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? 0x8000 : 0x20000;
+        Assert.Equal(noFollow, status & noFollow);
+        Assert.Equal(42, file.ReadByte());
+    }
+
     [Fact]
     public void MissingIsDistinctFromAZeroLengthRegularFile()
     {
