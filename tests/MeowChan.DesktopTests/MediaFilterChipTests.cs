@@ -141,9 +141,13 @@ public sealed class MediaFilterChipTests : IDisposable
 
     // ---- the chip ---------------------------------------------------------------------------------------------------
 
-    private static TappedEventArgs Tap(object source) => new(InputElement.TappedEvent,
-        new PointerEventArgs(InputElement.PointerReleasedEvent, source, new Pointer(1, PointerType.Mouse, true), null, default, 0,
-            PointerPointProperties.None, KeyModifiers.None)) { Source = source };
+    private static void Tap(Control target, object source)
+    {
+        using Pointer pointer = new(1, PointerType.Mouse, true);
+        PointerEventArgs release = new(InputElement.PointerReleasedEvent, source, pointer, null, default, 0,
+            PointerPointProperties.None, KeyModifiers.None);
+        target.RaiseEvent(new TappedEventArgs(InputElement.TappedEvent, release) { Source = source });
+    }
 
     private static void Key(Control control, Key key) => control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
 
@@ -165,7 +169,7 @@ public sealed class MediaFilterChipTests : IDisposable
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal((0, 1), (removed, toggled));
         // E4: a click on the body switches; a tap that comes from the toggle (or the close mark, also a button) does not again.
-        chip.RaiseEvent(Tap(((StackPanel)chip.Content!).Children[1]));
+        Tap(chip, ((StackPanel)chip.Content!).Children[1]);
         Assert.Equal((0, 2), (removed, toggled));
         Assert.False(WorkspaceChips.TapSwitches(toggle, chip));
         Assert.True(WorkspaceChips.TapSwitches(((StackPanel)chip.Content!).Children[1], chip));
@@ -226,7 +230,7 @@ public sealed class MediaFilterChipTests : IDisposable
         Assert.IsType<TextBlock>(chip.Content); // the archive's plain chips read their text from the content directly
         Assert.Null(WorkspaceChips.TermChipToggle(chip));
         Assert.Equal(Texts.T("archive.removeFilter", "Rating: at least 3 of 5"), AutomationProperties.GetName(chip));
-        chip.RaiseEvent(Tap(chip.Content!));
+        Tap(chip, chip.Content!);
         Assert.Equal(0, removed); // the body of a plain chip does nothing
         foreach (Key key in new[] { Avalonia.Input.Key.Enter, Avalonia.Input.Key.Space, Avalonia.Input.Key.Delete, Avalonia.Input.Key.Back }) Key(chip, key);
         Assert.Equal(4, removed);
@@ -243,7 +247,7 @@ public sealed class MediaFilterChipTests : IDisposable
         ClosableTag chip = ArchivePage.CreateTagFilterChip("Tag: surface", "surface", id, exclude: false, () => { }, () => toggled++);
         Assert.Equal(id, chip.Tag);
         Assert.True(WorkspaceChips.HasMenu(chip));
-        chip.RaiseEvent(Tap(((StackPanel)chip.Content!).Children[1]));
+        Tap(chip, ((StackPanel)chip.Content!).Children[1]);
         Assert.Equal(1, toggled);
     }
 
