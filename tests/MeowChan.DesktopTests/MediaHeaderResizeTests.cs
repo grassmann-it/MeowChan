@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
@@ -12,10 +13,10 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaHeaderResizeTests
 {
     [Theory]
-    [InlineData("MediaFocus", "media.toolbar.focus", MediaToolbarLayout.ReducedWidth, "en")]
-    [InlineData("MediaRefresh", "media.toolbar.refresh", MediaToolbarLayout.ReducedWidth, "de")]
-    [InlineData("MediaLayout", "media.toolbar.layout", MediaToolbarLayout.CompactWidth, "fr")]
-    public void BarebonesMovesTheOriginalToolAtTheRowBoundaryAndRetainsKeyboardFocus(string name, string id, double boundary, string language) =>
+    [InlineData("MediaFocus", "media.toolbar.focus", "en")]
+    [InlineData("MediaRefresh", "media.toolbar.refresh", "de")]
+    [InlineData("MediaLayout", "media.toolbar.layout", "fr")]
+    public void BarebonesMovesTheOriginalToolAtTheRowBoundaryAndRetainsKeyboardFocus(string name, string id, string language) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -40,7 +41,36 @@ public sealed class MediaHeaderResizeTests
                     Assert.Equal(width, page.ToolbarRow.Bounds.Width);
                 }
 
+                int narrow = 560, wide = 949;
+                Layout(narrow);
+                Assert.False(tool.IsEffectivelyVisible);
+                Layout(wide);
+                Assert.True(tool.IsEffectivelyVisible);
+                while (wide - narrow > 1)
+                {
+                    int mid = (wide + narrow) / 2;
+                    Layout(mid);
+                    if (tool.IsEffectivelyVisible) wide = mid;
+                    else narrow = mid;
+                }
+                int boundary = wide;
                 Layout(boundary);
+                StackPanel Group(string groupName) => page.ToolbarRow.Children.OfType<StackPanel>().Single(group => group.Name == groupName);
+                PrefixedComboBox sort = Group("MediaToolbarSort").Children.OfType<PrefixedComboBox>().Single();
+                double natural = page.NameFilter.MinWidth + page.ToolbarRow.ColumnDefinitions[2].MinWidth + Group("MediaToolbarQuery").DesiredSize.Width
+                    + Group("MediaToolbarSort").DesiredSize.Width - (sort.ShowsPrefix ? sort.PrefixRoom : 0) + Group("MediaToolbarEnd").DesiredSize.Width;
+                Assert.InRange(natural, boundary - 0.99, boundary);
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    if (pass == 1) Layout(1200);
+                    if (pass == 2) Layout(560);
+                    Layout(boundary);
+                    Assert.True(tool.IsEffectivelyVisible);
+                    page.ApplyWorkView(WorkView.Barebones, viewChanged: false);
+                    Layout(boundary);
+                    Assert.True(tool.IsEffectivelyVisible);
+                    Assert.DoesNotContain(id, page.HeaderMoreIds);
+                }
                 Assert.True(tool.IsEffectivelyVisible && tool.Focus(NavigationMethod.Tab));
                 Assert.DoesNotContain(id, page.HeaderMoreIds);
                 Layout(boundary - 1);

@@ -239,7 +239,14 @@ public sealed partial class MediaPage
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
     private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
-        .Where(control => (ReferenceEquals(control, _collections) && CollectionsMovedUnderMore) || MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
+        .Where(IsHeaderOverflow).ToList();
+
+    private bool IsHeaderOverflow(Control control)
+    {
+        string id = WorkViewElement.GetId(control)!;
+        return ReferenceEquals(control, _collections) && CollectionsMovedUnderMore
+            || MediaToolbarLayout.IsUnderMore(HeaderLevelFor(id), id, WorkViewPolicy.Resolve(id, _workView));
+    }
 
     // The selection line's More contains exactly the actions that did not fit, in policy order.
     private List<Control> SelectionOverflow() => _selectionOverflow

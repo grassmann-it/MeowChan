@@ -599,7 +599,7 @@ internal static class WorkViewCaptures
             string id = WorkViewElement.GetId(control)!;
             if (derived.Contains(id) || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
             // S3: a narrow page also moves "Refresh" and "Shuffle again" under More (MediaToolbarLayout), whatever the view says.
-            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id)
+            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MediaToolbarLayout.IsMovedUnderMore(page.HeaderLevelFor(id), id)
                 && !page.SelectionActionsMovedByWidth.Contains(control)
                 && (id != "media.toolbar.collections" || WorkViewElement.GetStateVisible(control) && !page.CollectionsMovedUnderMore);
             if (control.IsVisible != expected)
@@ -613,7 +613,7 @@ internal static class WorkViewCaptures
         string[] stateGated = ["media.toolbar.collections", "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.tag-all", "media.toolbar.stamp-all", "media.toolbar.folders"];
         bool StateWants(string id) => !stateGated.Contains(id)
             || controls.FirstOrDefault(control => WorkViewElement.GetId(control) == id) is { } owner && WorkViewElement.GetStateVisible(owner);
-        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id)
+        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MediaToolbarLayout.IsMovedUnderMore(page.HeaderLevelFor(id), id)
                 || id == "media.toolbar.collections" && page.CollectionsMovedUnderMore)
                 && (id != "media.toolbar.shuffle" || page.Sort == MediaLibrarySort.Random) && StateWants(id))
             .OrderBy(id => WorkViewPolicy.Get(id).OverflowOrder).ToArray();

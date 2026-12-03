@@ -12,18 +12,15 @@ namespace MeowChan;
 /// between the filter toggle and the order, never narrower than <see cref="GroupGap"/>.
 /// UX review 17.11.2026 (Tom's screencast): the row depends on its width and stage only, never on the selection line under it (its counter, the
 /// "index is being built" reason) — the search used to end where that line ended and jumped when the index was ready.
-/// The stages: Wide shows everything; Reduced moves the focus mode, "Refresh" and "Shuffle again" under "More" (⋯); Compact moves the
-/// Layout menu under More as well, drops the "Sort" prefix inside the criterion, and lets the criterion shrink to
-/// its narrow minimum. The search keeps its minimum in every stage; the order, the search and the filter toggle never move. The widths are
-/// layout measures of the row in dip (the width of the row, not of the window), not limits of the user's data: each stage starts at the width
-/// its group of tools needs next to the search minimum; the media header stability smoke check sweeps 616 to 1896 over all 12 languages (the
-/// group gap holds everywhere, the order stays inside the row).
+/// The row width controls the shuffle command, the sort prefix and the minimum width of the criterion. The focus, refresh and layout buttons
+/// follow the same priority order using the measured space beside the actual search, filters, order and sidebar switches. The search keeps
+/// its minimum in every stage. The media header stability smoke check sweeps 616 to 1896 dip over all supported languages.
 /// </summary>
 internal static class MediaToolbarLayout
 {
-    /// <summary>Below this width "Refresh" and "Shuffle again" move under More.</summary>
+    /// <summary>Below this width "Shuffle again" moves under More.</summary>
     internal const double ReducedWidth = 950;
-    /// <summary>Below this width Layout moves under More too, the "Sort" prefix goes, and the criterion shrinks to <see cref="NarrowSortMinWidth"/>.</summary>
+    /// <summary>Below this width the "Sort" prefix goes and the criterion shrinks to <see cref="NarrowSortMinWidth"/>.</summary>
     internal const double CompactWidth = 870;
     internal const double SearchMinWidth = 240;
     /// <summary>The least width of the criterion's value area (the box without its "Sort" prefix; the prefix's room comes on top while it shows).</summary>
