@@ -13,9 +13,12 @@ internal sealed class LegacyTrashMediaUnavailableException(string path) : FileNo
 
 internal static class LegacyTrashMediaAccess
 {
+    internal static bool IsReserved(string? profileDirectory, string path) =>
+        profileDirectory != null && LegacyTrashService.FindByOriginalPath(profileDirectory, Path.GetFullPath(path)) != null;
+
     internal static void RequireAvailable(string? profileDirectory, string path)
     {
-        if (profileDirectory != null && LegacyTrashService.FindByOriginalPath(profileDirectory, Path.GetFullPath(path)) != null)
+        if (IsReserved(profileDirectory, path))
             throw new LegacyTrashMediaUnavailableException(path);
     }
 

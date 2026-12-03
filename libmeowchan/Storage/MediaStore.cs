@@ -170,7 +170,7 @@ public sealed partial class MediaStore
                 foreach ((string candidatePath, string candidateSha256) in EnumerateConflictCandidates(destination))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
+                    if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
                         item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
@@ -319,6 +319,7 @@ public sealed partial class MediaStore
                 else if (manifestRead.Manifest.Entries.TryGetValue(Path.GetFileName(destination), out MediaManifestEntry? entry)
                     && EntryMatchesItem(entry, item)
                     && TryGetEntryPath(directory, entry!.FileName, out string? recordedPath)
+                    && !LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, recordedPath!)
                     && await HasSameContentAsync(recordedPath!, digest, cancellationToken, counters).ConfigureAwait(false))
                 {
                     publishedPath = recordedPath!;
@@ -338,6 +339,11 @@ public sealed partial class MediaStore
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             publishedPath = GetConflictPath(destination, digest.Sha256, conflictNumber);
+                            if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, publishedPath))
+                            {
+                                conflictNumber = checked(conflictNumber + 1);
+                                continue;
+                            }
                             if (!File.Exists(publishedPath) && !Directory.Exists(publishedPath))
                             {
                                 break;

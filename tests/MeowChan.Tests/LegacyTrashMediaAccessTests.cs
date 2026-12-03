@@ -78,6 +78,36 @@ public sealed class LegacyTrashMediaAccessTests
     }
 
     [Fact]
+    public async Task DistinctProviderBytesCanUseAnotherConflictFileWhileThePreviousNameStaysReserved()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(Path.Combine(temp.Path, "profile"));
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
+        string requested = Path.Combine(directory, "123.png");
+        await File.WriteAllBytesAsync(requested, [1]);
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem Item(byte[] bytes) => new(new Uri("https://stub.test/media/123"), requested, board, thread, "123",
+            expectedSize: bytes.Length, expectedMd5: Convert.ToBase64String(MD5.HashData(bytes))) { ContentProfileLease = lease };
+        var media = new MediaStore();
+        using MemoryStream original = new(Bytes);
+        var saved = await media.CommitAsync(Item(Bytes), original, CancellationToken.None);
+        Assert.NotEqual(requested, saved.Path);
+        Reserve(lease, saved.Path, Bytes, LegacyTrashPhase.Parked);
+        File.Move(saved.Path, Path.Combine(temp.Path, "parked"));
+        byte[] replacement = [77, 66, 55, 44];
+        await File.WriteAllBytesAsync(saved.Path, replacement);
+        var updated = Item(replacement);
+        Assert.Null(await media.TryRestoreAsync(updated, CancellationToken.None));
+        using MemoryStream freshBytes = new(replacement);
+        var fresh = await media.CommitAsync(updated, freshBytes, CancellationToken.None);
+        Assert.False(fresh.Reused);
+        Assert.NotEqual(saved.Path, fresh.Path);
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(fresh.Path));
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(saved.Path));
+    }
+
+    [Fact]
     public async Task PurgedSourceCannotBeAdoptedOrPublishedWhenTheAppReopensTheProfile()
     {
         using TempDirectory temp = new();
