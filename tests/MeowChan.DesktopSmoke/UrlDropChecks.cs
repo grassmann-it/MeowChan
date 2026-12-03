@@ -101,7 +101,7 @@ internal static class UrlDropChecks
         Console.WriteLine("SMOKE URL drop: managed raw drag events; links from another page got the Add line's ordered results on Downloads without clipboard read or draft change; a folder drop opened the import dialog prefilled with it; blank and unavailable drops refused with overlay/notice; no native XDND/OLE/Cocoa drag.");
     }
 
-    private static DragDropEffects Raise(Window window, RawDragEventType type, Control? over, IDataTransfer data)
+    internal static DragDropEffects Raise(Window window, RawDragEventType type, Control? over, IDataTransfer data)
     {
         Point location = over == null ? default
             : over.TranslatePoint(new Point(over.Bounds.Width / 2, over.Bounds.Height / 2), window)

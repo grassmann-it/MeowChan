@@ -2,6 +2,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -126,16 +129,33 @@ internal static class W5DownloadChecks
     {
         string draft = string.Join(Environment.NewLine, WatchUrl, "not a URL", WatchAlias, "https://unsupported.invalid/");
         UrlInput(window).Text = draft;
-        await IntakeActionAsync(window, pointer, "DownloadsCollectLinks");
-        await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Any(dialog => dialog.IsVisible));
-        var review = window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Single(dialog => dialog.IsVisible);
+        var canceled = await OpenReviewAsync();
+        await pointer.KeyAsync(MediaNativeInput.Escape);
+        await Program.WaitUntilAsync(() => !canceled.IsVisible && Button(window, "AddUrlButton").IsEnabled);
+        Require(UrlInput(window).Text == draft && transport.OtherThreadRequests == 0,
+            "Canceling the review changed the draft or requested a thread.");
+
+        var review = await OpenReviewAsync();
         var list = ById<ListBox>(review, "DownloadsLinkCollectionRows");
         Button submit = ById<Button>(review, "DownloadsLinkCollectionSubmit");
-        await Program.WaitUntilAsync(() => submit.IsEnabled && list.Items.Count == 4);
+        IClipboard clipboard = window.Clipboard ?? throw new InvalidOperationException("The private clipboard is unavailable.");
+        await clipboard.SetTextAsync(WatchAlias + Environment.NewLine + "not from a source");
+        await pointer.ClickButtonAsync(ById<Button>(review, "DownloadsLinkCollectionClipboard"));
+        await Program.WaitUntilAsync(() => list.Items.Count == 6);
+
+        using DataTransfer drop = new();
+        drop.Add(DataTransferItem.CreateText(WatchUrl + Environment.NewLine + "nor a dropped URL"));
+        UrlDropChecks.Raise(review, RawDragEventType.DragEnter, list, drop);
+        Require(UrlDropChecks.Raise(review, RawDragEventType.DragOver, list, drop) == DragDropEffects.Copy
+            && UrlDropChecks.Raise(review, RawDragEventType.Drop, null, drop) == DragDropEffects.Copy,
+            "The review list did not accept the offline backend drag as a copy.");
+        await Program.WaitUntilAsync(() => submit.IsEnabled && list.Items.Count == 8);
         DownloadLinkReviewRow[] rows = list.Items.Cast<DownloadLinkReviewRow>().ToArray();
         Require(rows.Select(row => row.State).SequenceEqual(new[] { DownloadLinkState.Ready, DownloadLinkState.Invalid,
-                DownloadLinkState.Duplicate, DownloadLinkState.Unsupported })
-            && rows.Count(row => row.Selected) == 1 && rows[2].FirstOccurrence == 1
+                DownloadLinkState.Duplicate, DownloadLinkState.Unsupported, DownloadLinkState.Duplicate,
+                DownloadLinkState.Invalid, DownloadLinkState.Duplicate, DownloadLinkState.Invalid })
+            && rows.Count(row => row.Selected) == 1 && rows[2].FirstOccurrence == 1 && rows[4].FirstOccurrence == 1
+            && rows[6].FirstOccurrence == 1 && rows[4].Origin == DownloadLinkOrigin.Clipboard && rows[6].Origin == DownloadLinkOrigin.Drop
             && transport.OtherThreadRequests == 0 && transport.ArchiveThreadRequests == 0 && transport.CatalogRequests == 0,
             "The review changed the source batch, selected a duplicate or contacted the provider before consent.");
         Program.CaptureWindow(review, "w5-ah-review.png");
@@ -144,6 +164,16 @@ internal static class W5DownloadChecks
             && transport.OtherThreadRequests == 1);
         Require(UrlInput(window).Text == draft && window.UrlList.Count <= 1,
             "The review changed the original draft or admitted more than its selected row.");
+
+        async Task<DownloadLinkCollectionWindow> OpenReviewAsync()
+        {
+            await IntakeActionAsync(window, pointer, "DownloadsCollectLinks");
+            await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Any(dialog => dialog.IsVisible));
+            var dialog = window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Single(item => item.IsVisible);
+            await Program.WaitUntilAsync(() => ById<Button>(dialog, "DownloadsLinkCollectionSubmit").IsEnabled
+                && ById<ListBox>(dialog, "DownloadsLinkCollectionRows").Items.Count == 4);
+            return dialog;
+        }
     }
 
     private static async Task CheckLocalFileAsync(MainWindow window, MediaNativeInput pointer, bool onceVerified)
