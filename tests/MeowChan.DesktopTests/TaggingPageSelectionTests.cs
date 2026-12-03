@@ -260,11 +260,11 @@ public sealed class TaggingPageSelectionTests
             window.UpdateLayout();
 
             TagQueueKey kept = decideFocusedRow ? other.Key : origin.Key;
-            Assert.Equal(kept, Assert.IsType<TaggingQueueRow>(Assert.Single(list.SelectedItems!.Cast<object>())).Key);
+            TaggingQueueRow survivor = Assert.IsType<TaggingQueueRow>(Assert.Single(list.SelectedItems!.Cast<object>()));
+            Assert.Equal(kept, survivor.Key);
             Assert.Equal(TaggingQueueFilter.Open, page.Filter);
             Assert.Equal(offset.Y, scroll.Offset.Y, precision: 1);
-            if (decideFocusedRow) Assert.True(list.IsFocused);
-            else Assert.True(Assert.IsType<ListBoxItem>(list.ContainerFromItem(list.SelectedItem!)).IsFocused);
+            Assert.Same(Assert.IsType<ListBoxItem>(list.ContainerFromItem(survivor)), window.FocusManager!.GetFocusedElement());
         }, itemCount: 70, width: 760);
 
     [Fact]
