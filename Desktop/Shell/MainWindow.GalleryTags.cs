@@ -274,7 +274,7 @@ public partial class MainWindow
     }
 
     private async Task EditGalleryMediaTagsAsync(GalleryEntry entry, Control? returnTo = null,
-        Func<bool>? current = null, CancellationToken sidebarToken = default)
+        Func<bool>? current = null, CancellationToken sidebarToken = default, bool performersOnly = false)
     {
         if (_isClosing || _galleryTagDialogOpen || sidebarToken.IsCancellationRequested || current?.Invoke() == false) return;
         MediaTagSubject? target = MediaTagSubjects.Of(entry, out _);
@@ -283,8 +283,14 @@ public partial class MainWindow
         _galleryTagDialogOpen = true;
         try
         {
-            MediaTagSession session = NewPopoverTagSession(target, current ?? (static () => true), sidebarToken);
-            using MediaTagDialog dialog = new(session, entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path), _session.ReadBooruCatalog);
+            string label = entry.Asset.OriginalFileName ?? System.IO.Path.GetFileName(entry.Asset.Path);
+            bool Current() => !_isClosing && !sidebarToken.IsCancellationRequested && current?.Invoke() != false;
+            MediaPersonEditorRow personRow = MediaPersonEditor.RowOf(entry, target, label);
+            Task ShowPerformers(Window owner) => MediaPersonEditor.ShowAsync(owner, _session, [personRow], Current, sidebarToken, showOccurrences: false);
+            if (performersOnly) { await ShowPerformers(this); return; }
+
+            MediaTagSession session = NewPopoverTagSession(target, Current, sidebarToken);
+            using MediaTagDialog dialog = new(session, label, _session.ReadBooruCatalog, ShowPerformers);
             GalleryMediaTagWindow = dialog;
             Task shown = dialog.ShowDialog(this);
             using CancellationTokenRegistration registration = sidebarToken.Register(() =>

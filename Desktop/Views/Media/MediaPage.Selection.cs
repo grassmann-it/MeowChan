@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -468,6 +469,7 @@ public sealed partial class MediaPage
             QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? MediaLibraryCatalog.SelectionCount(tiles.Count), options with
             {
                 ReadSourceTags = ReadBooruCatalog,
+                PerformersAvailable = services.Persons != null,
                 IsCurrent = colorLabelCurrent ?? singleCurrent ?? MatchQueryCurrent,
                 // The keyboard goes back at once (↑/↓ and R right after Esc); the page places it again below once its tiles were rebuilt.
                 RestoreFocus = true,
@@ -508,20 +510,22 @@ public sealed partial class MediaPage
                     else RefreshUserData();
                 }
                 UpdateSelectionBar();
-                if (reason != QuickTagPopoverCloseReason.Advanced && QuickTagPopover.Current == null)
+                if (reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && QuickTagPopover.Current == null)
                     RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen() && QuickTagPopover.Current == null);
             }
         }
-        if (matches && (confirmStamp || reason == QuickTagPopoverCloseReason.Advanced))
+        bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
+        if (matches && (confirmStamp || reason == QuickTagPopoverCloseReason.Advanced || performersOnly))
         {
             while (_presentPending && MatchQueryCurrent()) await PresentTask;
             if (!MatchesCurrent()) return;
             if (confirmStamp) StartMediaStampCommand(MediaStampBar.StampAll, _more);
-            else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery);
+            else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery, performersOnly, origin);
             return;
         }
-        if (reason != QuickTagPopoverCloseReason.Advanced || _lifetime.IsCancellationRequested) return;
-        if (singleCurrent != null) await OpenSelectionTagDialogAsync(tiles, services, singleCurrent);
+        if (reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) || _lifetime.IsCancellationRequested) return;
+        if (singleCurrent != null) await OpenSelectionTagDialogAsync(tiles, services, singleCurrent, sidebarToken, performersOnly, origin);
+        else if (performersOnly) await OpenSelectionTagDialogAsync(tiles, services, performersOnly: true, returnTo: origin);
         else await TagSelectionDialogAsync();
     }
 
@@ -535,22 +539,35 @@ public sealed partial class MediaPage
     }
 
     private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
-        Func<bool>? isCurrent = null, CancellationToken matchQuery = default)
+        Func<bool>? isCurrent = null, CancellationToken matchQuery = default, bool performersOnly = false, Control? returnTo = null)
     {
         if (isCurrent?.Invoke() == false || (_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
-        Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
+        Control? origin = returnTo ?? owner.FocusManager?.GetFocusedElement() as Control;
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        bool Current() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible && boundary == _stampBoundaryVersion
+            && (isCurrent?.Invoke() ?? query == _queryVersion);
         tiles = await WithHashedFolderFilesAsync(tiles);
-        if (_lifetime.IsCancellationRequested || isCurrent?.Invoke() == false) return;
-        using CancellationTokenSource? writes = matchQuery.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(matchQuery) : null;
-        if (writes != null) services = GuardTagWrites(services, isCurrent!, writes.Token);
+        if (!Current()) return;
+        using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, matchQuery);
+        if (matchQuery.CanBeCanceled) services = GuardTagWrites(services, Current, writes.Token);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
-        MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog);
-        using CancellationTokenRegistration closeOnQueryChange = matchQuery.Register(dialog.CloseForLifetime);
-        if (writes != null) dialog.Closed += (_, _) => writes.Cancel();
-        _selectionTag = dialog;
+        DesktopSessionHost? host = services.Persons;
+        Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
+            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), Current, writes.Token);
         _selectionBusy = true;
         UpdateSelectionBar();
-        try { await dialog.ShowDialog(owner); }
+        try
+        {
+            if (performersOnly && host != null) await ShowPerformers(owner);
+            else
+            {
+                using MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog, host != null ? ShowPerformers : null);
+                _selectionTag = dialog;
+                using CancellationTokenRegistration closeOnQueryChange = matchQuery.Register(() =>
+                    Dispatcher.UIThread.Post(dialog.CloseForLifetime));
+                await dialog.ShowDialog(owner);
+            }
+        }
         finally
         {
             _selectionTag = null;
@@ -598,4 +615,4 @@ public sealed partial class MediaPage
 internal sealed record MediaSelectionTagServices(Func<PrivateTagLoadSnapshot> Load,
     Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> DefineAndSetMany,
     Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> SetMany,
-    Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null);
+    Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null, DesktopSessionHost? Persons = null);
