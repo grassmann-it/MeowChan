@@ -295,9 +295,11 @@ internal sealed partial class DesktopSessionHost
             }
             transaction.Commit();
             token.ThrowIfCancellationRequested();
+            // ReadAsync checks its own token after this write. A completed cleanup must
+            // still report how many threads had been reimported if cancellation arrives then.
             GalleryFileMetadata.RemoveDeletedThreadsAdmitted(absent, admission);
             return ids.Count - absent.Count;
-        });
+        }, CancellationToken.None);
 
     private async Task<ArchiveDeletionStorage> ReadArchiveDeletionStorageAsync(ArchiveDeletionPlan catalog, CancellationToken token)
     {
