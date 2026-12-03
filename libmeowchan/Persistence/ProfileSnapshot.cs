@@ -69,7 +69,7 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
         finally { input?.Dispose(); }
     }
 
-    private string Hash(string path, FileStream input)
+    internal string Hash(string path, FileStream input)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Transfer(path, input, hash, null);
@@ -204,10 +204,21 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             Directory.CreateDirectory(Child(destination, directory));
         }
         var replacements = BooruTabSnapshot.PrepareSnapshotFiles(root, tree.Files.Select(file => file.Name), operation);
-        if (tree.Files.Exists(file => file.Name == BooruWatcherPauseFile.FileName)
-            && BooruWatcherPauseFile.PrepareSnapshotFile(Path.Combine(root, BooruCatalogStore.FileName)) is { } pauses)
-            replacements.Add(BooruWatcherPauseFile.FileName,
-                new(pauses.Source.LongLength, Convert.ToHexString(SHA256.HashData(pauses.Source)), pauses.Portable));
+        if (tree.Files.Exists(file => file.Name == BooruWatcherPauseFile.FileName))
+        {
+            if (BooruWatcherPauseFile.PrepareSnapshotFile(Path.Combine(root, BooruCatalogStore.FileName)) is { } pauses)
+                replacements.Add(BooruWatcherPauseFile.FileName,
+                    new(pauses.Source.LongLength, Convert.ToHexString(SHA256.HashData(pauses.Source)), pauses.Portable));
+            else
+            {
+                // An older restore can leave a portable journal in the working profile. Export only
+                // deadlines proven by its live catalog, while retaining the source inventory checks.
+                string source = Path.Combine(root, BooruWatcherPauseFile.FileName);
+                using FileStream input = RegularProfileFile.OpenRead(source);
+                replacements.Add(BooruWatcherPauseFile.FileName,
+                    new(input.Length, operation.Hash(source, input), BooruWatcherPauseFile.EmptySnapshotFile()));
+            }
+        }
 
         // The source is still verified against its original checksums.
         var copied = new ProfileSnapshotFile[tree.Files.Count];
@@ -322,7 +333,11 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
             CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation, normalizeTabState: true);
             string stagedCatalog = Path.Combine(staging, BooruCatalogStore.FileName);
-            BooruWatcherPauseFile.Generation? pauses = BooruWatcherPauseFile.ReadPortable(stagedCatalog);
+            // CopyTree has verified the payload hash. Only a capture that transformed this entry
+            // can authorize rebinding a portable journal. Older captures copied it as unknown data.
+            BooruWatcherPauseFile.Generation? pauses = Files.Any(file =>
+                file.Name == BooruWatcherPauseFile.FileName && file.SourceLength.HasValue)
+                    ? BooruWatcherPauseFile.ReadPortable(stagedCatalog) : null;
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
             LegacyTrashStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);

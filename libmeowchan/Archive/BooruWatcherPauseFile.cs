@@ -58,6 +58,8 @@ internal static class BooruWatcherPauseFile
         }
     }
 
+    internal static byte[] EmptySnapshotFile() => Serialize([]);
+
     // A portable generation is honored only by the verified restore stage, not by normal catalog loads.
     internal static Generation? ReadPortable(string catalogPath)
     {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Persistence;
@@ -203,6 +204,108 @@ public sealed class DanbooruWatcherTimedPauseTests
         BooruPostRecord restored = Assert.Single(reopened.Catalog.Read().Posts);
         Assert.Equal(Path.Combine(rebindPaths ? reopened.ProfileDirectory : Path.Combine(directory.Path, "profile"), "saved.png"),
             restored.LocalPath);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APortableDeadlineLeftByAnOldRestoreCannotRearmAManualPause(bool legacyRecapture)
+    {
+        using TempDirectory directory = new();
+        SchedulerClock clock = new(Start);
+        FakeDanbooruSearch search = new(clock);
+        string firstBackup = Path.Combine(directory.Path, "first-backup");
+        string legacyRoot = Path.Combine(directory.Path, "legacy");
+        string legacyProfile = Path.Combine(legacyRoot, "profile");
+        string secondBackup = Path.Combine(directory.Path, "second-backup");
+        string restoredRoot = Path.Combine(directory.Path, "restored");
+        Directory.CreateDirectory(restoredRoot);
+        ProfileCopyOperation operation = new(null, null, default);
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+        string watcherId;
+        ProfileSnapshot first;
+        await using (SchedulerProfile profile = new(directory.Path))
+        await using (DanbooruWatcherScheduler scheduler = CreateScheduler(profile, search, clock))
+        {
+            watcherId = scheduler.AddWatcher("cat").Watcher!.WatcherId;
+            Assert.True(scheduler.PauseForOneHour(watcherId).Accepted);
+            first = ProfileSnapshot.CaptureManual(profile.Lease, firstBackup, manifest, profile.OutputRoot,
+                _ => long.MaxValue, operation);
+        }
+        Assert.NotNull(Assert.Single(first.Files, file => file.Name == BooruWatcherPauseFile.FileName).SourceLength);
+
+        // W6 copied unknown profile data byte for byte and published it without interpreting the pause file.
+        string backupData = Path.Combine(firstBackup, ProfileSnapshot.DataName);
+        Directory.CreateDirectory(legacyProfile);
+        foreach (string name in first.Directories)
+            Directory.CreateDirectory(ProfileSnapshot.Child(legacyProfile, name));
+        foreach (ProfileSnapshotFile file in first.Files)
+        {
+            string source = ProfileSnapshot.Child(backupData, file.Name);
+            operation.Verify(source, file);
+            Assert.Equal(file.Sha256, operation.Copy(source, ProfileSnapshot.Child(legacyProfile, file.Name), file.Length));
+        }
+        await using (SchedulerProfile foreign = new(legacyRoot))
+        {
+            Assert.Null(Assert.Single(foreign.Catalog.Read().Watchers).PauseUntilUtc);
+
+            // W6 first resumes the watcher, then pauses it without a timer. The second atomic
+            // replacement can restore the exact original bytes without touching the old portable file.
+            byte[] originalPause = File.ReadAllBytes(foreign.Catalog.FilePath);
+            JsonNode resumed = JsonNode.Parse(originalPause)!;
+            JsonNode row = resumed["watchers"]!.AsArray().Single()!;
+            row["state"] = "Active";
+            row["resumeState"] = "Active";
+            LegacyReplace(foreign.Catalog.FilePath, JsonSerializer.SerializeToUtf8Bytes(resumed, new JsonSerializerOptions
+            {
+                WriteIndented = true
+            }));
+            LegacyReplace(foreign.Catalog.FilePath, originalPause);
+
+            ProfileSnapshot second;
+            if (legacyRecapture)
+            {
+                // W6 also copied the unknown pause file during capture, with no transformed-file receipt.
+                string secondData = Path.Combine(secondBackup, ProfileSnapshot.DataName);
+                Directory.CreateDirectory(secondData);
+                foreach (string name in first.Directories)
+                    Directory.CreateDirectory(ProfileSnapshot.Child(secondData, name));
+                ProfileSnapshotFile[] files = first.Files.Select(file =>
+                {
+                    string source = ProfileSnapshot.Child(legacyProfile, file.Name);
+                    long length = new FileInfo(source).Length;
+                    string hash = operation.Copy(source, ProfileSnapshot.Child(secondData, file.Name), length);
+                    return new ProfileSnapshotFile(file.Name, length, hash, File.GetLastWriteTimeUtc(source));
+                }).ToArray();
+                second = first with { SourceDirectory = legacyProfile, Files = files };
+                Assert.Null(Assert.Single(second.Files, file => file.Name == BooruWatcherPauseFile.FileName).SourceLength);
+                Assert.NotNull(BooruWatcherPauseFile.ReadPortable(Path.Combine(secondData, BooruCatalogStore.FileName)));
+            }
+            else
+            {
+                second = ProfileSnapshot.CaptureManual(foreign.Lease, secondBackup, manifest, foreign.OutputRoot,
+                    _ => long.MaxValue, operation);
+                Assert.True(second.LegacyInventoryMatches(legacyProfile, operation));
+                string secondData = Path.Combine(secondBackup, ProfileSnapshot.DataName);
+                Assert.Null(BooruWatcherPauseFile.ReadPortable(Path.Combine(secondData, BooruCatalogStore.FileName)));
+            }
+            second.RestoreData(secondBackup, Path.Combine(restoredRoot, "profile"), operation);
+        }
+
+        clock.Advance(Hour);
+        await using SchedulerProfile reopened = new(restoredRoot);
+        await using DanbooruWatcherScheduler restarted = CreateScheduler(reopened, search, clock);
+        Assert.Null(restarted.GetStatus(watcherId)!.PauseUntilUtc);
+        Assert.Equal(DanbooruWatcherActivity.Paused, restarted.GetStatus(watcherId)!.Activity);
+        Assert.Null(await restarted.RunNextAsync());
+        Assert.Equal(0, search.CallCount);
+
+        static void LegacyReplace(string path, byte[] contents)
+        {
+            string staging = path + ".legacy-" + Guid.NewGuid().ToString("N") + ".tmp";
+            File.WriteAllBytes(staging, contents);
+            File.Move(staging, path, overwrite: true);
+        }
     }
 
     [Fact]
