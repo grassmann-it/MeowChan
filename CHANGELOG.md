@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0-alpha1
+
+- In Media, open Formats and sizes to see the file formats and logical sizes of originals matching your filters.
+- Continue reading an archive thread in the large reader and press Esc to return to the same post.
+- When a Booru search needs credentials, open Manage account for the source and instance that requested them.
+
 ## 1.2.0
 
 - Open What's new from the About window to read the installed version's changes offline.
