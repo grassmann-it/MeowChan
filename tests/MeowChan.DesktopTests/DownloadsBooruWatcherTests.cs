@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -205,6 +206,135 @@ public sealed class DownloadsBooruWatcherTests
         window.FindControl<Button>("DownloadsWatcherOpenPost")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(0, search.Requests);
         Assert.Empty(harness.Queue.Loads);
+    });
+
+    [Fact]
+    public void LocalFindingsRememberTheVisibleSnapshotAcrossVisits() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        BooruWatcherVisitKey watcher = new("e926", "fixture-instance", "w-original");
+
+        await OpenVisitAsync(Rules(null, 0), async (window, session, catalog, content, harness) =>
+        {
+            for (int id = 10; id < 20; id++)
+                Observe(catalog, watcher, id.ToString(System.Globalization.CultureInfo.InvariantCulture), Now.AddMinutes(id));
+            Observe(catalog, watcher, "90", Now, BooruPostClaimRating.Questionable);
+            harness.Queue.RaiseLocalStatesChanged();
+            TextBlock counts = window.FindControl<TextBlock>("DownloadsWatcherCounts")!;
+            TextBlock notice = window.FindControl<TextBlock>("DownloadsWatcherVisitNotice")!;
+            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
+                "unconfirmed rules produced no available findings");
+            Assert.False(notice.IsEffectivelyVisible);
+            Assert.False(History(session, watcher).HasVisited);
+
+            window.FindControl<Button>("InspectorCloseButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            int priorReads = session.BooruCatalogReads;
+            content.Publish(Rules(BooruPostClaimRating.General, 1));
+            await BooruTestSupport.WaitAsync(() => session.BooruCatalogReads > priorReads, "closed inspector refreshed its data");
+            Assert.False(History(session, watcher).HasVisited);
+            window.FindControl<Button>("DetailsToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible
+                && notice.Text == Texts.T("downloads.watcher.visit.first") && History(session, watcher).PostIds.Count == 10,
+                "the first visible summary persisted the whole allowed snapshot");
+            Assert.False(window.FindControl<ToggleButton>("DownloadsWatcherNewFindings")!.IsEffectivelyVisible);
+            Assert.Equal(8, window.FindControl<ListBox>("DownloadsWatcherFindingsList")!.ItemCount);
+            Assert.Contains("10", History(session, watcher).PostIds);
+            Assert.DoesNotContain("90", History(session, watcher).PostIds);
+
+            Observe(catalog, watcher, "8", Now.AddYears(-1));
+            Observe(catalog, watcher, "11", Now.AddYears(1));
+            harness.Queue.RaiseLocalStatesChanged();
+            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 11, 0, 0, 0),
+                "the first visit followed a live arrival while remaining neutral");
+            Assert.DoesNotContain("8", History(session, watcher).PostIds);
+        });
+
+        await OpenVisitAsync(Rules(BooruPostClaimRating.General, 1), async (window, session, catalog, content, harness) =>
+        {
+            ToggleButton onlyNew = window.FindControl<ToggleButton>("DownloadsWatcherNewFindings")!;
+            TextBlock label = window.FindControl<TextBlock>("DownloadsWatcherNewFindingsText")!;
+            ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
+            Button next = window.FindControl<Button>("DownloadsWatcherFindingsNext")!;
+            await BooruTestSupport.WaitAsync(() => onlyNew.IsEffectivelyVisible
+                && label.Text == Texts.T("downloads.watcher.visit.onlyNew", 1) && next.IsEffectivelyEnabled,
+                "only the newly observed opaque post is new after reopening");
+            Assert.False(onlyNew.IsChecked ?? false);
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Contains(findings.Items.Cast<DownloadsWatcherFinding>(), row => row.Post.PostId == "10");
+
+            onlyNew.IsChecked = true;
+            onlyNew.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            DownloadsWatcherFinding added = Assert.Single(findings.Items.Cast<DownloadsWatcherFinding>());
+            Assert.Equal(("8", DownloadsWatcherFindingState.Found), (added.Post.PostId, added.State));
+            await BooruTestSupport.WaitAsync(() => History(session, watcher).PostIds.Contains("8"), "new finding committed");
+            Assert.DoesNotContain("90", History(session, watcher).PostIds);
+
+            content.Publish(Rules(BooruPostClaimRating.Questionable, 2));
+            await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2 && History(session, watcher).PostIds.Contains("90"),
+                "previously filtered finding becomes available under the new rule");
+            Assert.Equal(Texts.T("downloads.watcher.visit.onlyNew", 2), label.Text);
+
+            BooruWatcherVisitKey replacement = watcher with { WatcherId = "w-replacement" };
+            await harness.Watchers.RemoveAsync(watcher.WatcherId, CancellationToken.None);
+            harness.Watchers.Seed(BooruUiFixtures.Watcher(replacement.WatcherId, "sky", clock: harness.Clock));
+            Observe(catalog, replacement, "8", Now);
+            harness.Watchers.RaiseChanged();
+            ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1 && watchers.SelectedItem is null,
+                "the removed watcher is no longer selected");
+            Assert.False(History(session, replacement).HasVisited);
+            watchers.SelectedIndex = 0;
+            TextBlock notice = window.FindControl<TextBlock>("DownloadsWatcherVisitNotice")!;
+            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible
+                && notice.Text == Texts.T("downloads.watcher.visit.first") && History(session, replacement).HasVisited,
+                "a replacement watcher of the same search starts its own visit history");
+            Assert.Equal("8", Assert.Single(History(session, replacement).PostIds));
+        });
+
+        async Task OpenVisitAsync(BooruContentProfileSnapshot initial,
+            Func<MainWindow, DesktopSessionHost, BooruCatalogStore, BooruWorkspaceContent, BooruUiHarness, Task> scenario)
+        {
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+            BooruUiHarness harness = new();
+            harness.Watchers.Seed(BooruUiFixtures.Watcher(watcher.WatcherId, "sky", clock: harness.Clock));
+            BooruWorkspaceContent content = new(initial);
+            FakeBooruSearchPort search = new() { ProviderId = watcher.SourceId, InstanceId = watcher.InstanceId };
+            session.BooruServices = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+            await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask;
+            window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+            ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the scoped watcher is available");
+            BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
+            Assert.False(History(session, watcher).PostIds.Contains("8"));
+            watchers.SelectedIndex = 0;
+            await scenario(window, session, catalog, content, harness);
+        }
+
+        static BooruWatcherVisitBaseline History(DesktopSessionHost session, BooruWatcherVisitKey key) =>
+            session.ReadBooruWatcherVisit(key, CancellationToken.None)!;
+
+        static BooruContentProfileSnapshot Rules(BooruPostClaimRating? maximum, int revision)
+        {
+            BooruContentSettings settings = new(maximum, string.Empty, []);
+            return new(maximum is null ? BooruContentProfileState.Missing : BooruContentProfileState.Ready, settings, new(revision, settings));
+        }
+
+        static void Observe(BooruCatalogStore catalog, BooruWatcherVisitKey key, string postId, DateTimeOffset at,
+            BooruPostClaimRating rating = BooruPostClaimRating.General) =>
+            catalog.RecordObservation(new(key.SourceId, postId, BooruPostClaimPresence.Rating, Rating: rating,
+                InstanceId: key.InstanceId), at, BooruFindingKind.Watcher, key.WatcherId, "sky");
     });
 
     [Fact]

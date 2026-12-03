@@ -105,6 +105,8 @@ public partial class MainWindow
             _downloadsWatcherSelection = SelectedDownloadsWatcher?.Key;
             ++_downloadsWatcherNavigationRevision;
             _downloadsWatcherDetails = null;
+            ResetDownloadsWatcherFindingsVisit();
+            DownloadsWatcherInspector.Offset = default;
             _downloadsWatcherFindingsPage = 0;
             if (SelectedDownloadsWatcher is not null) ShowDownloadsWatcherDetails();
             ReadDownloadsWatcherDetails();
@@ -171,6 +173,7 @@ public partial class MainWindow
         }, RoutingStrategies.Tunnel);
         DownloadsWatcherFindingsPrevious.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(-1);
         DownloadsWatcherFindingsNext.Click += (_, _) => ChangeDownloadsWatcherFindingsPage(1);
+        InitializeDownloadsWatcherFindingsVisit();
     }
 
     private void AttachDownloadsWatcherMenu()
@@ -312,6 +315,7 @@ public partial class MainWindow
         _downloadsWatcherContent = null;
         _downloadsWatcherClock?.Stop();
         _downloadsWatcherDetails = null;
+        ResetDownloadsWatcherFindingsVisit();
         _downloadsWatcherFindingsPage = 0;
         SetDownloadsWatcherFindingRows([]);
         DownloadsWatcherFindingsPanel.IsVisible = false;
@@ -461,6 +465,7 @@ public partial class MainWindow
     private void ShowDownloadsWatcherDetails()
     {
         if (!DownloadsWatcherTabShowing || SelectedDownloadsWatcher is null) return;
+        if (!_downloadsWatcherDetailsOpen) DownloadsWatcherInspector.Offset = default;
         _downloadsWatcherDetailsOpen = true;
         UpdateWorkspaceLayout();
         RenderDownloadsWatcherInspector();
@@ -538,6 +543,7 @@ public partial class MainWindow
         {
             DownloadsWatcherInspector.IsVisible = false;
             InspectorEmptyState.IsVisible = true;
+            ResetDownloadsWatcherFindingsVisit();
             SetDownloadsWatcherFindingRows([]);
             DownloadsWatcherFindingsPanel.IsVisible = false;
             return;
@@ -617,12 +623,14 @@ public partial class MainWindow
         if (current && lastCheck is { Manual: false } check && DownloadsWatcherProjection.VisibleNewPosts(check) is > 0 and int visibleNew)
             count += Environment.NewLine + Texts.T("booru.ui.watcher.msg.checked", visibleNew, check.Queued);
         DownloadsWatcherCounts.Text = count;
-        int total = findings?.Hits ?? 0;
+        DownloadsWatcherFinding[] rows = RenderDownloadsWatcherVisit(target, findings);
+        int total = rows.Length;
         int lastPage = Math.Max(0, (total - 1) / DownloadsWatcherFindingsPageSize);
         if (loaded) _downloadsWatcherFindingsPage = Math.Min(_downloadsWatcherFindingsPage, lastPage);
         int start = _downloadsWatcherFindingsPage * DownloadsWatcherFindingsPageSize;
-        SetDownloadsWatcherFindingRows(findings?.Rows.Skip(start).Take(DownloadsWatcherFindingsPageSize).ToArray() ?? []);
-        DownloadsWatcherFindingsPanel.IsVisible = total > 0;
+        SetDownloadsWatcherFindingRows(rows.Skip(start).Take(DownloadsWatcherFindingsPageSize).ToArray());
+        DownloadsWatcherFindingsPanel.IsVisible = total > 0 || DownloadsWatcherNoNewFindings.IsVisible;
+        DownloadsWatcherFindingsList.IsVisible = DownloadsWatcherOpenPost.IsVisible = total > 0;
         DownloadsWatcherFindingsPage.IsVisible = DownloadsWatcherFindingsPrevious.IsVisible
             = DownloadsWatcherFindingsNext.IsVisible = lastPage > 0;
         DownloadsWatcherFindingsPage.Text = Texts.T("downloads.watcher.findingsPage",
@@ -632,9 +640,13 @@ public partial class MainWindow
         UpdateDownloadsWatcherFindingActions();
     }
 
-    private static string DownloadsWatcherFindingText(DownloadsWatcherFinding finding) =>
-        Texts.T("downloads.watcher.findingRow", finding.Post.PostId, BooruText.Time(finding.FoundAtUtc),
+    private string DownloadsWatcherFindingText(DownloadsWatcherFinding finding)
+    {
+        string row = Texts.T("downloads.watcher.findingRow", finding.Post.PostId, BooruText.Time(finding.FoundAtUtc),
             Texts.T("downloads.watcher.finding." + finding.State));
+        return _downloadsWatcherFindingsVisit?.IsNew(finding) == true
+            ? Texts.T("downloads.watcher.visit.newRow", row) : row;
+    }
 
     private void SetDownloadsWatcherFindingRows(DownloadsWatcherFinding[] rows, bool force = false)
     {
@@ -828,8 +840,8 @@ public partial class MainWindow
         _downloadsWatcherFindingsPage = 0;
         DownloadsWatcherList.SelectedItem = target;
         ShowDownloadsWatcherDetails();
-        DownloadsWatcherCounts.BringIntoView();
-        if (!DownloadsWatcherCounts.Focus()) FocusDownloadsWatcherList();
+        DownloadsWatcherQuery.BringIntoView();
+        if (!DownloadsWatcherQuery.Focus()) FocusDownloadsWatcherList();
         return true;
     }
 

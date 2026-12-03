@@ -692,6 +692,7 @@ public partial class MainWindow
             else
             {
                 _downloadsWatcherDetailsOpen = false;
+                ResetDownloadsWatcherFindingsVisit();
                 UpdateWorkspaceLayout();
                 FocusDownloadsWatcherList();
             }

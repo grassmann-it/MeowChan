@@ -81,7 +81,7 @@ public sealed record MediaWork
 }
 
 /// <summary>SQLite work journal under the same exclusive lease as the session and archive.</summary>
-public sealed class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore
+public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore
 {
     private readonly ProfileLease _lease;
     internal object CoordinationIdentity => _lease;
@@ -648,7 +648,8 @@ public sealed class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore
             throw new InvalidDataException($"The work journal uses schema version {version}; this version supports up to {SchemaVersion}.");
         command.CommandText = "CREATE TABLE IF NOT EXISTS work_resources(url TEXT PRIMARY KEY,payload TEXT NOT NULL); " +
             "CREATE TABLE IF NOT EXISTS work_media(resource_url TEXT NOT NULL,generation INTEGER NOT NULL,media_id TEXT NOT NULL," +
-            "variant TEXT NOT NULL DEFAULT 'original',target TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(resource_url,generation,media_id,variant,target));";
+            "variant TEXT NOT NULL DEFAULT 'original',target TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(resource_url,generation,media_id,variant,target));"
+            + BooruWatcherVisitTables;
         command.ExecuteNonQuery();
         command.CommandText = "PRAGMA table_info(work_media)";
         bool hasVariant = false;

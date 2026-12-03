@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private sealed class DownloadsWatcherFindingsVisit(DesktopSessionHost session, WatcherRow target)
+    {
+        internal DesktopSessionHost Session { get; } = session;
+        internal WatcherSource Owner { get; } = target.Owner;
+        internal DownloadsWatcherKey Key { get; } = target.Key;
+        internal BooruWatcherVisitKey StoreKey => new(Key.SourceId, Key.InstanceId, Key.WatcherId);
+        internal BooruWatcherVisitBaseline? Baseline { get; set; }
+        internal bool Unavailable { get; set; }
+        internal bool OnlyNew { get; set; }
+        internal bool SnapshotQueued { get; set; }
+        internal DownloadsWatcherFindings? Presented { get; set; }
+        internal DownloadsWatcherFindings? Projected { get; set; }
+        internal DownloadsWatcherFinding[] NewRows { get; set; } = [];
+        internal HashSet<string> QueuedPostIds { get; } = new(StringComparer.Ordinal);
+
+        internal bool IsNew(DownloadsWatcherFinding finding) =>
+            Baseline is { HasVisited: true } baseline && !baseline.PostIds.Contains(finding.Post.PostId);
+    }
+
+    private DownloadsWatcherFindingsVisit? _downloadsWatcherFindingsVisit;
+    private Task _downloadsWatcherVisitWrite = Task.CompletedTask;
+    private bool _downloadsWatcherVisitCheckQueued;
+
+    private void InitializeDownloadsWatcherFindingsVisit()
+    {
+        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
+        Activated += (_, _) => QueueDownloadsWatcherVisitCheck();
+        DownloadsWatcherNewFindings.Click += (_, _) =>
+        {
+            if (!CanUseDownloadsWatchers || !DownloadsWatcherNewFindings.IsEffectivelyVisible
+                || _downloadsWatcherFindingsVisit is not { Baseline.HasVisited: true } visit)
+                return;
+            visit.OnlyNew = DownloadsWatcherNewFindings.IsChecked == true;
+            _downloadsWatcherFindingsPage = 0;
+            RenderDownloadsWatcherInspector();
+        };
+    }
+
+    private void ResetDownloadsWatcherFindingsVisit()
+    {
+        _downloadsWatcherFindingsVisit = null;
+        DownloadsWatcherVisitSummary.IsVisible = false;
+        DownloadsWatcherNoNewFindings.IsVisible = false;
+    }
+
+    private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings)
+    {
+        if (findings is null || _downloadsWatcherContent?.HasChoice != true || !_downloadsWatcherDetailsOpen)
+        {
+            DownloadsWatcherVisitSummary.IsVisible = DownloadsWatcherNoNewFindings.IsVisible = false;
+            return findings?.Rows ?? [];
+        }
+        DownloadsWatcherFindingsVisit? visit = _downloadsWatcherFindingsVisit;
+        if (visit is null || !MatchesDownloadsWatcherVisit(visit, target))
+        {
+            DownloadsWatcherFindingsVisit started = new(_session, target);
+            visit = started;
+            _downloadsWatcherFindingsVisit = visit;
+            if (_downloadsWatcherVisit is { } tabVisit)
+                OpenActions.Start(() => ReadDownloadsWatcherVisitAsync(started, tabVisit.Token), "booru watcher visit read");
+        }
+
+        BooruWatcherVisitBaseline? baseline = visit.Baseline;
+        DownloadsWatcherVisitSummary.IsVisible = baseline is not null || visit.Unavailable;
+        DownloadsWatcherNoNewFindings.IsVisible = false;
+        if (!DownloadsWatcherVisitSummary.IsVisible) return findings.Rows;
+        DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false;
+        DownloadsWatcherVisitNotice.Text = Texts.T(visit.Unavailable
+            ? "downloads.watcher.visit.unavailable" : "downloads.watcher.visit.first");
+        DownloadsWatcherNewFindings.IsVisible = baseline?.HasVisited == true;
+        if (!ReferenceEquals(visit.Projected, findings))
+        {
+            visit.Projected = findings;
+            visit.NewRows = baseline?.HasVisited == true ? findings.Rows.Where(visit.IsNew).ToArray() : [];
+        }
+        if (baseline?.HasVisited == true)
+        {
+            string label = Texts.T("downloads.watcher.visit.onlyNew", visit.NewRows.Length);
+            DownloadsWatcherNewFindingsText.Text = label;
+            AutomationProperties.SetName(DownloadsWatcherNewFindings, label);
+            DownloadsWatcherNewFindings.IsChecked = visit.OnlyNew;
+            DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
+            DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
+        }
+        QueueDownloadsWatcherVisitCheck();
+        return visit.OnlyNew ? visit.NewRows : findings.Rows;
+    }
+
+    private bool MatchesDownloadsWatcherVisit(DownloadsWatcherFindingsVisit visit, WatcherRow target) =>
+        ReferenceEquals(visit.Session, _session) && ReferenceEquals(visit.Owner, target.Owner) && visit.Key == target.Key;
+
+    private async Task ReadDownloadsWatcherVisitAsync(DownloadsWatcherFindingsVisit visit, CancellationToken token)
+    {
+        await _downloadsWatcherVisitWrite;
+        if (token.IsCancellationRequested || !ReferenceEquals(visit, _downloadsWatcherFindingsVisit)) return;
+        try
+        {
+            visit.Baseline = await Task.Run(() => visit.Session.ReadBooruWatcherVisit(visit.StoreKey, token), token);
+            visit.Unavailable = visit.Baseline is null;
+        }
+        catch (Exception error) when (WatcherVisitStorageError(error)) { visit.Unavailable = true; }
+        if (token.IsCancellationRequested || !ReferenceEquals(visit, _downloadsWatcherFindingsVisit)) return;
+        RenderDownloadsWatcherInspector();
+        SetDownloadsWatcherFindingRows(DownloadsWatcherFindingsList.ItemsSource as DownloadsWatcherFinding[] ?? [], force: true);
+    }
+
+    private void QueueDownloadsWatcherVisitCheck()
+    {
+        if (_downloadsWatcherVisitCheckQueued || _downloadsWatcherFindingsVisit is not { Baseline: not null, Unavailable: false }
+            || !DownloadsWatcherVisitSummary.IsEffectivelyVisible)
+            return;
+        _downloadsWatcherVisitCheckQueued = true;
+        // Check the current projection only after the UI has had a chance to lay it out and render it.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _downloadsWatcherVisitCheckQueued = false;
+            RecordPresentedDownloadsWatcherFindings();
+        }, DispatcherPriority.Background);
+    }
+
+    private void RecordPresentedDownloadsWatcherFindings()
+    {
+        if (_downloadsWatcherFindingsVisit is not { Baseline: { } baseline, Unavailable: false } visit
+            || !DownloadsWatcherTabShowing || !_downloadsWatcherDetailsOpen || !IsActive
+            || WindowState == WindowState.Minimized || _downloadsWatcherContent?.HasChoice != true
+            || SelectedDownloadsWatcher is not { } target || !MatchesDownloadsWatcherVisit(visit, target)
+            || !HasDownloadsWatcherDetails(target) || !IsDownloadsWatcherCurrent(target)
+            || _downloadsWatcherDetails?.Findings is not { } findings || ReferenceEquals(visit.Presented, findings)
+            || !ReferenceEquals(visit.Projected, findings)
+            || !IsDownloadsWatcherVisitSummaryOnScreen())
+            return;
+        // Only the first published snapshot sets a neutral first-visit baseline. Updates later
+        // in that visit have no new-since-last-visit indicator, so those arrivals stay new next time.
+        if (!baseline.HasVisited && visit.SnapshotQueued) return;
+        visit.Presented = findings;
+        List<string> ids = new();
+        foreach (DownloadsWatcherFinding row in findings.Rows)
+            if (!baseline.PostIds.Contains(row.Post.PostId) && visit.QueuedPostIds.Add(row.Post.PostId))
+                ids.Add(row.Post.PostId);
+        if (ids.Count == 0 && (baseline.HasVisited || visit.SnapshotQueued)) return;
+        visit.SnapshotQueued = true;
+        Task previous = _downloadsWatcherVisitWrite;
+        _downloadsWatcherVisitWrite = OpenActions.StartObserved(() => SaveDownloadsWatcherVisitAsync(previous, visit, ids),
+            "booru watcher visit write");
+    }
+
+    private bool IsDownloadsWatcherVisitSummaryOnScreen()
+    {
+        Control summary = DownloadsWatcherVisitSummary;
+        if (!summary.IsEffectivelyVisible || summary.Bounds.Height <= 0
+            || summary.FindAncestorOfType<ScrollContentPresenter>() is not { } viewport
+            || summary.TranslatePoint(default, viewport) is not { } origin)
+            return false;
+        Rect visible = new Rect(origin, summary.Bounds.Size).Intersect(new Rect(viewport.Bounds.Size));
+        return visible.Width > 0 && visible.Height >= summary.Bounds.Height - 0.5;
+    }
+
+    private async Task SaveDownloadsWatcherVisitAsync(Task previous, DownloadsWatcherFindingsVisit visit, List<string> ids)
+    {
+        await previous;
+        if (visit.Unavailable) return;
+        try
+        {
+            await visit.Session.RecordBooruWatcherVisitAsync(visit.StoreKey, ids);
+        }
+        catch (Exception error) when (WatcherVisitStorageError(error))
+        {
+            visit.Unavailable = true;
+            if (ReferenceEquals(visit, _downloadsWatcherFindingsVisit)) RenderDownloadsWatcherInspector();
+        }
+    }
+
+    private static bool WatcherVisitStorageError(Exception error) =>
+        error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or SqliteException;
+}

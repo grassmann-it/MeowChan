@@ -661,6 +661,14 @@
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel Margin="12,4,12,12" Spacing="{StaticResource Workspace.Space.8}">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="card-title" TextWrapping="Wrap" />
+                                <StackPanel x:Name="DownloadsWatcherVisitSummary" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                    <ToggleButton x:Name="DownloadsWatcherNewFindings">
+                                        <TextBlock x:Name="DownloadsWatcherNewFindingsText" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </ToggleButton>
+                                    <TextBlock x:Name="DownloadsWatcherVisitNotice" Classes="workspace-meta" TextWrapping="Wrap"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
@@ -673,6 +681,8 @@
                                 <TextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta" TextWrapping="Wrap" Focusable="True" />
                                 <StackPanel x:Name="DownloadsWatcherFindingsPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="localized card-title" Tag="downloads.watcher.findings" />
+                                    <TextBlock x:Name="DownloadsWatcherNoNewFindings" Classes="localized workspace-meta" IsVisible="False"
+                                               Tag="downloads.watcher.visit.empty" TextWrapping="Wrap" />
                                     <ListBox x:Name="DownloadsWatcherFindingsList" AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFindingsHeading}"
                                              AutomationProperties.AutomationId="DownloadsWatcherFindingsList" />
                                     <TextBlock x:Name="DownloadsWatcherFindingsPage" Classes="workspace-meta" AutomationProperties.LiveSetting="Polite" />
