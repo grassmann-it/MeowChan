@@ -83,15 +83,20 @@ public sealed class MediaPersonHostTests
             Assert.Equal(2, unchanged.Assignments.Count);
         }, duplicateBytes: true);
 
-    [Fact]
-    public void RemovalAndUndoUseProofsFromTheOtherAuthoritativeManifest() =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovalAndUndoUseProofsFromTheOtherAuthoritativeManifest(bool registered) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using TempDirectory temp = new();
             using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
             string profile = Path.Combine(temp.Path, "profile");
             string root = Path.Combine(temp.Path, "downloads");
-            string first = Path.Combine(root, "first"), second = Path.Combine(root, "second");
+            string first = Path.Combine(root, "first");
+            ResourceId resource = media.Binding!.Reference.Resource;
+            string second = registered ? Path.Combine(root, "second")
+                : StorageLayout.GetThreadDirectory(root, resource.Source, resource.Board, resource.Thread!);
             string missing = second + ".missing";
             Directory.CreateDirectory(profile);
             Directory.CreateDirectory(first);
@@ -130,9 +135,10 @@ public sealed class MediaPersonHostTests
                 await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
                     await catalog.CaptureAsync(new(reference.Resource, view.Summary.Url, view.Summary.Title,
                         ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, first, view.GetPosts()));
-                using (SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadWrite))
-                using (SqliteTransaction transaction = connection.BeginTransaction())
+                if (registered)
                 {
+                    using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadWrite);
+                    using SqliteTransaction transaction = connection.BeginTransaction();
                     ArchiveSql.RegisterMediaDirectory(connection, transaction, reference.Resource, second);
                     transaction.Commit();
                 }
