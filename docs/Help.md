@@ -878,6 +878,21 @@ Use the arrows or enter a page number below the results. A plus means the total 
 pager's tooltip and accessible status name the query for the current results.
 The search field's tooltip explains the query syntax and how originals are queued.
 
+In the Booru search toolbar, open **Search history** to reuse one of the last
+20 completed tag searches, or **Pinned tags** to keep up to 12 individual
+provider tags. At narrow widths, both actions are in the toolbar’s **More**
+menu. These lists belong to the current profile, source and instance. Choosing
+a search or tag fills the search field. Press **Search** when ready. You can
+remove individual entries or clear the history for this source instance.
+
+Öffne in der Booru-Suchleiste **Suchverlauf**, um eine der letzten 20
+abgeschlossenen Tag-Suchen zu übernehmen. Unter **Angeheftete Tags** kannst du
+bis zu zwölf einzelne Quellen-Tags bereithalten. Bei wenig Platz findest du
+beides unter **Mehr**. Die Listen gehören zum aktuellen Profil, zur Quelle und
+zur Instanz. Deine Auswahl füllt das Suchfeld. Mit **Suchen** schickst du die
+Anfrage ab. Du kannst einzelne Einträge entfernen oder den Verlauf dieser
+Quelleninstanz löschen.
+
 On the **Booru** page, choose **Post link or ID** and **Look up post**.
 Looking up a single post shows provider metadata and available previews. It
 does not create a watcher or queue the original. If the original is available,
