@@ -143,7 +143,8 @@ public sealed class TileHoverPreviewTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using WriteableBitmap bitmap = new(new PixelSize(96, 72), new Vector(96, 96));
         Button tile = new() { Width = 72, Height = 72 };
-        Window window = new() { Width = 640, Height = 480, Content = tile };
+        VisualLayerManager surface = new() { EnableOverlayLayer = true, Child = tile };
+        Window window = new() { Width = 640, Height = 480, Content = surface };
         TileHoverPreview preview = new();
         bool admitted = false;
         try
@@ -151,14 +152,17 @@ public sealed class TileHoverPreviewTests
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             window.UpdateLayout();
-            Assert.True(tile.Focus());
+            Assert.True(tile.Focus(NavigationMethod.Tab));
+            Assert.True(TransientHover.WindowUsable(tile));
             Assert.False(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+            Assert.Empty(surface.GetVisualDescendants().OfType<OverlayLayer>());
 
             admitted = true;
             Assert.True(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
             Assert.False(preview.Enabled); // Explicit keyboard preview is available with automatic hover turned off.
             Assert.True(preview.IsKeyboardPreview);
             OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(tile));
+            Assert.Equal(surface.Bounds.Size, layer.Bounds.Size);
             Canvas overlay = Assert.Single(layer.Children.OfType<Canvas>(), child => child.Name == "TileHoverPreviewOverlay");
             Image image = Assert.Single(overlay.GetVisualDescendants().OfType<Image>());
             Assert.Same(bitmap, image.Source);
@@ -174,6 +178,18 @@ public sealed class TileHoverPreviewTests
             Assert.False(preview.IsShowing);
             Assert.Null(image.Source);
             Assert.True(tile.IsFocused);
+
+            layer.InvalidateArrange();
+            EventHandler revokeDuringLayout = (_, _) => admitted = false;
+            layer.LayoutUpdated += revokeDuringLayout;
+            try
+            {
+                Assert.False(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+                Assert.False(admitted);
+                Assert.Null(image.Source);
+                Assert.False(preview.IsShowing);
+            }
+            finally { layer.LayoutUpdated -= revokeDuringLayout; }
         }
         finally
         {

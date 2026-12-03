@@ -108,9 +108,24 @@ internal sealed class TileHoverPreview
     private void Show()
     {
         _delay?.Stop();
-        if (_anchor is not { } anchor || TransientHover.Current(this)?.IsCurrent != true
-            || OverlayLayer.GetOverlayLayer(anchor) is not { } layer
-            || anchor.TranslatePoint(default, layer) is not { } origin
+        if (_anchor is not { } anchor || TransientHover.Current(this) is not { IsCurrent: true } lease
+            || OverlayLayer.GetOverlayLayer(anchor) is not { } layer)
+        {
+            Clear();
+            return;
+        }
+        // Avalonia creates this layer on first access, after the window's initial layout.
+        if (!layer.IsArrangeValid)
+        {
+            layer.UpdateLayout();
+            if (!ReferenceEquals(lease, TransientHover.Current(this))) return;
+            if (!lease.IsCurrent)
+            {
+                Clear();
+                return;
+            }
+        }
+        if (anchor.TranslatePoint(default, layer) is not { } origin
             || _readThumbnail?.Invoke() is not { } bitmap
             || Placement(new Rect(origin, anchor.Bounds.Size), layer.Bounds.Size, bitmap.Size) is not { } area)
         {
