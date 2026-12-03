@@ -3539,6 +3539,7 @@
     "media.query.alias.tag": "tag etykieta",
     "media.query.alias.type": "typ",
     "media.query.alias.sound": "dzwiek dźwięk",
+    "media.query.alias.orientation": "orientacja",
     "media.query.alias.source": "zrodlo źródło",
     "media.query.alias.board": "tablica",
     "media.query.alias.rating": "ocena",

@@ -9,7 +9,7 @@ using MeowChan.Ratings;
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -61,6 +61,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         MediaFilterField.Tag => "tag",
         MediaFilterField.Type => "type",
         MediaFilterField.Sound => "sound",
+        MediaFilterField.Orientation => "orientation",
         MediaFilterField.Source => "source",
         MediaFilterField.Board => "board",
         MediaFilterField.Rating => "rating",
@@ -135,6 +136,10 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
 
     internal static MediaFilterTerm Tag(Guid id, bool exclude = false) => new(MediaFilterField.Tag, id.ToString("D"), exclude);
     internal static MediaFilterTerm Type(MediaLibraryKindFilter kind, bool exclude = false) => new(MediaFilterField.Type, TypeValue(kind), exclude);
+    internal static IReadOnlyList<string> Orientations { get; } = ["portrait", "landscape", "square", "unknown"];
+
+    internal static MediaFilterTerm Orientation(string value) => new(MediaFilterField.Orientation, value);
+
     internal static MediaFilterTerm Sound(MediaLibrarySoundFilter sound) => sound switch
     {
         MediaLibrarySoundFilter.WithSound => new(MediaFilterField.Sound, "with"),
@@ -187,6 +192,7 @@ internal static class MediaFilterTerms
         int? rating = null, exactRating = null;
         bool unratedOnly = false;
         MediaLibrarySoundFilter sound = MediaLibrarySoundFilter.Any;
+        string? orientation = null;
         bool favorites = false, untagged = false;
         foreach (MediaFilterTerm term in terms)
         {
@@ -271,6 +277,11 @@ internal static class MediaFilterTerms
                 case MediaFilterField.Queue:
                     if (term.Value.Length > 0) throw new ArgumentException("A queue term has no value.", nameof(terms));
                     break;
+                case MediaFilterField.Orientation:
+                    if (!MediaFilterTerm.Orientations.Contains(term.Value)) throw new ArgumentException("Unknown image orientation.", nameof(terms));
+                    if (orientation != null && orientation != term.Value) throw new ArgumentException("Only one image orientation can be set.", nameof(terms));
+                    orientation = term.Value;
+                    break;
                 case MediaFilterField.SourceTag:
                     if (!MediaFilterTerm.IsSourceTagName(term.Value)) throw new ArgumentException("A source tag term needs a tag name.", nameof(terms));
                     break;
@@ -300,7 +311,7 @@ internal static class MediaFilterTerms
     internal static bool IncludesMissing(IEnumerable<MediaFilterTerm> terms) => terms.Any(term => term.Field == MediaFilterField.Missing);
 
     /// <summary>Whether a term is applied by the page after the core filter (queue membership, source tags) rather than by the core filter.</summary>
-    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag;
+    internal static bool IsPageTerm(MediaFilterTerm term) => term.Field is MediaFilterField.Queue or MediaFilterField.SourceTag or MediaFilterField.Orientation;
 
     /// <summary>
     /// The terms of a filter, in the order of <see cref="MediaFilterField"/> (tags: included before excluded). A type set of up to two
@@ -378,7 +389,7 @@ internal static class MediaFilterTermSet
         List<MediaFilterTerm> next = terms.Where(other => Identity(other) != identity).ToList();
         switch (term.Field)
         {
-            case MediaFilterField.Sound or MediaFilterField.Rating or MediaFilterField.Label or MediaFilterField.Thread or MediaFilterField.Threads or MediaFilterField.Name or MediaFilterField.In:
+            case MediaFilterField.Orientation or MediaFilterField.Sound or MediaFilterField.Rating or MediaFilterField.Label or MediaFilterField.Thread or MediaFilterField.Threads or MediaFilterField.Name or MediaFilterField.In:
                 next.RemoveAll(other => other.Field == term.Field);
                 break;
             case MediaFilterField.Source when !term.Exclude:
@@ -481,7 +492,7 @@ internal static class MediaFilterTermSet
         MediaFilterField.Untagged => 4,
         MediaFilterField.Name or MediaFilterField.In => 5, // the scope stands before its text (a stable sort keeps the set's order)
         MediaFilterField.Type => 6,
-        MediaFilterField.Sound => 7,
+        MediaFilterField.Sound or MediaFilterField.Orientation => 7,
         MediaFilterField.Source => 8,
         MediaFilterField.Board => 9,
         MediaFilterField.Rating => 10,

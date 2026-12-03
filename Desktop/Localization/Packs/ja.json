@@ -3574,6 +3574,7 @@
     "media.query.alias.tag": "タグ",
     "media.query.alias.type": "種類",
     "media.query.alias.sound": "音声",
+    "media.query.alias.orientation": "画像方向",
     "media.query.alias.source": "ソース",
     "media.query.alias.board": "板",
     "media.query.alias.rating": "評価",

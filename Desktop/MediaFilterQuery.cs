@@ -263,6 +263,10 @@ internal static class MediaFilterQuery
                 return vocabulary.FindTag(value) is { } tag ? Term(raw.Text, MediaFilterTerm.Tag(tag, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Type:
                 return MediaFilterTerm.TypeOf(value) is { } kind ? Term(raw.Text, MediaFilterTerm.Type(kind, exclude)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Orientation:
+                string orientation = value.ToLowerInvariant();
+                return MediaFilterTerm.Orientations.Contains(orientation) ? Term(raw.Text, MediaFilterTerm.Orientation(orientation))
+                    : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Sound:
                 return value.ToLowerInvariant() switch
                 {
@@ -425,7 +429,7 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Sound:
                     parts.Add(key + ":" + (term.Value == "with" ? "with" : "none"));
                     break;
-                case MediaFilterField.Source or MediaFilterField.Type or MediaFilterField.Label:
+                case MediaFilterField.Orientation or MediaFilterField.Source or MediaFilterField.Type or MediaFilterField.Label:
                     parts.Add(minus + key + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Board:

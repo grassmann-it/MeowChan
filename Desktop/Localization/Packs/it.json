@@ -3517,6 +3517,7 @@
     "media.query.alias.tag": "etichetta etichette",
     "media.query.alias.type": "tipo",
     "media.query.alias.sound": "audio suono",
+    "media.query.alias.orientation": "orientamento",
     "media.query.alias.source": "fonte",
     "media.query.alias.board": "boards",
     "media.query.alias.rating": "valutazione stelle",

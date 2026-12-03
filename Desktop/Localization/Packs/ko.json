@@ -3574,6 +3574,7 @@
     "media.query.alias.tag": "태그",
     "media.query.alias.type": "유형",
     "media.query.alias.sound": "소리",
+    "media.query.alias.orientation": "이미지방향",
     "media.query.alias.source": "소스",
     "media.query.alias.board": "게시판",
     "media.query.alias.rating": "평가",

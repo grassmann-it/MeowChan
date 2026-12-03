@@ -453,6 +453,7 @@ public sealed partial class MediaPage : UserControl
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
         internal Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
+        internal Func<MediaLibraryEntry, CancellationToken, bool>? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
         internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
         /// <summary>The search text this presentation was made for; the row where it was found names it.</summary>
@@ -490,6 +491,7 @@ public sealed partial class MediaPage : UserControl
         RefreshThreadMedia(inputs.Filter);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
+            && inputs.OrientationMatches == null
             && !(inputs.PageTerms?.NeedsSourceTags == true && ReadBooruCatalog != null && !_booruCatalogWarm))
         {
             _presentPending = false;
@@ -568,6 +570,7 @@ public sealed partial class MediaPage : UserControl
         {
             PageTerms = pageTerms,
             ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || MediaContentBoundary.RatingFilter(_contentProfile) is not null),
+            OrientationMatches = CaptureOrientationFilter(),
             SearchText = _nameFilter.Text,
             Queue = pageTerms?.NeedsQueue == true ? _queueKeys : null,
             SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
@@ -608,7 +611,7 @@ public sealed partial class MediaPage : UserControl
             try
             {
                 MediaLibraryFilter filter = input.Filter!;
-                filterActive = album is not null || !filter.IsEmpty || input.PageTerms != null;
+                filterActive = album is not null || !filter.IsEmpty || input.PageTerms != null || input.OrientationMatches != null;
                 MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio);
                 passing = result.Passing;
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
@@ -620,12 +623,25 @@ public sealed partial class MediaPage : UserControl
                     // The row counts after the page-side terms too, so its numbers are exact with a queue or source tag term active.
                     if (tally != null) tally = KeepTallied(tally, pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags));
                 }
+                if (input.OrientationMatches is { } orientationMatches)
+                {
+                    passing = passing.Where(entry => orientationMatches(entry, token)).ToArray();
+                    if (tally != null) tally = tally.Where(item => orientationMatches(item.Entry, token)).ToArray();
+                }
                 if (album is null && boundaryHidden > 0)
                 {
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
                         ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio).Passing : input.All;
                     if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
+                    if (input.OrientationMatches != null)
+                    {
+                        // Only the admitted files have been inspected. Keep the withheld candidates in the action's
+                        // omission count without probing them or counting admitted files of the wrong shape.
+                        HashSet<MediaLibraryEntry> visible = all.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance);
+                        HashSet<MediaLibraryEntry> matched = passing.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance);
+                        beforeCap = beforeCap.Where(entry => !visible.Contains(entry) || matched.Contains(entry)).ToArray();
+                    }
                     stampScopeCount = MediaLibraryGrouping.CountTiles(beforeCap, includeMissing: true);
                 }
                 else if (!input.IncludeMissing)

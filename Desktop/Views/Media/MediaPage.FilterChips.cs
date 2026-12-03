@@ -173,6 +173,8 @@ public sealed partial class MediaPage
                 return null;
             case MediaFilterField.Type when MediaFilterTerm.TypeOf(term.Value) is { } kind:
                 return (Texts.T(term.Exclude ? "media.filter.kindExcludeChip" : "media.filter.kindChip", KindLabel(kind)), KindLabel(kind));
+            case MediaFilterField.Orientation:
+                return (Texts.T("media.filter.orientation." + term.Value), null);
             case MediaFilterField.Sound:
                 return (Texts.T(term.Value == "with" ? "media.filter.sound.with" : "media.filter.sound.without"), null);
             case MediaFilterField.Source:

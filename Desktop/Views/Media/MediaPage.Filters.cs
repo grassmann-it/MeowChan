@@ -52,6 +52,7 @@ public sealed partial class MediaPage
         MediaFilterTerm.Unrated(),
         .. Enumerable.Range(1, 5).Select(MediaFilterTerm.ExactRating)
     ];
+    private readonly ComboBox _orientationFilter = new() { Name = "MediaOrientationFilter" };
     private readonly ComboBox _labelFilter = new() { Name = "MediaLabelFilter" };
     // The tag part of the surface: one "Add tag…" popover with search; the tags in the filter are the chips of the header row.
     private readonly TagFilterPicker _tagAdd = new() { Name = "MediaTagAdd" };
@@ -151,6 +152,13 @@ public sealed partial class MediaPage
             int index = _kindFilter.SelectedIndex;
             if (_localizing || index is < 0 or > (int)MediaLibraryKindFilter.Other) return; // the "2 types" summary adds nothing
             EditTerms(terms => index == 0 ? MediaFilterTermSet.WithTypes(terms) : MediaFilterTermSet.WithTypes(terms, (MediaLibraryKindFilter)index));
+        };
+        _orientationFilter.SelectionChanged += (_, _) =>
+        {
+            int index = _orientationFilter.SelectedIndex;
+            if (_localizing || index < 0 || index > MediaFilterTerm.Orientations.Count) return;
+            EditTerms(terms => index == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Orientation)
+                : MediaFilterTermSet.With(terms, MediaFilterTerm.Orientation(MediaFilterTerm.Orientations[index - 1])));
         };
         _soundFilter.SelectionChanged += (_, _) =>
         {
@@ -270,6 +278,9 @@ public sealed partial class MediaPage
         try
         {
             RenderKindOptions();
+            string? orientation = Included(MediaFilterField.Orientation)?.Value;
+            int orientationIndex = MediaFilterTerm.Orientations.TakeWhile(value => value != orientation).Count();
+            _orientationFilter.SelectedIndex = orientationIndex < MediaFilterTerm.Orientations.Count ? orientationIndex + 1 : 0;
             _soundFilter.SelectedIndex = _terms.FirstOrDefault(term => term.Field == MediaFilterField.Sound)?.Value switch { "with" => 1, "without" => 2, _ => 0 };
             string? ratingValue = Included(MediaFilterField.Rating)?.Value;
             if (ratingValue is not null)
@@ -560,6 +571,8 @@ public sealed partial class MediaPage
         void Offer(MediaFilterTerm term, string label) { if (!MediaFilterTermSet.Contains(_terms, term)) choices.Add(new FilterTermChoice(term.Field, label, term)); }
         foreach (MediaLibraryKindFilter kind in new[] { MediaLibraryKindFilter.Image, MediaLibraryKindFilter.Gif, MediaLibraryKindFilter.Video, MediaLibraryKindFilter.Other })
             Offer(MediaFilterTerm.Type(kind), KindLabel(kind));
+        foreach (string orientation in MediaFilterTerm.Orientations)
+            Offer(MediaFilterTerm.Orientation(orientation), Texts.T("media.filter.orientation." + orientation));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithSound), Texts.T("media.filter.sound.with"));
         Offer(MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound), Texts.T("media.filter.sound.without"));
         IReadOnlyList<MediaLibraryEntry> entries = _snapshot?.Entries ?? Array.Empty<MediaLibraryEntry>();
@@ -684,6 +697,8 @@ public sealed partial class MediaPage
             RenderKindOptions();
             SetTexts(_labelFilter, new[] { Texts.T("media.filter.anyLabel") }.Concat(MediaLabelColors.All.Select(MediaLabelText.Name)).ToArray());
             SetTexts(_minRating, new[] { Texts.T("media.filter.anyRating") }.Concat(RatingChoices.Select(term => RatingFilterText(term))).ToArray());
+            SetTexts(_orientationFilter, new[] { Texts.T("media.filter.orientation.any") }
+                .Concat(MediaFilterTerm.Orientations.Select(orientation => Texts.T("media.filter.orientation." + orientation))).ToArray());
             SetKeys(_soundFilter, "media.filter.anySound", "media.filter.sound.with", "media.filter.sound.without");
         }
         finally { _localizing = localizing; }

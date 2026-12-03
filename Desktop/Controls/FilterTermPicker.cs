@@ -211,7 +211,8 @@ internal class FilterTermPicker : Button
         MediaFilterField.Label => 6,
         MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged or MediaFilterField.Queue => 7,
         MediaFilterField.Thread => 8,
-        _ => 9
+        MediaFilterField.Orientation => 9,
+        _ => 10
     };
 
     /// <summary>The heading of a field's group (the field's own label; the three flags share "Other filters").</summary>
@@ -220,6 +221,7 @@ internal class FilterTermPicker : Button
         MediaFilterField.Tag => "media.filter.group.tag",
         MediaFilterField.Type => "media.filter.kind",
         MediaFilterField.Sound => "media.filter.sound",
+        MediaFilterField.Orientation => "media.filter.orientation",
         MediaFilterField.Source => "media.filter.source",
         MediaFilterField.Board => "media.filter.board",
         MediaFilterField.Rating => "media.filter.rating",

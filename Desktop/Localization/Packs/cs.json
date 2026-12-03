@@ -3539,6 +3539,7 @@
     "media.query.alias.tag": "stitek štítek",
     "media.query.alias.type": "typ",
     "media.query.alias.sound": "zvuk",
+    "media.query.alias.orientation": "orientace",
     "media.query.alias.source": "zdroj",
     "media.query.alias.board": "board",
     "media.query.alias.rating": "hodnoceni hodnocení hvezdy hvězdy",

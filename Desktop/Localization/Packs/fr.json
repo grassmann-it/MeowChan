@@ -3771,6 +3771,7 @@
     "media.query.alias.tag": "etiquette étiquette",
     "media.query.alias.type": "genre format",
     "media.query.alias.sound": "son audio",
+    "media.query.alias.orientation": "orientationimage",
     "media.query.alias.source": "origine",
     "media.query.alias.board": "tableau tableaux",
     "media.query.alias.rating": "note etoiles étoiles",

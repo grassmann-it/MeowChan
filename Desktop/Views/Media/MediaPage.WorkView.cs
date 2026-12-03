@@ -90,6 +90,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_labelFilter, "media.filter.label");
         // S7: one picker adds a tag as included or excluded, so the two former include/exclude rows are this one.
         WorkViewElement.SetId(_tagAdd, "media.filter.tags");
+        WorkViewElement.SetId(_orientationFilter, "media.filter.orientation");
         WorkViewElement.SetId(_soundFilter, "media.filter.sound");
         WorkViewElement.SetId(_withoutMediaTags, "media.filter.without-media-tags");
         WorkViewElement.SetId(_tagMode, "media.filter.tag-mode");
@@ -166,6 +167,7 @@ public sealed partial class MediaPage
         "media.filter.rating" => HasField(MediaFilterField.Rating),
         "media.filter.label" => HasField(MediaFilterField.Label),
         "media.filter.tags" => HasField(MediaFilterField.Tag),
+        "media.filter.orientation" => HasField(MediaFilterField.Orientation),
         "media.filter.sound" => HasField(MediaFilterField.Sound),
         "media.filter.without-media-tags" => HasField(MediaFilterField.Untagged),
         "media.filter.tag-mode" => TagModeNeeded,
@@ -176,7 +178,7 @@ public sealed partial class MediaPage
     private IEnumerable<Control> FilterFields() => new Control[]
     {
         _kindFilter, _favoritesOnly, _sourceFilter, _boardFilter, _minRating, _labelFilter, _tagAdd,
-        _soundFilter, _withoutMediaTags, _tagMode, _missing
+        _soundFilter, _orientationFilter, _withoutMediaTags, _tagMode, _missing
     };
 
     // M5: the "all | any" switch matters from two included tags on (and while it is set to "any", so it can be set back).

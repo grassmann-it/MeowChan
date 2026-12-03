@@ -3788,6 +3788,7 @@
     "media.query.alias.tag": "тег теги метка",
     "media.query.alias.type": "тип",
     "media.query.alias.sound": "звук",
+    "media.query.alias.orientation": "ориентация",
     "media.query.alias.source": "источник",
     "media.query.alias.board": "доска",
     "media.query.alias.rating": "оценка рейтинг",

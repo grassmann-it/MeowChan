@@ -2602,6 +2602,14 @@ The sort criterion and direction are saved for the next start; **Random** is not
 remembered, and the next start returns to your last non-random criterion and
 direction (initially **By thread**).
 
+The **Image orientation** filter matches saved still images by their displayed
+shape, including EXIF orientation. Choose **Unknown image dimensions** to find
+saved still images whose dimensions could not be established.
+
+**Deutsch:** **Bildausrichtung** filtert gespeicherte Standbilder nach ihrer
+angezeigten Form einschließlich EXIF-Drehung. **Unbekannte Bildmaße** zeigt
+gespeicherte Standbilder, deren Maße sich nicht ermitteln ließen.
+
 Search and Filters sit on the left of the Media toolbar, Order on the right.
 Refresh and Shuffle again are icon buttons beside the order, named in tooltips.
 
