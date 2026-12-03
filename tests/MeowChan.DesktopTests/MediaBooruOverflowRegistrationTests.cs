@@ -24,7 +24,7 @@ public sealed class MediaBooruOverflowRegistrationTests
             {
                 "_layoutButton", "_focus", "_refresh", "_shuffle",
                 "_exportAll", "_manageRatings", "_sizeOverviewTool", "_booruOpen", "_queueWalk", "_taggingPageOpen", "_queueAll",
-                "_tagAllMatches", "_stampAllMatches", "_mediaFolders"
+                "_tagAllMatches", "_stampAllMatches", "_mediaFolders", "_collections"
             },
             Regex.Matches(overflow.Groups["controls"].Value, @"\b_[A-Za-z][A-Za-z0-9]*\b")
                 .Select(match => match.Value)

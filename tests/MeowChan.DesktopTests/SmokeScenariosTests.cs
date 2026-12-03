@@ -205,7 +205,8 @@ public sealed class SmokeScenariosTests
             foreach (string other in SmokeSelectors.KnownNames.Where(name => name != focused))
             {
                 string? error = SmokeSelectors.Check([], Variables((focused, "1"), (other, "1")), false, out _, out SmokeScenario? selected);
-                if (focused == "MEOWCHAN_MEDIA_PAGE_ONLY" && other == "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY")
+                if (focused == "MEOWCHAN_MEDIA_PAGE_ONLY"
+                    && other is ("MEOWCHAN_MEDIA_COLLECTIONS_ONLY" or "MEOWCHAN_MEDIA_COLOR_LABELS_ONLY" or "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY"))
                 {
                     Assert.Null(error);
                     Assert.Equal("media-page", selected?.Id);
