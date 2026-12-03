@@ -78,10 +78,9 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         }
         finally
         {
-            // Windows can abort the pending accept before Stop updates IsListening.
             shutdown.Cancel();
-            server.Stop();
             await serve;
+            server.Stop();
         }
         var singleLocal = await ArchiveHtmlExporter.InspectAsync(single.Directory, First);
         var collectionLocal = await ArchiveCollectionHtmlExporter.InspectAsync(collection.Directory);
@@ -164,8 +163,11 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         Assert.Equal(expectMedia, assets.Any(asset => asset.AbsolutePath.Contains("/media/", StringComparison.Ordinal)));
         foreach (string receipt in new[] { ArchiveExportMetadataFile.Name, ArchiveCollectionExportMetadataFile.Name })
         {
-            using HttpResponseMessage response = await client.GetAsync(new Uri(root, receipt));
+            using HttpResponseMessage response = await client.GetAsync(new Uri(root, receipt), HttpCompletionOption.ResponseHeadersRead);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.True(response.Headers.ConnectionClose is true);
+            Assert.Equal(0L, response.Content.Headers.ContentLength);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync());
         }
         return pages;
     }
@@ -194,28 +196,46 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         while (!shutdown.IsCancellationRequested)
         {
             HttpListenerContext request;
-            try { request = await server.GetContextAsync(); }
+            try
+            {
+                // Stop can cancel a pending accept, but must not interrupt an accepted response.
+                using CancellationTokenRegistration stopOnShutdown = shutdown.Register(server.Stop);
+                request = await server.GetContextAsync();
+            }
             catch (HttpListenerException) when (shutdown.IsCancellationRequested) { return; }
             catch (InvalidOperationException) when (shutdown.IsCancellationRequested) { return; }
-            using HttpListenerResponse response = request.Response;
-            string relative = Uri.UnescapeDataString(request.Request.Url!.AbsolutePath).TrimStart('/');
-            string path = Path.GetFullPath(Path.Combine(root, relative));
-            if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path))
+            HttpListenerResponse response = request.Response;
+            try
             {
-                response.StatusCode = 404;
-                continue;
+                // One request per connection. Advertise the close before the client can reuse it.
+                response.KeepAlive = false;
+                string relative = Uri.UnescapeDataString(request.Request.Url!.AbsolutePath).TrimStart('/');
+                string path = Path.GetFullPath(Path.Combine(root, relative));
+                if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(path))
+                {
+                    response.StatusCode = (int)HttpStatusCode.NotFound;
+                    response.ContentLength64 = 0;
+                }
+                else
+                {
+                    byte[] content = await File.ReadAllBytesAsync(path);
+                    response.ContentType = Path.GetExtension(path) switch
+                    {
+                        ".html" => "text/html; charset=utf-8",
+                        ".css" => "text/css",
+                        ".png" => "image/png",
+                        _ => "application/octet-stream"
+                    };
+                    response.ContentLength64 = content.Length;
+                    await response.OutputStream.WriteAsync(content);
+                }
+                response.Close();
             }
-            // The shutdown token ends admission. Finish serving each request already accepted.
-            byte[] content = await File.ReadAllBytesAsync(path, CancellationToken.None);
-            response.ContentType = Path.GetExtension(path) switch
+            finally
             {
-                ".html" => "text/html; charset=utf-8",
-                ".css" => "text/css",
-                ".png" => "image/png",
-                _ => "application/octet-stream"
-            };
-            response.ContentLength64 = content.Length;
-            await response.OutputStream.WriteAsync(content, CancellationToken.None);
+                // Abort is a no-op after Close, unlike IDisposable.Dispose on Unix.
+                response.Abort();
+            }
         }
     }
 }
