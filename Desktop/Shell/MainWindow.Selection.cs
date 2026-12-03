@@ -338,7 +338,12 @@ public partial class MainWindow
         }
         if (DownloadsMatches(e, "selection.copy-links"))
         {
-            e.Handled = true; await CopyUrlsAsync(boards ? SelectedBoards().Select(row => row.Url).ToArray() : SelectedThreads().Select(row => row.Url).ToArray()); return;
+            if (HasVisibleShellDialog() || HasBlockingPageDecision()) return;
+            string[] urls = boards ? SelectedBoards().Select(row => row.Url).ToArray() : SelectedThreads().Select(row => row.Url).ToArray();
+            if (!urls.Any(url => !string.IsNullOrWhiteSpace(url))) return;
+            e.Handled = true;
+            await CopyUrlsAsync(urls);
+            return;
         }
         if (DownloadsMatches(e, "export.open-html-dialog") && !boards)
         { e.Handled = true; await ExportDownloadSelectionAsync(grid); return; }
