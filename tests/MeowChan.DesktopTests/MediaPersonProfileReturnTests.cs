@@ -106,6 +106,49 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
         }
     }
 
+    [Legacy113WriterFact]
+    public async Task RestoredMixedProfileKeepsVisibleTabsAcrossReleasedHostWriteAndTwoCurrentReopens()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "profile")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
+        string restored = Path.Combine(temp.Path, "restored");
+        new Config { DownloadPath = media, AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(source);
+        using Legacy113ProfileWriter old = new();
+        await old.WriteTabsAsync(source, draft: false);
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            var catalog = new BooruCatalogStore(source, lease);
+            foreach (string provider in new[] { "danbooru", "e621" })
+                catalog.UpsertPost(new BooruPostClaim(provider, "123", BooruPostClaimPresence.None), DateTimeOffset.UnixEpoch);
+            ProfileUpgrade.Complete(lease, []);
+            using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
+            ProfileSnapshotRequest.Schedule(lease, admission);
+        }
+        using (ProfileUpgrade.Open(source, media)) { }
+        string backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(source).Entries).Path;
+        Assert.Equal(BooruTabDocument.Version, ProfileSnapshot.Read(backup).Profile.Parts[BooruTabDocument.FileName].Version);
+        Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
+        string tabFile = Path.Combine(restored, BooruTabDocument.FileName);
+        string catalogFile = Path.Combine(restored, BooruCatalogStore.FileName);
+        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
+        byte[] tabs = await File.ReadAllBytesAsync(tabFile);
+        byte[] mixedCatalog = await File.ReadAllBytesAsync(catalogFile);
+        await old.CheckMigratedTabsResistLegacySaveAsync(source, restored);
+        await old.DefineFreeTagWithDesktopHostAsync(restored, "after-restore-113");
+        Assert.Equal(tabs, await File.ReadAllBytesAsync(tabFile));
+        Assert.Equal(mixedCatalog, await File.ReadAllBytesAsync(catalogFile));
+        await using (DesktopSessionHost host = new(restored, providers: []))
+        {
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.Contains(host.GetPrivateTagSnapshot().Snapshot!.Tags, tag => tag.Name.Display == "after-restore-113");
+        }
+        await BooruSearchTabPersistenceTests.ReopenLegacyPageWithKnownEndAsync(restored, editDeferredTab: true);
+        await BooruSearchTabPersistenceTests.ReopenLegacyPageWithKnownEndAsync(restored, editDeferredTab: false);
+        ProfileSnapshot.Read(backup).VerifyData(backup);
+    }
+
     private static async Task VerifyImageAsync(GalleryEntry entry, byte[] expected)
     {
         using Stream verified = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId);
