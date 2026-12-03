@@ -261,6 +261,8 @@ public partial class MainWindow
         // here; focused controls and foreign native roots are never retried.
         if (_gallery != null && !_gallerySuspended) return _gallery.RouteUnfocusedHostShortcut(e);
         if (!CanExecuteShellPowerCommand(e.Source, e.Key)) return false;
+        if (_selectedPage == WorkspacePage.Downloads && !CopyAllUrlsButton.IsEnabled
+            && CommandBindings.Matches(e, "watch.copy-all-links")) return false;
         if (_largeReaderOpen && _archivePage?.FindControl<Control>("ArchiveReaderPane") is Control pane)
         {
             // The reader's tunnel handler exclusively owns these navigation
