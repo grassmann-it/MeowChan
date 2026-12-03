@@ -3395,6 +3395,7 @@
     "media.sort.random": "Aleatória",
     "media.sort.captured": "Capturado",
     "media.sort.name": "Nome do arquivo",
+    "media.sort.naturalName": "Nome do arquivo com números",
     "media.sort.size": "Tamanho",
     "media.sort.references": "Referências",
     "media.sort.tagCount": "Quantidade de tags",

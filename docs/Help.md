@@ -2595,7 +2595,7 @@ close and reopen to take a new result snapshot.
 
 On **Media**, the **Order** selector (German: **Sortierung**) offers **By thread**,
 **Newest first**, **Random**, **Captured**, **File name**, **Size**, **References**,
-**Tag count** and **Rating**. Every order except **Random** has a direction toggle
+**Tag count**, **Rating** and **File name with numbers**. Every order except **Random** has a direction toggle
 between its default and reversed order. **Random** has no direction toggle;
 **Shuffle again** (German: **Neu mischen**) changes its stable shuffle seed.
 The sort criterion and direction are saved for the next start; **Random** is not

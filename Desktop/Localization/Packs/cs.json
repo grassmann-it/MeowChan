@@ -3417,6 +3417,7 @@
     "media.sort.random": "Náhodně",
     "media.sort.captured": "Zachyceno",
     "media.sort.name": "Název souboru",
+    "media.sort.naturalName": "Název souboru s čísly",
     "media.sort.size": "Velikost",
     "media.sort.references": "Odkazy",
     "media.sort.tagCount": "Počet štítků",

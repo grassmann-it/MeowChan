@@ -23,7 +23,7 @@ internal sealed class MediaLibraryPresentIndex
     private readonly int _hashless, _hashlessPresent;
     private readonly object _lock = new();
     private int[]? _byThread, _newest, _rank;
-    private Ranked? _name, _size, _references, _tagCount, _rating;
+    private Ranked? _name, _naturalName, _size, _references, _tagCount, _rating;
     private int _randomSeed;
     private int[]? _random;
 
@@ -137,6 +137,7 @@ internal sealed class MediaLibraryPresentIndex
                     if (_random == null || _randomSeed != seed) { _random = Sorted(Random(seed)); _randomSeed = seed; }
                     return new Ranked(_random, count);
                 case MediaLibrarySort.Name: return _name ??= ByName();
+                case MediaLibrarySort.NaturalName: return _naturalName ??= ByName(natural: true);
                 case MediaLibrarySort.Size: return _size ??= ByKey(Lengths());
                 case MediaLibrarySort.References: return _references ??= ByKey(ReferenceCounts());
                 case MediaLibrarySort.TagCount:
@@ -196,8 +197,9 @@ internal sealed class MediaLibraryPresentIndex
     }
 
     // A to Z (case-insensitive ordinal, then ordinal), entries without a name last; ties in by-thread order.
-    private Ranked ByName() => Arranged(position => !string.IsNullOrEmpty(_entries[position].Name), (a, b) =>
+    private Ranked ByName(bool natural = false) => Arranged(position => !string.IsNullOrEmpty(_entries[position].Name), (a, b) =>
     {
+        if (natural) return MediaNaturalNameComparer.Instance.Compare(_entries[a].Name, _entries[b].Name);
         int result = StringComparer.OrdinalIgnoreCase.Compare(_entries[a].Name, _entries[b].Name);
         return result != 0 ? result : string.CompareOrdinal(_entries[a].Name, _entries[b].Name);
     }, Rank(), null);

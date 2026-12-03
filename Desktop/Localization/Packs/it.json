@@ -3395,6 +3395,7 @@
     "media.sort.random": "Casuale",
     "media.sort.captured": "Acquisito",
     "media.sort.name": "Nome file",
+    "media.sort.naturalName": "Nome file con numeri",
     "media.sort.size": "Dimensione",
     "media.sort.references": "Riferimenti",
     "media.sort.tagCount": "Numero di tag",

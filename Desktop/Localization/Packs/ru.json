@@ -3668,6 +3668,7 @@
     "media.sort.random": "Случайно",
     "media.sort.captured": "Захвачено",
     "media.sort.name": "Имя файла",
+    "media.sort.naturalName": "Имя файла с числами",
     "media.sort.size": "Размер",
     "media.sort.references": "Ссылки",
     "media.sort.tagCount": "Количество тегов",

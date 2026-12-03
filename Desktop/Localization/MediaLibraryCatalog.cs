@@ -72,6 +72,7 @@ internal static class MediaLibraryCatalog
         ("media.sort.references", "References", "Fundstellen"),
         ("media.sort.tagCount", "Tag count", "Anzahl Tags"),
         ("media.sort.rating", "Rating", "Bewertung"),
+        ("media.sort.naturalName", "File name with numbers", "Dateiname mit Zahlen"),
         ("media.sort.direction", "Sort direction", "Sortierrichtung"),
         ("media.sort.direction.ascending", "Ascending", "Aufsteigend"),
         ("media.sort.direction.descending", "Descending", "Absteigend"),

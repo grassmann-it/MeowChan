@@ -44,6 +44,7 @@ public sealed partial class MediaPage
         MediaLibrarySort.Newest => Texts.T("media.sort.newest"),
         MediaLibrarySort.Random => Texts.T("media.sort.random"),
         MediaLibrarySort.Captured => Texts.T("media.sort.captured"),
+        MediaLibrarySort.NaturalName => Texts.T("media.sort.naturalName"),
         MediaLibrarySort.Name => Texts.T("media.sort.name"),
         MediaLibrarySort.Size => Texts.T("media.sort.size"),
         MediaLibrarySort.References => Texts.T("media.sort.references"),

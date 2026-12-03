@@ -3417,6 +3417,7 @@
     "media.sort.random": "Losowo",
     "media.sort.captured": "Przechwycono",
     "media.sort.name": "Nazwa pliku",
+    "media.sort.naturalName": "Nazwa pliku z liczbami",
     "media.sort.size": "Rozmiar",
     "media.sort.references": "Odwołania",
     "media.sort.tagCount": "Liczba tagów",

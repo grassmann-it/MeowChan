@@ -1156,6 +1156,7 @@ public sealed class HelpDocumentationTests
             MediaLibrarySort.Newest => "media.sort.newest",
             MediaLibrarySort.Random => "media.sort.random",
             MediaLibrarySort.Captured => "media.sort.captured",
+            MediaLibrarySort.NaturalName => "media.sort.naturalName",
             MediaLibrarySort.Name => "media.sort.name",
             MediaLibrarySort.Size => "media.sort.size",
             MediaLibrarySort.References => "media.sort.references",

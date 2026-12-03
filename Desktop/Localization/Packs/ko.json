@@ -3454,6 +3454,7 @@
     "media.sort.random": "무작위",
     "media.sort.captured": "캡처 시각",
     "media.sort.name": "파일 이름",
+    "media.sort.naturalName": "숫자가 포함된 파일 이름",
     "media.sort.size": "크기",
     "media.sort.references": "참조",
     "media.sort.tagCount": "태그 수",

@@ -35,7 +35,9 @@ internal enum MediaLibrarySort
     /// <summary>Tags the occurrence is found by (own media tags and its thread's tags); a group counts its maximum. Default: most first.</summary>
     TagCount,
     /// <summary>Own rating; a group counts its maximum. Default: best first. Unrated or unknown: last.</summary>
-    Rating
+    Rating,
+    /// <summary>File name with numeric digit runs. Default: ascending. No name: last.</summary>
+    NaturalName
 }
 
 /// <summary>
@@ -57,7 +59,7 @@ internal static class MediaLibraryView
     /// </summary>
     internal static bool IsDescendingByDefault(MediaLibrarySort sort) => sort switch
     {
-        MediaLibrarySort.Name or MediaLibrarySort.Random => false,
+        MediaLibrarySort.Name or MediaLibrarySort.NaturalName or MediaLibrarySort.Random => false,
         MediaLibrarySort.ByThread or MediaLibrarySort.Newest or MediaLibrarySort.Captured or MediaLibrarySort.Size
             or MediaLibrarySort.References or MediaLibrarySort.TagCount or MediaLibrarySort.Rating => true,
         _ => throw new ArgumentOutOfRangeException(nameof(sort))
@@ -124,6 +126,11 @@ internal static class MediaLibraryView
             case MediaLibrarySort.Name:
                 known = byThread.Where(entry => !string.IsNullOrEmpty(entry.Name))
                     .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(entry => entry.Name, StringComparer.Ordinal).ToArray();
+                unknown = byThread.Where(entry => string.IsNullOrEmpty(entry.Name)).ToArray();
+                break;
+            case MediaLibrarySort.NaturalName:
+                known = byThread.Where(entry => !string.IsNullOrEmpty(entry.Name))
+                    .OrderBy(entry => entry.Name, MediaNaturalNameComparer.Instance).ToArray();
                 unknown = byThread.Where(entry => string.IsNullOrEmpty(entry.Name)).ToArray();
                 break;
             case MediaLibrarySort.Size:

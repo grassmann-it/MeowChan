@@ -3454,6 +3454,7 @@
     "media.sort.random": "随机",
     "media.sort.captured": "抓取时间",
     "media.sort.name": "文件名",
+    "media.sort.naturalName": "文件名（按数字排序）",
     "media.sort.size": "大小",
     "media.sort.references": "引用",
     "media.sort.tagCount": "标签数",

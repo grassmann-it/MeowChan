@@ -3454,6 +3454,7 @@
     "media.sort.random": "ランダム",
     "media.sort.captured": "取得日時",
     "media.sort.name": "ファイル名",
+    "media.sort.naturalName": "数字付きファイル名",
     "media.sort.size": "サイズ",
     "media.sort.references": "参照",
     "media.sort.tagCount": "タグ数",
