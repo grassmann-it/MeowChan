@@ -362,7 +362,14 @@ public sealed class LegacyMediaWindowsFileTests
         public ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token)
         {
             ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(location, expected, token);
-            return file is null ? null : new CheckedFile(file, checkpoint);
+            try
+            {
+                if (file is null) return null;
+                CheckedFile wrapped = new(file, checkpoint);
+                file = null; // CheckedFile now owns the native file.
+                return wrapped;
+            }
+            finally { file?.Dispose(); }
         }
 
         private sealed class CheckedFile(ILegacyTrashFile file, Action checkpoint) : ILegacyTrashFile

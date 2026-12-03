@@ -99,13 +99,21 @@ public sealed class LegacyTrashMediaAccessTests
         string target = Path.Combine(newDirectory, "image.png");
         string legacyDirectory = Path.Combine(temp.Path, "g", "123");
         int requests = 0;
-        using StubImageBoard board = new(new DelegateHandler((_, _) =>
+        DelegateHandler? handler = new((_, _) =>
         {
             Interlocked.Increment(ref requests);
             Assert.True(Directory.Exists(newDirectory));
             Assert.False(LegacyTrashStore.IsOriginalReserved(owner.ProfileDirectory, target));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Bytes) });
-        }));
+        });
+        StubImageBoard provider;
+        try
+        {
+            provider = new(handler);
+            handler = null; // The board's HttpClient now owns the handler.
+        }
+        finally { handler?.Dispose(); }
+        using StubImageBoard board = provider;
         var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
         var item = new DownloadItem(new Uri("https://stub.test/media/123"), target, board, thread, "new",
             expectedSize: Bytes.Length, expectedMd5: Convert.ToBase64String(MD5.HashData(Bytes)),
