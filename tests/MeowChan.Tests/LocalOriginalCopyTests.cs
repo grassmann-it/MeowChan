@@ -260,6 +260,42 @@ public sealed class LocalOriginalCopyTests
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(source.DestinationPath));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MovingThePublishedPathRetiresItsReceiptAndMovingOnlyLegacyPathRetainsIt(bool moveOriginal)
+    {
+        await using Fixture fixture = new();
+        var original = fixture.Item(1001, Bytes, strong: false);
+        string directory = Path.GetDirectoryName(original.DestinationPath)!;
+        string legacyPath = Path.Combine(directory, "old-name.jpg");
+        original = original.WithObservedPaths(original.DestinationPath, legacyPath);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        string relocated = Directory.CreateDirectory(Path.Combine(fixture.Root, "relocated")).FullName;
+        string old = moveOriginal ? original.DestinationPath : legacyPath;
+        string name = Path.GetFileName(old);
+        string newPath = Path.Combine(relocated, name);
+        if (moveOriginal) File.Copy(old, newPath);
+        using (ProfileAdmissionToken ordinary = fixture.Lease.Admission.EnterOrdinaryWriter())
+            fixture.Work.SwitchCompletedStoragePaths(ordinary, new HashSet<string> { original.Thread.Url }, directory, relocated,
+                new HashSet<string> { name });
+
+        MediaWork changed = Assert.Single(fixture.Work.LoadMedia(original.Thread.Url, 1));
+        Assert.Equal(moveOriginal ? newPath : original.DestinationPath, changed.DestinationPath);
+        Assert.Equal(moveOriginal ? legacyPath : newPath, changed.LegacyPath);
+        Assert.Equal(!moveOriginal, changed.LocalOriginal != null);
+        string digest = Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant();
+        Assert.Equal(moveOriginal ? 0 : 1, fixture.Work.FindLocalOriginals(digest, "https://boards.4chan.org/g/thread/1002", default).Count);
+
+        var target = fixture.Item(1002, Bytes, strong: true);
+        fixture.Bind(target);
+        await fixture.DownloadAsync(target);
+        Assert.Equal(moveOriginal ? 2 : 1, fixture.Requests);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
+    }
+
     [Fact]
     public async Task ARestoredProfileReadsOldReceiptsButOnlyBorrowsFromItsOwnProfileIdentity()
     {

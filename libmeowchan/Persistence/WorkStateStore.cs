@@ -616,7 +616,10 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             command.CommandText = """
                 UPDATE work_media
                 SET target=relocated_work_path(target),
-                    payload=json_patch(json_set(payload,'$.destinationPath',relocated_work_path(target),
+                    payload=json_patch(json_set(
+                        CASE WHEN target IS NOT relocated_work_path(target)
+                            THEN json_remove(payload,'$.localOriginal') ELSE payload END,
+                        '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
                         CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
                             THEN json_object('targetVolume',$volume) ELSE '{}' END)

@@ -529,7 +529,10 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             {
                 bool isPath = kind == "resource" ? key.Equals("outputRoot", StringComparison.OrdinalIgnoreCase)
                     : key.Equals("destinationPath", StringComparison.OrdinalIgnoreCase) || key.Equals("legacyPath", StringComparison.OrdinalIgnoreCase);
-                if (isPath && ReadString(payload[key]) is { } path) changed |= SetPath(payload, key, Map(path));
+                if (!isPath || ReadString(payload[key]) is not { } path || !SetPath(payload, key, Map(path))) continue;
+                changed = true;
+                if (kind == "media" && key.Equals("destinationPath", StringComparison.OrdinalIgnoreCase))
+                    payload.Remove("localOriginal");
             }
         }
         return changed ? document!.ToJsonString() : value;

@@ -23,7 +23,12 @@ public sealed partial class WorkStateStore
         CREATE INDEX IF NOT EXISTS work_local_original_sha ON work_local_originals(profile_identity,sha256,resource_url);
         CREATE TRIGGER IF NOT EXISTS work_local_original_media_update AFTER UPDATE ON work_media BEGIN
             DELETE FROM work_local_originals WHERE resource_url=OLD.resource_url AND generation=OLD.generation
-                AND media_id=OLD.media_id AND variant=OLD.variant AND target=OLD.target;
+                AND media_id=OLD.media_id AND variant=OLD.variant AND target=OLD.target
+                AND (OLD.resource_url IS NOT NEW.resource_url OR OLD.generation IS NOT NEW.generation
+                    OR OLD.media_id IS NOT NEW.media_id OR OLD.variant IS NOT NEW.variant OR OLD.target IS NOT NEW.target
+                    OR CASE WHEN json_valid(NEW.payload) THEN
+                        json_extract(NEW.payload,'$.status') IS NOT 2 OR json_extract(NEW.payload,'$.localOriginal') IS NULL
+                    ELSE 1 END);
         END;
         CREATE TRIGGER IF NOT EXISTS work_local_original_media_delete AFTER DELETE ON work_media BEGIN
             DELETE FROM work_local_originals WHERE resource_url=OLD.resource_url AND generation=OLD.generation
@@ -50,6 +55,8 @@ public sealed partial class WorkStateStore
         command.CommandText = """
             INSERT INTO work_local_originals(resource_url,generation,media_id,variant,target,profile_identity,sha256)
             VALUES($url,$generation,$media,$variant,$target,$owner,$sha)
+            ON CONFLICT(resource_url,generation,media_id,variant,target) DO UPDATE
+                SET profile_identity=excluded.profile_identity,sha256=excluded.sha256
             """;
         command.Parameters.AddWithValue("$url", media.ResourceUrl);
         command.Parameters.AddWithValue("$generation", media.Generation);
