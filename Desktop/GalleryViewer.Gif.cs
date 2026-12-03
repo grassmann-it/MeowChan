@@ -35,7 +35,6 @@ internal sealed partial class GalleryViewer
         {
             _gifOwner = TopLevel.GetTopLevel(this) as Window;
             if (_gifOwner != null) { _gifOwner.Activated += OnGifOwnerState; _gifOwner.Deactivated += OnGifOwnerState; }
-            UpdateGifPresentation();
         };
         DetachedFromVisualTree += (_, _) =>
         {

@@ -164,6 +164,13 @@ public sealed class ApngPlaybackTests
             List<SKColor[]> frames = [PresentedPixels(image)];
             player.FramePresented += () => frames.Add(PresentedPixels(image));
             viewer.SetInteractionAvailable(true);
+            Assert.True(player.Evidence.IsRunning);
+            window.Content = null;
+            ContextGestures.Settle(window);
+            Assert.False(player.Evidence.IsRunning);
+            window.Content = viewer;
+            ContextGestures.Settle(window);
+            Assert.True(player.Evidence.IsRunning);
             await BooruTestSupport.WaitAsync(() => player.Evidence.Ended, "the four visible APNG frames");
             Assert.Null(player.Evidence.Failure);
             Assert.Equal(1, player.Evidence.CompletedPasses);

@@ -593,6 +593,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 hostWindow.Activated += OnHostWindowActivated;
                 hostWindow.Deactivated += OnHostWindowDeactivated;
             }
+            UpdateGifPresentation();
             ApplyOverlayPlacement();
             UpdateViewerInteractionTimer();
         };
