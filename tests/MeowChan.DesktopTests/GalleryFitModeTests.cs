@@ -223,7 +223,7 @@ public sealed class GalleryFitModeTests
 
         void ClickToggle() => typeof(Button).GetMethod("OnClick",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(toggle, null);
-    }, imageWidth: 32, imageHeight: 64);
+    }, smallImage: true);
 
     [Theory]
     [InlineData(1200, 3600, 0, 1)]
@@ -315,7 +315,7 @@ public sealed class GalleryFitModeTests
     private static void WithTallImage(Action<GalleryViewer, Grid> test) =>
         WithTallImage((viewer, viewport, _) => test(viewer, viewport));
 
-    private static void WithTallImage(Action<GalleryViewer, Grid, GalleryEntry> test, int imageWidth = 640, int imageHeight = 1280) => BooruComponentDispatcher.Run(() =>
+    private static void WithTallImage(Action<GalleryViewer, Grid, GalleryEntry> test, bool smallImage = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory directory = new();
@@ -327,7 +327,7 @@ public sealed class GalleryFitModeTests
         {
             const string file = "tall.png";
             string path = Path.Combine(directory.Path, file);
-            using SKBitmap picture = new(imageWidth, imageHeight);
+            using SKBitmap picture = smallImage ? new(32, 64) : new(640, 1280);
             picture.Erase(SKColors.Red);
             using SKData png = picture.Encode(SKEncodedImageFormat.Png, 100);
             byte[] bytes = png.ToArray();
@@ -346,7 +346,8 @@ public sealed class GalleryFitModeTests
             Grid viewport = Assert.Single(viewer.GetLogicalDescendants().OfType<Grid>(),
                 control => AutomationProperties.GetAutomationId(control) == "GalleryViewport");
             Assert.True(viewer.CaptureState().PanY > 0);
-            Assert.InRange(viewer.ViewZoom, 0.01, 0.8);
+            if (smallImage) Assert.True(viewer.ViewZoom > 2);
+            else Assert.InRange(viewer.ViewZoom, 0.01, 0.8);
             test(viewer, viewport, entry);
         }
         finally
