@@ -1526,6 +1526,17 @@ or incompatible filter must be resolved before copying its template.
 
 ### Download scheduling
 
+From **Downloads**, open **⋯** beside the URL field and choose **Recheck
+timer…**. Settings opens at **Recheck timer (seconds)**, beside the adaptive
+thread-check options. Save your changes, then choose **Back to Downloads** to
+return to the same list and selection.
+
+Öffne unter **Downloads** das Menü **⋯** neben dem URL-Feld und wähle
+**Prüfintervall…**. Die Einstellungen öffnen sich beim Feld **Prüfintervall
+(Sekunden)**. Dort findest du auch die **Adaptive Thread-Prüfung**. Speichere
+deine Änderungen. **Zurück zu Downloads** bringt dich zu deiner Liste und
+Auswahl zurück.
+
 The default remains **1 MiB/s** and **5 parallel downloads**. The bandwidth setting
 is in bytes per second after the displayed MiB/s conversion; it is not a promise
 that a remote source can supply that speed. More concurrent requests do not bypass
@@ -2558,6 +2569,18 @@ without embedded user credentials become links. Addresses longer than 2048 UTF-1
 code units stay plain text. **Do not ask again this session** skips subsequent
 confirmations only for this app session, not after a restart. Opening a link
 leaves local reading and can contact that website.
+
+After following a quote in this thread, use **Back in quote history** and
+**Forward in quote history** in the reader toolbar or its overflow menu.
+The defaults are **Alt+Left/Right** or **⌘+Left/Right** on macOS. Following a
+different quote after going back starts a new branch. Opening another thread
+clears this thread’s history.
+
+Nach einem Zitatsprung im Thread findest du **Im Zitatverlauf zurück** und
+**Im Zitatverlauf vor** in der Reader-Werkzeugleiste oder ihrem Überlaufmenü.
+Die Standardtasten sind **Alt+Links/Rechts**, unter macOS **⌘+Links/Rechts**.
+Folgst du nach dem Zurückspringen einem anderen Zitat, beginnt dort ein neuer
+Verlauf. Beim Threadwechsel wird der Zitatverlauf geleert.
 
 When the pointer rests briefly on a quote, or a quote button has focus and you press
 Space, a preview of the quoted post appears. The default pointer delay is 300 ms; the
