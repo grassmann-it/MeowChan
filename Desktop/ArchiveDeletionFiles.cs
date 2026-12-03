@@ -117,8 +117,7 @@ internal static class ArchiveDeletionFiles
             try
             {
                 VerifyLocation(directoryPlan, plan.ProfileDirectory, storage);
-                using FileStream? lease = directoryPlan.Location!.Missing ? null
-                    : await AcquireLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
+                using FileStream? lease = await AcquireLeaseAsync(directoryPlan, cancellationToken).ConfigureAwait(false);
                 ArchiveDirectoryPlan fresh = await PrepareDirectoryAsync(directory, plan.ProfileDirectory,
                     cancellationToken, storage).ConfigureAwait(false);
                 if (fresh.Blocker != null || fresh.Generation != directoryPlan.Generation ||
@@ -331,9 +330,10 @@ internal static class ArchiveDeletionFiles
         => name.StartsWith(prefix, StringComparison.Ordinal) && name.EndsWith(".part", StringComparison.Ordinal)
             && Guid.TryParseExact(name.AsSpan(prefix.Length, name.Length - prefix.Length - 5), "N", out _);
 
-    private static async Task<FileStream> AcquireLeaseAsync(string directory, CancellationToken token)
+    private static async Task<FileStream?> AcquireLeaseAsync(ArchiveDirectoryPlan plan, CancellationToken token)
     {
-        string path = Path.Combine(directory, LeaseName);
+        if (plan.Location!.Missing) return null;
+        string path = Path.Combine(plan.Directory, LeaseName);
         if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("The media lease path is a symbolic link.");
         Stopwatch elapsed = Stopwatch.StartNew();
