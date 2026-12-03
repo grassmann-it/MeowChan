@@ -57,6 +57,26 @@ public sealed class MediaTagKeyCarryOverTests
     }
 
     [Fact]
+    public void PersonHandoversRequireManifestIdentityAndBytesAndReplayExactlyOnce()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        using var admission = lease.Admission.EnterStoreWriter();
+        MediaPersonStore store = new(temp.Path, lease);
+        var bindings = Bindings(Binding('a'), Binding('b'), Binding('c', sha: OtherSha));
+        Assert.True(PrivateMediaTagTarget.TryCreate(bindings[Key('a')].Reference, "m1", "original",
+            TransferMediaRole.Original, Sha, out var bound, out _));
+        Guid person = Guid.NewGuid();
+        store.SetAdmitted(person, new(person, "Alex", null, []), [new MediaTagSubject.Bound(bound!)], true, 0, admission);
+        var handovers = MediaTagKeyCarryOver.Handovers(bindings, bindings.Values.Select(b => b.Reference));
+        Assert.True(store.CarryAssignments(handovers, admission, CancellationToken.None));
+        Assert.False(store.CarryAssignments(handovers, admission, CancellationToken.None));
+        var after = store.ReadSnapshot();
+        Assert.Equal(2, after.Revision);
+        Assert.Equal(new[] { Key('a'), Key('b') }, after.Assignments.Select(a => a.Bound!.Reference.RevisionKey).Order());
+    }
+
+    [Fact]
     public async Task APendingScanOpensOnlyThreadsThatCarryMediaTags()
     {
         using TempDirectory temp = new();
