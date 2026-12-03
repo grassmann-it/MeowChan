@@ -232,16 +232,21 @@ internal sealed class ApngAnimation : IDisposable
                 }
 
                 Frame frame = _frames[++_last];
-                using SKBitmap pixels = Decode(frame, output.Info, token);
-                if (frame.Disposal == Disposal.Previous)
+                SKBitmap? pixels = null;
+                try
                 {
-                    _restore = Allocate(output.Info.WithSize(frame.Rect.Width, frame.Rect.Height));
-                    using SKCanvas restoreCanvas = new(_restore);
-                    paint.BlendMode = SKBlendMode.Src;
-                    restoreCanvas.DrawBitmap(output, -frame.Rect.Left, -frame.Rect.Top, paint);
+                    pixels = Decode(frame, output.Info, token);
+                    if (frame.Disposal == Disposal.Previous)
+                    {
+                        _restore = Allocate(output.Info.WithSize(frame.Rect.Width, frame.Rect.Height));
+                        using SKCanvas restoreCanvas = new(_restore);
+                        paint.BlendMode = SKBlendMode.Src;
+                        restoreCanvas.DrawBitmap(output, -frame.Rect.Left, -frame.Rect.Top, paint);
+                    }
+                    paint.BlendMode = frame.BlendOver ? SKBlendMode.SrcOver : SKBlendMode.Src;
+                    canvas.DrawBitmap(pixels, frame.Rect.Left, frame.Rect.Top, paint);
                 }
-                paint.BlendMode = frame.BlendOver ? SKBlendMode.SrcOver : SKBlendMode.Src;
-                canvas.DrawBitmap(pixels, frame.Rect.Left, frame.Rect.Top, paint);
+                finally { pixels?.Dispose(); }
             }
         }
         catch
@@ -289,19 +294,20 @@ internal sealed class ApngAnimation : IDisposable
         }
         WriteChunk(png, "IEND"u8, []);
         png.Position = 0;
-        using SKManagedStream managed = new(png, disposeManagedStream: false);
-        using SKCodec codec = SKCodec.Create(managed) ?? throw Invalid();
-        SKBitmap bitmap = Allocate(output.WithSize(frame.Rect.Width, frame.Rect.Height));
+        SKBitmap? bitmap = null;
         try
         {
-            if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success) throw Invalid();
-            return bitmap;
+            using (SKManagedStream managed = new(png, disposeManagedStream: false))
+            using (SKCodec codec = SKCodec.Create(managed) ?? throw Invalid())
+            {
+                bitmap = Allocate(output.WithSize(frame.Rect.Width, frame.Rect.Height));
+                if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success) throw Invalid();
+            }
+            SKBitmap decoded = bitmap;
+            bitmap = null;
+            return decoded;
         }
-        catch
-        {
-            bitmap.Dispose();
-            throw;
-        }
+        finally { bitmap?.Dispose(); }
     }
 
     private static SKBitmap Allocate(SKImageInfo info)

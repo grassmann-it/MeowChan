@@ -85,28 +85,37 @@ internal sealed partial class GalleryViewer
     }
     private async Task<bool> LoadGifCoreAsync(GalleryEntry entry, int request, int decodeGeneration, CancellationToken token, bool apng)
     {
-        GalleryGifPlayback? player;
+        GalleryGifPlayback? pending = null;
+        GalleryGifPlayback? opened = null;
+        Exception? adoptionError = null;
         try
         {
-            player = await GalleryGifPlayback.OpenAsync(entry, _image, token,
-                OpenGifDecoderForTests ?? (async (media, cancellation) => apng
-                    ? await GifFrameDecoder.OpenApngAsync(media, cancellation)
-                    : await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: true)));
-        }
-        catch (ApngFrameDataException) when (apng && !token.IsCancellationRequested)
-        {
-            // The caller already holds a decoded, verified PNG fallback.
-            return false;
-        }
-        // The image decoder marks a multi-frame fallback as StillFrame for the quality label.
-        if (player == null) return false;
-        try
-        {
+            try
+            {
+                pending = await GalleryGifPlayback.OpenAsync(entry, _image, token,
+                    OpenGifDecoderForTests ?? (async (media, cancellation) => apng
+                        ? await GifFrameDecoder.OpenApngAsync(media, cancellation)
+                        : await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: true)));
+            }
+            catch (ApngFrameDataException) when (apng && !token.IsCancellationRequested)
+            {
+                // The caller already holds a decoded, verified PNG fallback.
+                return false;
+            }
+            // The image decoder marks a multi-frame fallback as StillFrame for the quality label.
+            if (pending == null) return false;
+            GalleryGifPlayback player = pending;
+            opened = player;
             if (BeforeGifAdoptionForTests is { } before) await before(player);
             if (_viewerInteractionStopped || request != _request || decodeGeneration != _decodeGeneration || token.IsCancellationRequested
                 || AllowsMedia?.Invoke(entry) == false)
-            { await player.DisposeAsync(); return true; }
+            {
+                await pending.DisposeAsync();
+                pending = null;
+                return true;
+            }
             _gif = player;
+            pending = null;
             player.StateChanged += () => { if (ReferenceEquals(_gif, player)) RefreshGifTransport(); };
             player.Failed += error =>
             {
@@ -123,18 +132,26 @@ internal sealed partial class GalleryViewer
             FitIfAutomatic(); ApplyRestoredState(); MarkVisibleImageReady(); UpdateGifPresentation();
             return true;
         }
-        catch (GifRetirementException cleanup)
+        catch (GifRetirementException cleanup) when (opened != null)
         {
-            _retainedGifCleanupFailure = new object[] { player, cleanup.Owner };
+            _retainedGifCleanupFailure = new object[] { opened, cleanup.Owner };
+            pending = null;
             throw new GifRetirementException(_retainedGifCleanupFailure, cleanup);
         }
-        catch (Exception adoptionError)
+        catch (Exception error)
         {
-            if (!ReferenceEquals(_gif, player))
-                try { await player.DisposeAsync(); }
-                catch (Exception cleanup)
-                { throw new GifRetirementException(player, new AggregateException(adoptionError, cleanup)); }
+            adoptionError = error;
             throw;
+        }
+        finally
+        {
+            if (pending != null)
+                try { await pending.DisposeAsync(); }
+                catch (Exception cleanup)
+                {
+                    Exception failure = adoptionError == null ? cleanup : new AggregateException(adoptionError, cleanup);
+                    throw new GifRetirementException(pending, failure);
+                }
         }
     }
     private async Task HandleGifFailureAsync(Exception error, int request, GalleryGifPlayback player)

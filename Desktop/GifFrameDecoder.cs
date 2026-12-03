@@ -265,23 +265,25 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         ValidateSourceLength(bytes.LongLength);
         if (expectedAnimation == SKEncodedImageFormat.Png)
         {
-            ApngAnimation? apng;
-            try { apng = ApngAnimation.Parse(bytes, cancellationToken); }
-            catch (ApngFrameDataException) when (allowStillFallback) { return null; }
-            if (apng == null) return null;
+            ApngAnimation? apng = null;
             SKBitmap? apngCanvas = null;
             try
             {
+                try { apng = ApngAnimation.Parse(bytes, cancellationToken); }
+                catch (ApngFrameDataException) when (allowStillFallback) { return null; }
+                if (apng == null) return null;
                 cancellationToken.ThrowIfCancellationRequested();
                 apngCanvas = new(new SKImageInfo(apng.Width, apng.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
                 if (apngCanvas.GetPixels() == IntPtr.Zero) throw new InvalidDataException("Animation canvas allocation failed.");
-                return new(apng, apngCanvas);
+                GifFrameDecoder decoder = new(apng, apngCanvas);
+                apngCanvas = null;
+                apng = null;
+                return decoder;
             }
-            catch
+            finally
             {
-                apngCanvas?.Dispose();
-                apng.Dispose();
-                throw;
+                try { apngCanvas?.Dispose(); }
+                finally { apng?.Dispose(); }
             }
         }
         bool webp = HasWebpHeader(bytes);

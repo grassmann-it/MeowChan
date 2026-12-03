@@ -62,7 +62,8 @@ public sealed class ApngPlaybackTests
         byte[] bytes = await ReadFixtureAsync("still.apng");
         GalleryEntry entry = await WriteAsync(temp, "still.apng", bytes);
         Assert.Equal(SavedMediaKind.Image, entry.Kind);
-        Assert.Null(await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None));
+        await using GifFrameDecoder? decoder = await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None);
+        Assert.Null(decoder);
 
         using MemoryStream png = new(bytes);
         Assert.False(GalleryImageDecoder.Inspect(png, inspectApng: true).StillFrame);
@@ -102,7 +103,8 @@ public sealed class ApngPlaybackTests
                 break;
         }
         GalleryEntry entry = await WriteAsync(temp, "animation.png", bytes);
-        Assert.Null(await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None));
+        await using GifFrameDecoder? decoder = await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None);
+        Assert.Null(decoder);
     }
 
     [Fact]
@@ -113,7 +115,10 @@ public sealed class ApngPlaybackTests
         GalleryEntry entry = await WriteAsync(temp, "animation.png", bytes);
         SetChunkValue(bytes, "acTL"u8, 4, 3);
         await File.WriteAllBytesAsync(entry.Asset.Path, bytes);
-        await Assert.ThrowsAsync<InvalidDataException>(() => GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        {
+            await using GifFrameDecoder? decoder = await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None);
+        });
     }
 
     [Fact]
