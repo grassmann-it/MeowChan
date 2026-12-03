@@ -79,7 +79,7 @@ internal static class DownloadsWatcherProjection
     }
 
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,
-        BooruContentFilter? filter = null, CancellationToken token = default)
+        BooruContentFilter? filter = null, CancellationToken token = default, IReadOnlySet<string>? reserved = null)
     {
         if (catalog is null) return null;
         int pending = 0, cancelled = 0, local = 0;
@@ -95,7 +95,7 @@ internal static class DownloadsWatcherProjection
                     && (found is null || finding.FoundAtUtc > found.Value)) found = finding.FoundAtUtc;
             if (found is null) continue;
             if (filter?.Evaluate(post.Post).IsAllowed == false) continue;
-            DownloadsWatcherFindingState state = FindingState(post);
+            DownloadsWatcherFindingState state = FindingState(post, reserved);
             if (state == DownloadsWatcherFindingState.Local) local++;
             if (state == DownloadsWatcherFindingState.Pending) pending++;
             if (state == DownloadsWatcherFindingState.Cancelled) cancelled++;
@@ -107,9 +107,9 @@ internal static class DownloadsWatcherProjection
 
     // The catalog link is a committed receipt. Its path must still exist to offer local media navigation,
     // which checks the exact original again against the media index.
-    private static DownloadsWatcherFindingState FindingState(BooruPostRecord post) => post switch
+    private static DownloadsWatcherFindingState FindingState(BooruPostRecord post, IReadOnlySet<string>? reserved) => post switch
     {
-        { LocalAssetId.Length: > 0 } => post.LocalPath is { } path && Path.IsPathFullyQualified(path) && File.Exists(path)
+        { LocalAssetId.Length: > 0 } => post.LocalPath is { } path && Path.IsPathFullyQualified(path) && reserved?.Contains(path) != true && File.Exists(path)
             ? DownloadsWatcherFindingState.Local : DownloadsWatcherFindingState.LocalUnavailable,
         { HasPendingOriginal: true } => DownloadsWatcherFindingState.Pending,
         { OriginalIntent: BooruOriginalIntent.Cancelled } => DownloadsWatcherFindingState.Cancelled,

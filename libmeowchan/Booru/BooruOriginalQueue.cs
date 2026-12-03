@@ -695,7 +695,7 @@ internal sealed class BooruOriginalQueue
                         {
                             case AdmissionStep.AlreadyLinked:
                                 if (record.LocalPath is { } localPath
-                                    && LegacyTrashService.FindByOriginalPath(_catalog.ProfileLease.ProfileDirectory, localPath) != null)
+                                    && LegacyTrashMediaAccess.IsReserved(_catalog.ProfileLease.ProfileDirectory, localPath))
                                 {
                                     var parked = new BooruOriginalDownloadOutcome(BooruOriginalDownloadState.Unavailable, identity);
                                     return new(BooruOriginalAdmissionStatus.InMediaTrash, identity, Task.FromResult(parked));

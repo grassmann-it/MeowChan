@@ -572,7 +572,7 @@ public partial class DownloadQueue
             {
                 if (media.MediaIdentifier != mediaIdentifier) continue;
                 DownloadItem selected = RestoreItem(thread, media);
-                if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(selected)?.ProfileDirectory, selected) is { } reserved)
+                if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(selected)?.ProfileDirectory, selected) is { } reserved)
                     throw new LegacyTrashMediaUnavailableException(reserved);
             }
             if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded
@@ -593,7 +593,7 @@ public partial class DownloadQueue
         if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt && !current.RequiresTargetConfirmation
             || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
-        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+        if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
             return false;
         using Transition retryItemTransition = BeginTransition(item, admission);
         PreparedDownload prepared = Prepare(item);
@@ -983,7 +983,7 @@ public partial class DownloadQueue
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
         ProfileAdmissionToken? admission = null, BaseThread? route = null)
     {
-        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+        if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
             return false;
         IWorkStateStore? store = JournalFor(item);
         if (store == null) return true;
@@ -1895,7 +1895,7 @@ public partial class DownloadQueue
 
     private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null)
     {
-        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+        if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
             return false;
         IWorkStateStore? store = JournalFor(item);
         if (store == null) return true;

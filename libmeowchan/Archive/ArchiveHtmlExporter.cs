@@ -291,7 +291,7 @@ public static class ArchiveHtmlExporter
             {
                 string path = Path.GetFullPath(directory);
                 if (VirtualMediaManifests.TryOpen(path, token, out Task<MediaAssetSnapshot> virtualManifest))
-                    return (await virtualManifest.ConfigureAwait(false), null);
+                    return ((await virtualManifest.ConfigureAwait(false)).ForProfile(snapshot.View.ProfileDirectory), null);
                 try
                 {
                     using var root = proof.Directory.OpenMatchingDirectory(path);

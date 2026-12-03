@@ -126,6 +126,86 @@ public sealed class LegacyTrashMediaAccessTests
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(path));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProfileCopyRespectsAnotherOwnersConflictFilenameWithoutAcquiringTrashAuthority(bool replacementAtOldName)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
+        string requested = Path.Combine(directory, "slot.png");
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem Item(string id, ProfileLease lease) => new(new Uri("https://stub.test/media/" + id),
+            requested, board, thread, id, expectedSize: Bytes.Length, expectedMd5: Convert.ToBase64String(MD5.HashData(Bytes)))
+            { ContentProfileLease = lease };
+        MediaCommitResult first;
+        using (ProfileLease owner = ProfileLease.Acquire(profile))
+        {
+            await File.WriteAllBytesAsync(requested, [1]);
+            using MemoryStream data = new(Bytes);
+            first = await new MediaStore().CommitAsync(Item("old", owner), data, CancellationToken.None);
+            Assert.NotEqual(requested, first.Path);
+            Reserve(owner, first.Path, Bytes, LegacyTrashPhase.Parked);
+            File.Move(first.Path, Path.Combine(temp.Path, "held-original"));
+        }
+        if (replacementAtOldName) await File.WriteAllBytesAsync(first.Path, Bytes);
+        string copy = Directory.CreateDirectory(Path.Combine(temp.Path, "independent-profile")).FullName;
+        File.Copy(Path.Combine(profile, LegacyTrashStore.FileName), Path.Combine(copy, LegacyTrashStore.FileName));
+        using ProfileLease clone = ProfileLease.Acquire(copy);
+        var journal = new LegacyTrashStore(clone);
+        Assert.Empty(journal.Read());
+        Assert.Null(journal.FindByOriginalPath(first.Path));
+        var display = await MediaAssetReader.OpenAsync(directory, copy, CancellationToken.None);
+        Assert.Null(display.FindById(first.AssetId!));
+        var inventory = await MediaAssetReader.OpenAsync(directory, copy, CancellationToken.None, presentation: false);
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => inventory.OpenVerifiedReadAsync(first.AssetId!));
+
+        // A different media identity happens to have exactly the old SHA and conflict basename.
+        var media = new MediaStore();
+        DownloadItem next = Item("new", clone);
+        Assert.Null(await media.TryRestoreAsync(next, CancellationToken.None));
+        using MemoryStream input = new(Bytes);
+        var saved = await media.CommitAsync(next, input, CancellationToken.None);
+        Assert.False(saved.Reused);
+        Assert.NotEqual(first.Path, saved.Path);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(saved.Path));
+        Assert.Equal(replacementAtOldName, File.Exists(first.Path));
+    }
+
+    [Fact]
+    public async Task UnrelatedRequestsShareOneReservedManifestReadUntilTheReservationOrManifestChanges()
+    {
+        using TempDirectory temp = new();
+        string directory = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem Item(string id) => new(new Uri("https://stub.test/media/" + id), Path.Combine(directory, id + ".png"), board, thread, id);
+        var media = new MediaStore();
+        using MemoryStream first = new(Bytes);
+        var saved = await media.CommitAsync(Item("one"), first, CancellationToken.None);
+        int reads = 0;
+        var index = new LegacyTrashDownloadIndex(path =>
+        {
+            Interlocked.Increment(ref reads);
+            return MediaAssetReader.OpenAsync(path).GetAwaiter().GetResult();
+        });
+        var reserved = new HashSet<string> { saved.Path };
+        await Task.WhenAll(Enumerable.Range(0, 100).Select(i => Task.Run(() =>
+            Assert.Null(index.Find(directory, reserved, Item("unrelated" + i))))));
+        Assert.Equal(1, reads);
+        Assert.Equal(saved.Path, index.Find(directory, reserved, Item("one")));
+
+        var different = new HashSet<string> { Path.Combine(directory, "two.png") };
+        Assert.Null(index.Find(directory, different, Item("one")));
+        Assert.Equal(2, reads);
+        using MemoryStream second = new(Bytes);
+        var other = await media.CommitAsync(Item("two"), second, CancellationToken.None);
+        Assert.Equal(other.Path, index.Find(directory, different, Item("two")));
+        Assert.Equal(3, reads);
+    }
+
     private static async Task<byte[]> ReadAsync(Stream source)
     {
         using MemoryStream bytes = new();

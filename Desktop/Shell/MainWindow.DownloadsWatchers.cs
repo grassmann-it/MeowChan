@@ -512,7 +512,8 @@ public partial class MainWindow
                 try
                 {
                     findings = await Task.Run(() =>
-                        DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(), selected.Key, filter, token), token);
+                        DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(), selected.Key, filter, token,
+                            Storage.LegacyTrashService.ReadReservedPaths(session.ProfileDirectory)), token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { continue; }
                 if (revision != _downloadsWatcherDetailsRevision || !ReferenceEquals(filter, _downloadsWatcherContent?.Snapshot.Filter)

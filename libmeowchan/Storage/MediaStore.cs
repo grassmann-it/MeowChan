@@ -41,7 +41,7 @@ public sealed record MediaCommitResult(string Path, long Length, string Sha256, 
 public sealed partial class MediaStore
 {
     internal const string ManifestFileName = ".meowchan-manifest.json";
-    private const string LegacyManifestFileName = ".ochan-manifest.json";
+    internal const string LegacyManifestFileName = ".ochan-manifest.json";
     private const string DirectoryLeaseFileName = ".meowchan-store.lock";
     private const string LegacyDirectoryLeaseFileName = ".ochan-store.lock";
     private const int ManifestVersion = 5;
@@ -96,7 +96,7 @@ public sealed partial class MediaStore
     public async Task<MediaCommitResult?> TryRestoreAsync(DownloadItem item, CancellationToken cancellationToken)
     {
         string destination = GetDestination(item);
-        if (LegacyTrashMediaAccess.ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
+        if (ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
             throw new LegacyTrashMediaUnavailableException(reserved);
         MediaIntegrityValidation.ValidateItem(item);
         byte[]? expectedMd5 = ValidateExpectedMetadata(item);
@@ -119,6 +119,7 @@ public sealed partial class MediaStore
             ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
+            RequireAvailableBindings(manifestRead.Manifest, item, directory);
             MediaCommitResult? bound = await TryRestoreBoundAsync(manifestRead.Manifest, item, directory, cancellationToken).ConfigureAwait(false);
             if (bound != null)
             {
@@ -259,7 +260,7 @@ public sealed partial class MediaStore
         ArgumentNullException.ThrowIfNull(source);
         SourceMediaIntegrityPolicySnapshot? startedPolicy = item.MediaIntegrityPolicy?.GetSnapshot();
         string destination = GetDestination(item);
-        if (LegacyTrashMediaAccess.ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
+        if (ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
             throw new LegacyTrashMediaUnavailableException(reserved);
         MediaIntegrityValidation.ValidateItem(item);
         byte[]? expectedMd5 = ValidateExpectedMetadata(item);

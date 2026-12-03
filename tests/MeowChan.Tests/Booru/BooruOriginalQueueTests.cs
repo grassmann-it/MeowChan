@@ -6,6 +6,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using TempDirectory = MeowChan.Tests.TempDirectory;
 
 namespace MeowChan.Tests.Booru;
@@ -66,6 +67,35 @@ public sealed partial class BooruOriginalQueueTests
         BooruPostRecord saved = Assert.Single(new BooruCatalogStore(reopened.ProfileDirectory, reopened).Read().Posts);
         Assert.Equal(outcome.AssetId, saved.LocalAssetId);
         Assert.Equal(BooruPostClaimRating.General, saved.Post.Rating);
+        Assert.Single(cdn.Requests);
+    }
+
+    [Fact]
+    public async Task ParkedBooruCatalogLinkBlocksWatcherAndExplicitLoadUntilRestore()
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        byte[] bytes = Bytes(1);
+        BooruPostClaim post = Post("42", bytes, cdn);
+        await using Session session = new(directory.Path, cdn);
+        var first = await session.Booru.AdmitAsync(post, BooruFindingKind.OneShot);
+        var downloaded = await first.Completion.WaitAsync(TestWait.Timeout);
+        Assert.Equal(BooruOriginalDownloadState.Linked, downloaded.State);
+        string path = Assert.IsType<string>(downloaded.LocalPath);
+        var reservation = LegacyTrashMediaAccessTests.Reserve(session.Catalog.ProfileLease, path, bytes, LegacyTrashPhase.Parked);
+        string stage = Path.Combine(directory.Path, "held-original");
+        File.Move(path, stage);
+        await File.WriteAllBytesAsync(path, bytes);
+        Assert.Equal(BooruOriginalAdmissionStatus.InMediaTrash,
+            (await session.Booru.AdmitAsync(post, BooruFindingKind.Watcher, "w1", "cat")).Status);
+        Assert.Equal(BooruOriginalAdmissionStatus.InMediaTrash, (await session.Booru.RetryAsync("42")).Status);
+        Assert.Equal(downloaded.AssetId, Assert.Single(session.Catalog.Read().Posts).LocalAssetId);
+        Assert.Single(cdn.Requests);
+
+        File.Delete(path);
+        File.Move(stage, path);
+        new LegacyTrashStore(session.Catalog.ProfileLease).Remove(reservation);
+        Assert.Equal(BooruOriginalAdmissionStatus.AlreadyLinked, (await session.Booru.RetryAsync("42")).Status);
         Assert.Single(cdn.Requests);
     }
 
