@@ -116,9 +116,15 @@ class FullSweepTests(unittest.TestCase):
         needs = set(re.search(r"needs: \[([^\]]+)\]", aggregate)[1].replace(" ", "").split(","))
         shadow = workflow.split("\n  validation-selection-shadow:\n", 1)[1].split("\n    steps:", 1)[0]
         self.assertIn("\n    continue-on-error: true\n", shadow + "\n")
-        self.assertEqual(needs, jobs - {"full-sweep-aggregate", "validation-selection-shadow"})
-        self.assertIn("if: always()", aggregate)
+        standalone_diagnostics = {"macos-intel-poster-diagnose", "macos-intel-legacy-trash-diagnose",
+                                  "reject-legacy-trash-dispatch"}
+        self.assertEqual(needs, jobs - standalone_diagnostics - {"full-sweep-aggregate", "validation-selection-shadow"})
+        aggregate_if = aggregate.split("\n    needs:", 1)[0]
+        self.assertIn("if: ${{ always() && inputs.scenario != 'legacy-trash' }}", aggregate_if)
         self.assertNotIn("continue-on-error", aggregate)
+        candidate = workflow.split("  release-candidate-gate:\n", 1)[1].split("\n    steps:", 1)[0]
+        candidate_needs = set(re.search(r"needs: \[([^\]]+)\]", candidate)[1].replace(" ", "").split(","))
+        self.assertTrue(candidate_needs.isdisjoint(standalone_diagnostics))
         self.assertEqual(len(re.findall(r"^    strategy:$", workflow, re.M)),
                          len(re.findall(r"^      fail-fast: false$", workflow, re.M)))
 
