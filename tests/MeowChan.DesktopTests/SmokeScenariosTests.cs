@@ -203,7 +203,16 @@ public sealed class SmokeScenariosTests
         {
             Assert.Contains(focused, SmokeSelectors.RootNames);
             foreach (string other in SmokeSelectors.KnownNames.Where(name => name != focused))
-                Assert.NotNull(SmokeSelectors.Check([], Variables((focused, "1"), (other, "1")), false, out _));
+            {
+                string? error = SmokeSelectors.Check([], Variables((focused, "1"), (other, "1")), false, out _, out SmokeScenario? selected);
+                if (focused == "MEOWCHAN_MEDIA_PAGE_ONLY" && other == "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY")
+                {
+                    Assert.Null(error);
+                    Assert.Equal("media-page", selected?.Id);
+                }
+                else
+                    Assert.NotNull(error);
+            }
             foreach ((string name, string value) in SmokeSelectors.BranchSelectors)
                 Assert.NotNull(SmokeSelectors.Check([], Variables((focused, "1"), (name, value)), false, out _));
             foreach (string mode in modes)
