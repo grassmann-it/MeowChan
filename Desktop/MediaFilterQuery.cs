@@ -275,7 +275,7 @@ internal static class MediaFilterQuery
             case MediaFilterField.Board:
                 return ClassifyBoard(raw.Text, value, exclude, vocabulary, pendingBoards, index);
             case MediaFilterField.Rating:
-                return ParseRating(value) is { } least ? Term(raw.Text, MediaFilterTerm.Rating(least)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+                return ParseRating(value) is { } rating ? Term(raw.Text, rating) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Label:
                 string color = value.ToLowerInvariant();
                 return MediaLabelColors.IsValid(color) ? Term(raw.Text, MediaFilterTerm.Label(color)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
@@ -343,9 +343,13 @@ internal static class MediaFilterQuery
     }
 
     // ">=3", "≥3", "3+" and "3" are the least rating 3; ">3" is 4. Whole values from 1 to 5.
-    private static int? ParseRating(string value)
+    private static MediaFilterTerm? ParseRating(string value)
     {
         string text = value.Trim();
+        if (text.Equals("unrated", StringComparison.OrdinalIgnoreCase)) return MediaFilterTerm.Unrated();
+        if (text.StartsWith('='))
+            return int.TryParse(text.AsSpan(1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int exact) && exact is >= 1 and <= 5
+                ? MediaFilterTerm.ExactRating(exact) : null;
         bool greater = false;
         if (text.StartsWith(">=", StringComparison.Ordinal)) text = text[2..];
         else if (text.StartsWith('≥')) text = text[1..];
@@ -353,7 +357,7 @@ internal static class MediaFilterQuery
         if (text.EndsWith('+')) text = text[..^1];
         if (!int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int number)) return null;
         if (greater) number++;
-        return number is >= 1 and <= 5 ? number : null;
+        return number is >= 1 and <= 5 ? MediaFilterTerm.Rating(number) : null;
     }
 
     // ---- applying a query to a term set --------------------------------------------------------------------------------
@@ -428,7 +432,8 @@ internal static class MediaFilterQuery
                     parts.Add(minus + key + ":" + Quote(BoardText(term, all, vocab)));
                     break;
                 case MediaFilterField.Rating:
-                    parts.Add(key + ":>=" + term.Value);
+                    string rating = term.Value == "unrated" || term.Value.StartsWith('=') ? term.Value : ">=" + term.Value;
+                    parts.Add(key + ":" + rating);
                     break;
                 case MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged:
                     parts.Add(key);

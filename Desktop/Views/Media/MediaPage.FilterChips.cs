@@ -183,7 +183,7 @@ public sealed partial class MediaPage
             case MediaFilterField.Label:
                 return (MediaLabelText.Name(term.Value), null);
             case MediaFilterField.Rating:
-                return (Texts.T("media.filter.ratingChip", int.Parse(term.Value, System.Globalization.CultureInfo.InvariantCulture)), null);
+                return (RatingFilterText(term, chip: true), null);
             case MediaFilterField.Favorite:
                 return (Texts.T("media.filter.favorites"), null);
             case MediaFilterField.Missing:

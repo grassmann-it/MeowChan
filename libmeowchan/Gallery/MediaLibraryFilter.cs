@@ -101,10 +101,14 @@ internal sealed record MediaLibraryFilter
         string? nameContains = null, ResourceId? thread = null, MediaLibrarySoundFilter sound = MediaLibrarySoundFilter.Any,
         bool withoutMediaTags = false, IEnumerable<MediaLibraryKindFilter>? kinds = null,
         IEnumerable<string>? excludeSources = null, IEnumerable<MediaLibraryBoardKey>? excludeBoards = null,
-        MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null, string? label = null)
+        MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null, string? label = null,
+        int? exactRating = null, bool unratedOnly = false)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (minimumRating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(minimumRating), "Ratings are whole values from 1 to 5.");
+        if (exactRating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(exactRating));
+        if ((unratedOnly && (minimumRating.HasValue || exactRating.HasValue)) || exactRating < minimumRating)
+            throw new ArgumentException("The rating filters conflict.");
         if (label != null && !MediaLabelColors.IsValid(label)) throw new ArgumentOutOfRangeException(nameof(label));
         if (!Enum.IsDefined(sound)) throw new ArgumentOutOfRangeException(nameof(sound));
         if (textFields == MediaTextFields.None || (textFields & ~MediaTextFields.All) != 0) throw new ArgumentOutOfRangeException(nameof(textFields));
@@ -121,7 +125,9 @@ internal sealed record MediaLibraryFilter
         Tags = tags;
         Kinds = kindSet;
         FavoritesOnly = favoritesOnly;
-        MinimumRating = minimumRating;
+        MinimumRating = exactRating.HasValue ? null : minimumRating;
+        ExactRating = exactRating;
+        UnratedOnly = unratedOnly;
         Label = label;
         Source = string.IsNullOrEmpty(source) ? null : source;
         Board = string.IsNullOrEmpty(board) ? null : board;
@@ -210,6 +216,9 @@ internal sealed record MediaLibraryFilter
     internal IReadOnlySet<MediaLibraryKindFilter> Kinds { get; }
     internal bool FavoritesOnly { get; }
     internal int? MinimumRating { get; }
+    internal int? ExactRating { get; }
+    internal bool UnratedOnly { get; }
+    internal bool FiltersRatings => MinimumRating.HasValue || ExactRating.HasValue || UnratedOnly;
     /// <summary>The exact colour label required on a saved occurrence, or null for all labels.</summary>
     internal string? Label { get; }
     internal string? Source { get; }
@@ -247,13 +256,14 @@ internal sealed record MediaLibraryFilter
     /// <summary>Only media that could carry media tags but carry none yet (<see cref="MediaLibraryUserData.LacksMediaTags"/>); thread tags do not count.</summary>
     internal bool WithoutMediaTags { get; }
 
-    internal bool IsEmpty => Tags == null && Kinds.Count == 0 && !FavoritesOnly && MinimumRating == null && Label == null
+    internal bool IsEmpty => Tags == null && Kinds.Count == 0 && !FavoritesOnly && !FiltersRatings && Label == null
         && Source == null && Board == null && ExcludeSources.Count == 0 && ExcludeBoards.Count == 0
         && NameContains == null && Thread == null && Threads == null && Sound == MediaLibrarySoundFilter.Any && !WithoutMediaTags;
 
     // The sets compare by content (the synthesized record equality would compare the set objects).
     public bool Equals(MediaLibraryFilter? other) => other != null && Equals(Tags, other.Tags) && Kinds.SetEquals(other.Kinds)
-        && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating && Label == other.Label && Source == other.Source && Board == other.Board
+        && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating
+        && ExactRating == other.ExactRating && UnratedOnly == other.UnratedOnly && Label == other.Label && Source == other.Source && Board == other.Board
         && ExcludeSources.SetEquals(other.ExcludeSources) && ExcludeBoards.SetEquals(other.ExcludeBoards)
         && (Threads == null ? other.Threads == null : other.Threads != null && Threads.SetEquals(other.Threads))
         && NameContains == other.NameContains && TextFields == other.TextFields && Equals(Thread, other.Thread) && Sound == other.Sound && WithoutMediaTags == other.WithoutMediaTags;
@@ -261,7 +271,7 @@ internal sealed record MediaLibraryFilter
     public override int GetHashCode()
     {
         HashCode hash = new();
-        hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(Label); hash.Add(Source); hash.Add(Board);
+        hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(ExactRating); hash.Add(UnratedOnly); hash.Add(Label); hash.Add(Source); hash.Add(Board);
         hash.Add(NameContains); hash.Add(TextFields); hash.Add(Thread); hash.Add(Sound); hash.Add(WithoutMediaTags);
         // Order-independent over the sets, so equal sets hash alike whatever their enumeration order.
         int kinds = 0, sources = 0, boards = 0;
@@ -523,7 +533,7 @@ internal static class MediaLibraryFilterEngine
         if (filter.TextWords.Count > 0 && filter.TextFields != MediaTextFields.All && (filter.TextFields & MediaTextFields.Tag) != 0 && data.TagSnapshot == null)
             throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
         if (filter.FavoritesOnly && data.FavoriteSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.FavoritesUnavailable);
-        if (filter.MinimumRating != null && data.RatingSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.RatingsUnavailable);
+        if (filter.FiltersRatings && data.RatingSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.RatingsUnavailable);
         if (filter.Label != null && data.LabelSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.LabelsUnavailable);
     }
 
@@ -573,7 +583,13 @@ internal static class MediaLibraryFilterEngine
             if (!outcome.UnderAll) return false;
         }
         if (filter.FavoritesOnly && !data.IsFavorite(entry)) return false;
-        if (filter.MinimumRating is int minimum && !(data.RatingOf(entry) >= minimum)) return false;
+        if (filter.FiltersRatings)
+        {
+            int? rating = data.RatingOf(entry);
+            if (filter.MinimumRating is int minimum && !(rating >= minimum)) return false;
+            if (filter.ExactRating is int exact && rating != exact) return false;
+            if (filter.UnratedOnly && (rating.HasValue || AssetKey(entry) is null)) return false;
+        }
         if (filter.Label is { } label && data.LabelOf(entry) != label) return false;
         if (filter.WithoutMediaTags && !data.LacksMediaTags(entry)) return false;
         if (resolved is { } tags)

@@ -46,6 +46,12 @@ public sealed partial class MediaPage
     private readonly CheckBox _favoritesOnly = new() { Name = "MediaFavoritesOnly" };
     private readonly CheckBox _withoutMediaTags = new() { Name = "MediaWithoutMediaTags" };
     private readonly ComboBox _minRating = new() { Name = "MediaMinRating" };
+    private static readonly MediaFilterTerm[] RatingChoices =
+    [
+        .. Enumerable.Range(1, 5).Select(MediaFilterTerm.Rating),
+        MediaFilterTerm.Unrated(),
+        .. Enumerable.Range(1, 5).Select(MediaFilterTerm.ExactRating)
+    ];
     private readonly ComboBox _labelFilter = new() { Name = "MediaLabelFilter" };
     // The tag part of the surface: one "Add tag…" popover with search; the tags in the filter are the chips of the header row.
     private readonly TagFilterPicker _tagAdd = new() { Name = "MediaTagAdd" };
@@ -168,7 +174,7 @@ public sealed partial class MediaPage
         {
             if (_localizing || _minRating.SelectedIndex < 0) return;
             EditTerms(terms => _minRating.SelectedIndex == 0 ? MediaFilterTermSet.WithoutField(terms, MediaFilterField.Rating)
-                : MediaFilterTermSet.With(terms, MediaFilterTerm.Rating(_minRating.SelectedIndex)));
+                : MediaFilterTermSet.With(terms, RatingChoices[_minRating.SelectedIndex - 1]));
         };
         _labelFilter.SelectionChanged += (_, _) =>
         {
@@ -265,7 +271,10 @@ public sealed partial class MediaPage
         {
             RenderKindOptions();
             _soundFilter.SelectedIndex = _terms.FirstOrDefault(term => term.Field == MediaFilterField.Sound)?.Value switch { "with" => 1, "without" => 2, _ => 0 };
-            _minRating.SelectedIndex = Included(MediaFilterField.Rating) is { } rating ? int.Parse(rating.Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
+            string? ratingValue = Included(MediaFilterField.Rating)?.Value;
+            if (ratingValue is not null)
+                ratingValue = ratingValue.StartsWith('=') ? "=" + ratingValue[1..].TrimStart('0') : ratingValue.TrimStart('0');
+            _minRating.SelectedIndex = Array.FindIndex(RatingChoices, choice => choice.Value == ratingValue) + 1;
             string? label = Included(MediaFilterField.Label)?.Value;
             int labelIndex = MediaLabelColors.All.TakeWhile(color => color != label).Count();
             _labelFilter.SelectedIndex = labelIndex < MediaLabelColors.All.Count ? labelIndex + 1 : 0;
@@ -560,13 +569,22 @@ public sealed partial class MediaPage
             .Where(pair => included == null || pair.Source == included)
             .OrderBy(pair => pair.Board, StringComparer.Ordinal).ThenBy(pair => pair.Source, StringComparer.Ordinal))
             Offer(MediaFilterTerm.Board(source, board), BoardLabel(source, board));
-        for (int least = 1; least <= 5; least++) Offer(MediaFilterTerm.Rating(least), Texts.T("media.filter.minRating", least));
+        foreach (MediaFilterTerm rating in RatingChoices) Offer(rating, RatingFilterText(rating));
         foreach (string color in MediaLabelColors.All) Offer(MediaFilterTerm.Label(color), MediaLabelText.Name(color));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Favorite), Texts.T("media.filter.favorites"));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Untagged), Texts.T("media.filter.withoutTags"));
         Offer(MediaFilterTerm.Flag(MediaFilterField.Missing), Texts.T("media.showMissing"));
         if (ReadTagQueue != null) Offer(MediaFilterTerm.InQueue(), Texts.T("media.filter.queueChip")); // MP1
         return choices;
+    }
+
+    private static string RatingFilterText(MediaFilterTerm term, bool chip = false)
+    {
+        if (term.Value == "unrated") return Texts.T("media.filter.unrated");
+        if (term.Value.StartsWith('='))
+            return Texts.T("media.filter.exactRating", int.Parse(term.Value.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture));
+        return Texts.T(chip ? "media.filter.ratingChip" : "media.filter.minRating",
+            int.Parse(term.Value, System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static string KindLabel(MediaLibraryKindFilter kind) => Texts.T("media.filter.kind." + MediaFilterTerm.TypeValue(kind));
@@ -664,7 +682,7 @@ public sealed partial class MediaPage
         {
             RenderKindOptions();
             SetTexts(_labelFilter, new[] { Texts.T("media.filter.anyLabel") }.Concat(MediaLabelColors.All.Select(MediaLabelText.Name)).ToArray());
-            SetTexts(_minRating, new[] { Texts.T("media.filter.anyRating") }.Concat(Enumerable.Range(1, 5).Select(value => Texts.T("media.filter.minRating", value))).ToArray());
+            SetTexts(_minRating, new[] { Texts.T("media.filter.anyRating") }.Concat(RatingChoices.Select(term => RatingFilterText(term))).ToArray());
             SetKeys(_soundFilter, "media.filter.anySound", "media.filter.sound.with", "media.filter.sound.without");
         }
         finally { _localizing = localizing; }

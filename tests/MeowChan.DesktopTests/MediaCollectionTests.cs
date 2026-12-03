@@ -66,6 +66,29 @@ public sealed class MediaCollectionTests
         Assert.False(Directory.Exists(Path.Combine(profile.Path, "downloads")));
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(null)]
+    public async Task RatingModesAreRetainedWhenACollectionIsReopened(int? stars)
+    {
+        using TempDirectory profile = new();
+        MediaFilterTerm rating = stars is int exact ? MediaFilterTerm.ExactRating(exact) : MediaFilterTerm.Unrated();
+        MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([rating, MediaFilterTerm.Label("blue")], ArchiveTagMatch.All);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            MediaCollectionStore store = new(lease);
+            await store.CreateAsync(await store.ReadAsync(), "Rated scenes", definition, CancellationToken.None);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        SavedMediaCollection saved = Assert.Single((await new MediaCollectionStore(reopened).ReadAsync()).Searches);
+        Assert.Contains(rating, saved.Definition.FilterTerms());
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(saved.Definition.FilterTerms());
+        Assert.Equal(stars, filter.ExactRating);
+        Assert.Equal(stars is null, filter.UnratedOnly);
+        Assert.Equal("blue", filter.Label);
+    }
+
     [Fact]
     public async Task ReplacingFiltersPreservesIdentityNameAndOtherCollections()
     {
