@@ -1373,6 +1373,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_video == null)
             {
                 _video = new GalleryVideoPlayer();
+                _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
                 _video.CleanupDiagnostic += message =>

@@ -108,6 +108,38 @@ public sealed class VideoTimelineInteractionTests
     }
 
     [Fact]
+    public void AbsoluteMarkSeekPreservesMillisecondsAndDiscardsOldGeneration()
+    {
+        const long mark = 84_001;
+        const long length = 27_184_233;
+        var timeline = Timeline();
+        var seek = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, mark, length, true));
+
+        Assert.Equal(mark, seek.Position);
+        Assert.Equal(mark, timeline.DisplayPosition);
+        Assert.Equal(length, seek.Length);
+
+        timeline.Reset(2);
+        Assert.False(timeline.Complete(seek, mark));
+        Assert.Null(timeline.RequestPosition(1, mark, length, true));
+        Assert.Equal(0, timeline.DisplayPosition);
+    }
+
+    [Theory]
+    [InlineData(-1, 1000, true)]
+    [InlineData(1001, 1000, true)]
+    [InlineData(0, 0, true)]
+    [InlineData(500, 1000, false)]
+    public void InvalidAbsoluteMarkSeekDoesNotReplaceThePendingSeek(long mark, long length, bool seekable)
+    {
+        var timeline = Timeline();
+        var pending = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, 200, 2000, true));
+
+        Assert.Null(timeline.RequestPosition(1, mark, length, seekable));
+        Assert.True(timeline.IsLatest(pending));
+    }
+
+    [Fact]
     public async Task RapidSeekSeriesHasOneWorkerAndOnlyTheLatestPendingTarget()
     {
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -514,6 +514,8 @@ internal sealed partial class GalleryVideoPlayer
         _playerMenuAudio.IsEnabled = _playPause.IsEnabled;
         RefreshPlayerMenuLabels();
         _playerMenuRepeat.IsChecked = _intent.LoopEnabled;
+        _playerMenuVideoMarks.IsVisible = _videoMarkStore != null && _videoMarkEntry != null;
+        _playerMenuVideoMarks.IsEnabled = CanSeekNow && _playback?.Generation == _generation;
     }
 
     private void RefreshPlayerMenuLabels()
@@ -530,6 +532,9 @@ internal sealed partial class GalleryVideoPlayer
         CommandBindings.Refresh(_playerMenuSaveFrame);
         CommandBindings.Refresh(_playerMenuRotate);
         CommandBindings.Refresh(_playerMenuRepeat);
+        string marksLabel = Texts.T("gallery.video.timeMarks.open");
+        _playerMenuVideoMarks.Header = marksLabel;
+        AutomationProperties.SetName(_playerMenuVideoMarks, marksLabel);
     }
 
     // ---- presentation, enabled state, medium change ------------------------------------------------------------------
