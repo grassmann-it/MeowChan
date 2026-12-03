@@ -168,7 +168,7 @@ public sealed class LegacyTrashWindowTests
                     [new(0, "17", Url: "https://offline.invalid/" + name, OriginalFileName: name,
                         PlannedPath: Path.Combine(directory, name), ExpectedSize: bmp.Length)]);
                 await catalog.CapturePreservingRevisionsAsync(new(thread, "https://offline.invalid/" + thread.Thread, "Saved thread",
-                    ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, [post]));
+                    MeowChan.Interfaces.ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, [post]));
             }
         });
     }
