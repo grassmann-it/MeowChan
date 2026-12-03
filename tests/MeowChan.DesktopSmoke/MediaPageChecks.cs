@@ -75,8 +75,8 @@ internal static partial class MediaPageChecks
         }
         if (HeaderCaptureDirectory is { } captures)
         {
-            // Evidence run of the header and grid stability check only (MediaPageChecks.HeaderStability.cs).
             await HeaderStabilityAsync(owner, captures);
+            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
             return;
         }
         string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-native-");
