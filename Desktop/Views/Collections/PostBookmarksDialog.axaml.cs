@@ -28,17 +28,18 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private readonly DesktopSessionHost _owner;
     private readonly Func<PostBookmarkKey, CancellationToken, Task<bool>> _open;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _lifetimeToken;
     private PostBookmarkSnapshot? _snapshot;
     private PostBookmarkKey? _key;
     private string _original = "";
-    private bool _postEditor, _exists, _busy, _switching, _forceClose, _confirming, _conflicted, _orphanDraft;
+    private bool _postEditor, _exists, _busy, _switching, _confirming, _conflicted, _orphanDraft;
     private int _resolveGeneration;
     private bool _targetAvailable;
     private Vector? _overviewOffset;
     private readonly SemaphoreSlim _rowResolves = new(4);
     private int _activeRowResolves;
     private bool _closed;
-    private bool _rowResolvesRetired;
+    private bool _windowClosed;
     private event Action? AvailabilityChanged;
     private event Action? RowLanguageChanged;
     private string? _statusKey;
@@ -61,6 +62,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
 
     internal PostBookmarksDialog(DesktopSessionHost owner, Func<PostBookmarkKey, CancellationToken, Task<bool>> open)
     {
+        _lifetimeToken = _lifetime.Token;
         AvaloniaXamlLoader.Load(this);
         MeowChan.Desktop.Controls.IconButtons.WithText(B("OpenTarget"), "external-link"); MeowChan.Desktop.Controls.IconButtons.WithText(B("Reload"), "refresh-cw"); // I1b: tools carry a catalog icon (Remove, Cancel and Save stay text).
         // Also shown modeless (bookmark list beside the reader), so it keeps minimize (modals plan MD3: L step, factory caption).
@@ -70,7 +72,6 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             new Control[] { B("Reload"), B("Cancel") }, this.FindControl<ScrollViewer>("StatusHost"), statusAbove: true);
         _owner = owner; _open = open;
         Title = Texts.T("bookmarks.title");
-        Texts.Changed += OnLanguageChanged;
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
         AutomationProperties.SetName(NoteInput, Texts.T("bookmarks.note"));
@@ -81,11 +82,12 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         List.SelectionChanged += async (_, _) =>
         {
             if (_switching || List.SelectedItem is not PostBookmark selected || selected.Key == _key) return;
-            if (_busy || !await CanDiscardAsync()) { SelectKey(); return; }
+            if (_busy || !await CanDiscardAsync()) { if (!_closed) SelectKey(); return; }
             SetEditor(selected.Key); await ResolveAsync();
         };
         NoteInput.TextChanged += (_, _) =>
         {
+            if (_closed) return;
             if (!_switching && _key != null && !ValidNote) SetStatus("bookmarks.invalidNote");
             Refresh();
         };
@@ -102,21 +104,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         B("Cancel").Click += async (_, _) => await RequestCloseAsync();
         Closing += (_, e) =>
         {
-            if (_forceClose) return;
+            if (_closed) return;
             e.Cancel = true;
             if (!_busy) _ = RequestCloseAsync();
         };
         _router = new CommandRouter(this);
-        Closed += (_, _) =>
-        {
-            _closed = true;
-            _lifetime.Cancel();
-            Texts.Changed -= OnLanguageChanged;
-            AvailabilityChanged = null; RowLanguageChanged = null;
-            foreach (IDisposable registration in _registrations) registration.Dispose();
-            _router.Dispose(); _rowMenu?.Dispose(); _lifetime.Dispose();
-            RetireRowResolvesIfDrained();
-        };
         void Register(string id, Func<bool> allowed, Func<Task> execute) => _registrations.Add(_router.Register(
             new CommandRegistration(id, this, () => IsVisible && IsActive && !_confirming,
                 allowed, async () => await execute(), Priority: 300)));
@@ -128,12 +120,13 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         MeowChan.Desktop.Controls.DialogEscape.Attach(this, isBusy: () => _busy || _confirming, close: () => _ = RequestCloseAsync());
         Opened += (_, _) => { if (_key != null) NoteInput.Focus(); else List.Focus(); };
         Refresh();
+        Texts.Changed += OnLanguageChanged;
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => OnLanguageChanged(sender, e)); return; }
-        if (_lifetime.IsCancellationRequested) return;
+        if (_closed) return;
         Title = Texts.T("bookmarks.title");
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         this.FindControl<TextBlock>("NoteLabel")!.Text = Texts.T("bookmarks.note");
@@ -173,10 +166,10 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         int generation = 0;
         async void ResolveRow()
         {
-            if (_closed || _lifetime.IsCancellationRequested) return;
+            if (_closed) return;
             current?.Cancel();
-            if (_closed || _lifetime.IsCancellationRequested) return;
-            var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            if (_closed) return;
+            var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeToken);
             current = request;
             int ownGeneration = ++generation;
             bool entered = false;
@@ -186,7 +179,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
                 await _rowResolves.WaitAsync(request.Token); entered = true;
                 await using ArchiveReader reader = await _owner.OpenArchiveReaderAsync(request.Token);
                 PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, entry.Key, request.Token);
-                if (!request.IsCancellationRequested && ownGeneration == generation)
+                if (!_closed && !request.IsCancellationRequested && ownGeneration == generation)
                 {
                     if (target == null) SetRowStatus("bookmarks.missing");
                     else SetRowStatus("bookmarks.available", target.View.Summary.Title);
@@ -195,7 +188,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (!request.IsCancellationRequested && ownGeneration == generation)
+                if (!_closed && !request.IsCancellationRequested && ownGeneration == generation)
                 {
                     if (error is FileNotFoundException) SetRowStatus("bookmarks.missing");
                     else SetRowStatus("bookmarks.failed", error.Message);
@@ -208,19 +201,17 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
                 request.Dispose();
                 // Rows and close run on the UI thread. Count waiters as well
                 // as admitted reads until their final semaphore use ends.
-                if (--_activeRowResolves == 0) RetireRowResolvesIfDrained();
+                if (--_activeRowResolves == 0 && _closed) _rowResolves.Dispose();
             }
         }
-        row.AttachedToVisualTree += (_, _) => { AvailabilityChanged += ResolveRow; RowLanguageChanged += RenderRowStatus; RenderRowStatus(); ResolveRow(); };
+        row.AttachedToVisualTree += (_, _) =>
+        {
+            if (_closed) return;
+            AvailabilityChanged += ResolveRow; RowLanguageChanged += RenderRowStatus;
+            RenderRowStatus(); ResolveRow();
+        };
         row.DetachedFromVisualTree += (_, _) => { AvailabilityChanged -= ResolveRow; RowLanguageChanged -= RenderRowStatus; ++generation; current?.Cancel(); };
         return row;
-    }
-
-    private void RetireRowResolvesIfDrained()
-    {
-        if (!_closed || _activeRowResolves != 0 || _rowResolvesRetired) return;
-        _rowResolvesRetired = true;
-        _rowResolves.Dispose();
     }
 
     private static string Preview(string text)
@@ -235,18 +226,18 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         CommandBindings.Apply(button, id);
         button.Command = new DelegateCommand(async () => await execute(), available);
     }
-    private MeowChan.Desktop.Controls.ContextMenuHost? _rowMenu;
+    private readonly MeowChan.Desktop.Controls.ContextMenuHost _rowMenu;
     /// <summary>The menu host of the bookmark list; read by tests.</summary>
     internal MeowChan.Desktop.Controls.ContextMenuHost? RowMenuHost => _rowMenu;
     /// <summary>The menu of the selected bookmark as it would open now (null without one); also the test seam.</summary>
-    internal MeowChan.Desktop.Controls.ContextMenuBuilder? ComposeRowMenu() => _postEditor || _key == null || _confirming ? null
+    internal MeowChan.Desktop.Controls.ContextMenuBuilder? ComposeRowMenu() => _closed || _postEditor || _key == null || _confirming ? null
         : new MeowChan.Desktop.Controls.ContextMenuBuilder().Named(Title ?? string.Empty)
             .Command("post-bookmarks.open-target", () => OpenActions.Start(OpenAsync, "post-bookmarks.open-target"), CanOpen)
             .Section()
             .Command("post-bookmarks.remove", () => _ = RemoveAsync(), CanRemove);
-    private bool CanSave => !_busy && !_conflicted && !_orphanDraft && _snapshot != null && _key != null && ValidNote;
-    private bool CanRemove => !_busy && !_conflicted && _snapshot != null && _key != null && _exists;
-    private bool CanOpen => !_postEditor && !_busy && _key != null && _targetAvailable;
+    private bool CanSave => !_closed && !_busy && !_conflicted && !_orphanDraft && _snapshot != null && _key != null && ValidNote;
+    private bool CanRemove => !_closed && !_busy && !_conflicted && _snapshot != null && _key != null && _exists;
+    private bool CanOpen => !_closed && !_postEditor && !_busy && _key != null && _targetAvailable;
     private bool ValidNote
     {
         get { try { PostBookmarkStore.NormalizeNote(NoteInput.Text ?? ""); return true; } catch (ArgumentException) { return false; } }
@@ -285,16 +276,17 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
 
     internal async Task InitializeAsync(PostBookmarkKey? edit = null)
     {
+        if (_closed) return;
         _key = edit; _postEditor = edit != null;
         List.IsVisible = !_postEditor;
         B("OpenTarget").IsVisible = !_postEditor;
         this.FindControl<TextBlock>("Intro")!.Text = Texts.T(_postEditor ? "bookmarks.edit" : "bookmarks.select");
         await ReloadAsync(false);
-        if (!_lifetime.IsCancellationRequested && _postEditor) NoteInput.Focus();
+        if (!_closed && _postEditor) NoteInput.Focus();
     }
     private async Task ReloadAsync(bool preserveDraft)
     {
-        if (_busy) return;
+        if (_closed || _busy) return;
         _busy = true; Refresh();
         string raw = NoteInput.Text ?? "";
         bool retain = preserveDraft && (Dirty || _conflicted || _orphanDraft);
@@ -302,8 +294,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         int previousIndex = _snapshot?.Bookmarks.ToList().FindIndex(item => item.Key == _key) ?? 0;
         try
         {
-            PostBookmarkSnapshot result = await _owner.ReadPostBookmarksAsync(_lifetime.Token);
-            if (_lifetime.IsCancellationRequested) return;
+            PostBookmarkSnapshot result = await _owner.ReadPostBookmarksAsync(_lifetimeToken);
+            if (_closed) return;
             _snapshot = result; _conflicted = false;
             _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             _key ??= result.Bookmarks.FirstOrDefault()?.Key;
@@ -327,9 +319,9 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             _snapshot = null;
-            if (!_lifetime.IsCancellationRequested) ShowError(error);
+            if (!_closed) ShowError(error);
         }
-        finally { _busy = false; if (!_lifetime.IsCancellationRequested) Refresh(); }
+        finally { _busy = false; if (!_closed) Refresh(); }
     }
     private void SelectKey()
     {
@@ -349,6 +341,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     }
     internal void InvalidateAvailability()
     {
+        if (_closed) return;
         ++_resolveGeneration; _targetAvailable = false; Refresh();
         AvailabilityChanged?.Invoke();
         if (IsVisible) _ = ResolveAsync();
@@ -356,14 +349,14 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private async Task ResolveAsync()
     {
         PostBookmarkKey? key = _key;
-        if (key == null) return;
+        if (_closed || key == null) return;
         int generation = ++_resolveGeneration;
-        bool IsCurrent() => !_lifetime.IsCancellationRequested && generation == _resolveGeneration && key == _key;
+        bool IsCurrent() => !_closed && generation == _resolveGeneration && key == _key;
         SetAvailabilityStatus("bookmarks.loading");
         try
         {
-            await using ArchiveReader reader = await _owner.OpenArchiveReaderAsync(_lifetime.Token);
-            PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, key, _lifetime.Token);
+            await using ArchiveReader reader = await _owner.OpenArchiveReaderAsync(_lifetimeToken);
+            PostBookmarkTarget? target = await PostBookmarkTarget.ResolveAsync(reader, key, _lifetimeToken);
             if (!IsCurrent()) return;
             _targetAvailable = target != null;
             if (_targetAvailable) SetAvailabilityStatus("bookmarks.available", target!.View.Summary.Title);
@@ -381,19 +374,20 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         try
         {
             PostBookmarkKey key = _key!;
-            PostBookmarkSnapshot result = await _owner.SavePostBookmarkAsync(key, NoteInput.Text ?? "", _snapshot!.Revision, _exists, _lifetime.Token);
-            if (_lifetime.IsCancellationRequested) return;
+            PostBookmarkSnapshot result = await _owner.SavePostBookmarkAsync(key, NoteInput.Text ?? "", _snapshot!.Revision, _exists, _lifetimeToken);
+            if (_closed) return;
             _snapshot = result; _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             SetEditor(key); SetStatus("bookmarks.saved");
             // SetEditor invalidates availability. Re-read the exact local target after commit,
             // including the case where an archive deletion made the old availability obsolete.
             await ResolveAsync();
-            if (_lifetime.IsCancellationRequested) return;
+            if (_closed) return;
             List.ScrollIntoView(List.SelectedItem!); List.Focus();
         }
-        catch (PostBookmarkConflictException) { _conflicted = true; SetStatus("bookmarks.conflict"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { if (!_lifetime.IsCancellationRequested) ShowError(error); }
-        finally { _busy = false; if (!_lifetime.IsCancellationRequested) Refresh(); }
+        catch (PostBookmarkConflictException)
+        { if (!_closed) { _conflicted = true; SetStatus("bookmarks.conflict"); } }
+        catch (Exception error) when (error is not OutOfMemoryException) { if (!_closed) ShowError(error); }
+        finally { _busy = false; if (!_closed) Refresh(); }
     }
     private async Task RemoveAsync()
     {
@@ -402,18 +396,19 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         try
         {
             int index = _snapshot!.Bookmarks.ToList().FindIndex(entry => entry.Key == _key);
-            PostBookmarkSnapshot result = await _owner.RemovePostBookmarkAsync(_key!, _snapshot.Revision, _lifetime.Token);
-            if (_lifetime.IsCancellationRequested) return;
+            PostBookmarkSnapshot result = await _owner.RemovePostBookmarkAsync(_key!, _snapshot.Revision, _lifetimeToken);
+            if (_closed) return;
             _snapshot = result; _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             SetEditor(result.Bookmarks.ElementAtOrDefault(Math.Min(index, result.Bookmarks.Count - 1))?.Key);
             SetStatus(result.Bookmarks.Count == 0 ? "bookmarks.empty" : null);
             if (_key != null) await ResolveAsync();
-            if (_lifetime.IsCancellationRequested) return;
+            if (_closed) return;
             if (List.SelectedItem != null) List.ScrollIntoView(List.SelectedItem); List.Focus();
         }
-        catch (PostBookmarkConflictException) { _conflicted = true; SetStatus("bookmarks.conflict"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { if (!_lifetime.IsCancellationRequested) ShowError(error); }
-        finally { _busy = false; if (!_lifetime.IsCancellationRequested) Refresh(); }
+        catch (PostBookmarkConflictException)
+        { if (!_closed) { _conflicted = true; SetStatus("bookmarks.conflict"); } }
+        catch (Exception error) when (error is not OutOfMemoryException) { if (!_closed) ShowError(error); }
+        finally { _busy = false; if (!_closed) Refresh(); }
     }
     private async Task OpenAsync()
     {
@@ -428,48 +423,77 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         {
             _overviewOffset = List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.Offset;
             Hide();
-            if (!await _open(_key!, _lifetime.Token)) { Show(); SetStatus("bookmarks.missing"); }
+            bool opened = await _open(_key!, _lifetimeToken);
+            if (!opened && !_closed) { Show(); SetStatus("bookmarks.missing"); }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { if (!_lifetime.IsCancellationRequested) { Show(); ShowError(error); } }
-        finally { _busy = false; if (!_lifetime.IsCancellationRequested) Refresh(); }
+        { if (!_closed) { Show(); ShowError(error); } }
+        finally { _busy = false; if (!_closed) Refresh(); }
     }
     internal async void ReturnFromReader()
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (_closed) return;
         Show(); Activate();
         await ReloadAsync(preserveDraft: true);
-        if (_lifetime.IsCancellationRequested) return;
+        if (_closed) return;
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-        if (_lifetime.IsCancellationRequested) return;
+        if (_closed) return;
         if (_overviewOffset is { } offset && List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } scroll)
             scroll.Offset = offset;
         List.Focus();
     }
-    internal async Task<bool> PrepareToCloseAsync() => !_busy && !_confirming && await CanDiscardAsync();
+    internal async Task<bool> PrepareToCloseAsync() => _closed || !_busy && !_confirming && await CanDiscardAsync();
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _windowClosed = true;
+        try { Dispose(); }
+        finally { base.OnClosed(e); }
+    }
 
     public void Dispose()
     {
-        CloseForProfileEnd();
-        GC.SuppressFinalize(this);
+        Dispatcher.UIThread.VerifyAccess();
+        if (_closed) return;
+
+        // Closing and row continuations share the dispatcher. If any row still
+        // owns or waits for a permit, the last continuation disposes the semaphore.
+        bool rowsDrained = _activeRowResolves == 0;
+        _closed = true;
+        Texts.Changed -= OnLanguageChanged;
+        AvailabilityChanged = null;
+        RowLanguageChanged = null;
+        try { _lifetime.Cancel(); }
+        finally
+        {
+            try
+            {
+                _lifetime.Dispose();
+                if (rowsDrained) _rowResolves.Dispose();
+                foreach (IDisposable registration in _registrations) registration.Dispose();
+                _registrations.Clear();
+                _router.Dispose();
+                _rowMenu.Dispose();
+            }
+            finally
+            {
+                if (!_windowClosed) Close();
+                GC.SuppressFinalize(this);
+            }
+        }
     }
 
-    internal void CloseForProfileEnd()
-    {
-        if (_forceClose) return;
-        _lifetime.Cancel();
-        _forceClose = true;
-        Close();
-    }
-    private async Task<bool> CanDiscardAsync() => !Dirty || await ConfirmAsync(Texts.T("bookmarks.discard"), Texts.T("bookmarks.discardConfirm"));
+    internal void CloseForProfileEnd() => Dispose();
+    private async Task<bool> CanDiscardAsync() =>
+        !_closed && (!Dirty || await ConfirmAsync(Texts.T("bookmarks.discard"), Texts.T("bookmarks.discardConfirm")));
     private async Task RequestCloseAsync()
     {
-        if (_busy || _confirming || !await CanDiscardAsync()) return;
-        _forceClose = true; Close();
+        if (_closed || _busy || _confirming || !await CanDiscardAsync()) return;
+        Dispose();
     }
     private async Task<bool> ConfirmAsync(string explanation, string action)
     {
-        if (_confirming) return false;
+        if (_closed || _confirming) return false;
         _confirming = true;
         try
         {
@@ -484,7 +508,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             cancel.Click += (_, _) => confirm.Close(false); accept.Click += (_, _) => confirm.Close(true);
             confirm.Opened += (_, _) => cancel.Focus();
             MeowChan.Desktop.Controls.DialogEscape.Attach(confirm, close: () => confirm.Close(false));
-            return await confirm.ShowDialog<bool>(this);
+            bool accepted = await confirm.ShowDialog<bool>(this);
+            return !_closed && accepted;
         }
         finally { _confirming = false; }
     }

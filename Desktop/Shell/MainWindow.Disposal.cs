@@ -67,6 +67,8 @@ public partial class MainWindow : IAsyncDisposable
         _manualImportDialog?.Dispose();
         _manualImportDialog = null;
         _localFileCheckDialog?.Dispose();
+        _postBookmarksDialog?.Dispose();
+        _postBookmarkEditor?.Dispose();
         foreach (IDisposable registration in _profileCommandRegistrations) registration.Dispose();
         _profileCommandRegistrations.Clear();
         foreach (IDisposable registration in _archiveCommandRegistrations) registration.Dispose();

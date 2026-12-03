@@ -34,8 +34,9 @@ public partial class MainWindow
         Closed += (_, _) =>
         {
             foreach (IDisposable registration in _postBookmarkRegistrations) registration.Dispose();
-            _postBookmarksDialog?.CloseForProfileEnd();
-            _postBookmarkEditor?.CloseForProfileEnd();
+            _postBookmarkRegistrations.Clear();
+            _postBookmarksDialog?.Dispose();
+            _postBookmarkEditor?.Dispose();
         };
     }
 
@@ -79,8 +80,12 @@ public partial class MainWindow
         }
         finally
         {
-            _postBookmarkEditor = null;
-            if (!_isClosing && origin?.IsEffectivelyVisible == true) origin.Focus();
+            try { editor.Dispose(); }
+            finally
+            {
+                _postBookmarkEditor = null;
+                if (!_isClosing && origin?.IsEffectivelyVisible == true) origin.Focus();
+            }
         }
     }
 
@@ -96,14 +101,23 @@ public partial class MainWindow
         }
         PostBookmarksDialog dialog = new(_session, OpenBookmarkedPostAsync);
         _postBookmarksDialog = dialog;
-        if (_largeReaderOpen) CloseLargeReader();
         dialog.Closed += (_, _) =>
         {
             if (ReferenceEquals(_postBookmarksDialog, dialog)) _postBookmarksDialog = null;
             _postBookmarkReaderReturn = null;
         };
-        dialog.Show(this);
-        await dialog.InitializeAsync();
+        try
+        {
+            if (_largeReaderOpen) CloseLargeReader();
+            dialog.Show(this);
+            await dialog.InitializeAsync();
+        }
+        catch
+        {
+            if (ReferenceEquals(_postBookmarksDialog, dialog)) _postBookmarksDialog = null;
+            dialog.Dispose();
+            throw;
+        }
     }
 
     private async Task<bool> OpenBookmarkedPostAsync(PostBookmarkKey key, CancellationToken token)
