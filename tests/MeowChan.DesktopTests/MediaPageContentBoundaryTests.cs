@@ -146,6 +146,51 @@ public sealed class MediaPageContentBoundaryTests
     });
 
     [Fact]
+    public void PanelDecodeRechecksTheSavedRatingCeilingBeforeAViewRefresh() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryTileRow general = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.BooruPostId == "101");
+        MediaLibraryTileRow explicitRow = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.BooruPostId == "102");
+        page.Grid.SelectedItem = general;
+        page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+        await BooruTestSupport.WaitAsync(() => page.Panel?.Shown != null, "the panel to show the general picture");
+
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        TaskCompletionSource decoding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        sidebar.BeforePreviewDecodeForTests = (path, token) =>
+        {
+            if (path != entries[1].Asset.Path) return Task.CompletedTask;
+            decoding.TrySetResult();
+            return resume.Task.WaitAsync(token);
+        };
+        try
+        {
+            page.Grid.SelectedItem = explicitRow;
+            await decoding.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Task pending = page.PanelTask;
+            ProfileLease lease = session.ProfileLeaseForTests;
+            // Save without publishing the shell event: exercise completion before its later view refresh.
+            SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+            resume.SetResult();
+            await pending.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.Same(explicitRow, page.PanelRow);
+            Assert.Null(sidebar.Picture.Source);
+            Assert.Equal(Texts.T("reader.sidebar.unavailable"), sidebar.StatusText);
+        }
+        finally { resume.TrySetResult(); }
+    });
+
+    [Fact]
     public void HostQueueChangesRefreshRealizedTilesAndReapplyTheQueueFilter() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

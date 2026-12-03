@@ -499,7 +499,25 @@ public sealed partial class MediaPage
         {
             _panelDimensions = picture.Source is { } source ? MediaFactGrid.FormatDimensions(source.Width, source.Height) : string.Empty;
             panel.SetDetail(_panelDimensions);
-        });
+        }, authorizePicture: row.Tile.Occurrences.Any(entry => entry.BooruPostId != null) ? AuthorizePictureAsync : null);
+
+        async Task<bool> AuthorizePictureAsync(CancellationToken ct)
+        {
+            while (IsCurrentPanelRequest(ticket.Request) && !ct.IsCancellationRequested)
+            {
+                bool? allowed = AllowsThumbnail(row.Tile, waitForProfile: false);
+                if (allowed == false) return false;
+                if (allowed == true)
+                {
+                    SetPanelBooruPictureTreatment(panel, row, resetReveal: false);
+                    return true;
+                }
+
+                // A profile write can overlap the decode. Keep its pixels offscreen and recheck on return.
+                if (!await Task.Run(() => AllowsThumbnail(row.Tile, waitForProfile: true) == true, ct)) return false;
+            }
+            return false;
+        }
     }
 
     private void ScheduleAnnouncement(string text)

@@ -105,7 +105,8 @@ internal sealed class ReaderMediaSidebarImageLoad
     }
 
     internal async Task RunAsync(Func<CancellationToken, Task<ReaderMediaSidebarContent>> load,
-        Action<ReaderMediaSidebarContent.Picture>? presented = null, Func<Task>? preload = null)
+        Action<ReaderMediaSidebarContent.Picture>? presented = null, Func<Task>? preload = null,
+        Func<CancellationToken, Task<bool>>? authorizePicture = null)
     {
         if (!Current) return;
         if (!_ticket.SameMedium)
@@ -117,34 +118,44 @@ internal sealed class ReaderMediaSidebarImageLoad
             _placeholder.Start();
         }
         bool shown = false;
+        bool keepPicture = true;
         try
         {
             ReaderMediaSidebarContent content = await load(_token);
             if (content is ReaderMediaSidebarContent.Picture picture)
             {
-                if (!Current || _token.IsCancellationRequested)
+                bool handedOff = false;
+                try
                 {
-                    picture.Release(picture.Bitmap);
-                    // Cancellation by the producer without a newer request is a finite unavailable result, not permanent Loading.
-                    Unavailable("reader.sidebar.unavailable");
-                    return;
+                    if (authorizePicture != null && Current && !_token.IsCancellationRequested)
+                    {
+                        keepPicture = false;
+                        keepPicture = await authorizePicture(_token) && Current && !_token.IsCancellationRequested;
+                    }
+                    if (!keepPicture || !Current || _token.IsCancellationRequested)
+                    {
+                        Unavailable("reader.sidebar.unavailable", keepPicture);
+                        return;
+                    }
+                    Finish();
+                    handedOff = true;
+                    _view.ShowPicture(picture.Bitmap, picture.Release, picture.Playable,
+                        picture.Source is { } source ? ReaderMediaSidebarRules.MaximumDisplay(source.Width, _fit) : double.PositiveInfinity,
+                        picture.Source is { } size ? ReaderMediaSidebarRules.MaximumDisplay(size.Height, _fit) : double.PositiveInfinity,
+                        _key, picture.Source, picture.Gif);
+                    presented?.Invoke(picture);
+                    shown = true;
                 }
-                Finish();
-                _view.ShowPicture(picture.Bitmap, picture.Release, picture.Playable,
-                    picture.Source is { } source ? ReaderMediaSidebarRules.MaximumDisplay(source.Width, _fit) : double.PositiveInfinity,
-                    picture.Source is { } size ? ReaderMediaSidebarRules.MaximumDisplay(size.Height, _fit) : double.PositiveInfinity,
-                    _key, picture.Source, picture.Gif);
-                presented?.Invoke(picture);
-                shown = true;
+                finally { if (!handedOff) picture.Release(picture.Bitmap); }
             }
             else if (content is ReaderMediaSidebarContent.Unavailable missing) Unavailable(missing.TextKey);
         }
         catch (GalleryPreviewTooLargeException) { Unavailable("archive.tooLarge", keepPicture: false); }
-        catch (OperationCanceledException) { Unavailable("reader.sidebar.unavailable"); }
+        catch (OperationCanceledException) { Unavailable("reader.sidebar.unavailable", keepPicture); }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             Serilog.Log.Warning(error, "Showing a media sidebar item failed");
-            Unavailable("reader.sidebar.unavailable");
+            Unavailable("reader.sidebar.unavailable", keepPicture);
         }
         finally { _placeholder?.Stop(); }
 
