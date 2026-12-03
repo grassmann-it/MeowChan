@@ -44,7 +44,8 @@ public sealed class PluralCountTextTests : IDisposable
         "downloads.searchShowBoards", "downloads.searchShowThreads", "media.count.media", "media.count.threads",
         "archive.delete.threads", "archive.delete.files",
         "archive.delete.bytes", "import.done.tags", "export.collectionSelection", "media.filter.count", "media.untagged.hint",
-        "diagnostics.groupEntries", "diagnostics.retryableTargets", "booru.accounts.cleanupPending"
+        "diagnostics.groupEntries", "diagnostics.retryableTargets", "booru.accounts.cleanupPending",
+        "media.managed.imported", "media.managed.importFailures", "media.managed.purged", "media.managed.purgeFailures"
     };
 
     // Catalog texts of the shape "{n} noun" with no singular form. Every one is either count-neutral for the number in the
@@ -219,6 +220,31 @@ public sealed class PluralCountTextTests : IDisposable
         Assert.Equal(expected, Texts.Count("booru.accounts.cleanupPending", pending));
     }
 
+    [Theory]
+    [InlineData("en", 0, "Imported 0 images.", "0 imports failed.", "Permanently deleted 0 images.", "0 images could not be deleted.",
+        "Permanently delete all images currently in the trash (0)?")]
+    [InlineData("en", 1, "Imported 1 image.", "1 import failed.", "Permanently deleted 1 image.", "1 image could not be deleted.",
+        "Permanently delete all images currently in the trash (1)?")]
+    [InlineData("en", 3, "Imported 3 images.", "3 imports failed.", "Permanently deleted 3 images.", "3 images could not be deleted.",
+        "Permanently delete all images currently in the trash (3)?")]
+    [InlineData("de", 0, "0 Bilder importiert.", "0 Importe sind fehlgeschlagen.", "0 Bilder endgültig gelöscht.", "0 Bilder konnten nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 0)?")]
+    [InlineData("de", 1, "1 Bild importiert.", "1 Import ist fehlgeschlagen.", "1 Bild endgültig gelöscht.", "1 Bild konnte nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 1)?")]
+    [InlineData("de", 3, "3 Bilder importiert.", "3 Importe sind fehlgeschlagen.", "3 Bilder endgültig gelöscht.", "3 Bilder konnten nicht gelöscht werden.",
+        "Alle Bilder im Papierkorb endgültig löschen (Anzahl: 3)?")]
+    public void ManagedMediaCountTextsKeepTheExactNumberAndFailureDetail(string code, int count,
+        string imported, string importFailures, string purged, string purgeFailures, string purgeAllAsk)
+    {
+        const string detail = "Example error detail.";
+        Texts.SetLanguage(code);
+        Assert.Equal(imported, Texts.Count("media.managed.imported", count));
+        Assert.Equal(importFailures + " " + detail, Texts.Count("media.managed.importFailures", count, count, detail));
+        Assert.Equal(purged, Texts.Count("media.managed.purged", count));
+        Assert.Equal(purgeFailures + " " + detail, Texts.Count("media.managed.purgeFailures", count, count, detail));
+        Assert.Equal(purgeAllAsk, Texts.T("media.managed.purgeAllAsk", count));
+    }
+
     [Fact]
     public void EnglishAndGermanSingularFormsKeepTheBasePlaceholders()
     {
@@ -304,6 +330,12 @@ public sealed class PluralCountTextTests : IDisposable
     [InlineData("pl", "tags.dialog.usesName", 2, "użyto 2 razy")]
     [InlineData("pl", "tags.dialog.usesName", 5, "użyto 5 razy")]
     [InlineData("zh-Hans", "sources.count", 1, "1 个已注册的来源")]
+    [InlineData("fr", "media.managed.imported", 0, "0 image importée.")]
+    [InlineData("pt-BR", "media.managed.imported", 0, "0 imagem importada.")]
+    [InlineData("cs", "media.managed.purged", 2, "Trvale odstraněny 2 obrázky.")]
+    [InlineData("pl", "media.managed.purged", 22, "Trwale usunięto 22 obrazy.")]
+    [InlineData("ru", "media.managed.purged", 11, "Безвозвратно удалено 11 изображений.")]
+    [InlineData("ru", "media.managed.purged", 21, "Безвозвратно удалено 21 изображение.")]
     public void SingularAndPluralFormsAgreeWithTheNumber(string code, string key, int count, string expected)
     {
         Texts.SetLanguage(code);

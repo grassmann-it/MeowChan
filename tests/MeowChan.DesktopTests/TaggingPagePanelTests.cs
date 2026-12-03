@@ -176,6 +176,26 @@ public sealed class TaggingPagePanelTests
         Assert.Equal(new[] { name }, fixture.StoredTags(2));
         Assert.Empty(fixture.StoredTags(3));
 
+        Panel feedback = fixture.Page.GetVisualDescendants().OfType<Panel>().Single(control => control.Name == "TaggingFeedback");
+        TextBlock status = fixture.Page.StatusText;
+        Assert.True(status.IsEffectivelyVisible);
+        Rect wideStatus = BoundsIn(status, feedback), wideUndo = BoundsIn(undo, feedback);
+        Assert.True(wideStatus.Width > 0 && wideUndo.Width > 0 && wideStatus.Right <= wideUndo.Left
+            && wideStatus.Bottom > wideUndo.Top && wideUndo.Bottom > wideStatus.Top,
+            $"Expected status then undo on one line: {wideStatus}, {wideUndo}.");
+        // Let either control fit on its own, but not both on the same line.
+        double originalMaxWidth = feedback.MaxWidth;
+        feedback.MaxWidth = Math.Ceiling(Math.Max(wideStatus.Width, wideUndo.Width));
+        fixture.Pump();
+        Rect narrowStatus = BoundsIn(status, feedback), narrowUndo = BoundsIn(undo, feedback);
+        Rect area = new Rect(feedback.Bounds.Size).Inflate(.5);
+        Assert.True(status.IsEffectivelyVisible && undo.IsEffectivelyVisible && undo.IsEffectivelyEnabled);
+        Assert.True(narrowStatus.Height > 0 && narrowUndo.Height > 0 && narrowStatus.Bottom <= narrowUndo.Top
+            && area.Contains(narrowStatus) && area.Contains(narrowUndo),
+            $"Expected status above undo inside the narrow feedback area {area}: {narrowStatus}, {narrowUndo}.");
+        feedback.MaxWidth = originalMaxWidth;
+        fixture.Pump();
+
         long stampedRevision = fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Revision;
         ApplyStamp();
         await fixture.WaitAsync(() => fixture.Page.StatusText.Text?.Contains(

@@ -641,6 +641,8 @@ public sealed class TaggingPageTests : IDisposable
                     ToggleButton more = FindByAutomationId<ToggleButton>(page, "tagging.actions.more");
                     ComboBox filter = FindByAutomationId<ComboBox>(page, "tagging.filter");
                     ListBox list = FindByAutomationId<ListBox>(page, "tagging.list");
+                    Control feedback = page.GetVisualDescendants().OfType<Control>().Single(control => control.Name == "TaggingFeedback");
+                    Border confirmation = page.GetVisualDescendants().OfType<Border>().Single(control => control.Name == "TaggingClearConfirm");
                     foreach ((Key key, PhysicalKey physical) in new[] { (Key.Escape, PhysicalKey.Escape), (Key.Enter, PhysicalKey.Enter) })
                     {
                         await AskAsync();
@@ -653,8 +655,17 @@ public sealed class TaggingPageTests : IDisposable
                     Press(Key.Tab, PhysicalKey.Tab);
                     Assert.True(clear.IsFocused);
                     Press(Key.Enter, PhysicalKey.Enter);
-                    await BooruTestSupport.WaitAsync(() => page.Queue.Count == 0, "the queue is cleared");
+                    string cleared = Texts.T("tagging.page.cleared");
+                    await BooruTestSupport.WaitAsync(() => page.StatusText.Text == cleared, "the clear result is reported");
+                    window.UpdateLayout();
+                    Assert.Empty(page.Queue.Items);
+                    Assert.Empty(page.Rows);
                     Assert.Empty(host.GetTagQueue()!.Items);
+                    Assert.Equal(TaggingEmptyKind.QueueEmpty, page.EmptyKind);
+                    Assert.False(confirmation.IsEffectivelyVisible);
+                    Assert.True(feedback.IsEffectivelyVisible);
+                    Assert.Contains(page.StatusText, feedback.GetVisualDescendants());
+                    Assert.True(page.StatusText.IsEffectivelyVisible && page.StatusText.Bounds.Height > 0);
                     Assert.Equal("keep the media", File.ReadAllText(media));
                     Assert.True(filter.IsFocused);
 
@@ -669,6 +680,10 @@ public sealed class TaggingPageTests : IDisposable
                         window.UpdateLayout();
                         Assert.False(more.IsChecked);
                         Assert.True(page.ClearQuestionOpen);
+                        Assert.True(confirmation.IsEffectivelyVisible);
+                        Assert.False(feedback.IsEffectivelyVisible);
+                        Point headerEnd = page.Header.TranslatePoint(new Point(0, page.Header.Bounds.Height), confirmation)!.Value;
+                        Assert.InRange(-headerEnd.Y, 7, 9); // Hidden feedback must not leave a gap before the inline response.
                         Assert.True(cancel.IsFocused);
                         Point endOfCancel = cancel.TranslatePoint(new Point(cancel.Bounds.Width, 0), clear)!.Value;
                         Assert.InRange(-endOfCancel.X, 7, 9);

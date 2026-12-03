@@ -352,7 +352,8 @@ internal sealed class ManagedMediaDialog : Window
         finally { foreach (IStorageFile file in files) file.Dispose(); }
         if (files.Count == 0) return;
         await ReloadAsync(token, last);
-        Report(Texts.T("media.managed.imported", imported) + (failed == 0 ? string.Empty : " " + Texts.T("media.managed.importFailures", failed, failure!)));
+        Report(Texts.Count("media.managed.imported", imported)
+            + (failed == 0 ? string.Empty : " " + Texts.Count("media.managed.importFailures", failed, failed, failure!)));
     }
 
     private async Task OpenImageAsync(ManagedMediaEntry entry, CancellationToken token)
@@ -436,8 +437,8 @@ internal sealed class ManagedMediaDialog : Window
             catch (Exception error) when (IsOperationFailure(error)) { failed++; failure ??= error.Message; }
         }
         await ReloadAsync(token);
-        Report(Texts.T("media.managed.purged", done) + (done == 0 ? string.Empty : " " + DatabaseResult(change))
-            + (failed == 0 ? string.Empty : " " + Texts.T("media.managed.purgeFailures", failed, failure!)));
+        Report(Texts.Count("media.managed.purged", done) + (done == 0 ? string.Empty : " " + DatabaseResult(change))
+            + (failed == 0 ? string.Empty : " " + Texts.Count("media.managed.purgeFailures", failed, failed, failure!)));
     }
 
     private async Task CompressAsync(ManagedMediaEntry entry, CancellationToken token)

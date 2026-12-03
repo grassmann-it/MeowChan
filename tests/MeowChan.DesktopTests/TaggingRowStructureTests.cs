@@ -10,10 +10,12 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
+using MeowChan.Tags;
 using Semi.Avalonia;
 using Ursa.Controls;
 using Ursa.Themes.Semi;
@@ -54,10 +56,13 @@ public sealed class TaggingRowStructureTests
         StackPanel sections = Find<StackPanel>(page, "TaggingSections");
         Assert.Equal(new[] { "TaggingQueueControls", "TaggingError" }, sections.Children.Select(c => c.Name));
         StackPanel queue = Find<StackPanel>(page, "TaggingQueueControls");
-        Assert.Equal(new[] { "TaggingHeader", "TaggingFeedback", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
-        WrapPanel feedback = Find<WrapPanel>(page, "TaggingFeedback");
-        Assert.Equal(new[] { "TaggingStatus", "TaggingStampUndo" }, feedback.Children.Select(c => c.Name));
         TaggingHeader header = page.Header;
+        Panel feedback = Find<Panel>(page, "TaggingFeedback");
+        Border confirmation = Find<Border>(page, "TaggingClearConfirm");
+        // The confirmation follows the header and its feedback, before the next major section.
+        Assert.Equal(new Control[] { header, feedback, confirmation }, queue.Children);
+        Assert.Contains(page.ClearYesButton, ((ILogical)confirmation).GetLogicalDescendants());
+        Assert.Equal(new Control[] { page.StatusText, Find<Button>(page, "TaggingStampUndo") }, feedback.Children);
         Assert.Equal(new[] { "TaggingWalk", "TaggingAddAndHelp", "TaggingStamp", "TaggingResultFilters", "TaggingActions", "TaggingListPresentation" },
             header.Children.Select(c => c.Name));
         Assert.Same(page.Actions, header.Children[^2]);
@@ -67,7 +72,7 @@ public sealed class TaggingRowStructureTests
         Assert.Contains(page.ProgressText, ((ILogical)header).GetLogicalDescendants());
         ActionToolBar quickActions = Assert.IsType<ActionToolBar>(header.Children[1]);
         Assert.Equal(new Control[] { page.AddButton, page.HelpButton }, quickActions.Items.Cast<Control>());
-        Assert.Equal(new[] { "TaggingGroupManage", "TaggingClearDone", "TaggingClear" }, page.Actions.Items.Cast<Control>().Select(c => c.Name));
+        Assert.Equal(new Control[] { page.GroupManageButton, page.ClearDoneButton, page.ClearButton }, page.Actions.Items.Cast<Control>());
         Assert.DoesNotContain(((ILogical)header).GetLogicalDescendants().OfType<Control>(), control => control.Name == "TaggingResultCount");
         Assert.DoesNotContain(((ILogical)page).GetLogicalDescendants().OfType<Control>(), c => c.Name is "TaggingKeysHint" or "TaggingBrowseHint" or "TaggingSecondaryToolbar");
         Grid listArea = Find<Grid>(page, "TaggingListArea");
@@ -83,17 +88,21 @@ public sealed class TaggingRowStructureTests
     });
 
     [Fact]
-    public void ClearResponseImmediatelyFollowsItsRowAndStatusStaysInFeedbackEvenForEmptyQueue() => WithPage(page =>
+    public void StatusStaysInFeedbackEvenForEmptyQueue() => WithPage(page =>
     {
-        StackPanel queue = Find<StackPanel>(page, "TaggingQueueControls");
-        typeof(TaggingPage).GetMethod("AskClear", Private)!.Invoke(page, null);
-        Assert.True(page.ClearQuestionOpen);
-        Assert.Same(Find<Border>(page, "TaggingClearConfirm"), queue.Children[2]);
-        Assert.Same(page.Header, queue.Children[0]);
-        page.ExecuteRowCommandAsync("tagging.mark-done", explain: true).GetAwaiter().GetResult();
-        Assert.True(page.StatusText.IsVisible);
-        Assert.True(page.StatusText.Parent is Control { IsVisible: true });
-        Assert.Same(queue, page.StatusText.Parent); // the status line stands right under the action row (TQ2)
+        TaggingLayoutRhythmTests.RenderSnapshot(page, TagQueueSnapshot.Empty);
+        Control feedback = Find<Control>(page, "TaggingFeedback");
+        Assert.Empty(page.Queue.Items);
+        Assert.True(Find<Control>(page, "TaggingEmptyState").IsEffectivelyVisible);
+        Assert.False(page.ClearButton.Command!.CanExecute(null));
+        Assert.False(feedback.IsVisible);
+
+        page.ExecuteRowCommandAsync(TaggingCommands.MarkDone, explain: true).GetAwaiter().GetResult();
+
+        Assert.Equal(Texts.T("tagging.menu.reason.none"), page.StatusText.Text);
+        Assert.True(feedback.IsEffectivelyVisible);
+        Assert.True(page.StatusText.IsEffectivelyVisible);
+        Assert.Contains(page.StatusText, ((ILogical)feedback).GetLogicalDescendants());
     });
 
     [Theory]
