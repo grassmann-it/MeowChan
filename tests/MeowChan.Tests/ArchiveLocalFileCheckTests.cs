@@ -294,6 +294,49 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Equal(journalBefore, await File.ReadAllBytesAsync(workDatabase));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacedManifestCannotSilentlyDiscardACompletedOriginal(bool foreignManifest)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string directory = Path.Combine(temp.Path, "media");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        var recorded = await SaveAsync(catalog, provider, Selected, directory, "original");
+        var receipt = Assert.Single(recorded.Media);
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        string file = Path.Combine(directory, "original.png");
+        byte[] replacement;
+        if (foreignManifest)
+        {
+            string elsewhere = Path.Combine(temp.Path, "foreign");
+            var foreign = await CommitFilesAsync(catalog, provider, Selected with { Thread = "456" }, elsewhere,
+                capture: false, "original", "unrelated-private");
+            Assert.Equal(receipt.CommittedAssetId, foreign.Media[0].CommittedAssetId);
+            replacement = await File.ReadAllBytesAsync(Path.Combine(elsewhere, MediaStore.ManifestFileName));
+        }
+        else replacement = """{"Version":4,"Entries":{}}"""u8.ToArray();
+        await File.WriteAllBytesAsync(manifest, replacement);
+        await File.WriteAllBytesAsync(file, [19, 50, 75]);
+        File.Delete(Path.Combine(directory, ".meowchan-store.lock"));
+
+        var snapshot = await MediaAssetReader.OpenAsync(directory);
+        Assert.Equal(MediaManifestStatus.Available, snapshot.Status);
+        Assert.Equal(foreignManifest ? 2 : 0, snapshot.Count);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        var duplicatedReceipt = recorded with { Media = [receipt, receipt] };
+        var report = await ArchiveLocalFileCheck.RunAsync(reader, Selected, [duplicatedReceipt], null, default, readVolume: _ => Volume);
+
+        Assert.Equal((0L, 0L, 0L, 1L), (report.Verified, report.Missing, report.Damaged, report.Unverifiable));
+        Assert.Equal(new ArchiveLocalFileIssue(Selected, "original.png", ArchiveLocalFileState.Unverifiable), Assert.Single(report.Issues));
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(manifest));
+        Assert.Equal(new byte[] { 19, 50, 75 }, await File.ReadAllBytesAsync(file));
+        Assert.False(File.Exists(Path.Combine(directory, ".meowchan-store.lock")));
+    }
+
     private sealed class ScopedBoard(StubImageBoard provider, string code) : ProbeBoard(provider)
     {
         public override string BoardCode => code;

@@ -116,8 +116,9 @@ internal static class ArchiveLocalFileCheck
 
         var bindings = manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal);
         var receipts = transfers.Where(item => item.CommittedAssetId != null
-            && (item.AttachmentReferences.Count == 0 || item.AttachmentReferences.Any(reference => reference.Resource == thread)))
-            .ToLookup(item => item.CommittedAssetId, StringComparer.Ordinal);
+            && item.AttachmentReferences.All(reference => reference.Resource == thread))
+            .ToLookup(item => item.CommittedAssetId!, StringComparer.Ordinal);
+        HashSet<string> resolvedReceipts = new(StringComparer.Ordinal);
         bool hasRegisteredManifest = registration != null && registration.ManifestGeneration == generation;
         Findings result = new();
         var files = new Dictionary<string, (MediaAssetReference Asset, bool CanReportDefect)>(Paths);
@@ -128,12 +129,6 @@ internal static class ArchiveLocalFileCheck
             {
                 token.ThrowIfCancellationRequested();
                 var matches = bindings[asset.AssetId];
-                string[] assetVolumes = receipts[asset.AssetId].Where(item => item.MediaIdentifier == asset.MediaIdentifier
-                    && item.Variant == asset.Variant && Path.GetFileName(item.DestinationPath) == asset.RequestedFileName)
-                    .Select(item => item.TargetVolume ?? string.Empty).Distinct(StringComparer.Ordinal).ToArray();
-                if (assetVolumes.Length > 0 && assetVolumes.Any(value => value.Length > 0 && value != volume))
-                { uncertainOwnership = true; continue; }
-
                 bool recordedBinding = false, archivedChecksum = false, belongsElsewhere = false;
                 foreach (var binding in matches)
                 {
@@ -142,16 +137,27 @@ internal static class ArchiveLocalFileCheck
                     recordedBinding = true;
                     archivedChecksum |= sha256 != null && string.Equals(sha256, asset.Sha256, StringComparison.OrdinalIgnoreCase);
                 }
+                var assetReceipts = receipts[asset.AssetId];
+                string[] assetVolumes = assetReceipts.Where(item => item.MediaIdentifier == asset.MediaIdentifier
+                    && item.Variant == asset.Variant && Path.GetFileName(item.DestinationPath) == asset.RequestedFileName
+                    && (recordedBinding || (matches.Any()
+                        ? matches.Any(binding => item.AttachmentReferences.Contains(binding.Reference))
+                        : item.AttachmentReferences.Count == 0)))
+                    .Select(item => item.TargetVolume ?? string.Empty).Distinct(StringComparer.Ordinal).ToArray();
+                if (assetVolumes.Any(value => value.Length > 0 && value != volume)) continue;
+
                 bool registeredLegacy = hasRegisteredManifest && !matches.Any()
                     && legacyAttachments[(asset.MediaIdentifier, asset.Variant)]
                         .Any(attachment => attachment.Url == asset.SourceUrl && MediaAttachmentResolver.LegacyMatches(attachment, asset));
                 bool owned = assetVolumes.Length > 0 || registeredLegacy || recordedBinding && (registration != null || archivedChecksum);
                 if (!owned)
                 {
-                    if (!belongsElsewhere || matches.Any(binding => binding.Reference.Resource == thread)) uncertainOwnership = true;
+                    if (!assetReceipts.Any() && (!belongsElsewhere || matches.Any(binding => binding.Reference.Resource == thread)))
+                        uncertainOwnership = true;
                     continue;
                 }
 
+                if (assetVolumes.Length > 0) resolvedReceipts.Add(asset.AssetId);
                 // A drive authenticated for a different asset cannot authorize this file's negative verdict.
                 bool canReportDefect = registration != null || assetVolumes.Contains(volume, StringComparer.Ordinal);
                 string name = Path.GetFileName(asset.Path);
@@ -164,6 +170,16 @@ internal static class ArchiveLocalFileCheck
                     else if (canReportDefect && !existing.CanReportDefect) files[name] = (asset, true);
                 }
             }
+
+        // A successful transfer is evidence of a recorded original even after a valid manifest
+        // loses its binding. Its requested name is known, but its actual published path is not.
+        foreach (var receipt in receipts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (resolvedReceipts.Contains(receipt.Key)) continue;
+            string[] requestedNames = receipt.Select(item => Path.GetFileName(item.DestinationPath)).Distinct(Paths).ToArray();
+            result.Add(thread, requestedNames.Length == 1 ? requestedNames[0] : null, ArchiveLocalFileState.Unverifiable);
+        }
 
         // A manifest asset without a thread claim is not read. Avoid disclosing even its name.
         if (uncertainOwnership) result.Add(thread, null, ArchiveLocalFileState.Unverifiable);
