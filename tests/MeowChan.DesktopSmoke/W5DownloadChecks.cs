@@ -31,10 +31,13 @@ internal static class W5DownloadChecks
         {
             Config config = initial.SessionHost.Config.Clone();
             config.ShowBoardAdmissionWizard = false;
+            config.SubmitUrlsOnPaste = false;
+            config.MonitorClipboardUrls = false;
+            config.RecheckTimer = 240;
             config.AdaptiveRecheckEnabled = true;
-            config.AdaptiveRecheckStartSeconds = 120;
-            config.AdaptiveRecheckMinimumSeconds = 60;
-            config.AdaptiveRecheckMaximumSeconds = 240;
+            config.AdaptiveRecheckStartSeconds = 240;
+            config.AdaptiveRecheckMinimumSeconds = 120;
+            config.AdaptiveRecheckMaximumSeconds = 480;
             config.SaveUrlsOnExit = true;
             await initial.SessionHost.ApplySettingsAsync(config);
             await PresentationChecks.SwitchModeAsync(initial, "Simple");
@@ -106,6 +109,7 @@ internal static class W5DownloadChecks
                     && Button(current, "AddUrlButton").IsEnabled);
                 string original = StorageLayout.GetMediaPath(config.DownloadPath, "4chan", "g", "123", "777", ".png");
                 byte[] originalBytes = await File.ReadAllBytesAsync(original);
+                var requests = CountRequests(app.Transport);
                 await CheckLocalFileAsync(current, pointer, onceVerified: true);
                 Require((await File.ReadAllBytesAsync(original)).SequenceEqual(originalBytes),
                     "The local check changed the verified original.");
@@ -115,6 +119,8 @@ internal static class W5DownloadChecks
                 await CheckLocalFileAsync(current, pointer, onceVerified: false);
                 Require((await File.ReadAllBytesAsync(original)).SequenceEqual(changed),
                     "The local check altered the deliberately damaged fixture file.");
+                Require(CountRequests(app.Transport) == requests,
+                    "The read-only integrity check contacted the provider.");
             }
             Console.WriteLine($"SMOKE W5: native AH review and submit, AG conflict and close/reopen, S last-page separation and T read-only outcomes passed. Cumulative requests: one-time thread {app.Transport.ArchiveThreadRequests}, other thread {app.Transport.OtherThreadRequests}, catalog {app.Transport.CatalogRequests}, media {app.Transport.MediaRequests}.");
         }
@@ -208,6 +214,9 @@ internal static class W5DownloadChecks
         MenuItem item = flyout.Items.OfType<MenuItem>().Single(entry => AutomationProperties.GetAutomationId(entry) == automationId);
         await pointer.ClickAsync(item);
     }
+
+    private static (int Archive, int Other, int Catalog, int Media) CountRequests(DownloadSessionTransport transport) =>
+        (transport.ArchiveThreadRequests, transport.OtherThreadRequests, transport.CatalogRequests, transport.MediaRequests);
 
     private static TextBox UrlInput(MainWindow window) => window.FindControl<TextBox>("UrlInput")!;
     private static Button Button(MainWindow window, string name) => window.FindControl<Button>(name)!;
