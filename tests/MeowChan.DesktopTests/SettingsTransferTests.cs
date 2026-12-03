@@ -21,6 +21,7 @@ public sealed class SettingsTransferTests
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion),
+        nameof(Config.HeaderTaglineHistory),
     ];
 
     [Fact]

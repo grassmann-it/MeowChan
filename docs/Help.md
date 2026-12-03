@@ -1518,10 +1518,25 @@ arrow keys stay, and so do your own bindings.
 
 ### Header tagline and help notes
 
-Settings → **Interface → Header tagline** can turn the tagline off, keep one quip,
-choose one daily or choose one at each start. When space is short it uses a shorter
-form or disappears rather than clipping. Right-click it to choose another quip,
-hide it or open its settings.
+In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
+one per start, a timed rotation or Off. Rotation favors lines you have seen
+least recently in this profile, with space between seasonal choices whenever
+the pool allows it. **New every day** keeps its choice across restarts on the
+same day. An unseen release highlight can become that day's choice on the first
+start after an update. Right-click a visible tagline to choose another line for
+the current session, hide it or open its settings. In narrow windows MeowChan
+shows a shorter form or hides the line.
+
+Unter Einstellungen → **Oberfläche → Tagline in der Kopfleiste** kannst du
+einen festen Spruch, eine tägliche Wahl, eine Wahl beim Start, ein Zeitintervall
+oder **Aus** einstellen. Die Rotation bevorzugt Sprüche, die in diesem Profil
+lange nicht zu sehen waren. Saisonale Sprüche bekommen Abstand, soweit die
+Auswahl das erlaubt. **Täglich neu** behält seine Wahl bei Neustarts am selben
+Tag. Beim ersten Start nach einem Update kann ein neuer Release-Spruch die Wahl
+für diesen Tag übernehmen. Per Rechtsklick kannst du für die laufende Sitzung
+eine **Andere Tagline** wählen, die Zeile ausblenden oder ihre Einstellungen
+öffnen. In schmalen Fenstern erscheint eine kürzere Fassung oder die Zeile
+wird ausgeblendet.
 
 A round **?** beside a section opens a short explanation with paragraphs and
 bullet points. Text and the further-help link wrap within the popup; help popups
