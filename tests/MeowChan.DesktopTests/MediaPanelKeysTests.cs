@@ -183,7 +183,8 @@ public sealed class MediaPanelKeysTests : IDisposable
     public void ThePageHandlesThePanelsEscapeThroughTheLadder()
     {
         string selection = Source("Desktop/Views/Media/MediaPage.Selection.cs");
-        Assert.Contains("AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled && !DismissStampOnEscape(e)) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);", selection);
+        Assert.Contains("AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);", selection);
+        Assert.Contains("OnFocusEscape(e) || OnPanelEscape(e)", selection);
         Assert.Contains("MediaFocusMode.Escape(_focusMode, panelFocused: true, _exportAllAsk.IsVisible, _grid.Selection.Count) != MediaEscapeStep.ReturnToGrid", selection);
     }
 

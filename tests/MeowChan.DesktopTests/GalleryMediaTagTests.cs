@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
@@ -19,9 +21,9 @@ public sealed class GalleryMediaTagTests
     private sealed record Fixture(MediaAssetSnapshot Snapshot, MediaAssetReference Asset, CapturedAttachment Attachment,
         MediaAttachmentBinding Binding, string RevisionKey);
 
-    private static Fixture Bound(string post, int position, string file, string variant = "original", byte seed = 1)
+    private static Fixture Bound(string post, int position, string file, string variant = "original", byte seed = 1, string? directory = null)
     {
-        string directory = Path.Combine(Path.GetTempPath(), "gallery-media-tag-fixture");
+        directory ??= Path.Combine(Path.GetTempPath(), "gallery-media-tag-fixture");
         byte[] bytes = { seed, 2, 3 };
         var provider = new MediaProviderMetadata(file, variant, "https://offline.invalid/" + file, file, 3, null, null);
         var actual = new MediaActualIntegrity(3, Convert.ToBase64String(MD5.HashData(bytes)),
@@ -44,6 +46,53 @@ public sealed class GalleryMediaTagTests
     private static GalleryEntry Entry(Fixture fixture, ResolvedMediaAttachment? resolution, ResourceId? thread = null) =>
         new(new GalleryAssetKey(thread ?? Thread, fixture.Snapshot.Directory, fixture.Asset.AssetId), fixture.Snapshot,
             fixture.Asset, null, fixture.Attachment, false, false) { AttachmentResolution = resolution };
+
+    [Fact]
+    public void GallerySidecarMenuChecksTheOriginalEvenWhenThePreviewCannotDecode() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        Fixture fixture = Bound("100", 0, "original.png", directory: folder.Path);
+        File.WriteAllBytes(fixture.Asset.Path, [1, 2, 3]);
+        GalleryEntry entry = Entry(fixture, new(fixture.Snapshot, fixture.Asset, fixture.Binding, false)) with
+        { Post = new CapturedPost("100", 0, PostFieldPresence.All) };
+
+        var viewer = new GalleryViewer { DecodeImageAsync = (_, _, _) => throw new InvalidDataException("Preview decoder unavailable") };
+        var window = new Window { Width = 1000, Height = 720, Content = viewer };
+        try
+        {
+            var requests = new List<GalleryEntry>();
+            viewer.ImportSidecarRequested += requests.Add;
+            window.Show();
+            window.UpdateLayout();
+            BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
+
+            Button import = Assert.Single(viewer.OverflowItems, button => button.Name == "GalleryImportSidecar");
+            Flyout overflow = viewer.OverflowFlyout;
+            overflow.ShowAt(viewer.OverflowButton);
+            Assert.True(import.IsEnabled);
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(entry, Assert.Single(requests));
+
+            // The source can disappear after opening More. Activating its old row must check again.
+            overflow.Hide();
+            overflow.ShowAt(viewer.OverflowButton);
+            Assert.True(import.IsEnabled);
+            File.Delete(fixture.Asset.Path);
+            import.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Single(requests);
+            Assert.False(import.IsEnabled);
+
+            overflow.Hide();
+            overflow.ShowAt(viewer.OverflowButton);
+            Assert.False(import.IsEnabled);
+        }
+        finally
+        {
+            BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+            window.Close();
+        }
+    });
 
     [Fact]
     public void BoundEntryResolvesToItsExactVersionAndRole()

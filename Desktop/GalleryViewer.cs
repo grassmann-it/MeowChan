@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
@@ -20,6 +21,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Archive;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -463,7 +465,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AddOverflowItem(_importSidecar, "media.sidecar.import", label: () => Texts.T("media.sidecar.import"));
         _importSidecar.Click += (_, _) =>
         {
-            if (_entry is not { } entry || !CanImportSidecar) return;
+            if (_entry is not { } entry || !CanImportSidecar)
+            {
+                _importSidecar.IsEnabled = false;
+                return;
+            }
             PauseSlideshow();
             ImportSidecarRequested?.Invoke(entry);
         };
@@ -722,7 +728,23 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private bool CanImportSidecar => CanRequestFavorite && ImportSidecarRequested != null
         && _entry is { Asset.Variant: "original", Post: not null, Attachment: not null } entry
-        && MeowChan.Tags.MediaTagSubjects.Of(entry) is MeowChan.Tags.MediaTagSubject.Bound;
+        && MeowChan.Tags.MediaTagSubjects.Of(entry) is MeowChan.Tags.MediaTagSubject.Bound
+        && CanReadSidecarOriginal(entry);
+
+    private static bool CanReadSidecarOriginal(GalleryEntry entry)
+    {
+        // Decoding a preview is independent of accessing the original. The host still verifies
+        // the complete binding and bytes before importing; here only test immediate availability.
+        try
+        {
+            using FileStream original = RegularProfileFile.OpenRead(entry.Asset.Path);
+            return original.Length == entry.Asset.Length;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
 
     private static bool IsIconOnly(string name) => name is "GalleryPrevious" or "GalleryNext" or "GalleryFit" or
         "GalleryMinus" or "GalleryPlus" or "GalleryHelp" or
@@ -1014,7 +1036,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _mediaFailed = true; _navigationPending = false; _browseQueue.Clear();
         UpdatePictureBackground();
         _imageReadyRequest = _videoReadyRequest = -1;
-        SetImageCommands(false); _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
+        SetImageCommands(false); _exportOriginal.IsEnabled = _saveFrame.IsEnabled = false;
+        _importSidecar.IsEnabled = CanImportSidecar;
         _info = null; ClearBitmaps();
         StopSlideshow();
         HideFileOnlyPlate();

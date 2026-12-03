@@ -159,9 +159,15 @@ public partial class MainWindow
                 status.Text = commits.Summary;
                 if (localPath is not { } path)
                 { error.Text = Texts.T("settings.pickerLocalOnly"); return; }
+                try { await Task.Run(() => _session.VerifySidecarTargetAsync(entry, target, token), token); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    if (!token.IsCancellationRequested) error.Text = Texts.T("media.sidecar.targetChanged");
+                    return;
+                }
+                if (!Current()) { error.Text = Texts.T("media.sidecar.targetChanged"); return; }
                 var loaded = await Task.Run(async () =>
                 {
-                    await _session.VerifySidecarTargetAsync(entry, target, token).ConfigureAwait(false);
                     MediaSidecarImport sidecar = await MediaSidecarImport.ReadAsync(path, token).ConfigureAwait(false);
                     PrivateTagStoreSnapshot? tagsSnapshot = sidecar.Tags.Count > 0 ? _session.GetPrivateTagSnapshot().Snapshot : null;
                     var tagsForTarget = tagsSnapshot == null ? null : sidecar.PlanTags(tagsSnapshot, target);

@@ -101,8 +101,7 @@ public sealed partial class MediaPage
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selClear.Click += (_, _) => ClearSelection();
-        // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
-        AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled && !DismissStampOnEscape(e)) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);
         return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
     }
 
@@ -145,14 +144,7 @@ public sealed partial class MediaPage
     // Escape (fixed) ends the focus mode, then dismisses the "export all" question, then clears (the panel's level is OnPanelEscape); media.select-all (Ctrl/Cmd+A by default) selects every shown tile; clicks and Shift/Ctrl ranges are the ListBox's own.
     private bool OnSelectionKey(KeyEventArgs e)
     {
-        if (DismissStampOnEscape(e)) return true;
-        // PT1: a pending "add to tagging queue" question is dismissed before the levels below.
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _queueAsk.IsVisible)
-        {
-            DismissQueueAsk();
-            e.Handled = true;
-            return true;
-        }
+        if (DismissStampOnEscape(e) || DismissQueueOnEscape(e)) return true;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
             // The levels in order (MediaFocusMode.Escape): the focus mode, a pending "export all" question, the selection (the grid has the focus, not the panel).
@@ -175,8 +167,35 @@ public sealed partial class MediaPage
         return false;
     }
 
-    // Escape in the media panel: the focus mode ends first (its own page handler), then the keyboard goes back to the grid, whose handler takes the next
-    // levels (the question, the selection) with the following Escape. Anywhere else on the page this handler leaves Escape alone.
+    // The confirmation buttons and overflow anchors are outside the grid's keyboard route.
+    private void OnPageEscape(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+        if (DismissStampOnEscape(e) || DismissQueueOnEscape(e) || OnFocusEscape(e) || OnPanelEscape(e)) return;
+        if (!_exportAllAsk.IsVisible) return;
+
+        DismissExportAllAsk();
+        e.Handled = true;
+    }
+
+    private bool DismissQueueOnEscape(KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !_queueAsk.IsVisible) return false;
+        DismissQueueAsk();
+        e.Handled = true;
+        return true;
+    }
+
+    private void FocusBulkActionOrigin(bool fromSelection = false)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        if (fromSelection && ((_selQueue.IsEffectivelyVisible && _selQueue.Focus(NavigationMethod.Tab))
+            || (_selMore.IsEffectivelyVisible && _selMore.Focus(NavigationMethod.Tab)))) return;
+        if (_more.IsEffectivelyVisible && _more.Focus(NavigationMethod.Tab)) return;
+        FocusGrid();
+    }
+
+    // Escape in the media panel goes back to the grid after the focus-mode step.
     private bool OnPanelEscape(KeyEventArgs e)
     {
         if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || !_panelShown || _panel?.IsKeyboardFocusWithin != true) return false;
