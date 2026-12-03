@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -10,7 +12,7 @@ public sealed class ArchiveDeletionFilesTests
     public async Task DeletesManifestOwnedMediaAndRetainsUnrelatedFiles()
     {
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         string media = Path.Combine(temp.Path, "downloads", "board", "thread");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(media);
         await WriteManifestAsync(media, "image.jpg", new byte[] { 1, 2, 3 });
@@ -39,7 +41,7 @@ public sealed class ArchiveDeletionFilesTests
     public async Task CanonicalAliasesAreInventoriedAndDeletedOnlyOnce()
     {
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         string media = Path.Combine(temp.Path, "media");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(media);
         await WriteManifestAsync(media, "image.jpg", new byte[] { 1, 2, 3 });
@@ -55,7 +57,7 @@ public sealed class ArchiveDeletionFilesTests
     public async Task ChangedManifestRefusesDeletion()
     {
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         string media = Path.Combine(temp.Path, "media");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(media);
         await WriteManifestAsync(media, "image.jpg", new byte[] { 1, 2, 3 });
@@ -74,7 +76,7 @@ public sealed class ArchiveDeletionFilesTests
     public async Task AlreadyMissingManifestAssetDoesNotBlockCleanup()
     {
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         string media = Path.Combine(temp.Path, "media");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(media);
         await WriteManifestAsync(media, "missing.jpg", new byte[] { 1, 2, 3 });
@@ -117,11 +119,48 @@ public sealed class ArchiveDeletionFilesTests
     }
 
     [Fact]
+    public async Task OriginalDirectoryAfterLinuxDeviceRenumberingCanBeReviewedOnTheConfirmedVolume()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string root = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(root, "thread")).FullName;
+        await WriteManifestAsync(media, "image.jpg", [1, 2, 3]);
+        DownloadRootBinding binding = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(root));
+        string identity = ProfileDirectoryIdentity.Capture(media).RelocationToken;
+        string olderDevice = (identity[0] == 'f' ? "0" : "f") + identity[1..];
+        ArchiveDeletionStorage storage = new(root, binding, new Dictionary<string, string> { [media] = olderDevice },
+            new HashSet<string> { media }, new Dictionary<string, HashSet<string>>());
+        ArchiveFilesPlan plan = await ArchiveDeletionFiles.PrepareAsync([media], profile, storage: storage);
+        Assert.False(plan.HasBlockers);
+        Assert.False((await ArchiveDeletionFiles.DeleteAsync(plan, storage: storage)).HasErrors);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HistoricalManifestWithoutStorageEvidenceDoesNotAuthorizeDeletion(bool hasOriginal)
+    {
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(folder.Path, "historic", "thread")).FullName;
+        await WriteManifestAsync(media, "image.jpg", [1, 2, 3]);
+        string original = Path.Combine(media, "image.jpg");
+        if (!hasOriginal) File.Delete(original);
+        ArchiveFilesPlan plan = await ArchiveDeletionFiles.PrepareAsync([media], profile);
+        Assert.True(plan.HasBlockers);
+        Assert.True((await ArchiveDeletionFiles.DeleteAsync(plan)).HasErrors);
+        Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
+        Assert.Equal(hasOriginal, File.Exists(original));
+    }
+
+    [Fact]
     public async Task CorruptOrMissingManifestBlocksNonemptyDirectory()
     {
         using TempDirectory temp = new();
         string media = Path.Combine(temp.Path, "media");
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         Directory.CreateDirectory(media); Directory.CreateDirectory(profile);
         await File.WriteAllTextAsync(Path.Combine(media, "unknown.jpg"), "keep");
         ArchiveFilesPlan missing = await ArchiveDeletionFiles.PrepareAsync([media], profile);
@@ -138,7 +177,7 @@ public sealed class ArchiveDeletionFilesTests
     {
         if (OperatingSystem.IsWindows()) return;
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "profile");
+        string profile = temp.Path;
         string media = Path.Combine(temp.Path, "media");
         string target = Path.Combine(temp.Path, "target");
         Directory.CreateDirectory(profile); Directory.CreateDirectory(media); Directory.CreateDirectory(target);

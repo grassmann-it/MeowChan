@@ -270,19 +270,27 @@ internal sealed partial class DesktopSessionHost
             foreach (ArchiveDeletedThread thread in catalog.Threads)
             {
                 token.ThrowIfCancellationRequested();
-                if (access.FindResource(thread.Summary.Url) is not { } resource) continue;
-                foreach (MediaWork media in work.LoadMedia(resource.Url, resource.Generation))
+                string url = thread.Summary.Url;
+                var directories = thread.MediaDirectories.Select(DeletionPath).ToHashSet(DeletionPathComparer);
+                IReadOnlyList<MediaWork> current = access.FindResource(url) is { } resource ? work.LoadMedia(url, resource.Generation) : [];
+                // Removing a watch advances its generation. Completed receipts
+                // still describe archived bytes and the original target volume.
+                foreach (MediaWork media in current.Concat(work.ReadCompletedArchiveReceipts(url, token)))
                 {
                     token.ThrowIfCancellationRequested();
-                    if (Path.GetDirectoryName(media.DestinationPath) is not { } parent) continue;
+                    if (!Path.IsPathFullyQualified(media.DestinationPath)
+                        || media.AttachmentReferences.Any(reference => reference.Resource != thread.Summary.Id)
+                        || Path.GetDirectoryName(media.DestinationPath) is not { } parent) continue;
                     string target = DeletionPath(parent);
                     if (media.Status == MediaWorkStatus.Succeeded || media.CommittedAssetId != null)
                     {
-                        materialized.Add(target);
-                        if (media.LegacyPath is { } legacy && Path.GetDirectoryName(legacy) is { } legacyParent)
+                        if (directories.Contains(target)) materialized.Add(target);
+                        if (media.LegacyPath is { } legacy && Path.IsPathFullyQualified(legacy)
+                            && Path.GetDirectoryName(legacy) is { } legacyParent && directories.Contains(DeletionPath(legacyParent)))
                             materialized.Add(DeletionPath(legacyParent));
                     }
-                    if (media.TargetVolume is not { Length: > 0 } volume) continue;
+                    if (media.Status != MediaWorkStatus.Succeeded || !directories.Contains(target)
+                        || media.TargetVolume is not { Length: > 0 } volume) continue;
                     if (!volumes.TryGetValue(target, out HashSet<string>? known))
                         volumes.Add(target, known = new(StringComparer.Ordinal));
                     known.Add(volume);

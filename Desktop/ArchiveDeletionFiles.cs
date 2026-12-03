@@ -42,7 +42,7 @@ internal sealed class ArchiveDirectoryPlan
     public long OwnedBytes => Files.Sum(file => file.Length);
 }
 
-internal sealed record ArchiveDeletionLocation(string Anchor, string Identity, string? RootIdentity, bool Missing, bool CanConfirmEmpty);
+internal sealed record ArchiveDeletionLocation(string Anchor, string Identity, string? RootIdentity, bool Missing);
 
 internal sealed record ArchiveDeletionStorage(string ConfiguredRoot, DownloadRootBinding? Root,
     IReadOnlyDictionary<string, string> RegisteredDirectories, IReadOnlySet<string> PreviouslyMaterialized,
@@ -198,7 +198,6 @@ internal static class ArchiveDeletionFiles
             {
                 string? blocker = paths.Any(path => !IsLease(Path.GetFileName(path)))
                     ? "The media manifest is missing or invalid; directory ownership cannot be verified." : null;
-                if (blocker == null && !location.CanConfirmEmpty) throw StorageUnavailable();
                 return new(directory, null, Array.Empty<ArchiveOwnedFile>(), names, blocker, location: location);
             }
             HashSet<string> owned = new(PathComparer);
@@ -286,6 +285,7 @@ internal static class ArchiveDeletionFiles
             rootIdentity = ProfileDirectoryIdentity.Capture(configuredRoot).RelocationToken;
         }
         bool knownTargetVolume = false;
+        bool confirmedRootVolume = false;
         if (binding != null && DownloadVolumeIdentity.Read(binding.Path, requireExistingDirectory: true) != binding.Volume)
             throw StorageUnavailable();
         if (storage?.ExpectedVolumes.TryGetValue(full, out HashSet<string>? expected) == true)
@@ -294,19 +294,25 @@ internal static class ArchiveDeletionFiles
                 throw StorageUnavailable();
             knownTargetVolume = true;
         }
-        else if (binding != null && DownloadVolumeIdentity.Read(anchor, requireExistingDirectory: true) != binding.Volume)
-            throw StorageUnavailable();
+        else if (binding != null)
+        {
+            if (DownloadVolumeIdentity.Read(anchor, requireExistingDirectory: true) != binding.Volume)
+                throw StorageUnavailable();
+            confirmedRootVolume = true;
+        }
 
         string? registered = null;
         bool hasRegistration = storage?.RegisteredDirectories.TryGetValue(full, out registered) == true;
         if (hasRegistration && (missing || string.IsNullOrEmpty(registered)
-            || !identity.MatchesRelocationToken(registered, knownTargetVolume)))
+            || !identity.MatchesRelocationToken(registered, knownTargetVolume || confirmedRootVolume)))
             throw StorageUnavailable();
-        bool canConfirmEmpty = binding != null || knownTargetVolume || hasRegistration || AtOrBelow(anchor, profile)
+        bool previouslyMaterialized = storage?.PreviouslyMaterialized.Contains(full) == true;
+        bool hasStorageEvidence = confirmedRootVolume && !previouslyMaterialized || knownTargetVolume || hasRegistration
+            || AtOrBelow(anchor, profile)
             && identity.Key.Device == ProfileDirectoryIdentity.Capture(profile).Key.Device;
-        if (missing && (storage?.PreviouslyMaterialized.Contains(full) == true || !canConfirmEmpty))
+        if (!hasStorageEvidence || missing && previouslyMaterialized)
             throw StorageUnavailable();
-        return new(anchor, identity.RelocationToken, rootIdentity, missing, canConfirmEmpty);
+        return new(anchor, identity.RelocationToken, rootIdentity, missing);
     }
 
     private static bool AtOrBelow(string path, string parent) => PathComparer.Equals(path, parent)

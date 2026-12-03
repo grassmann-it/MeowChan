@@ -8,6 +8,7 @@ using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -221,6 +222,69 @@ public sealed class ArchiveDeletionHostTests
         DownloadsPaused = true, AutomaticUpdateChecks = false, DownloadPath = root,
         StoredDownloadRoot = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(root))
     }.SaveConfig(profile);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndedWatchKeepsOriginalMediaWitnessAcrossDeletionRetries(bool replacement)
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string root = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(root, "713")).FullName;
+        string detached = Path.Combine(root, "detached");
+        string original = Path.Combine(media, "clip.webm");
+        byte[] bytes = [11, 22, 33];
+        ResourceId id = new("4chan", "g", "713");
+        ArchiveThreadRegistration registration = Registration(id, media);
+        ConfigureDownloadRoot(profile, root);
+        string volume = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(root)).Volume;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            // The archive registered a planned directory before recording its first original.
+            await catalog.RegisterThreadAsync(registration);
+            await WriteManifestAsync(media, bytes);
+            MediaAssetReference asset = Assert.Single((await MediaAssetReader.OpenAsync(media)).GetPage());
+            WorkStateStore journal = new(profile, lease);
+            WorkResource watch = journal.CommitIntent(new()
+            {
+                Url = registration.Url, OutputRoot = root, Generation = 1, Intent = WorkIntent.Watching, IsThread = true
+            });
+            Assert.True(journal.CommitMedia(new()
+            {
+                ResourceUrl = watch.Url, Generation = watch.Generation, MediaIdentifier = asset.MediaIdentifier,
+                DownloadUrl = asset.SourceUrl, DestinationPath = original, CommittedAssetId = asset.AssetId,
+                Status = MediaWorkStatus.Succeeded, TargetVolume = replacement ? "fixture:detached-volume" : volume
+            }));
+            WorkResource removed = journal.CommitIntent(watch with { Generation = 2, Intent = WorkIntent.Suppressed });
+            Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
+            Assert.Single(journal.ReadCompletedArchiveReceipts(watch.Url, default));
+        }
+        if (!replacement) Directory.Move(media, detached);
+
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
+        await host.StartAsync().WaitAsync(Timeout);
+        ArchivePermanentDeletionPlan blocked = await host.PrepareArchiveDeletionAsync([id]);
+        Assert.True(blocked.Files.HasBlockers);
+        Assert.Empty((await host.DeleteArchivePermanentlyAsync(blocked)).DeletedThreads);
+        ArchivePermanentDeletionPlan retry = await host.PrepareArchiveDeletionAsync([id]);
+        Assert.True(retry.Files.HasBlockers);
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        Assert.NotNull(await reader.ReadThreadAsync(id));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(replacement ? original : Path.Combine(detached, "clip.webm")));
+
+        if (!replacement)
+        {
+            Directory.Move(detached, media);
+            ArchivePermanentDeletionPlan ready = await host.PrepareArchiveDeletionAsync([id]);
+            Assert.False(ready.Files.HasBlockers);
+            ArchivePermanentDeletionResult deleted = await host.DeleteArchivePermanentlyAsync(ready);
+            Assert.Empty(deleted.Errors);
+            Assert.Equal(id, Assert.Single(deleted.DeletedThreads));
+            Assert.Null(await reader.ReadThreadAsync(id));
+        }
+    }
 
     [Fact]
     public async Task ChangedCatalogPlanIsRejectedBeforeDeletion()
