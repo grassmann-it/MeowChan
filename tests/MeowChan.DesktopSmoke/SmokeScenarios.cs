@@ -141,6 +141,7 @@ internal static partial class SmokeScenarios
             : env("MEOWCHAN_MEDIA_COLOR_LABELS_ONLY") == "1"
                 ? "media color labels: two exact saved identities with the same bytes, preview edits, filtered counts, logical sizes and persisted ratings"
             : "media page: real host, catalog, bound manifests, verified thumbnails and navigation; managed input only"),
+        Nested("media-collections", "MEOWCHAN_MEDIA_COLLECTIONS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-color-labels", "MEOWCHAN_MEDIA_COLOR_LABELS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-collections", "MEOWCHAN_MEDIA_COLLECTIONS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-size-overview", "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
@@ -199,6 +200,7 @@ internal static partial class SmokeScenarios
         Root("clipboard-monitor", "MEOWCHAN_CLIPBOARD_MONITOR_ONLY", "clipboard monitor: isolated synthetic clipboard, Save/Discard, passive offer, local button confirmation and lifecycle; managed input"),
         Root("booru-workbench", "MEOWCHAN_BOORU_WORKBENCH_ONLY", "booru workbench: real app-menu command over fake ports; exact query, result cards, bounded paging, one explicit load, offline/429/restricted/error/empty states, post-link one-shot, watcher create/check/pause/resume/remove with local-media notice, sdk-mismatch repair route (native Enter → shared review dialog → consent/confirm → restart notice, blocked reason), EN/DE/ES/FR/RU and light/dark screenshots; no network, queue, scheduler or provider"),
         Root("booru-search-toolbar", "MEOWCHAN_BOORU_SEARCH_TOOLBAR_ONLY", "booru search toolbar: one and six offline sources, native menus, 340–1920 DIP, EN/DE and RU post mode, Light/Dark toolbar and archive references"),
+        Nested("booru-search-memory", "MEOWCHAN_BOORU_SEARCH_MEMORY_ONLY", "MEOWCHAN_BOORU_SEARCH_TOOLBAR_ONLY"),
         Root("downloads-booru-watchers", "MEOWCHAN_DOWNLOADS_BOORU_WATCHERS_ONLY", "Downloads Booru Watchers: exact e926 search, local findings and paging, post and media links, native clicks on private Xvfb, wide and narrow shell, retry, pause and single check over fake ports"),
         Root("booru-composition", "MEOWCHAN_BOORU_COMPOSITION_ONLY", "booru composition: real session composes Danbooru only while the plugin is enabled; hosted workspace page over the real search adapter, in-process plugin, bounded preview path, shared download queue and watcher scheduler against an in-memory Danbooru; one exact search, previews, one queued original, watcher baseline and check now, light/dark screenshots; no socket"),
         Root("booru-busy-fallback", "MEOWCHAN_BOORU_BUSY_FALLBACK_ONLY", "booru busy fallback: real hosted page loses availability while a pause action is held; the normal Downloads route completes after the busy owner ends, with failure and closing cases; managed routed input only, no live provider or OS input acceptance"),

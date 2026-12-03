@@ -21,6 +21,11 @@ internal static partial class BooruWorkbenchChecks
 {
     internal static async Task RunSearchToolbarAsync(MainWindow owner)
     {
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SEARCH_MEMORY_ONLY") == "1")
+        {
+            await SearchMemoryJourneyAsync(owner);
+            return;
+        }
         string shots = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SHOTS") ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(shots);
         await CheckSixSourceToolbarAsync(owner, shots);

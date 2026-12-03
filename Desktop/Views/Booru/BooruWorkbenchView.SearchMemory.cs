@@ -88,8 +88,8 @@ internal sealed partial class BooruWorkbenchView
             && _model.Search.View is { } current && current.ProviderId == scope.Source && current.InstanceId == scope.Instance;
         var profile = _model.Search.ProfileFor(view);
         bool Valid(string entry) => pins ? BooruSourceTagSearch.Plan([entry], scope.Source, profile).IsValid
-            : BooruInput.Parse(BooruInputMode.Tags, entry, scope.Source, profile) is { Kind: BooruInputKind.Tags, Canonical: { } query }
-                && query == entry;
+            : BooruInput.Parse(BooruInputMode.Tags, entry, scope.Source, profile) is { Kind: BooruInputKind.Tags, Canonical: { } canonical }
+                && canonical == entry;
         string? text = pins && view.Parsed is { Kind: BooruInputKind.Tags, Canonical: { } query } && Valid(query) ? query : null;
         var dialog = new BooruSearchMemoryDialog(store, scope, view.ProviderName, pins, Valid,
             () => Current() && (!pins || _model.Search.View is { Mode: BooruInputMode.Tags, Parsed.Kind: not BooruInputKind.Post }), text);
