@@ -21,6 +21,17 @@ public class DownloadItem
     internal ProfileLease? ContentProfileLease { get => _contentProfileLease; init => _contentProfileLease = value; }
     private ProfileAdmissionToken? _profileWriteAdmission;
 
+    // A private queue descriptor for deferred failure only. A later producer
+    // epoch must not turn it into executable work that skipped admission I/O.
+    internal string? QueueProfileFailure { get; private set; }
+    internal DownloadItem WithQueueProfileFailure(string failure)
+    {
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.QueueProfileFailure = failure;
+        copy.Filter = null;
+        return copy;
+    }
+
     internal DownloadItem WithProfileWriteAdmission(ProfileAdmissionToken admission, ProfileLease? expected = null)
     {
         ArgumentNullException.ThrowIfNull(admission);

@@ -348,7 +348,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
             await queue.WaitForIdleAsync().WaitAsync(Deadline);
             await successor.Close().WaitAsync(Deadline);
             Assert.Equal(0, requests);
-            Assert.NotEmpty(item.Thread.MediaFailures);
+            Assert.Equal(ProfileFailureMessage(foreignItem), item.Thread.MediaFailures[item.MediaIdentifier]);
             Assert.False(Directory.Exists(Path.GetDirectoryName(item.DestinationPath)));
             queue.DetachProfileEpoch(successor);
         }
@@ -357,6 +357,67 @@ public sealed class DownloadWorkerProfileAdmissionTests
             await queue.StopAllAsync();
             await previous.Close(); previous.Dispose();
             await successor.Close(); successor.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForeignQueueAdmissionReportsFailureWithoutScanningReservedPathOrBindingJournal(bool foreignItem)
+    {
+        using TempDirectory root = new();
+        using TempDirectory other = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        using ProfileLease foreign = ProfileLease.Acquire(other.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup(); foreign.Admission.CompleteStartup();
+        int requests = 0, trashVolumeProbes = 0;
+        using StubImageBoard board = Board(() => Interlocked.Increment(ref requests));
+        DownloadItem item = Item(board, root.Path, foreignItem ? foreign : null);
+        LegacyTrashMediaAccessTests.Reserve(lease, item.DestinationPath, Payload, LegacyTrashPhase.Parked);
+        LegacyTrashMediaAccessTests.Reserve(foreign, item.DestinationPath, Payload, LegacyTrashPhase.Parked);
+        var owner = work.CommitIntent(new WorkResource
+        {
+            Url = item.Thread.Url, Generation = 1, OutputRoot = root.Path, Intent = WorkIntent.Watching, IsThread = true
+        });
+        var store = new MediaStore(File.Move, readTargetVolume: _ =>
+        {
+            Interlocked.Increment(ref trashVolumeProbes);
+            return null;
+        });
+        ProfileProducerEpoch wrong = new((foreignItem ? lease : foreign).Admission.EnterOrdinaryWriter());
+        ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
+        DownloadQueue queue = new(1, long.MaxValue, store);
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            queue.InstallProfileEpoch(wrong);
+            queue.BindWork(item.Thread, owner);
+            await queue.SetPausedAsync(true);
+            var before = work.QueryCounts;
+            Assert.True(foreignItem ? queue.TryEnqueue(item) : await queue.EnqueueAsync(item).WaitAsync(Deadline));
+            Assert.Empty(item.Thread.MediaFailures);
+            Assert.False(queue.WaitForIdleAsync().IsCompleted);
+
+            queue.DetachProfileEpoch(wrong);
+            await wrong.Close().WaitAsync(Deadline);
+            queue.InstallProfileEpoch(recovered);
+            await queue.SetPausedAsync(false);
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+
+            Assert.Equal(ProfileFailureMessage(foreignItem), item.Thread.MediaFailures[item.MediaIdentifier]);
+            Assert.Equal(0, requests);
+            Assert.Equal(0, trashVolumeProbes);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(item.DestinationPath)));
+            Assert.Equal(before, work.QueryCounts);
+            Assert.Empty(work.LoadMedia(owner.Url, owner.Generation));
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await wrong.Close(); wrong.Dispose();
+            await recovered.Close(); recovered.Dispose();
         }
     }
 
@@ -542,6 +603,9 @@ public sealed class DownloadWorkerProfileAdmissionTests
     }
 
     private static DownloadWorker Worker(DownloadItem item) => new(item, new BandwidthLimiter(long.MaxValue), new MediaStore());
+    private static string ProfileFailureMessage(bool foreignItem) => foreignItem
+        ? "The queue media item belongs to a different profile lease."
+        : "The profile admission token cannot be used for this operation.";
     private static DownloadItem Item(StubImageBoard board, string root, ProfileLease? lease) => new(
         new Uri("https://stub.test/media/456.bin"), Path.Combine(root, "media", "456.bin"), board,
         board.GetThread(new Uri("https://stub.test/g/thread/123")), "456", Payload.Length,
