@@ -272,6 +272,55 @@ public sealed class LocalOriginalCopyTests
         Assert.Equal(2, fixture.Requests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LosingLocalAuthorityBeforeTheManifestSwapRequiresHttp(bool suppressDonor)
+    {
+        await using Fixture fixture = new();
+        DownloadItem original = fixture.Item(1001, Bytes, strong: false);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        DownloadItem target = fixture.Item(1002, Bytes, strong: true);
+        string directory = Directory.CreateDirectory(Path.GetDirectoryName(target.DestinationPath)!).FullName;
+        string? volume = DownloadVolumeIdentity.Read(directory);
+        Assert.NotNull(volume);
+        target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        bool revoked = false;
+        fixture.BeforeRequest = uri =>
+        {
+            if (uri != target.DownloadUri) return;
+            Assert.True(revoked);
+            Assert.False(File.Exists(manifest));
+        };
+        MediaStore media = new(File.Move, readTargetVolume: path =>
+        {
+            if (!revoked && path == directory && Directory.GetFiles(directory, ".meowchan-manifest-*.part").Length > 0)
+            {
+                Assert.True(File.Exists(target.DestinationPath));
+                revoked = true;
+                if (suppressDonor) fixture.Work.CommitIntent(new WorkResource
+                {
+                    Url = original.Thread.Url, Generation = 2, OutputRoot = fixture.Root, Intent = WorkIntent.Suppressed, IsThread = true
+                });
+                else fixture.CanUseOriginal = false;
+            }
+            return DownloadVolumeIdentity.Read(path);
+        });
+        DownloadWorker worker = new(target, new BandwidthLimiter(1L << 30), media) { LocalOriginalWorkStore = fixture.Work };
+        await worker.ExecuteAsync(CancellationToken.None).WaitAsync(TestWait.Timeout);
+
+        Assert.True(revoked);
+        Assert.Equal(2, fixture.Requests);
+        MediaCommitResult saved = Assert.IsType<MediaCommitResult>(worker.CompletedResult);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(saved.Path));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
+        MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(directory);
+        Assert.Equal(saved.AssetId, assets.FindAttachmentBinding(Assert.Single(target.AttachmentReferences).RevisionKey)!.AssetId);
+    }
+
     [Fact]
     public async Task ACancelledLocalAttemptCannotStartHttpOrPublish()
     {

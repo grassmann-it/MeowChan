@@ -415,11 +415,7 @@ public sealed partial class MediaStore
                 bool Publish()
                 {
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, publishedPath);
-                    if (localSource != null)
-                    {
-                        if (!AllowsLocalOriginal(item)) throw new LocalOriginalUnavailableException();
-                        localSource.EnsureCurrent(publishing: true);
-                    }
+                    if (localSource != null) RequireCurrentLocalSource(localSource);
                     localPublication?.EnsureCurrent();
                     if (!reused)
                     {
@@ -433,6 +429,12 @@ public sealed partial class MediaStore
                     return true;
                 }
 
+                void RequireCurrentLocalSource(LocalOriginalSource source)
+                {
+                    if (!AllowsLocalOriginal(item)) throw new LocalOriginalUnavailableException();
+                    source.EnsureCurrent(publishing: true);
+                }
+
                 Action? verifyLocalManifest = null;
                 if (localPublication != null)
                 {
@@ -440,7 +442,7 @@ public sealed partial class MediaStore
                     ProfileLease localOwner = item.ContentProfileLease!;
                     verifyLocalManifest = () =>
                     {
-                        localSource!.EnsureStagingDirectory();
+                        RequireCurrentLocalSource(localSource!);
                         LegacyTrashMediaAccess.RequireAvailable(localOwner.ProfileDirectory, publishedPath);
                         RegularProfileFileIdentity verified = localPublication.EnsureCurrent();
                         if (!reused) localOriginal = CaptureLocalOriginal(localOwner, directory, publishedPath, digest, verified);
