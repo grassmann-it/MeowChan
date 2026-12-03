@@ -609,7 +609,7 @@ internal static class ReaderViewChecks
         await ReaderSettingsProbe.CloseAsync(page);
         // R2: the media rules are in the Thread menu, not among the view options.
         MenuItem[] threadItems = page.BuildReaderThreadMenu().Items.OfType<MenuItem>().ToArray();
-        Require(threadItems.Select(item => item.Tag).SequenceEqual(ArchivePage.ReaderThreadMenuIds.Cast<object>())
+        Require(threadItems.Select(item => item.Tag).SequenceEqual(ReaderThreadMenuChecks.ExpectedMenuIds().Cast<object>())
             && threadItems.Single(item => Equals(item.Tag, "rules.edit-scope")).Header as string == Texts.T("rules.thisThread"),
             "The Thread menu does not list the thread actions with the media rules.");
 
