@@ -22,7 +22,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly StringComparer PathComparer = ProfileSnapshot.PathComparer;
     private static readonly string[] Documents =
-        ["settings.json", "saved_urls.json", "booru-catalog.json", "private-tags.json", "local-imports.json", TagQueueStore.FileName];
+        ["settings.json", "saved_urls.json", "booru-catalog.json", "private-tags.json", MediaPersonStore.FileName, "local-imports.json", TagQueueStore.FileName];
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] DatabaseSidecars = ["-journal", "-wal", "-shm"];
     private static readonly string[] LeaseMetadata =
@@ -98,7 +98,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 }
                 // Earlier snapshots may not have captured directories referenced only by their tagging queue.
                 string mapped = relocation.Map(path, allowUncaptured: restoring && name == TagQueueStore.FileName,
-                    requestedFile: name == "private-tags.json" ? ReadString(row["RequestedFile"]) : null);
+                    requestedFile: name is "private-tags.json" or MediaPersonStore.FileName ? ReadString(row["RequestedFile"]) : null);
                 // A skipped original remains absent at its relocated path. Never rebind to the legacy link target.
                 if (name == BooruCatalogStore.FileName && field == "localPath" && ReadString(row["localAssetId"]) is not null
                     && !IsExcludedOriginal(path))
@@ -272,6 +272,16 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         ProfileSnapshot.CheckProfileEntry(path);
         try
         {
+            if (name == MediaPersonStore.FileName)
+            {
+                var persons = MediaPersonStore.ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(path));
+                foreach (var occurrence in persons.LocalRegistry.Occurrences)
+                {
+                    token.ThrowIfCancellationRequested();
+                    roots.Add(occurrence.Locator.Directory);
+                }
+                return;
+            }
             using FileStream file = RegularProfileFile.OpenRead(path);
             bool detectEncoding = name == "saved_urls.json";
             if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
@@ -355,6 +365,14 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     {
         try
         {
+            if (name == MediaPersonStore.FileName)
+            {
+                byte[] bytes = PrivateTagStore.ReadDocumentBytes(path);
+                MediaPersonStore.ParseDocumentBytes(bytes);
+                ReadOnlySpan<byte> json = bytes;
+                if (json.StartsWith(System.Text.Encoding.UTF8.Preamble)) json = json[System.Text.Encoding.UTF8.Preamble.Length..];
+                return JsonNode.Parse(json);
+            }
             using FileStream file = RegularProfileFile.OpenRead(path);
             using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
             Stream contents = bounded ?? (Stream)file;
@@ -365,6 +383,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             return JsonNode.Parse(reader.ReadToEnd());
         }
         catch (FileNotFoundException) { return null; }
+        catch (InvalidDataException) when (name == MediaPersonStore.FileName) { return null; }
         catch (JsonException) { return null; }
     }
 
@@ -376,6 +395,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 string fileName = name + suffix;
                 string path = Path.Combine(directory, fileName);
                 if (ReadDocument(path, name, readUtf8Bom) is not JsonObject document || !visit(name, fileName, document)) continue;
+                if (name == MediaPersonStore.FileName)
+                    MediaPersonStore.ParseDocumentBytes(JsonSerializer.SerializeToUtf8Bytes(document, Json));
                 ProfileSnapshot.PublishJson(path, document, Json);
                 if (name == BooruCatalogStore.FileName)
                     ProfileBooruCatalogReadStream.CheckLength(new FileInfo(path).Length);
@@ -400,7 +421,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static (string? Collection, string? Field) PathField(string name) => name switch
     {
         "booru-catalog.json" => ("posts", "localPath"),
-        "private-tags.json" => ("LocalOccurrences", "Directory"),
+        "private-tags.json" or MediaPersonStore.FileName => ("LocalOccurrences", "Directory"),
         "local-imports.json" => ("Batches", "Directory"),
         TagQueueStore.FileName => ("Items", "Directory"),
         _ => (null, null)

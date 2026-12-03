@@ -18,6 +18,7 @@ internal sealed partial class DesktopSessionHost
         _storageRelocation = new StorageRelocationService(_profileLease, _content.Catalog, work, booru, ManualImportStore,
             _downloadQueue, () => Volatile.Read(ref _confirmedConfig).DownloadPath,
             () => (long)Volatile.Read(ref _confirmedConfig).MinimumFreeSpaceGiB * 1024 * 1024 * 1024,
+            persons: EnsureMediaPersonStore(), onPersonsSwitched: AdoptRelocatedMediaPersons,
             privateTags: EnsurePrivateTagStore(), tagQueue: TagQueue,
             onPrivateTagsSwitched: AdoptRelocatedPrivateTags, onTagQueueSwitched: AdoptRelocatedTagQueue,
             confirmedRoot: () => ConfirmedDownloadRoot);

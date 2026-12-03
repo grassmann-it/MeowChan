@@ -20,14 +20,15 @@ internal sealed record RelocationArchiveOwner(ResourceId Id, string Url, string 
 internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<MediaWork> Media);
 internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
     BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
-internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue);
+internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue, MediaPersonSnapshot? Persons);
 internal sealed record RelocatedWorkOriginal(MediaAssetReference Asset, IReadOnlySet<AttachmentRevisionReference> Bindings);
 
 internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
     BooruCatalogStore booru, ManualImportCatalogStore imports, PrivateTagStore? privateTags = null, TagQueueStore? tagQueue = null,
-    Func<string, string?>? readTargetVolume = null)
+    Func<string, string?>? readTargetVolume = null, MediaPersonStore? persons = null)
 {
     private readonly PrivateTagStore _privateTags = privateTags ?? new(lease.ProfileDirectory, lease);
+    private readonly MediaPersonStore _persons = persons ?? new(lease.ProfileDirectory, lease);
     private readonly TagQueueStore _tagQueue = tagQueue ?? new(lease.ProfileDirectory, lease);
     internal RelocationReferences Read(CancellationToken token) => lease.RunExclusive(() =>
     {
@@ -85,10 +86,15 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         // recording Switching or updating the archive. Replay uses the same checks
         // and prepares only the references that still name the source.
         Func<PrivateTagStoreSnapshot>? publishTags = null;
+        Func<MediaPersonSnapshot>? publishPersons = null;
         Func<TagQueueSnapshot>? publishQueue = null;
         if (switchedThreads.Count != 0)
         {
             publishTags = _privateTags.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
+            // Replay may find that the file was committed just before a previous failure
+            // skipped publication. Re-adopt that durable snapshot even when no path changes.
+            publishPersons = _persons.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed)
+                ?? _persons.ReadSnapshot;
             publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
         }
         beforeWrite();
@@ -114,7 +120,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
         new GalleryFileMetadataStore(lease).SwitchStorageDirectory(stage.Source, target, switchedThreads, stage.Files);
-        return new(publishTags?.Invoke(), publishQueue?.Invoke());
+        return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke());
     }
 
     private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadCopiedWorkOriginals(
@@ -191,6 +197,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             }
         }
         if (HasDocumentReference(source, PrivateTagStore.FileName, "LocalOccurrences", "Directory", token)
+            || HasDocumentReference(source, MediaPersonStore.FileName, "LocalOccurrences", "Directory", token)
             || HasDocumentReference(source, TagQueueStore.FileName, "Items", "Directory", token)
             || HasDocumentReference(source, "private-tags.v1.bak", "LocalOccurrences", "Directory", token))
             return "A local tag or tagging job still references this directory.";
@@ -248,6 +255,13 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             string path = Path.Combine(profile ?? lease.ProfileDirectory, name);
             ProfileSnapshot.CheckProfileEntry(path);
             if (!StorageRelocationPaths.Exists(path)) continue;
+            if (file == MediaPersonStore.FileName)
+            {
+                var persons = MediaPersonStore.ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(path));
+                if (persons.LocalRegistry.Occurrences.Any(o => Overlap(source, StorageRelocationPaths.Normalize(o.Locator.Directory))))
+                    return true;
+                continue;
+            }
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length > 256L * 1024 * 1024) throw new InvalidDataException("A recovery document is too large to inspect.");
             if (ProfileManifest.HasUtf8Bom(stream)) stream.Position = 3;
@@ -284,6 +298,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         if (HasDocumentReference(source, BooruCatalogStore.FileName, "posts", "localPath", token, profile: profile)
             || HasDocumentReference(source, ManualImportCatalogStore.FileName, "Batches", "Directory", token, profile: profile)
             || HasDocumentReference(source, PrivateTagStore.FileName, "LocalOccurrences", "Directory", token, profile: profile)
+            || HasDocumentReference(source, MediaPersonStore.FileName, "LocalOccurrences", "Directory", token, profile: profile)
             || HasDocumentReference(source, TagQueueStore.FileName, "Items", "Directory", token, profile: profile)
             || HasWorkBackupReference(source, token, profile, "work-state.sqlite")
             || HasWorkBackupReference(source, token, profile)) return true;

@@ -1645,28 +1645,44 @@ public partial class DownloadQueue
     private async Task CarryMediaTagsAsync(DownloadItem item, MediaCommitResult? committed, ProfileAdmissionToken? admission)
     {
         if (admission == null || item.AttachmentReferences.Count == 0) return;
-        try
-        {
-            ProfileLease? lease = ResolveExecutionProfileLease(item);
-            if (lease == null) return;
-            bool changed = committed != null && Tags.MediaTagKeyCarryOver.Apply(lease, admission, committed.TagHandovers, CancellationToken.None, PrivateTagLimits);
-            if (changed) RaiseMediaTagsCarriedOver();
-            ResourceId thread = item.AttachmentReferences[0].Resource;
-            if (!_tagReconciledThreads.TryAdd(thread, 0)) return;
-            Tags.PrivateTagStoreSnapshot tags = new Tags.PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot();
-            HashSet<string> keys = tags.MediaAssignments.Where(a => a.Target.Reference.Resource == thread)
-                .Select(a => a.Target.Reference.RevisionKey).ToHashSet(StringComparer.Ordinal);
-            if (keys.Count == 0) return;
-            string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
-            IReadOnlyList<Tags.MediaTagKeyHandover> pending = await Tags.MediaTagKeyCarryOver
-                .FindPendingForThreadAsync(thread, keys, (_, _) => Task.FromResult<IReadOnlyList<string>>(new[] { directory }), CancellationToken.None)
-                .ConfigureAwait(false);
-            if (Tags.MediaTagKeyCarryOver.Apply(lease, admission, pending, CancellationToken.None, PrivateTagLimits))
-                RaiseMediaTagsCarriedOver();
-        }
+        ProfileLease? lease;
+        try { lease = ResolveExecutionProfileLease(item); }
         catch (Exception failure)
         {
-            _logger.Warning(failure, "Could not carry private media tags over to the new revision of {MediaId}", item.MediaIdentifier);
+            _logger.Warning(failure, "Could not open the profile for media assignment carry-over.");
+            return;
+        }
+        if (lease == null) return;
+        ResourceId thread = item.AttachmentReferences[0].Resource;
+        bool reconcile = _tagReconciledThreads.TryAdd(thread, 0);
+        await CarryAsync(persons: false).ConfigureAwait(false);
+        await CarryAsync(persons: true).ConfigureAwait(false);
+
+        async Task CarryAsync(bool persons)
+        {
+            try
+            {
+                Tags.MediaPersonStore personStore = new(lease.ProfileDirectory, lease);
+                bool Apply(IReadOnlyCollection<Tags.MediaTagKeyHandover> changes) => changes.Count > 0 && (persons
+                    ? personStore.CarryAssignments(changes, admission, CancellationToken.None)
+                    : Tags.MediaTagKeyCarryOver.Apply(lease, admission, changes, CancellationToken.None, PrivateTagLimits));
+                if (committed != null && Apply(committed.TagHandovers)) RaiseMediaTagsCarriedOver();
+                if (!reconcile) return;
+                IEnumerable<Tags.PrivateMediaTagTarget> targets = persons
+                    ? personStore.ReadSnapshot().Assignments.Select(a => a.Bound).OfType<Tags.PrivateMediaTagTarget>()
+                    : new Tags.PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot().MediaAssignments.Select(a => a.Target);
+                var keys = targets.Where(t => t.Reference.Resource == thread).Select(t => t.Reference.RevisionKey)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (keys.Count == 0) return;
+                string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
+                var pending = await Tags.MediaTagKeyCarryOver.FindPendingForThreadAsync(thread, keys,
+                    (_, _) => Task.FromResult<IReadOnlyList<string>>([directory]), CancellationToken.None).ConfigureAwait(false);
+                if (Apply(pending)) RaiseMediaTagsCarriedOver();
+            }
+            catch (Exception failure)
+            {
+                _logger.Warning(failure, "Could not carry private media assignments to the new revision of {MediaId}", item.MediaIdentifier);
+            }
         }
     }
 

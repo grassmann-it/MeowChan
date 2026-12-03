@@ -26,6 +26,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly Func<DownloadRootBinding?>? _confirmedRoot;
     private readonly Func<long> _reserveBytes;
     private readonly Func<string, long> _freeBytes;
+    private readonly Action<MediaPersonSnapshot>? _onPersonsSwitched;
     private readonly Action<PrivateTagStoreSnapshot>? _onPrivateTagsSwitched;
     private readonly Action<TagQueueSnapshot>? _onTagQueueSwitched;
     private readonly SemaphoreSlim _operation = new(1, 1);
@@ -40,13 +41,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         Func<long> reserveBytes, Func<string, long>? freeBytes = null, PrivateTagStore? privateTags = null,
         TagQueueStore? tagQueue = null, Action<PrivateTagStoreSnapshot>? onPrivateTagsSwitched = null,
         Action<TagQueueSnapshot>? onTagQueueSwitched = null, Func<DownloadRootBinding?>? confirmedRoot = null,
-        Func<string, string?>? readTargetVolume = null)
+        Func<string, string?>? readTargetVolume = null, MediaPersonStore? persons = null, Action<MediaPersonSnapshot>? onPersonsSwitched = null)
     {
         _lease = lease;
         _queue = queue;
         _journal = new(lease);
         _ownership = new(lease);
-        _references = new(lease, archive, work, booru, imports, privateTags, tagQueue, readTargetVolume);
+        _references = new(lease, archive, work, booru, imports, privateTags, tagQueue, readTargetVolume, persons);
+        _onPersonsSwitched = onPersonsSwitched;
         _inventory = new(lease, queue, _references, _ownership);
         _currentRoot = currentRoot;
         _confirmedRoot = confirmedRoot;
@@ -543,6 +545,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private void NotifySwitched(RelocationSwitchUpdates? updates)
     {
         if (updates is null) return;
+        if (updates.Persons is { } persons) _onPersonsSwitched?.Invoke(persons);
         if (updates.PrivateTags is { } tags) _onPrivateTagsSwitched?.Invoke(tags);
         if (updates.TagQueue is { } queue) _onTagQueueSwitched?.Invoke(queue);
     }
