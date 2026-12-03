@@ -82,17 +82,7 @@ public partial class DiagnosticsPage
     private int MoreCount => ReducibleActions.Count(button => WorkViewElement.GetId(button) is { } id
         && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow);
 
-    // R7: the button announces how many actions it holds; it is there only when the view moved something.
-    private void RefreshMoreButton()
-    {
-        Button more = MoreButton;
-        int count = MoreCount;
-        more.IsVisible = count > 0;
-        string name = Texts.Count("workview.moreCount", count);
-        // The drawn "more" icon in the one icon-only square button (P6), name and localized tooltip from the single source.
-        if (more.Focusable) PopupToggle.Prepare(more);
-        WorkViewMoreSurface.Apply(more, name);
-    }
+    private void RefreshMoreButton() => WorkViewMoreSurface.Configure(MoreButton, MoreCount);
 
     // The filter group's header carries how many filters are set, so a closed group never hides one.
     private void RefreshWorkViewTexts()

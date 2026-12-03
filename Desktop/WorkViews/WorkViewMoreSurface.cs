@@ -64,10 +64,10 @@ public static class WorkViewMoreSurface
         Apply(more, Texts.Count("workview.moreCount", count));
     }
 
-    internal static void ConfigureToggle(Button more, int count)
+    internal static void PrepareKeyboardToggle(Button more)
     {
-        if (more.Focusable) PopupToggle.Prepare(more);
-        Configure(more, count);
+        PopupToggle.Prepare(more);
+        more.Focusable = true;
     }
 
     /// <summary>The menu for <paramref name="entries"/> in policy order (a disabled entry stays listed, greyed out).</summary>

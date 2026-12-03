@@ -40,15 +40,24 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 {
     [Theory]
     [InlineData("RulesMoreButton")]
+    [InlineData("SourcesMoreButton")]
     [InlineData("DiagnosticMoreButton")]
     [InlineData("SettingsMoreButton")]
     [InlineData("PluginsMoreButton")]
-    public void WorkspaceMoreClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
+    public void WorkspaceMoreSupportsItsKeyboardRouteAndClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
     {
         await using RulesPage rules = new() { IsAvailable = true };
         using DiagnosticsPage diagnostics = new();
         SettingsEditor settings = new(new Config());
         using PluginsPage plugins = new();
+        List<string> openedSourceRules = [];
+        SourcesPage sources = new(_ => false, openedSourceRules.Add, _ => { }, () => { }, () => { });
+        const string sourceId = "keyboard-fixture";
+        ProviderDescriptor source = new(sourceId, "Keyboard fixture source", new Uri("https://keyboard.example.test/"),
+            ProviderCapabilities.ThreadWatch, ["keyboard.example.test"], null, true);
+        sources.Refresh([source], new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), true);
+        sources.ApplyWorkView(WorkView.Barebones, true);
+        sources.SelectSource(sourceId);
         rules.ApplyWorkView(WorkView.Barebones, true);
         rules.EditScope(MediaRuleScope.Global);
         diagnostics.ApplyWorkView(WorkView.Barebones);
@@ -56,6 +65,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         Control page = id switch
         {
             "RulesMoreButton" => rules,
+            "SourcesMoreButton" => sources,
             "DiagnosticMoreButton" => diagnostics,
             "SettingsMoreButton" => settings,
             _ => plugins
@@ -64,12 +74,39 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, id);
-            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: id == "PluginsMoreButton");
+            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: id != "SettingsMoreButton");
+            if (id is "SettingsMoreButton" or "PluginsMoreButton") return;
+
+            Assert.True(opener.IsTabStop && opener.Focus(NavigationMethod.Tab));
+            PressAtFocus(window, Key.Space);
+            ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
+            Assert.True(menu.IsOpen);
+            string? action = id switch
+            {
+                "RulesMoreButton" => "rules.templates",
+                "SourcesMoreButton" => "rules.edit-scope",
+                "DiagnosticMoreButton" => "diagnostics.retry-filtered",
+                _ => null
+            };
+            if (action != null)
+            {
+                MenuItem item = Find<MenuItem>(menu, action);
+                if (id != "DiagnosticMoreButton")
+                {
+                    Assert.True(item.Focus(NavigationMethod.Directional));
+                    PressAtFocus(window, Key.Enter);
+                    if (id == "SourcesMoreButton") Assert.Equal(sourceId, Assert.Single(openedSourceRules));
+                    else Assert.True(rules.FindControl<Border>("RuleTemplatesCard")!.IsEffectivelyVisible);
+                }
+            }
+            if (menu.IsOpen) PressAtFocus(window, Key.Escape);
+            Assert.False(menu.IsOpen);
         }
         finally
         {
             window.Close();
             diagnostics.EndLifetime();
+            sources.EndLifetime();
             settings.EndLifetime();
         }
     });
@@ -690,7 +727,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             // "Show in Plugins" of a plugin with two sources opens the source chooser.
             Button watches = Find<Button>(window, "PluginWatches");
             Assert.True(watches.IsEffectivelyVisible && watches.IsEffectivelyEnabled, "PluginWatches is offered: " + State());
-            VerifyThreeClicks(watches, () => Assert.Equal(2, plugins.PluginActionMenu!.Items.OfType<MenuItem>().Count()));
+            VerifyThreeClicks(watches, () => Assert.Equal(2, plugins.PluginActionMenu!.Items.OfType<MenuItem>().Count()), focusable: false);
 
             PressCommand(window, "plugins.watches");
             Assert.False(MenuOpen(), State());
@@ -703,9 +740,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
 
-            void VerifyThreeClicks(Button opener, Action? verifyMenu = null)
+            void VerifyThreeClicks(Button opener, Action? verifyMenu = null, bool focusable = true)
             {
-                Assert.False(opener.Focusable);
+                Assert.Equal(focusable, opener.Focusable);
                 Assert.False(MenuOpen());
                 SourcesPluginsFilter filter = plugins.Filter;
                 Rect Bounds() => new(opener.TranslatePoint(default, window)!.Value, opener.Bounds.Size);
@@ -742,6 +779,58 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                 }
                 finally { opener.RemoveHandler(Button.ClickEvent, CountClick); }
             }
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PluginDetailMoreIsReachableByTabAndEscapeReturnsFocus(bool sourceDetails) => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        PluginManagementServices services = await TwoSourcePluginAsync(Path.Combine(temp.Path, "plugin-fixture"));
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        plugins.Attach(services);
+        sources.ApplyWorkView(WorkView.Barebones, true);
+        plugins.ApplyWorkView(WorkView.Barebones, true);
+        Window window = Show(sources, 1280);
+        try
+        {
+            await sources.ActivateAsync();
+            if (sourceDetails)
+                sources.SelectSource(TwoSourcePluginSource + "-a");
+            else
+            {
+                plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+                plugins.Select(TwoSourcePluginKey);
+            }
+            Layout(window);
+            Button opener = Find<Button>(window, sourceDetails ? "SourcePluginMore" : "PluginMoreActions");
+            Assert.True(opener.IsEffectivelyVisible && opener.IsEffectivelyEnabled && opener.IsTabStop);
+            plugins.FocusListOrFilter();
+            Layout(window);
+            Assert.False(opener.IsFocused);
+            for (int step = 0; step < 40 && !opener.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(opener.IsFocused);
+
+            PressAtFocus(window, Key.Enter);
+            ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginActionMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Same(opener, menu.PlacementTarget);
+            Assert.True(Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+                AutomationProperties.GetAutomationId(item) == "plugins.show-developer-tools").IsEnabled);
+            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+
+            PressAtFocus(window, Key.Escape);
+            Assert.False(menu.IsOpen);
+            Assert.True(opener.IsFocused);
+            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
         }
         finally
         {
@@ -1061,7 +1150,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(plugins.ShowingSourcePluginDetails);
             Button opener = Find<Button>(window, "PluginMoreActions");
             Assert.True(opener.IsEffectivelyEnabled);
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable);
 
             var scroll = Find<ScrollViewer>(window, "PluginDetailsPane");
             var footer = Find<Border>(window, "PluginDraftFooter");

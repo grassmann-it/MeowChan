@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
 
 namespace MeowChan;
@@ -23,6 +24,8 @@ public partial class SourcesPage
 
     private void InitializeMergedSources()
     {
+        Button more = this.FindControl<Button>("SourcePluginMore")!;
+        WorkViewMoreSurface.PrepareKeyboardToggle(more);
         SourcePluginManagement.CatalogChanged += (_, _) => RefreshSourceRows();
         SourcePluginManagement.PresentationChanged += (_, _) => RenderSourcePluginBlock(select: false);
         SourcePluginManagement.BusyChanged += (_, _) => { RenderDetails(); BusyChanged?.Invoke(this, EventArgs.Empty); };
@@ -106,9 +109,8 @@ public partial class SourcesPage
         CommandBindings.ApplyLabeled(details, "plugins.details", Texts.T("sources.pluginDetails"));
         details.IsEnabled = !IsBusy;
         Button more = this.FindControl<Button>("SourcePluginMore")!;
-        if (more.Focusable) MeowChan.Desktop.Controls.PopupToggle.Prepare(more);
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
-        this.FindControl<Button>("SourcePluginMore")!.IsEnabled = !IsBusy;
+        more.IsEnabled = !IsBusy;
     }
 
     private sealed record SiteToggle(string SourceId, bool Enabled);
