@@ -24,11 +24,11 @@ internal static class FavoriteStar
     /// A heart icon of <paramref name="size"/> dip. Unmarked follows the foreground of the control that hosts it; a marked heart keeps the
     /// filled shape but follows the foreground too when <paramref name="tinted"/> is false (a failed write shows the error edge, not red).
     /// </summary>
-    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token) =>
-        Draw(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token);
+    internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token, Stretch stretch = Stretch.Uniform) =>
+        Draw(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token, stretch);
 
     /// <summary>The shared drawing of a favourite heart and a rating star: one path of WorkspaceIcons scaled to <paramref name="size"/>, tinted with the theme colour <paramref name="token"/> when set.</summary>
-    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token)
+    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token, Stretch stretch = Stretch.Uniform)
     {
         // One drawing: the icon of WorkspaceIcons (outline / filled path on the 16 dip grid), scaled to <size>; this wrapper only carries
         // the state tag and the favourite tint. The path builds its geometry when it joins a visual tree (no platform at construction).
@@ -39,7 +39,7 @@ internal static class FavoriteStar
             star[!Avalonia.Controls.Shapes.Shape.StrokeProperty] = new DynamicResourceExtension(token);
             if (marked) star[!Avalonia.Controls.Shapes.Shape.FillProperty] = new DynamicResourceExtension(token);
         }
-        star.Stretch = Stretch.Uniform; star.Width = size; star.Height = size;
+        star.Stretch = stretch; star.Width = size; star.Height = size;
         return new Border
         {
             Width = size, Height = size, Tag = marked ? markedTag : unmarkedTag, Child = star, IsHitTestVisible = false,

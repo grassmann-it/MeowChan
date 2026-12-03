@@ -204,18 +204,21 @@ internal static class WorkspaceChips
     }
 
     /// <summary>
-    /// The favourite star of a tile corner: a toggle with the app's one favourite mark (<see cref="FavoriteStar"/>: ☆ outline, ★ filled
-    /// when set). Shown when set, or while the tile is hovered or holds keyboard focus (WorkspaceStyles: opacity only, no extra
-    /// layout). The caller names it and handles Click.
+    /// The Media tile's favourite toggle, with an outline or filled heart on a solid disc. The tile names it and handles Click.
     /// </summary>
     internal static ToggleButton CreateFavoriteToggle(string name)
     {
         ToggleButton toggle = new()
         {
-            Name = name, Classes = { FavoriteToggleClass }, IsVisible = false,
+            Name = name, Classes = { FavoriteToggleClass }, IsVisible = false, BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
-        void ShowMark() { if (FavoriteStar.MarkOf(toggle.Content) != (toggle.IsChecked == true)) toggle.Content = FavoriteStar.Create(toggle.IsChecked == true, 14); }
+        void ShowMark()
+        {
+            bool marked = toggle.IsChecked == true;
+            // The original 16-DIP drawing has balanced margins. Uniform stretch anchors its shorter dimension to the top.
+            if (FavoriteStar.MarkOf(toggle.Content) != marked) toggle.Content = FavoriteStar.Create(marked, stretch: Stretch.None);
+        }
         toggle.IsCheckedChanged += (_, _) => ShowMark();
         ShowMark();
         return toggle;

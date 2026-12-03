@@ -1,8 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -148,6 +151,53 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Assert.True(container.Focus(NavigationMethod.Tab));
             Assert.Equal(1, star.Opacity);
             Assert.True(star.IsHitTestVisible);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFavouriteDiscCentresBothHeartsAndTakesClicksOutsideTheGlyph(bool dark) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        int clicks = 0;
+        var view = new MediaLibraryTileView { FavoriteToggle = _ => { clicks++; return Task.CompletedTask; } };
+        var container = new ListBoxItem { Content = view, IsSelected = true };
+        var window = new Window { Width = 500, Height = 400, Content = container, RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Assert.True(container.Focus(NavigationMethod.Tab));
+            var toggle = view.FavoriteToggleButton;
+            foreach (bool marked in new[] { false, true })
+            {
+                view.DataContext = Row(Entry(), marked ? MediaLibraryFlag.Yes : MediaLibraryFlag.No);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new Size(26, 26), toggle.Bounds.Size);
+                var presenter = Assert.Single(toggle.GetVisualDescendants().OfType<ContentPresenter>(), p => p.Name == "PART_ContentPresenter");
+                Assert.Equal(default, presenter.BorderThickness);
+                Assert.Equal(new CornerRadius(13), presenter.CornerRadius);
+                Assert.Equal(byte.MaxValue, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color.A);
+                var heart = Assert.Single(presenter.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
+                Assert.Equal(marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart, WorkspaceIcons.KeyOf(heart));
+                Assert.Equal(new Size(16, 16), heart.Bounds.Size);
+                var ink = Assert.IsAssignableFrom<Geometry>(heart.RenderedGeometry);
+                Point centre = heart.TranslatePoint(ink.Bounds.Center, presenter)!.Value;
+                Assert.InRange(Math.Abs(centre.X - presenter.Bounds.Width / 2), 0, 0.5);
+                Assert.InRange(Math.Abs(centre.Y - presenter.Bounds.Height / 2), 0, 0.5);
+            }
+
+            Point edge = toggle.TranslatePoint(new Point(3, 13), window)!.Value;
+            window.MouseMove(edge);
+            Assert.Contains(toggle, Assert.IsAssignableFrom<Visual>(window.InputHitTest(edge)).GetSelfAndVisualAncestors());
+            window.MouseDown(edge, MouseButton.Left);
+            window.MouseUp(edge, MouseButton.Left);
+            Assert.Equal(1, clicks);
+            Assert.True(container.IsFocused);
         }
         finally { window.Close(); }
     });
