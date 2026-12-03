@@ -1,0 +1,192 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopSmoke;
+
+internal static class W5DownloadChecks
+{
+    private const string BoardUrl = "https://boards.4chan.org/g/";
+    private const string OnceUrl = BoardUrl + "thread/123";
+    private const string WatchUrl = BoardUrl + "thread/124";
+    private const string WatchAlias = "https://boards.4channel.org/g/thread/124#p125";
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
+
+    internal static async Task RunAsync(MainWindow initial, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        DownloadSessionSmokeApp app = DownloadSessionSmokeApp.Fixture
+            ?? throw new InvalidOperationException("The downloads fixture is missing.");
+        MainWindow current = initial;
+        try
+        {
+            Config config = initial.SessionHost.Config.Clone();
+            config.ShowBoardAdmissionWizard = false;
+            config.AdaptiveRecheckEnabled = true;
+            config.AdaptiveRecheckStartSeconds = 120;
+            config.AdaptiveRecheckMinimumSeconds = 60;
+            config.AdaptiveRecheckMaximumSeconds = 240;
+            config.SaveUrlsOnExit = true;
+            await initial.SessionHost.ApplySettingsAsync(config);
+            await PresentationChecks.SwitchModeAsync(initial, "Simple");
+            await Program.WaitUntilAsync(() => Button(initial, "AddUrlButton").IsEnabled);
+            using (var pointer = new MediaNativeInput(initial))
+            {
+                await CollectLinksAsync(initial, pointer, app.Transport);
+                await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == WatchUrl && row.Title == "W5 regular watcher"));
+
+                UrlInput(initial).Text = OnceUrl;
+                await IntakeActionAsync(initial, pointer, "DownloadsArchiveThreadOnce");
+                await app.Transport.MediaRequested.WaitAsync(Deadline);
+                await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == OnceUrl && row.Active == 1)
+                    && Button(initial, "AddUrlButton").IsEnabled);
+
+                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                Button feedback = Button(initial, "AdmissionStatusButton");
+                await Program.WaitUntilAsync(() => feedback.IsEffectivelyVisible && feedback.IsEnabled
+                    && AutomationProperties.GetLiveSetting(feedback) == AutomationLiveSetting.Assertive);
+                await pointer.ClickButtonAsync(feedback);
+                await Program.WaitUntilAsync(() => initial.AdmissionFlyoutForTests.IsOpen);
+                TextBox report = ById<TextBox>((Control)initial.AdmissionFlyoutForTests.Content!, "admission.results");
+                Require(report.Text?.Contains(Texts.T("admission.archiveOncePending"), StringComparison.Ordinal) == true
+                    && UrlInput(initial).Text == OnceUrl, "A regular Add misreported the open one-time request.");
+                await pointer.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !initial.AdmissionFlyoutForTests.IsOpen);
+                Program.CaptureWindow(initial, "w5-ag-open-and-conflict.png");
+
+                UrlInput(initial).Text = BoardUrl;
+                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == WatchUrl && row.Snapshot.Endgame?.LastPage == 2));
+                ThreadRow archive = initial.UrlList.Single(row => row.Url == OnceUrl);
+                Require(archive.Snapshot.Endgame == null && archive.Snapshot.Work?.ArchiveOnce == true,
+                    "The catalog flagged the one-time archive as a regular endgame watch.");
+                Require(app.Transport.CatalogRequests == 1 && app.Transport.ArchiveThreadRequests == 1,
+                    "The board evidence triggered a repeat observation of the one-time request.");
+                Program.CaptureWindow(initial, "w5-s-endgame-and-ag.png");
+            }
+
+            await DownloadSessionChecks.CloseNormallyAsync(initial);
+            await app.Transport.MediaCancelled.WaitAsync(Deadline);
+            using (ProfileLease.Acquire(Config.GetConfigDirectory())) { }
+
+            current = app.CreateRestoredWindow();
+            desktop.MainWindow = current;
+            current.Show();
+            app.Transport.AllowMedia();
+            await Program.WaitUntilAsync(() => current.IsVisible && Button(current, "AddUrlButton").IsEnabled
+                && current.SessionHost.GetThreadWorkSnapshots().Any(work => work.Url == OnceUrl && work.Intent == WorkIntent.Completed)
+                && current.UrlList.All(row => row.Url != OnceUrl));
+            Require(app.Transport.ArchiveThreadRequests == 1 && app.Transport.MediaRequests == 2,
+                "Reopening retried metadata or failed to continue exactly the interrupted media request.");
+            ResourceId id = new("4chan", "g", "123");
+            await using (ArchiveReader reader = await current.SessionHost.OpenArchiveReaderAsync())
+            {
+                var result = await reader.ReadThreadAsync(id);
+                Require(result != null && ArchiveText.PlainText(result.GetPosts().Single().Html)
+                    .Contains("Offline & readable", StringComparison.Ordinal),
+                    "The resumed one-time archive did not publish the saved posts.");
+            }
+            Program.CaptureWindow(current, "w5-ag-after-restart.png");
+
+            using (var pointer = new MediaNativeInput(current))
+            {
+                UrlInput(current).Text = OnceUrl;
+                await pointer.ClickButtonAsync(Button(current, "AddUrlButton"));
+                await Program.WaitUntilAsync(() => current.UrlList.Any(row => row.Url == OnceUrl
+                    && row.Snapshot.Work is { ArchiveOnce: false } && row.CompletedMedia == 1 && row.Active == 0)
+                    && Button(current, "AddUrlButton").IsEnabled);
+                string original = StorageLayout.GetMediaPath(config.DownloadPath, "4chan", "g", "123", "777", ".png");
+                byte[] originalBytes = await File.ReadAllBytesAsync(original);
+                await CheckLocalFileAsync(current, pointer, onceVerified: true);
+                Require((await File.ReadAllBytesAsync(original)).SequenceEqual(originalBytes),
+                    "The local check changed the verified original.");
+                byte[] changed = originalBytes.ToArray();
+                changed[^1] ^= 0x01;
+                await File.WriteAllBytesAsync(original, changed);
+                await CheckLocalFileAsync(current, pointer, onceVerified: false);
+                Require((await File.ReadAllBytesAsync(original)).SequenceEqual(changed),
+                    "The local check altered the deliberately damaged fixture file.");
+            }
+            Console.WriteLine($"SMOKE W5: native AH review and submit, AG conflict and close/reopen, S last-page separation and T read-only outcomes passed. Cumulative requests: one-time thread {app.Transport.ArchiveThreadRequests}, other thread {app.Transport.OtherThreadRequests}, catalog {app.Transport.CatalogRequests}, media {app.Transport.MediaRequests}.");
+        }
+        finally
+        {
+            app.Transport.AllowMedia();
+            if (current.IsVisible) await DownloadSessionChecks.CloseNormallyAsync(current);
+        }
+    }
+
+    private static async Task CollectLinksAsync(MainWindow window, MediaNativeInput pointer, DownloadSessionTransport transport)
+    {
+        string draft = string.Join(Environment.NewLine, WatchUrl, "not a URL", WatchAlias, "https://unsupported.invalid/");
+        UrlInput(window).Text = draft;
+        await IntakeActionAsync(window, pointer, "DownloadsCollectLinks");
+        await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Any(dialog => dialog.IsVisible));
+        var review = window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Single(dialog => dialog.IsVisible);
+        var list = ById<ListBox>(review, "DownloadsLinkCollectionRows");
+        Button submit = ById<Button>(review, "DownloadsLinkCollectionSubmit");
+        await Program.WaitUntilAsync(() => submit.IsEnabled && list.Items.Count == 4);
+        DownloadLinkReviewRow[] rows = list.Items.Cast<DownloadLinkReviewRow>().ToArray();
+        Require(rows.Select(row => row.State).SequenceEqual(new[] { DownloadLinkState.Ready, DownloadLinkState.Invalid,
+                DownloadLinkState.Duplicate, DownloadLinkState.Unsupported })
+            && rows.Count(row => row.Selected) == 1 && rows[2].FirstOccurrence == 1
+            && transport.OtherThreadRequests == 0 && transport.ArchiveThreadRequests == 0 && transport.CatalogRequests == 0,
+            "The review changed the source batch, selected a duplicate or contacted the provider before consent.");
+        Program.CaptureWindow(review, "w5-ah-review.png");
+        await pointer.ClickButtonAsync(submit);
+        await Program.WaitUntilAsync(() => !review.IsVisible && Button(window, "AddUrlButton").IsEnabled
+            && transport.OtherThreadRequests == 1);
+        Require(UrlInput(window).Text == draft && window.UrlList.Count <= 1,
+            "The review changed the original draft or admitted more than its selected row.");
+    }
+
+    private static async Task CheckLocalFileAsync(MainWindow window, MediaNativeInput pointer, bool onceVerified)
+    {
+        DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
+        ThreadRow row = window.UrlList.Single(item => item.Url == OnceUrl);
+        await Program.WaitUntilAsync(() => !window.SessionRowsApplying
+            && grid.GetVisualDescendants().OfType<DataGridRow>()
+                .Any(item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, row)));
+        DataGridRow target = grid.GetVisualDescendants().OfType<DataGridRow>()
+            .First(item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, row));
+        await pointer.RightClickAsync(target, new Point(24, target.Bounds.Height / 2));
+        await Program.WaitUntilAsync(() => grid.ContextMenu?.IsOpen == true);
+        MenuItem check = grid.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "archive.check-local-files"));
+        await pointer.ClickAsync(check);
+        await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Any(dialog => dialog.IsVisible));
+        var dialog = window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Single(item => item.IsVisible);
+        TextBlock result = ByName<TextBlock>(dialog, "ArchiveLocalFilesStatus");
+        string expected = Texts.T("archive.localCheck.summary", onceVerified ? 1 : 0, 0, onceVerified ? 0 : 1, 0, 0);
+        await Program.WaitUntilAsync(() => result.Text == expected, () => "Expected " + expected + ", got " + result.Text);
+        Program.CaptureWindow(dialog, onceVerified ? "w5-t-intact.png" : "w5-t-damaged.png");
+        await pointer.ClickButtonAsync(ByName<Button>(dialog, "ArchiveLocalFilesFinish"));
+        await Program.WaitUntilAsync(() => !dialog.IsVisible);
+    }
+
+    private static async Task IntakeActionAsync(MainWindow window, MediaNativeInput pointer, string automationId)
+    {
+        Button anchor = Button(window, "DownloadsIntakeMenuButton");
+        await pointer.ClickButtonAsync(anchor);
+        var flyout = (MenuFlyout)anchor.Flyout!;
+        await Program.WaitUntilAsync(() => flyout.IsOpen);
+        MenuItem item = flyout.Items.OfType<MenuItem>().Single(entry => AutomationProperties.GetAutomationId(entry) == automationId);
+        await pointer.ClickAsync(item);
+    }
+
+    private static TextBox UrlInput(MainWindow window) => window.FindControl<TextBox>("UrlInput")!;
+    private static Button Button(MainWindow window, string name) => window.FindControl<Button>(name)!;
+    private static T ById<T>(Control scope, string id) where T : Control => scope.GetVisualDescendants().OfType<T>()
+        .Single(control => AutomationProperties.GetAutomationId(control) == id);
+    private static T ByName<T>(Control scope, string name) where T : Control => scope.GetVisualDescendants().OfType<T>()
+        .Single(control => control.Name == name);
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

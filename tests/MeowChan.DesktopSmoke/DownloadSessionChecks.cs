@@ -291,7 +291,7 @@ internal static class DownloadSessionChecks
             + $"grid-bounds={grid?.Bounds}; grid-desired={grid?.DesiredSize}; columns=[{columns}].");
     }
 
-    private static async Task CloseNormallyAsync(MainWindow window)
+    internal static async Task CloseNormallyAsync(MainWindow window)
     {
         TaskCompletionSource closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnClosed(object? sender, EventArgs args) => closed.TrySetResult();
@@ -343,7 +343,13 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
     private readonly TaskCompletionSource _mediaRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _mediaCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _mediaRequests;
+    private int _archiveThreadRequests;
+    private int _otherThreadRequests;
+    private int _catalogRequests;
 
+    internal int ArchiveThreadRequests => Volatile.Read(ref _archiveThreadRequests);
+    internal int OtherThreadRequests => Volatile.Read(ref _otherThreadRequests);
+    internal int CatalogRequests => Volatile.Read(ref _catalogRequests);
     internal Task MediaRequested => _mediaRequested.Task;
     internal Task MediaCancelled => _mediaCancelled.Task;
     internal int MediaRequests => Volatile.Read(ref _mediaRequests);
@@ -369,11 +375,25 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
             return Json("{\"boards\":[{\"board\":\"g\",\"title\":\"Technology\"}]}");
         if (uri.Host == "a.4cdn.org" && uri.AbsolutePath == "/g/thread/123.json")
         {
+            Interlocked.Increment(ref _archiveThreadRequests);
             return Json(JsonSerializer.Serialize(new
             {
                 posts = new[] { new { no = 123, sub = Title, com = "Offline &amp; readable<br>&gt;&gt;124", time = 1700000000, tim = 777, filename = "fixture", ext = ".png",
                     fsize = Payload.Length, md5 = Convert.ToBase64String(MD5.HashData(Payload)) } }
             }));
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1" && uri.Host == "a.4cdn.org")
+        {
+            if (uri.AbsolutePath == "/g/thread/124.json")
+            {
+                Interlocked.Increment(ref _otherThreadRequests);
+                return Json("""{"posts":[{"no":124,"sub":"W5 regular watcher","com":"W5 normal watch"}]}""");
+            }
+            if (uri.AbsolutePath == "/g/catalog.json")
+            {
+                Interlocked.Increment(ref _catalogRequests);
+                return Json("""[{"page":1,"threads":[]},{"page":2,"threads":[{"no":123},{"no":124}]}]""");
+            }
         }
         throw new InvalidOperationException("Unexpected offline fixture request: " + uri);
     }

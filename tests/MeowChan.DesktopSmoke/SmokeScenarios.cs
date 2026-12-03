@@ -61,6 +61,7 @@ internal static partial class SmokeScenarios
         Mode("no-tray", "no tray: user close kept taskbar access, Exit closed the window"),
         Mode("tray-failure", "tray creation failure: startup succeeded, user close kept taskbar access, Exit closed the window"),
         Mode("download-session", "real session: URL admission, fixture media, assigned path, native close and restart restoration"),
+        Alternative("downloads-w5", "MEOWCHAN_W5_DOWNLOADS_ONLY", "--download-session"),
         Alternative("shell-preferences", "MEOWCHAN_SHELL_PREFERENCES_ONLY", "--download-session"),
         Alternative("shell-projection", "MEOWCHAN_SHELL_PROJECTION_ONLY", "--download-session"),
         Alternative("shutdown-order", "MEOWCHAN_SHUTDOWN_ORDER_ONLY", "--download-session"),

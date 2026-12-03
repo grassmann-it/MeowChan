@@ -558,6 +558,13 @@ internal static class Program
             }
             if (_downloadSessionMode)
             {
+                if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1")
+                {
+                    await W5DownloadChecks.RunAsync(mainWindow, desktop);
+                    _checksPassed = true;
+                    desktop.Shutdown();
+                    return;
+                }
                 if (Environment.GetEnvironmentVariable("MEOWCHAN_SHELL_PREFERENCES_ONLY") == "1")
                 {
                     await RunOptionalCheckAsync("ShellPreferenceCoalescingChecks", mainWindow);
