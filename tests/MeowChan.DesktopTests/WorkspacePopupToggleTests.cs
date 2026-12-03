@@ -895,6 +895,93 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         }
     });
 
+    [Fact]
+    public void SourceOverviewOpensFilteredSourcesAndReturnsFocusAcrossLayouts() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        Window window = Show(sources, width: 1440);
+        try
+        {
+            var panel = sources.FindControl<Border>("SourceOverviewPanel")!;
+            var status = sources.FindControl<TextBlock>("SourceOverviewStatus")!;
+            var attention = sources.FindControl<TextBlock>("SourceOverviewAttention")!;
+            var actions = sources.FindControl<StackPanel>("SourceOverviewActions")!;
+            var heading = sources.FindControl<TextBlock>("SourceHeading")!;
+            var list = sources.FindControl<PluginSelectionList>("SourceCards")!;
+            var search = plugins.FindControl<TextBox>("PluginListSearch")!;
+            var filter = plugins.FindControl<ComboBox>("PluginListFilter")!;
+            const string firstId = TwoSourcePluginSource + "-a", secondId = TwoSourcePluginSource + "-b";
+
+            sources.Refresh([], new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), true);
+            Layout(window);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<Button>("SourcesEmptyAdd")!.IsEffectivelyVisible);
+
+            plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true));
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
+            Assert.False(heading.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("sources.countActive", 3, 0), status.Text);
+            Assert.Equal(Texts.T("sources.overview.attention", 1), attention.Text);
+
+            filter.SelectedIndex = (int)PluginListFilter.Problems;
+            search.Text = firstId;
+            Layout(window);
+            Assert.Equal(Texts.T("sources.countActive", 1, 0), status.Text);
+            var action = Assert.IsType<Button>(Assert.Single(actions.Children));
+            Assert.Equal(list.Matches.Single().Status, AutomationProperties.GetHelpText(action));
+            Assert.True(action.Focus());
+            PressAtFocus(window, Key.Enter);
+            Assert.Equal("Fixture source a", heading.Text);
+            Assert.True(heading.IsFocused && list.IsEffectivelyVisible);
+            Assert.False(panel.IsEffectivelyVisible);
+
+            Click(window, sources.FindControl<Button>("SourceShowOverview")!);
+            Assert.True(panel.IsEffectivelyVisible);
+            Assert.Equal(firstId, search.Text);
+            Assert.Equal((int)PluginListFilter.Problems, filter.SelectedIndex);
+            Assert.True(list.Realized(firstId)?.IsFocused == true);
+
+            filter.SelectedIndex = (int)PluginListFilter.All;
+            search.Text = secondId;
+            Layout(window);
+            Assert.Empty(actions.Children);
+            Assert.Equal(Texts.T("sources.overview.noAttention"), attention.Text);
+            Click(window, list.Realized(secondId)!);
+            Assert.Equal("Fixture source b", heading.Text);
+            Click(window, sources.FindControl<Button>("SourceShowOverview")!);
+
+            Assert.True(search.Focus());
+            search.Text = "no-source-matches-this";
+            Layout(window);
+            Assert.Equal(Texts.T("sources.overview.noMatches"), status.Text);
+            Assert.True(panel.IsEffectivelyVisible && search.IsFocused);
+            Assert.Empty(list.Matches);
+            Assert.False(sources.FindControl<Button>("SourcesEmptyAdd")!.IsEffectivelyVisible);
+
+            window.Width = 800;
+            Layout(window);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<TextBlock>("SourcesListNoMatches")!.IsEffectivelyVisible);
+            Click(window, plugins.FindControl<Button>("PluginListReset")!);
+            Assert.Equal(3, list.Matches.Count);
+            Click(window, list.Realized(firstId)!);
+            Assert.True(heading.IsFocused);
+            Assert.False(list.IsEffectivelyVisible);
+            Click(window, sources.FindControl<Button>("SourceBackButton")!);
+            Assert.True(list.IsEffectivelyVisible && list.Realized(firstId)?.IsFocused == true);
+            Assert.False(panel.IsEffectivelyVisible || heading.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+    });
+
     [Theory]
     [InlineData(ShortcutPlatform.MacOS, KeyModifiers.Meta)]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
@@ -1027,7 +1114,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     private const string TwoSourcePluginSource = "toggle-source";
 
     // Passive catalog data over the real profile store: nothing is compiled, described or started.
-    private static async Task<PluginManagementServices> TwoSourcePluginAsync(string root, bool includeOneSource = false)
+    private static async Task<PluginManagementServices> TwoSourcePluginAsync(string root, bool includeOneSource = false,
+        bool ambiguousSource = false)
     {
         Directory.CreateDirectory(root);
         PluginProfileStore store = new(root);
@@ -1048,7 +1136,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         Add(TwoSourcePluginKey, description, 'a');
         if (includeOneSource)
             Add(OneSourcePluginKey, description with {
-                PluginId = "toggle.one-source", Name = "One fixture source", Sources = [Source("c")]
+                PluginId = "toggle.one-source", Name = "One fixture source", Sources = ambiguousSource ? [Source("a"), Source("c")] : [Source("c")]
             }, 'b');
         await store.ApplyStartupAsync(observations, 0);
         return new(store, new UnusedCompiler(), new FixedInventory(installations.ToArray()),

@@ -218,6 +218,7 @@ public partial class PluginsPage
     }
 
     private IReadOnlyList<PluginListRow> _sourceRows = Array.Empty<PluginListRow>();
+    internal event EventHandler? SourceListProjected;
     internal void PresentSourceRows(IReadOnlyList<PluginListRow> rows)
     {
         _sourceRows = rows;
@@ -251,6 +252,7 @@ public partial class PluginsPage
         SetLabel("PluginListEnable", "plugins.list.enable", _bulkMode && marked > 0, marked);
         SetLabel("PluginListDisable", "plugins.list.disable", _bulkMode && marked > 0, marked);
         RefreshListToolsWorkView();
+        if (list == _sourceList) SourceListProjected?.Invoke(this, EventArgs.Empty);
         return;
 
         void SetLabel(string name, string key, bool? visible = null, params object?[] args)

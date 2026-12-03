@@ -151,21 +151,25 @@ public partial class SourcesPage : UserControl
         Border details = this.FindControl<Border>("SourceDetailsPanel")!;
         Grid list = this.FindControl<Grid>("SourcesListPane")!;
         Button back = this.FindControl<Button>("SourceBackButton")!;
+        Button overview = this.FindControl<Button>("SourceShowOverview")!;
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ContainsFocus(Control container) => focused != null
             && (ReferenceEquals(focused, container) || focused.GetVisualAncestors().Contains(container));
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
-        bool backHadFocus = ContainsFocus(back);
+        bool navigationHadFocus = ContainsFocus(back) || ContainsFocus(overview);
         details.IsVisible = row != null && _showDetails;
         list.IsVisible = !_narrow || !details.IsVisible;
         back.IsVisible = details.IsVisible && !list.IsVisible;
+        overview.IsVisible = details.IsVisible && list.IsVisible;
+        overview.IsEnabled = !IsBusy;
         SourcePluginManagement.SetSourceListHidden(back.IsVisible);
+        RenderSourceOverview();
         if (listHadFocus && !list.IsVisible)
             FocusSourceControlAfterLayout(back);
         else if (detailsHadFocus && !details.IsVisible)
             SourcePluginManagement.FocusListOrFilter();
-        else if (backHadFocus && !back.IsVisible && details.IsVisible)
+        else if (navigationHadFocus && focused?.IsEffectivelyVisible == false && details.IsVisible)
             FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
         foreach (Control control in this.GetLogicalDescendants().OfType<Control>())
         {
@@ -173,7 +177,8 @@ public partial class SourcesPage : UserControl
             if (control is TextBlock text) text.Text = Texts.T(key);
             if (control is Button button && !button.Classes.Contains("command-icon")) button.Content = Texts.T(key);
         }
-        CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceBackButton")!, "sources.back", CommandCatalog.Label("sources.back"));
+        CommandBindings.ApplyLabeled(back, "sources.back", CommandCatalog.Label("sources.back"));
+        overview.Content = Texts.T("sources.overview.title");
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceRulesButton")!, "rules.edit-scope", Texts.T("sources.rules"));
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceDiagnosticsButton")!, "navigation.diagnostics", Texts.T("sources.diagnostics"));
         Button addToDownloads = this.FindControl<Button>("SourceAddToDownloadsButton")!;
@@ -499,11 +504,21 @@ public partial class SourcesPage : UserControl
     private bool TryReturnToSourceList()
     {
         if (!this.FindControl<Button>("SourceBackButton")!.IsEffectivelyVisible) return false;
+        ShowSourceOverview();
+        return true;
+    }
+
+    private void OnShowSourceOverviewClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen) ShowSourceOverview();
+    }
+
+    private void ShowSourceOverview()
+    {
         _showDetails = false;
         SourceList.SelectId(_selectedId, reveal: true);
         RenderDetails();
         SourcePluginManagement.FocusListOrFilter();
-        return true;
     }
     private async void OnWebsiteClick(object? sender, RoutedEventArgs e)
     {

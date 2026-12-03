@@ -36,6 +36,7 @@ public partial class SourcesPage
         SourcePluginManagement.FocusedSourcePluginKey = () => FocusInSourceDetails() ? Selected?.Plugin?.Key : null;
         SourcePluginManagement.OpenSourceWatches = SelectSource;
         SourcePluginManagement.RowStatusChanged += (_, _) => PresentSourceRows();
+        SourcePluginManagement.SourceListProjected += (_, _) => RenderSourceOverview();
         SourcePluginManagement.ResolveSourcePlugin = id => _rows.FirstOrDefault(row => row.Id == id)?.Plugin;
         SourcePluginManagement.AttachSourceList(SourceList, () => TryReturnToSourceList());
         AutomationProperties.SetName(SourceList, Texts.T("plugins.sources"));
