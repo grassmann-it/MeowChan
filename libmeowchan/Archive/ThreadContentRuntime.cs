@@ -61,7 +61,7 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
         string directory = StorageLayout.GetThreadDirectory(outputRoot, thread);
         ArchiveThreadSummary summary = await Catalog.RegisterThreadAdmittedAsync(admission, new ArchiveThreadRegistration(id, thread.Url,
             thread.SourceTitle, directory, !restored), cancellationToken).ConfigureAwait(false);
-        ThreadContentContext context = new ThreadContentContext(this, summary);
+        ThreadContentContext context = new ThreadContentContext(this, summary, thread.ArchivesOnce);
         await context.InitializeFiltersAsync(cancellationToken, thread.HasChanMediaRouting).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         ValidateAdmission(admission);
@@ -127,6 +127,7 @@ internal sealed class ThreadContentContext
     private readonly ConcurrentDictionary<(string MediaId, string Variant), (string PostId, int Position)> _postIds = new();
     private readonly ConcurrentDictionary<string, IReadOnlyList<AttachmentRevisionReference>> _attachmentReferences = new(StringComparer.Ordinal);
     private FailureInfo? _filterFailure;
+    private readonly bool _captureOnce;
     private bool _enabled;
     private DateTimeOffset? _capturedAt;
     private long _captureRevision;
@@ -143,9 +144,10 @@ internal sealed class ThreadContentContext
     private readonly object _state = new object();
     private Dictionary<(string MediaId, string Variant), string>? _previouslySaved;
 
-    internal ThreadContentContext(ThreadContentRuntime runtime, ArchiveThreadSummary summary)
+    internal ThreadContentContext(ThreadContentRuntime runtime, ArchiveThreadSummary summary, bool captureOnce = false)
     {
         _runtime = runtime;
+        _captureOnce = captureOnce;
         _ = _captureGate.Writer.TryWrite(0);
         _id = summary.Id;
         _directory = summary.MediaDirectory;
@@ -229,7 +231,7 @@ internal sealed class ThreadContentContext
         {
         ValidateAdmission(admission);
         bool enabled;
-        lock (_state) enabled = _enabled;
+        lock (_state) enabled = _enabled || _captureOnce;
         if (observed != null)
         {
             if (observed.Id != _id) throw new ArgumentException("Observation belongs to another thread.", nameof(observed));
@@ -368,6 +370,7 @@ internal sealed class ThreadContentContext
             await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
             List<DownloadItem> selected = new List<DownloadItem>();
             int excluded = 0;
+            FailureInfo? filterFailure = null;
             foreach (DownloadItem item in candidates)
             {
                 CandidateMetadata metadata;
@@ -400,9 +403,18 @@ internal sealed class ThreadContentContext
                 }
                 if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));
                 else if (decision.Selection.Outcome == MediaSelectionOutcome.Excluded) excluded++;
-                else lock (_state) _filterFailure = new FailureInfo(FailureKind.Storage, decision.Selection.FilterReason ?? "Filter unavailable");
+                else filterFailure = new FailureInfo(FailureKind.Storage, decision.Selection.FilterReason ?? "Filter unavailable");
             }
-            lock (_state) { _excluded = excluded; }
+            lock (_state)
+            {
+                _excluded = excluded;
+                if (_captureOnce)
+                {
+                    _selectionFailure = null;
+                    _filterFailure = filterFailure;
+                }
+                else if (filterFailure != null) _filterFailure = filterFailure;
+            }
             return selected.AsReadOnly();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

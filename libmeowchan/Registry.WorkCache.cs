@@ -40,7 +40,7 @@ public sealed partial class Registry
 
     private static WorkCacheEntry CreateWorkCacheEntry(WorkResource resource, IReadOnlyList<MediaWork> media)
         => new(resource, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
-            resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())));
+            resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())) { ArchiveOnce = resource.ArchiveOnce });
 
     private void RefreshWorkCache(List<string>? warnings = null)
     {

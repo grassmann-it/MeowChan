@@ -266,7 +266,7 @@ public sealed partial class Registry : IAsyncDisposable
         return await AddAdmittedAsync(url, admission).ConfigureAwait(false);
     }
 
-    internal async Task<AdmissionResult> AddAdmittedAsync(string url, ProfileAdmissionToken? admission)
+    internal async Task<AdmissionResult> AddAdmittedAsync(string url, ProfileAdmissionToken? admission, bool archiveOnce = false)
     {
         ValidateRegistryAdmission(admission);
         while (true)
@@ -280,6 +280,8 @@ public sealed partial class Registry : IAsyncDisposable
                 EnsureRestoredForPersistence();
                 AdmissionStatus status = Resolve(url, out Resource? resource);
                 if (resource == null) return new AdmissionResult(status);
+                if (archiveOnce && (_contentRuntime == null || resource.Thread is not BaseThread { SupportsContent: true }))
+                    return new AdmissionResult(AdmissionStatus.Unsupported);
                 Watch? current;
                 lock (_state) { _watches.TryGetValue(resource.Key, out current); }
                 if (_archiveCleanupReservations.TryGetValue(resource.Key, out TaskCompletionSource? cleanup))
@@ -289,7 +291,7 @@ public sealed partial class Registry : IAsyncDisposable
                     if (current.Stopping) oldLifetime = current.Stopped.Task;
                     else
                     {
-                        if (current.Thread != null)
+                        if (current.Thread != null && !archiveOnce && current.Thread is not BaseThread { ArchivesOnce: true })
                         {
                             SessionSnapshot next = CopySnapshot(_session);
                             next.DiscoveredThreadUrls = next.DiscoveredThreadUrls.Where(value => value != resource.Url).ToArray();
@@ -305,12 +307,19 @@ public sealed partial class Registry : IAsyncDisposable
                 }
                 else
                 {
-                    string root = _workResources.TryGetValue(resource.Key, out WorkResource? previousWork)
-                        ? previousWork.OutputRoot : (_workStore == null ? null : WorkStateAccess.For(_workStore).FindResource(resource.Url)?.OutputRoot)
-                            ?? _outputDirectory;
+                    WorkResource? previous = _workResources.GetValueOrDefault(resource.Key)
+                        ?? (_workStore == null ? null : WorkStateAccess.For(_workStore).FindResource(resource.Url));
+                    if (archiveOnce && previous is { ArchiveOnce: true, Intent: WorkIntent.Completed })
+                        return new AdmissionResult(AdmissionStatus.AlreadyPresent);
+                    string root = previous?.OutputRoot ?? _outputDirectory;
                     oldLifetime = ArchiveCleanupWait(resource, root);
                     if (oldLifetime == null)
-                        result = await AdmitAsync(resource, root, persist: true, admission: admission).ConfigureAwait(false);
+                    {
+                        bool resumeOnce = previous is { ArchiveOnce: true, Intent: WorkIntent.Watching };
+                        if (resumeOnce) _workResources[resource.Key] = previous!;
+                        result = await AdmitAsync(resource, root, persist: !resumeOnce, admission: admission,
+                            archiveOnce: archiveOnce).ConfigureAwait(false);
+                    }
                 }
             }
             finally { _gate.Release(); }
@@ -381,7 +390,7 @@ public sealed partial class Registry : IAsyncDisposable
                 // The journal is authoritative; the JSON document is an idempotent projection.
                 foreach (WorkResource saved in durable)
                 {
-                    if (saved.Intent is not (WorkIntent.Watching or WorkIntent.Repairing) || !_persistSession) continue;
+                    if (saved.Intent is not (WorkIntent.Watching or WorkIntent.Repairing) || !(_persistSession || saved.ArchiveOnce)) continue;
                     AdmissionStatus status = Resolve(saved.Url, out Resource? resource);
                     if (resource == null) { warnings.Add($"Could not restore durable watch '{saved.Url}' ({status})."); continue; }
                     resources[resource.Key] = resource;
@@ -401,7 +410,6 @@ public sealed partial class Registry : IAsyncDisposable
                 // generation 1. Its saved projection entry is kept for a later repair.
                 foreach (Resource resource in resources.Values.ToArray())
                     if (unreadable.Contains(resource.Url)) resources.Remove(resource.Key);
-                if (!_persistSession) { resources.Clear(); threads.Clear(); boards.Clear(); }
             }
             HashSet<string> suppressedUrls = new HashSet<string>(StringComparer.Ordinal);
             _suppressed.Clear();
@@ -556,14 +564,15 @@ public sealed partial class Registry : IAsyncDisposable
     }
 
     // Caller holds the gate. Reserve the exclusive owner before changing durable or watch state.
-    private async Task<AdmissionResult> AdmitAsync(Resource resource, string outputRoot, bool persist, bool discovered = false, ProfileAdmissionToken? admission = null)
+    private async Task<AdmissionResult> AdmitAsync(Resource resource, string outputRoot, bool persist, bool discovered = false,
+        ProfileAdmissionToken? admission = null, bool archiveOnce = false)
     {
         if (ArchiveCleanupWait(resource, outputRoot) != null)
             throw new InvalidOperationException("The archived resource is reserved for cleanup.");
         Watch watch = new Watch { Thread = resource.Thread, Board = resource.Board, OutputRoot = outputRoot };
         IDisposable ownerRegistration = RegisterWatchOwner(resource, watch, _producerEpoch);
         watch.OwnerRegistration = ownerRegistration;
-        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission).ConfigureAwait(false); }
+        try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce).ConfigureAwait(false); }
         catch
         {
             // A pre-activation commit failure releases the reservation without cancelling the resource.
@@ -573,7 +582,8 @@ public sealed partial class Registry : IAsyncDisposable
     }
 
     // Ownership is reserved; durable intent still precedes activation and public success.
-    private async Task<AdmissionResult> AdmitOwnedAsync(Resource resource, Watch watch, bool persist, bool discovered, ProfileAdmissionToken? admission)
+    private async Task<AdmissionResult> AdmitOwnedAsync(Resource resource, Watch watch, bool persist, bool discovered,
+        ProfileAdmissionToken? admission, bool archiveOnce)
     {
         string outputRoot = watch.OutputRoot;
         SessionSnapshot previous = _session;
@@ -590,7 +600,7 @@ public sealed partial class Registry : IAsyncDisposable
                 old ??= WorkStateAccess.For(_workStore).FindResource(resource.Url);
                 durable = CommitWorkIntent(new WorkResource { Url = resource.Url, OutputRoot = outputRoot,
                     Generation = (old?.Generation ?? 0) + 1, Intent = WorkIntent.Watching,
-                    IsThread = resource.Thread != null, Discovered = discovered }, admission);
+                    IsThread = resource.Thread != null, Discovered = discovered, ArchiveOnce = archiveOnce, CapturePending = archiveOnce }, admission);
                 _workResources[resource.Key] = durable;
             }
             if (_durableWork)
@@ -694,7 +704,7 @@ public sealed partial class Registry : IAsyncDisposable
             if (!AllowsBoardDiscovery(parent.Board!, thread)) return;
             if (_suppressed.Contains(threadKey)) return;
             if (_workResources.TryGetValue(threadKey, out WorkResource? prior)
-                && prior.Intent is WorkIntent.Completed or WorkIntent.Repairing or WorkIntent.Suppressed) return;
+                && (prior.ArchiveOnce || prior.Intent is WorkIntent.Completed or WorkIntent.Repairing or WorkIntent.Suppressed)) return;
             result = await AdmitAsync(resource, outputRoot, persist: true, discovered: true, admission: admission).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -1134,7 +1144,9 @@ public sealed partial class Registry : IAsyncDisposable
             foreach (KeyValuePair<ResourceKey, WorkResource> entry in _workResources.ToArray())
             {
                 WorkResource state = entry.Value;
-                if (state.Intent is not (WorkIntent.Watching or WorkIntent.Repairing) || state.Source == ThreadSourceStateValue.Active || state.CapturePending) continue;
+                if (state.Intent is not (WorkIntent.Watching or WorkIntent.Repairing)
+                    || state.Source == ThreadSourceStateValue.Active && !state.ArchiveOnce
+                    || state.CapturePending || state.ArchiveOnceFailure != null) continue;
                 if (!_watches.TryGetValue(entry.Key, out Watch? watch) || watch.Thread == null || watch.Stopping) continue;
                 DownloadCounts counts = _queue.GetThreadCounts(new[] { watch.Thread })[watch.Thread];
                 if (counts.Active != 0 || counts.Queued != 0) continue;

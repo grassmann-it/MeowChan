@@ -201,6 +201,114 @@ public sealed class ContentRuntimeTests
         Assert.Equal(0, transport.MediaRequests);
     }
 
+    [Fact]
+    public async Task OneTimeArchiveKeepsLiveSourceStateAndDoesNotReplaceExistingWatch()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore journal = new(profile.Path, lease);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        ContentTransport transport = new() { Json = ThreadJson(Post(123, "captured", 777)) };
+        using HttpClient client = new(transport);
+        await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
+            Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
+        await registry.StartAsync(lease);
+
+        // Different 4chan host and a post fragment resolve to the already-owned thread.
+        const string alias = "https://boards.4channel.org/g/thread/123#p124";
+        using (ProfileAdmissionToken command = lease.Admission.EnterStoreWriter())
+        {
+            AdmissionResult[] results = await Task.WhenAll(registry.AddAdmittedAsync(Url, command, archiveOnce: true),
+                registry.AddAdmittedAsync(alias, command, archiveOnce: true));
+            Assert.Equal(AdmissionStatus.Added, results[0].Status);
+            Assert.Equal(AdmissionStatus.AlreadyPresent, results[1].Status);
+        }
+        await TestWait.UntilAsync(() => journal.LoadResources().Single().Intent == WorkIntent.Completed && registry.Threads.Count == 0);
+
+        WorkResource archived = Assert.Single(journal.LoadResources());
+        Assert.True(archived.ArchiveOnce);
+        Assert.Equal(ThreadSourceStateValue.Active, archived.Source);
+        Assert.Null(archived.EndObservedAt);
+        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(journal.LoadMedia(Url, archived.Generation)).Status);
+        Assert.Equal(1, transport.ThreadRequests);
+        Assert.Equal(1, transport.MediaRequests);
+        await using (ArchiveReader reader = await runtime.OpenReaderAsync())
+            Assert.Equal("captured", Assert.Single((await reader.ReadThreadAsync(Id))!.GetPosts()).Html);
+
+        IThread activeWatch = (await registry.AddAsync(Url)).Thread!;
+        using (ProfileAdmissionToken command = lease.Admission.EnterStoreWriter())
+        {
+            AdmissionResult duplicate = await registry.AddAdmittedAsync(alias, command, archiveOnce: true);
+            Assert.Equal(AdmissionStatus.AlreadyPresent, duplicate.Status);
+            Assert.Same(activeWatch, duplicate.Thread);
+        }
+        Assert.False(Assert.Single(journal.LoadResources()).ArchiveOnce);
+        Assert.Equal(WorkIntent.Watching, journal.LoadResources().Single().Intent);
+    }
+
+    [Fact]
+    public async Task RestartRepairsFrozenOneTimeArchiveWithoutReadingSourceOrRestoringOrdinaryWatches()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore journal = new(profile.Path, lease);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        string output = Path.Combine(profile.Path, "media");
+        string target = StorageLayout.GetMediaPath(output, Id.Source, Id.Board, Id.Thread!, "777", ".png");
+        CapturedThreadSnapshot snapshot = new(Id, Url, "Frozen", ThreadSourceState.Active, DateTimeOffset.UtcNow,
+            Path.GetDirectoryName(target)!, [new CapturedPost("123", 0, PostFieldPresence.All, Html: "saved before exit",
+                Attachments: [new CapturedAttachment(0, "777", Url: "https://i.4cdn.org/g/777.png", PlannedPath: target,
+                    ExpectedSize: ContentTransport.Payload.Length,
+                    ExpectedMd5: Convert.ToBase64String(MD5.HashData(ContentTransport.Payload)))])]);
+        journal.CommitIntent(new WorkResource { Url = Url, OutputRoot = output, Generation = 1, Intent = WorkIntent.Watching,
+            IsThread = true, ArchiveOnce = true, CapturePending = true,
+            FinalSnapshotJson = JsonSerializer.Serialize(ArchiveCatalog.StampObservedAttachments(snapshot)) });
+        const string ordinaryUrl = "https://boards.4chan.org/g/thread/124";
+        journal.CommitIntent(new WorkResource { Url = ordinaryUrl, OutputRoot = output, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true });
+        ContentTransport transport = new() { Status = HttpStatusCode.NotFound };
+        using HttpClient client = new(transport);
+        await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
+            output, TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime, workStore: journal);
+        await registry.StartAsync(lease);
+        await TestWait.UntilAsync(() => journal.LoadResources().Single(item => item.Url == Url).Intent == WorkIntent.Completed);
+
+        Assert.Equal(0, transport.ThreadRequests);
+        Assert.Equal(1, transport.MediaRequests);
+        Assert.DoesNotContain(registry.Threads, thread => thread.Url == ordinaryUrl);
+        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(journal.LoadMedia(Url, 1)).Status);
+        await using ArchiveReader reader = await runtime.OpenReaderAsync();
+        Assert.Equal("saved before exit", Assert.Single((await reader.ReadThreadAsync(Id))!.GetPosts()).Html);
+    }
+
+    [Fact]
+    public async Task OneTimeArchiveReportsAFailedReadAndOnlyRetriesByRequest()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore journal = new(profile.Path, lease);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        ContentTransport transport = new() { Status = HttpStatusCode.Forbidden };
+        using HttpClient client = new(transport);
+        await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
+            Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
+        await registry.StartAsync(lease);
+        IThread thread;
+        using (ProfileAdmissionToken command = lease.Admission.EnterStoreWriter())
+            thread = (await registry.AddAdmittedAsync(Url, command, archiveOnce: true)).Thread!;
+        await TestWait.UntilAsync(() => thread is MeowChan.Boards.Base.BaseThread { CanRequestSourceCheck: true });
+        Assert.Equal(HttpStatusCode.Forbidden, journal.LoadResources().Single().ArchiveOnceFailure?.HttpStatusCode);
+        Assert.Equal(1, transport.ThreadRequests);
+        Assert.Empty(journal.LoadMedia(Url, 1));
+
+        transport.Json = ThreadJson(new { no = 123, com = "captured on request" });
+        transport.Status = HttpStatusCode.OK;
+        Assert.Equal(CheckRequestStatus.Scheduled, registry.RequestCheck(thread));
+        await TestWait.UntilAsync(() => journal.LoadResources().Single().Intent == WorkIntent.Completed);
+        Assert.Null(journal.LoadResources().Single().ArchiveOnceFailure);
+        Assert.Equal(2, transport.ThreadRequests);
+    }
+
     private static Registry Registry(HttpClient client, DownloadQueue queue, string output, ThreadContentRuntime runtime) =>
         new Registry(new IImageBoard[] { new FourChanImageBoard(client) }, queue, output, TimeSpan.FromHours(1), 60,
             persistSession: false, contentRuntime: runtime);

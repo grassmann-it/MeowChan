@@ -222,7 +222,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         // Only the generic intervention label is redundant with a quantified hint.
         // Other lifecycle states (and pause) must survive even alongside exceptions.
         bool genericIntervention = Snapshot.Work is { Intent: MeowChan.Persistence.WorkIntent.Watching } currentWork
-            && (currentWork.CapturePending || currentWork.Media.Any(item => item.Status == MeowChan.Persistence.MediaWorkStatus.NeedsIntervention));
+            && (!currentWork.ArchiveOnce && currentWork.CapturePending || currentWork.Media.Any(item => item.Status == MeowChan.Persistence.MediaWorkStatus.NeedsIntervention));
         CompactStatus = HasExceptionHint
             ? genericIntervention
                 ? ExceptionHint + (_isPaused ? " · " + Texts.T("work.paused") : string.Empty)
@@ -254,6 +254,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         ReferenceEquals(previous, current) || previous != null && current != null
         && previous.Url == current.Url && previous.Intent == current.Intent && previous.Source == current.Source
         && previous.EndObservedAt == current.EndObservedAt && previous.CapturePending == current.CapturePending
+        && previous.ArchiveOnce == current.ArchiveOnce
         && (ReferenceEquals(previous.Media, current.Media) || previous.Media.SequenceEqual(current.Media));
 
     public void SetPaused(bool isPaused)

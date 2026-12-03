@@ -23,13 +23,14 @@ public static class WorkStatusFormatter
     {
         ArgumentNullException.ThrowIfNull(work);
         MediaWork[] missing = work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded).ToArray();
-        bool intervention = work.CapturePending || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention);
+        bool intervention = work.CapturePending && !work.ArchiveOnce || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention);
         string key = work.Intent switch
         {
             WorkIntent.Suppressed => "work.stopped",
             WorkIntent.Completed => "work.completed",
             WorkIntent.Repairing => "work.repairing",
             _ when intervention => "work.intervention",
+            _ when work.ArchiveOnce => "work.archiveOnce",
             _ when work.Source != ThreadSourceStateValue.Active => "work.runout",
             _ => "work.watching"
         };
@@ -76,7 +77,7 @@ public static class WorkStatusFormatter
             string limit = Texts.T("work.deadline", deadline.ToLocalTime().ToString("g", Texts.Culture));
             details.Add(limit); context.Add(limit);
         }
-        if (work.CapturePending)
+        if (work.CapturePending && !work.ArchiveOnce)
         {
             string capture = Texts.T("work.capturePending");
             details.Add(capture); issues.Add(capture);

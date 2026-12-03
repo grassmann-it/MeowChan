@@ -489,13 +489,17 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     public Task<DesktopAdmissionResult> AddAsync(string url)
         => RunInteractiveWithAdmissionAsync(nameof(AddAsync), url.Trim(), admission => AddAdmittedCoreAsync(url, admission));
 
-    private async Task<DesktopAdmissionResult> AddAdmittedCoreAsync(string url, ProfileAdmissionToken admission)
+    internal Task<DesktopAdmissionResult> ArchiveThreadOnceAsync(string url)
+        => RunInteractiveWithAdmissionAsync(nameof(ArchiveThreadOnceAsync), url.Trim(),
+            admission => AddAdmittedCoreAsync(url, admission, archiveOnce: true));
+
+    private async Task<DesktopAdmissionResult> AddAdmittedCoreAsync(string url, ProfileAdmissionToken admission, bool archiveOnce = false)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
         try
         {
             EnsureReady();
-            AdmissionResult result = await _registry.AddAdmittedAsync(url, admission).ConfigureAwait(false);
+            AdmissionResult result = await _registry.AddAdmittedAsync(url, admission, archiveOnce).ConfigureAwait(false);
             await CaptureProjectionAsync().ConfigureAwait(false);
             long? watchId = null;
             lock (_projection)

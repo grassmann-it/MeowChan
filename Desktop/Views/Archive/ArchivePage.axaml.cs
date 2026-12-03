@@ -328,8 +328,8 @@ public partial class ArchivePage : UserControl
 
     internal static bool WorkMatches(ThreadWorkSnapshot? work, int choice) => work != null && (choice switch
     {
-        1 => work.Intent == MeowChan.Persistence.WorkIntent.Watching && work.Source == MeowChan.Persistence.ThreadSourceStateValue.Active,
-        2 => work.Intent == MeowChan.Persistence.WorkIntent.Watching && work.Source != MeowChan.Persistence.ThreadSourceStateValue.Active,
+        1 => work.Intent == MeowChan.Persistence.WorkIntent.Watching && !work.ArchiveOnce && work.Source == MeowChan.Persistence.ThreadSourceStateValue.Active,
+        2 => work.Intent == MeowChan.Persistence.WorkIntent.Watching && (work.ArchiveOnce || work.Source != MeowChan.Persistence.ThreadSourceStateValue.Active),
         3 => work.Intent == MeowChan.Persistence.WorkIntent.Repairing || work.Media.Any(media => media.Status == MeowChan.Persistence.MediaWorkStatus.NeedsIntervention),
         4 => work.Intent == MeowChan.Persistence.WorkIntent.Completed,
         5 => work.Intent == MeowChan.Persistence.WorkIntent.Suppressed,

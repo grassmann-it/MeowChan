@@ -42,7 +42,9 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         WorkIntent.Suppressed => "archive.columns.workStopped",
         WorkIntent.Completed => "archive.columns.workDone",
         WorkIntent.Repairing => "archive.columns.workRepair",
-        _ when Work.CapturePending || Work.Media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention) => "archive.columns.workAttention",
+        _ when Work.Media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention) => "archive.columns.workAttention",
+        _ when Work.ArchiveOnce => "work.archiveOnce",
+        _ when Work.CapturePending => "archive.columns.workAttention",
         _ => "archive.columns.workWatching"
     });
     public string LastCapture => Summary.LastCapturedAt?.ToLocalTime().ToString("g", Texts.Culture) ?? Texts.T("gallery.unknown");

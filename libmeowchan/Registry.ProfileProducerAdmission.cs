@@ -215,7 +215,8 @@ public sealed partial class Registry
         ProfileProducerEpoch.Use? use;
         lock (_state)
         {
-            if (!ProducersMayRun || watch.ProducerLifetime != null) return;
+            if (!ProducersMayRun || watch.ProducerLifetime != null
+                || watch.Thread is BaseThread { ArchivesOnce: true, HasArchiveOnceCapturePending: false }) return;
             epoch = _producerEpoch;
             if (epoch == null && BoundProfileLease != null) throw new InvalidOperationException("No profile producer epoch installed.");
             use = epoch?.Enter();
@@ -227,9 +228,14 @@ public sealed partial class Registry
         {
             BindWatchOwner(key, watch, epoch);
             if (watch.Thread is BaseThread thread)
+            {
                 thread.SetLifecycleSinks((state, observed, snapshot, token) =>
                     CommitSourceEndAsync(key, thread, state, observed, snapshot, use?.Admission, token),
                     () => CommitCaptureSettledAsync(key, thread, use?.Admission));
+                if (thread.ArchivesOnce)
+                    thread.SetArchiveOnceProgressSink((snapshot, failure, settled, token) =>
+                        CommitArchiveOnceProgressAsync(key, thread, snapshot, failure, settled, use?.Admission, token));
+            }
             // Only bound content threads need the admitted BaseThread entry.
             // Preserve IThread lifecycle dispatch for non-content providers.
             if (_contentRuntime != null && watch.Thread is BaseThread { SupportsContent: true } contentThread

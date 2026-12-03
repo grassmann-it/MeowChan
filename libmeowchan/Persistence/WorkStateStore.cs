@@ -37,6 +37,10 @@ public sealed record WorkResource
     public ThreadSourceStateValue Source { get; init; }
     public DateTimeOffset? EndObservedAt { get; init; }
     public bool CapturePending { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ArchiveOnce { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FailureInfo? ArchiveOnceFailure { get; init; }
     public string? FinalSnapshotJson { get; init; }
 }
 

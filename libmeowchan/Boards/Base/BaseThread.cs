@@ -23,7 +23,7 @@ using Serilog;
 /// Passive thread state. The session explicitly starts and stops its polling lifetime.
 /// Property notifications are asynchronous, coalesced invalidations. UI clients must dispatch them.
 /// </summary>
-public abstract class BaseThread : IThread, ICheckRequestSource
+public abstract partial class BaseThread : IThread, ICheckRequestSource
 {
     private readonly object _monitoringLock = new object();
     private PollingTrigger _checkTrigger = new PollingTrigger();
@@ -106,6 +106,13 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     internal void RestoreDurableState(WorkResource resource)
     {
         WatchGeneration = resource.Generation;
+        ArchivesOnce = resource.ArchiveOnce;
+        _archiveOncePending = resource.CapturePending;
+        if (ArchivesOnce && resource.ArchiveOnceFailure is { } failure)
+        {
+            Activity = ThreadActivity.Error;
+            SetCheckFailure(failure);
+        }
         OutputDirectory = resource.OutputRoot;
         _firstEndObservation = resource.EndObservedAt;
         if (resource.FinalSnapshotJson != null)
@@ -494,7 +501,9 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             CancellationToken token = cancellation.Token;
             _monitoringCancellation = cancellation;
             if (admission != null) _contentMonitorAdmissions.Add(token, admission);
-            _monitoringTask = Task.Run(() => MonitorAsync(queue, token));
+            _monitoringTask = Task.Run(() => ArchivesOnce
+                ? ArchiveOnceAsync(queue, token)
+                : MonitorAsync(queue, token));
         }
     }
 
@@ -502,6 +511,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     {
         lock (_monitoringLock)
         {
+            if (!CanRequestSourceCheck) return CheckRequestStatus.Unsupported;
             if (_monitoringQueue?.IsPaused == true) return CheckRequestStatus.Paused;
             if (_monitoringCancellation == null || _monitoringCancellation.IsCancellationRequested
                 || _monitoringTask == null || _monitoringTask.IsCompleted) return CheckRequestStatus.Stopping;
@@ -826,8 +836,14 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             foreach (CapturedPost post in _restoredFinalSnapshot.Posts)
                 foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
                 {
-                    if (attachment.MediaId == null || attachment.Url == null || attachment.PlannedPath == null) continue;
-                    media.TryAdd(Key(attachment.MediaId, attachment.Variant), new DownloadItem(new Uri(attachment.Url), attachment.PlannedPath,
+                    if (attachment.MediaId == null || attachment.Url == null || ArchivesOnce && attachment.IsDeleted) continue;
+                    if (attachment.PlannedPath == null)
+                    {
+                        if (ArchivesOnce) ReportRejectedMedia(attachment.MediaId, attachment.Variant, null,
+                            "The frozen attachment does not have a usable destination.");
+                        continue;
+                    }
+                    DownloadItem candidate = new DownloadItem(new Uri(attachment.Url), attachment.PlannedPath,
                         Board.ImageBoard, this, attachment.MediaId, attachment.ExpectedSize, attachment.ExpectedMd5,
                         attachment.OriginalFileName, null, attachment.Variant)
                     {
@@ -842,9 +858,12 @@ public abstract class BaseThread : IThread, ICheckRequestSource
                                 && saved.ExpectedSha1 == attachment.ExpectedSha1 && saved.ProviderSizeHint == attachment.ProviderSizeHint
                                 && saved.OriginalFileName == attachment.OriginalFileName && saved.AttachmentRevisionKey != null)
                             .Select(saved => new AttachmentRevisionReference(_restoredFinalSnapshot.Id, savedPost.PostId, saved.Position, saved.AttachmentRevisionKey!))).ToArray()
-                    });
+                    };
+                    string key = Key(attachment.MediaId, attachment.Variant);
+                    if (ArchivesOnce && LatestMediaObservationWins) media[key] = candidate;
+                    else media.TryAdd(key, candidate);
                 }
-        if (_content == null || _contentCandidatesRestored) return;
+        if (ArchivesOnce || _content == null || _contentCandidatesRestored) return;
         IReadOnlyList<DownloadItem> restored = await _content.RestoreCandidatesAsync(this, cancellationToken).ConfigureAwait(false);
         foreach (DownloadItem item in restored) media.TryAdd(Key(item.MediaIdentifier, item.Variant), item);
         _contentCandidatesRestored = true;
@@ -893,6 +912,12 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             ResourceId id = new(Board.ImageBoard.Name, Board.BoardCode, ThreadId);
             if (observed.Id != id) throw new ArgumentException("Title observation belongs to another thread.", nameof(observed));
             cancellationToken.ThrowIfCancellationRequested();
+            if (ArchivesOnce && !restoredObservation && _restoredFinalSnapshot == null)
+            {
+                CapturedThreadSnapshot frozen = ArchiveCatalog.StampObservedAttachments(route?.Invoke(observed) ?? observed);
+                await PublishArchiveOnceProgressAsync(frozen, null, settled: false, cancellationToken).ConfigureAwait(false);
+                RememberFinalSnapshot(frozen);
+            }
             CapturedPost? opening = ThreadTitleText.OpeningPost(id, observed.Posts);
             if (restoredObservation) RestoreTitleMetadata(observed.Title, ArchiveText.PlainText(opening?.Html));
             else
@@ -929,7 +954,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     /// <summary>Closes the terminal capture barrier only after final media metadata is admitted.</summary>
     protected async Task SettleTerminalWorkAsync()
     {
-        if (SourceState == ThreadSourceState.Active || _content?.NeedsRetry == true ||
+        if (ArchivesOnce || SourceState == ThreadSourceState.Active || _content?.NeedsRetry == true ||
             SourceState == ThreadSourceState.Archived && _restoredFinalSnapshot == null) return;
         if (_captureSettledSink != null) await _captureSettledSink().ConfigureAwait(false);
     }

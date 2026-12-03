@@ -53,6 +53,7 @@ public sealed record ThreadSnapshot(ResourceId Id, string Url, string Title, str
 public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSourceStateValue Source,
     DateTimeOffset? EndObservedAt, bool CapturePending, IReadOnlyList<MediaWork> Media)
 {
+    public bool ArchiveOnce { get; init; }
     public DateTimeOffset? Deadline => EndObservedAt?.AddHours(12);
     public int SavedMedia => Media.Count(item => item.Status == MediaWorkStatus.Succeeded);
     public int MissingMedia => Media.Count(item => item.Status != MediaWorkStatus.Succeeded);

@@ -168,7 +168,8 @@ internal sealed partial class DesktopSessionHost
                 DesktopSessionView view = WithBoardWatcherNames(GetViewCore());
                 DiagnosticTarget[] checkable;
                 lock (_projection)
-                    checkable = _threadHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource)
+                    checkable = _threadHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource
+                            && pair.Value is not MeowChan.Boards.Base.BaseThread { CanRequestSourceCheck: false })
                         .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Thread, pair.Key))
                         .Concat(_boardHandles.Where(pair => pair.Value is MeowChan.Interfaces.ICheckRequestSource)
                             .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Board, pair.Key))).ToArray();

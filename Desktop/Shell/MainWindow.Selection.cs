@@ -417,13 +417,20 @@ public partial class MainWindow
     private async Task RemoveWatchesWithUndoAsync(IReadOnlyList<long> ids, bool boards, Func<long, Task<bool>> remove)
     {
         List<string> removed = new();
+        int archiveRequestsStopped = 0;
         await RunSelectionCommandAsync(ids, async id =>
         {
-            string? url = boards ? (_boardRows.TryGetValue(id, out BoardRow? board) ? board.Url : null)
-                : _threadRows.TryGetValue(id, out ThreadRow? thread) ? thread.Url : null;
-            if (await remove(id) && url != null) removed.Add(url);
+            ThreadRow? thread = boards ? null : _threadRows.GetValueOrDefault(id);
+            string? url = boards ? _boardRows.GetValueOrDefault(id)?.Url : thread?.Url;
+            bool archiveOnce = thread?.Snapshot.Work?.ArchiveOnce == true;
+            if (!await remove(id) || url == null) return;
+            if (archiveOnce) archiveRequestsStopped++;
+            else removed.Add(url);
         });
-        if (removed.Count > 0 && !_isClosing) ShowWatchRemovedToast(new WatchRemovalUndo(removed, ReadmitRemovedWatchesAsync));
+        if (_isClosing) return;
+        if (removed.Count > 0) ShowWatchRemovedToast(new WatchRemovalUndo(removed, ReadmitRemovedWatchesAsync));
+        if (archiveRequestsStopped > 0)
+            ReportArchiveOnce("stopped", NotificationType.Information, archiveRequestsStopped);
     }
 
     // The undo is an action, not information (DL-03): it is offered whatever the popup settings say. Several watches removed at once

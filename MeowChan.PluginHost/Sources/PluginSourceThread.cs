@@ -33,6 +33,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
     public override Uri ThreadUri { get; } = canonical;
     public override string NiceName => $"{Title} ({ThreadId})";
     public override bool SupportsContent => true;
+    internal override bool LatestMediaObservationWins => true;
     internal override bool RoutesChanMedia => true;
     private string _catalogOpeningText = string.Empty;
     public string CatalogOpeningText

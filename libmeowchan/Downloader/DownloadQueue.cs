@@ -2049,7 +2049,7 @@ public partial class DownloadQueue
         {
             bool transient = status == 404 || status is 429 or >= 500 and <= 599
                 || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException;
-            bool intervention = !transient || status != 404 && (attempt >= 3 || previous.ManualAttempt);
+            bool intervention = !transient || (status != 404 || resource.ArchiveOnce) && (attempt >= 3 || previous.ManualAttempt);
             TimeSpan wait = status == 404
                 ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
                 : attempt == 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
