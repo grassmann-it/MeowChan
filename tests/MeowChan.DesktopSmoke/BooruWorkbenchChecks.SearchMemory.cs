@@ -2,10 +2,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Persistence;
+using MeowChan.PluginSdk;
 using MeowChan.Testing;
 using MeowChan.Tests.Shared;
 
@@ -19,7 +22,9 @@ internal static partial class BooruWorkbenchChecks
         using ProfileLease lease = ProfileLease.Acquire(profile);
         BooruSearchMemoryStore store = new(lease);
         BooruUiHarness fixture = new();
-        fixture.Serve(pages: 1);
+        fixture.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("101"),
+                BooruUiFixtures.Post("102", rating: BooruRating.Sensitive))));
         BooruContentSettings settings = new(BooruPostClaimRating.Sensitive, string.Empty, []);
         BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new BooruContentFilter(1, settings)));
         BooruWorkbenchServices services = new(fixture.Search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock) { Content = content };
@@ -87,9 +92,48 @@ internal static partial class BooruWorkbenchChecks
             entries.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             await Program.WaitUntilAsync(() => !historyDialog.IsVisible && search.Text == "landscape" && search.IsKeyboardFocusWithin);
             Require(fixture.ProviderRequests == requests + 1, "History selection submitted a source request.");
+
+            window.Width = 1280;
+            page.View.SetResultView(BooruResultView.Grid, save: false);
+            await SettleAsync(window);
+            await RequirePreviewAsync("102", BooruPreviewTreatment.Show);
+            Program.CaptureWindow(window, "smoke-booru-preview-shown.png");
+
+            var privacy = FindById<ToggleButton>(page, "BooruPreviewPrivacy");
+            SmokeActionClick.Execute(privacy);
+            await RequirePreviewAsync("102", BooruPreviewTreatment.Blur);
+            Program.CaptureWindow(window, "smoke-booru-preview-blurred.png");
+            SmokeActionClick.Execute(privacy);
+            await RequirePreviewAsync("102", BooruPreviewTreatment.Show);
+
+            BooruContentSettings hidden = settings with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+            content.Publish(new(BooruContentProfileState.Ready, hidden, new BooruContentFilter(2, hidden)));
+            await RequirePreviewAsync("101", BooruPreviewTreatment.Show);
+            await RequirePreviewAsync("102", BooruPreviewTreatment.Hide);
+            Program.CaptureWindow(window, "smoke-booru-preview-hidden.png");
+            Require(page.Model.Search.View.Rows.Length == 2 && fixture.ProviderRequests == requests + 1,
+                "Preview treatments changed the rating permission or submitted another source request.");
         }
         finally { window.Close(); }
         Console.WriteLine("SMOKE Booru search memory: ordinary completion, draft-only pinned tag, privacy hides and skips history, compact overflow and Enter restore the public draft.");
+        Console.WriteLine("SMOKE Booru preview treatments: authorized fixture pictures shown, blurred under session privacy, and selectively hidden by the content profile.");
+
+        Task RequirePreviewAsync(string postId, BooruPreviewTreatment treatment) => Program.WaitUntilAsync(() =>
+        {
+            Image? image = Controls(page).OfType<Image>().SingleOrDefault(control =>
+                AutomationProperties.GetAutomationId(control) == "BooruPreview:" + postId);
+            if (image is not { IsEffectivelyVisible: true, Source: not null } || image.Bounds.Width <= 0
+                || image.GetVisualParent() is not Border picture
+                || image.GetVisualAncestors().OfType<BooruPreviewPresentation>().SingleOrDefault()?.Treatment != treatment)
+                return false;
+            return treatment switch
+            {
+                BooruPreviewTreatment.Show => picture.Effect is null && picture.Opacity == 1,
+                BooruPreviewTreatment.Blur => picture.Effect is BlurEffect && picture.Opacity < 1,
+                BooruPreviewTreatment.Hide => picture.Opacity == 0,
+                _ => false
+            };
+        }, () => $"Post {postId} did not get its {treatment} preview presentation.");
 
         async Task<Window> DialogAsync(string id)
         {
