@@ -160,10 +160,10 @@ public sealed class NavJumpsTests
         // The same thread re-read in place (live follow, a list page: resetPage false) keeps the way back.
         string load = Body("Desktop/Views/Archive/ArchivePage.axaml.cs", "private async Task LoadThreadAsync(ResourceId id, bool resetPage, ArchivedThreadView? preparedThread,");
         int guard = load.IndexOf("if (resetPage || _selectedThread != id)", StringComparison.Ordinal);
-        int clear = load.IndexOf("_history.Clear();", StringComparison.Ordinal);
+        int clear = load.IndexOf("ClearQuoteHistory();", StringComparison.Ordinal);
         Assert.True(guard >= 0 && clear > guard, "The history is cleared under the thread-change guard.");
         Assert.True(clear < load.IndexOf("_selectedThread = id;", StringComparison.Ordinal), "The guard reads the thread shown before the load.");
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(load, @"_history\.Clear\(\)").Count);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(load, @"ClearQuoteHistory\(\)").Count);
     }
 
     [Fact]

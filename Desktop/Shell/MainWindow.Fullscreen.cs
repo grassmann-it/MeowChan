@@ -760,6 +760,8 @@ public partial class MainWindow
         if (_selectedPage == WorkspacePage.Archive && !_largeReaderOpen)
             ids.InsertRange(0, new[] { "input.focus-search", "archive.select-page", "menu.context-open",
                 "archive.previous-page", "archive.next-page", "export.open-all-results-html-dialog", "archive.delete-permanently" });
+        if ((_largeReaderOpen || _selectedPage == WorkspacePage.Archive) && CanRunQuoteForward)
+            ids.Insert(0, "reader.history-forward");
         // The Status page's commands are those of the segment it shows (diagnostics or statistics).
         string activePage = _selectedPage == WorkspacePage.Status ? CurrentStatusSegment.ToString() : _selectedPage.ToString();
         string activeContext = _largeReaderOpen ? "reader" : activePage.ToLowerInvariant();
@@ -775,6 +777,7 @@ public partial class MainWindow
             && (command.ExecutionContexts.Contains(activeContext) || command.ExecutionContexts.Contains("shell"))
             && (activeContext != "downloads" || (!downloadSelectionCommands.Contains(command.Id)
                 && (!IsDownloadsWatcherTab || !command.ExecutionContexts.Contains("downloads"))))
+            && (command.Id != "reader.history-forward" || CanRunQuoteForward)
             && command.ShortcutDisplay != null).Select(command => command.Id));
         // R9: a shortcut whose button this view keeps under "More" says so.
         WorkView helpView = ConfiguredWorkView;

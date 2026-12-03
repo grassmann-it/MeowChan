@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -60,6 +61,93 @@ public sealed class ReaderReplyRestoreTests
                     Assert.Equal(expanded, Row("140").RepliesExpanded);
                     Assert.Equal("141", Assert.Single(Row("140").Replies).Quote.Origin.PostId);
                 }
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task InlineAndKeyboardQuoteJumpsCanBeRevisitedUntilABranchOrThreadChange()
+    {
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await fixture.CaptureAsync(Thread, "Quote history",
+            Enumerable.Range(100, 50).Select(id => new CapturedPost(id.ToString(), id - 100, PostFieldPresence.All,
+                Html: id switch
+                {
+                    100 => "<a href='#p110' class='quotelink'>&gt;&gt;110</a>",
+                    110 => "<a href='#p120' class='quotelink'>&gt;&gt;120</a> <a href='#p125' class='quotelink'>&gt;&gt;125</a>",
+                    _ => "Post " + id
+                })).ToArray());
+        ArchivedThreadView other = await fixture.CaptureAsync(OtherThread, "Other thread",
+            [new("200", 0, PostFieldPresence.All, Html: "Opening post")]);
+
+        fixture.Run(page =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Window window = new() { Content = page, Width = 1320, Height = 760 };
+            try
+            {
+                page.IsAvailable = true;
+                window.Show();
+                ReaderArchiveTestFixture.Load(page, view);
+                ListBox list = Posts(window);
+                Button back = page.FindControl<Button>("ArchiveHistoryBack")!;
+                Button forward = page.FindControl<Button>("ArchiveHistoryForward")!;
+
+                string? Selected() => (list.SelectedItem as ArchivePostRow)?.Id;
+                Control Card(string post)
+                {
+                    BooruComponentDispatcher.WaitUntil(() =>
+                        list.SelectedItem is ArchivePostRow row && row.Id == post && list.ContainerFromItem(row) is Control,
+                        "the rendered card of post " + post);
+                    return (Control)list.ContainerFromItem(list.SelectedItem!)!;
+                }
+
+                void InlineJump(string origin, string target)
+                {
+                    Control card = Card(origin);
+                    ArchivePostRow row = Assert.IsType<ArchivePostRow>(card.DataContext);
+                    ArchiveQuoteRow quote = Assert.Single(row.Quotes, item => item.Quote.Target?.PostId == target);
+                    ReaderBodyTextBlock body = card.GetVisualDescendants().OfType<ReaderBodyTextBlock>()
+                        .First(item => item.IsEffectivelyVisible);
+                    body.RaiseEvent(new ReaderQuoteInvokedEventArgs(ReaderBodyTextBlock.QuoteInvokedEvent, quote));
+                    BooruComponentDispatcher.WaitUntil(() => Selected() == target, "the inline quote target " + target);
+                }
+
+                InlineJump("100", "110");
+                Button quoteKey = Card("110").GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Classes.Contains("reader-quote") && button.DataContext is ArchiveQuoteRow quote
+                    && quote.Quote.Target?.PostId == "120");
+                Assert.True(quoteKey.Focus(NavigationMethod.Tab));
+                quoteKey.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "120", "the keyboard quote target");
+
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "110" && forward.IsEnabled, "the first return");
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "100" && forward.IsEnabled, "the second return");
+                Assert.False(back.IsEnabled);
+
+                forward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "110" && back.IsEnabled, "the first forward");
+                forward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "120" && back.IsEnabled, "the second forward");
+                Assert.False(forward.IsEnabled);
+
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "110" && forward.IsEnabled, "the return before branching");
+                InlineJump("110", "125");
+                Assert.False(forward.IsEnabled);
+
+                back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.WaitUntil(() => Selected() == "110" && forward.IsEnabled, "the return before changing threads");
+                ReaderArchiveTestFixture.Load(page, view, resetPage: false);
+                Assert.True(forward.IsEnabled);
+                ReaderArchiveTestFixture.Load(page, other);
+                Assert.False(back.IsVisible);
+                Assert.False(forward.IsVisible);
+                Assert.False(page.CanGoHistoryBack);
+                Assert.False(page.CanGoHistoryForward);
             }
             finally { window.Close(); }
         });

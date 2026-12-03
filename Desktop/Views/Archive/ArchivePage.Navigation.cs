@@ -78,6 +78,8 @@ public partial class ArchivePage
             _replyAutoExpand.RestoreChoice(row);
     }
     private readonly LinkedList<ReaderHistoryEntry> _history = new();
+    private readonly LinkedList<ReaderHistoryEntry> _forwardHistory = new();
+    private (int Content, int Interaction, ReaderAnchor Anchor)? _quoteHistoryRestore;
     private ReaderAnchor? _backlinkOriginAnchor;
     private CancellationTokenSource? _referenceCancellation;
     private int _referenceRequest;
@@ -193,9 +195,10 @@ public partial class ArchivePage
     }
     internal async Task NavigateQuoteAsync(ArchiveQuoteRow row, bool reveal = true)
     {
-        if (_ended || IsFilenameSearchOpen || _busy || !CanRead || _openReader == null) return;
+        if (_ended || IsReaderDialogOpen || _busy || !CanRead || _openReader == null) return;
+        ResourceId? originThread = _thread?.Summary.Id;
         ReaderAnchor? originAnchor = row.Backlink && ArchiveContentTabs.SelectedIndex == 2
-            ? _backlinkOriginAnchor ?? CaptureReaderAnchor() : CaptureReaderAnchor();
+            ? _backlinkOriginAnchor ?? CaptureQuoteHistoryAnchor() : CaptureQuoteHistoryAnchor();
         CancelReferences();
         CloseQuotePreview();
         int request = _referenceRequest;
@@ -207,22 +210,29 @@ public partial class ArchivePage
             await using ArchiveReader reader = await _openReader(loading.Token);
             ArchiveQuote quote = row.Backlink ? new ArchiveQuote(row.Quote.Origin, row.Quote.Origin, row.Label, null) : row.Quote;
             ArchiveQuoteResolution resolved = await reader.ResolveQuoteAsync(quote, loading.Token);
-            if (_ended || request != _referenceRequest) return;
+            if (_ended || request != _referenceRequest || originThread != _thread?.Summary.Id) return;
             if (resolved.State != ArchiveQuoteState.Captured || resolved.View == null || resolved.PostIndex == null)
             {
                 Message(Texts.T("archive.quote" + resolved.State) + (row.Quote.Url == null ? "" : "\n" + row.Quote.Url));
                 return;
             }
-            if (_thread != null)
+            _forwardHistory.Clear();
+            if (_thread is { } current)
             {
-                // Keep a bounded immutable navigation history, independent of later captures.
-                if (_history.Count == 32) _history.RemoveFirst();
-                _history.AddLast(new ReaderHistoryEntry(_thread, originAnchor, CaptureInlineReplyState()));
+                // Keep the existing way back across threads. The sequence of posts inside
+                // the thread we are leaving belongs to that visit only.
+                if (current.Summary.Id != resolved.View.Summary.Id)
+                    while (_history.Last is { Value: var entry } && entry.View.Summary.Id == current.Summary.Id)
+                        _history.RemoveLast();
+                PushQuoteHistory(_history, new ReaderHistoryEntry(current, originAnchor, CaptureInlineReplyState()));
             }
-            ShowCapturedView(resolved.View, resolved.Post!.PostId);
-            if (reveal) await FocusPostAsync(resolved.Post.PostId);
-            else await FocusPostAsync(resolved.Post.PostId, null);
-            if (!_ended && request == _referenceRequest) _ = FlashPostAsync(resolved.Post.PostId);
+            string postId = resolved.Post!.PostId;
+            ShowCapturedView(resolved.View, postId);
+            int content = _contentRequest;
+            bool Current() => !_ended && request == _referenceRequest && content == _contentRequest;
+            if (reveal) await RevealPostAsync(postId, Current);
+            await FocusPostAsync(postId, null, stillRequested: Current);
+            if (Current()) _ = FlashPostAsync(postId);
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
         catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true); }
@@ -246,7 +256,7 @@ public partial class ArchivePage
     {
         if (_ended || IsFilenameSearchOpen || _busy || !_available || view.FindPostIndex(postId) < 0 || !filtersCurrent() || !openReader())
             return false;
-        _history.Clear();
+        ClearQuoteHistory();
         CancelReferences();
         ShowCapturedView(view, postId);
         bool Current() => !_ended && _largeReader && ReferenceEquals(_thread, view) && filtersCurrent();
@@ -302,19 +312,69 @@ public partial class ArchivePage
         else CommandBindings.Apply(ArchiveCloseReader, "reader.close", iconWithLabel: true);
     }
 
-    // State, not the button: the toolbar may keep ArchiveHistoryBack under More or hide it for the layout, and Alt+Left still has to go back.
-    internal bool CanGoHistoryBack => !_busy && !_ended && !IsFilenameSearchOpen && _history.Last != null;
-    internal void GoHistoryBackByShortcut() { if (CanGoHistoryBack) OnHistoryBack(null, new RoutedEventArgs()); }
-    private async void OnHistoryBack(object? sender, RoutedEventArgs e)
+    private static void PushQuoteHistory(LinkedList<ReaderHistoryEntry> history, ReaderHistoryEntry entry)
     {
-        if (IsFilenameSearchOpen) return;
-        if (_busy || _ended || _history.Last == null) return;
-        ReaderHistoryEntry previous = _history.Last.Value;
-        _history.RemoveLast();
+        if (history.Count == 32) history.RemoveFirst();
+        history.AddLast(entry);
+    }
+
+    private void ClearQuoteHistory()
+    {
+        _history.Clear();
+        _forwardHistory.Clear();
+    }
+
+    // A second history step can arrive while the first is still laying out. Keep
+    // its requested position until the virtualized viewport has settled.
+    private ReaderAnchor? CaptureQuoteHistoryAnchor() => _quoteHistoryRestore is { } restore
+        && restore.Content == _contentRequest && restore.Interaction == _readerInteractionRevision
+        ? restore.Anchor : CaptureReaderAnchor();
+
+    private bool CanNavigateQuoteHistory => !_busy && !_ended && _showReader && _thread != null && !IsReaderDialogOpen;
+
+    // The toolbar may keep these actions under More. The shortcuts follow the history itself.
+    internal bool CanGoHistoryBack => CanNavigateQuoteHistory && _history.Last != null;
+    internal bool CanGoHistoryForward => CanNavigateQuoteHistory && _forwardHistory.Last != null;
+
+    private void UpdateQuoteHistoryActions()
+    {
+        ArchiveHistoryBack.IsVisible = _history.Count > 0;
+        ArchiveHistoryBack.IsEnabled = CanGoHistoryBack;
+        ArchiveHistoryForward.IsVisible = _forwardHistory.Count > 0;
+        ArchiveHistoryForward.IsEnabled = CanGoHistoryForward;
+    }
+
+    private void OnHistoryBack(object? sender, RoutedEventArgs e) => GoHistoryBackByShortcut();
+    private void OnHistoryForward(object? sender, RoutedEventArgs e) => GoHistoryForwardByShortcut();
+
+    internal void GoHistoryBackByShortcut() =>
+        OpenActions.Start(() => NavigateQuoteHistoryAsync(forward: false), "reader.history-back");
+
+    internal void GoHistoryForwardByShortcut() =>
+        OpenActions.Start(() => NavigateQuoteHistoryAsync(forward: true), "reader.history-forward");
+
+    private async Task NavigateQuoteHistoryAsync(bool forward)
+    {
+        LinkedList<ReaderHistoryEntry> source = forward ? _forwardHistory : _history;
+        if (!CanNavigateQuoteHistory || _thread is not { } current || source.Last is not { Value: var target }) return;
+        source.RemoveLast();
+        if (target.View.Summary.Id == current.Summary.Id)
+        {
+            PushQuoteHistory(forward ? _history : _forwardHistory,
+                new ReaderHistoryEntry(current, CaptureQuoteHistoryAnchor(), CaptureInlineReplyState()));
+        }
+        else _forwardHistory.Clear();
         CancelReferences();
-        ShowCapturedViewWithReplies(previous.View, previous.Anchor?.SelectedPostId ?? previous.Anchor?.PostId, previous.Replies);
-        if (previous.Anchor != null) await RestoreReaderAnchorAsync(previous.Anchor);
-        ReaderPositionChanged(deliberate: true);
+        CloseQuotePreview();
+        ShowCapturedViewWithReplies(target.View, target.Anchor?.SelectedPostId ?? target.Anchor?.PostId, target.Replies);
+        int content = _contentRequest;
+        if (target.Anchor is { } anchor)
+        {
+            _quoteHistoryRestore = (content, _readerInteractionRevision, anchor);
+            try { await RestoreReaderAnchorAsync(anchor); }
+            finally { if (_quoteHistoryRestore?.Content == content) _quoteHistoryRestore = null; }
+        }
+        if (!_ended && content == _contentRequest) ReaderPositionChanged(deliberate: true);
     }
     /// <summary>
     /// The References tab exists only while captured replies are listed. A known count above zero shows it as "References (n)";

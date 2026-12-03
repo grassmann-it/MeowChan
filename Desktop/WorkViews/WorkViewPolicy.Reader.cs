@@ -19,7 +19,7 @@ public static partial class WorkViewPolicy
     private static string[] ReaderKeepVisible() =>
     [
         "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back"
+        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"
     ];
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
@@ -60,6 +60,7 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.settings", Overflow, Direct, Direct, null),
         // Shown only with a history (state); as a navigation it stays on the bar in every view while it fits.
         ReaderTool("reader.toolbar.history-back", Direct, Direct, Direct, "reader.history-back"),
+        ReaderTool("reader.toolbar.history-forward", Direct, Direct, Direct, "reader.history-forward"),
 
         // ---- Status line and messages: state and safety, Required in every view (R5). ----
         Same("reader.status.capture", WorkViewPage.Reader, WorkViewKind.Element, Required, safety: true),

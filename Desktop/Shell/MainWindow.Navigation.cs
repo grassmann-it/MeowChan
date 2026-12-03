@@ -421,7 +421,11 @@ public partial class MainWindow
         // Without a restored session only the diagnostics segment exists (the recovery-failure route).
         if (page == WorkspacePage.Status) _statusSegment = EffectiveStatusSegment(CurrentStatusSegment);
         if (page != WorkspacePage.Status || _statusSegment != StatusSegment.Statistics) _statisticsPage?.Deactivate();
-        if (page != WorkspacePage.Settings) _settingsEditor?.EndSearchVisit();
+        if (page != WorkspacePage.Settings)
+        {
+            EndDownloadRecheckSettingsVisit();
+            _settingsEditor?.EndSearchVisit();
+        }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
         RefreshDownloadsWatcherVisit();

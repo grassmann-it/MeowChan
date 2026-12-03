@@ -148,7 +148,7 @@ public partial class ArchivePage
         ArchiveThreadRow? current = sender is DataGrid grid ? grid.CollectionView?.CurrentItem as ArchiveThreadRow : (sender as ListBox ?? ArchiveThreads).SelectedItem as ArchiveThreadRow;
         _archiveLeadId = ResolveArchiveLeadId(ArchiveVisibleRows.Select(row => row.Summary.Id),
             _archiveSelectionIds, _archiveLeadId, current?.Summary.Id);
-        _history.Clear();
+        ClearQuoteHistory();
         _selectedThread = ArchiveLead?.Summary.Id;
         _showReader = false;
         SynchronizeArchiveSelection(ArchiveVisibleRows, sender);

@@ -148,6 +148,8 @@ public partial class MainWindow
         _ => CanReturnToMedia
     };
 
+    private bool CanRunQuoteForward => (_gallery == null || _gallerySuspended) && _archivePage?.CanGoHistoryForward == true;
+
     private void RunBack(string id)
     {
         switch (id)
@@ -168,13 +170,19 @@ public partial class MainWindow
             ReturnFromReaderSettings();
             return true;
         }
-        if (_selectedPage != WorkspacePage.Archive) return false;
-        string? id = BackCommands.FirstOrDefault(candidate => ShortcutService.Current.Matches(e, candidate));
-        if (id == null) return false;
+        if (_selectedPage != WorkspacePage.Archive && !_largeReaderOpen) return false;
+        bool forward = CanRunQuoteForward && ShortcutService.Current.Matches(e, "reader.history-forward");
+        if (!forward && !BackCommands.Any(candidate => ShortcutService.Current.Matches(e, candidate))) return false;
         if (_archivePage?.IsArchiveCleanupOpen == true || _archivePage?.IsReaderDialogOpen == true) return false;
         if (!CommandRouter.IsRoutingContextActive(this, e.Source) || OwnsArrowKeys(e.Source)) return false;
+        if (forward)
+        {
+            e.Handled = true;
+            _archivePage!.GoHistoryForwardByShortcut();
+            return true;
+        }
         // A rebound command is tried only for its own gesture; each of the three has its own availability.
-        id = BackCommands.FirstOrDefault(candidate => ShortcutService.Current.Matches(e, candidate) && CanRunBack(candidate));
+        string? id = BackCommands.FirstOrDefault(candidate => ShortcutService.Current.Matches(e, candidate) && CanRunBack(candidate));
         if (id == null) return false;
         e.Handled = true;
         RunBack(id);

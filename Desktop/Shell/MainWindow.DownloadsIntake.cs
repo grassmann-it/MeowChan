@@ -25,6 +25,8 @@ public partial class MainWindow
     private readonly MenuItem _importVideoLinkItem = new();
     private readonly MenuItem _lastAdmissionItem = new();
     private readonly MenuItem _downloadStorageItem = new();
+    private readonly MenuItem _downloadRecheckSettingsItem = new();
+    private bool _downloadRecheckSettingsVisit;
     private bool _intakeSettingSaving;
     private int _urlInputRevision;
     private bool _clearingAcceptedInput;
@@ -55,7 +57,8 @@ public partial class MainWindow
             ItemsSource = new Control[]
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
-                _importClipboardItem, _importVideoLinkItem, _lastAdmissionItem, new Separator(), _downloadStorageItem
+                _importClipboardItem, _importVideoLinkItem, _lastAdmissionItem, new Separator(),
+                _downloadRecheckSettingsItem, _downloadStorageItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
@@ -65,6 +68,7 @@ public partial class MainWindow
         _importClipboardItem.Click += OnEmptyStateImportClick;
         _importVideoLinkItem.Click += (_, _) => OpenActions.Start(OpenVideoImportAsync, "downloads.video-import");
         _downloadStorageItem.Click += OnDownloadStorageMenuClick;
+        _downloadRecheckSettingsItem.Click += OnDownloadRecheckSettingsClick;
         _lastAdmissionItem.Click += (_, _) =>
             Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
                 DispatcherPriority.Input);
@@ -93,6 +97,8 @@ public partial class MainWindow
         AutomationProperties.SetAutomationId(_lastAdmissionItem, "DownloadsLastAdmissionResults");
         _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
         AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
+        _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel") + "…";
+        AutomationProperties.SetAutomationId(_downloadRecheckSettingsItem, "DownloadsRecheckSettings");
         LocalizeAdmissionFlyout();
         LocalizeDownloadsDisabledSourceBar();
         RefreshAdmissionStatus();
@@ -144,6 +150,36 @@ public partial class MainWindow
         _importVideoLinkItem.IsEnabled = CanOpenManualImport;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
         _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
+        _downloadRecheckSettingsItem.IsEnabled = _downloadStorageItem.IsEnabled;
+    }
+
+    private void OnDownloadRecheckSettingsClick(object? sender, RoutedEventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            // Let the menu close and return focus to its owner before opening Settings.
+            if (!_restoreCompleted || _isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen
+                || !NavigateWorkspace(WorkspacePage.Settings)) return;
+            _downloadRecheckSettingsVisit = true;
+            _settingsEditor?.SetDownloadsReturn(ReturnFromDownloadRecheckSettings);
+            RevealSettingsField(SettingsFieldId.RecheckTimer);
+        }, DispatcherPriority.Input);
+
+    private void ReturnFromDownloadRecheckSettings()
+    {
+        if (_isClosing || !_downloadRecheckSettingsVisit || _selectedPage != WorkspacePage.Settings
+            || !NavigateWorkspace(WorkspacePage.Downloads)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || _selectedPage != WorkspacePage.Downloads || _largeReaderOpen) return;
+            if (!DownloadsIntakeMenuButton.Focus()) DownloadsNavigationButton.Focus();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void EndDownloadRecheckSettingsVisit()
+    {
+        if (!_downloadRecheckSettingsVisit) return;
+        _downloadRecheckSettingsVisit = false;
+        _settingsEditor?.SetDownloadsReturn(null);
     }
 
     private async void OnIntakeSettingClick(object? sender, RoutedEventArgs e)

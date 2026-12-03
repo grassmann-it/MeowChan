@@ -11,6 +11,7 @@ internal static class SettingsFieldId
 {
     internal const string SubmitUrlsOnPaste = nameof(SubmitUrlsOnPaste);
     internal const string MonitorClipboardUrls = nameof(MonitorClipboardUrls);
+    internal const string RecheckTimer = nameof(RecheckTimer);
     internal const string ReadingFontSize = nameof(ReadingFontSize);
     internal const string ReaderPostWidth = nameof(ReaderPostWidth);
     internal const string ReaderColorScheme = nameof(ReaderColorScheme);

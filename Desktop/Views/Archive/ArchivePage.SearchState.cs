@@ -42,7 +42,7 @@ public partial class ArchivePage
             {
                 if (_draftRevision == revision) WriteSearchDraft(spec);
                 _archiveSelectionIds.Clear(); _archiveLeadId = null;
-                _history.Clear();
+                ClearQuoteHistory();
                 SynchronizeArchiveSelection(ArchiveVisibleRows);
                 ClearArchiveThreadPresentation();
             }), cancellationToken);

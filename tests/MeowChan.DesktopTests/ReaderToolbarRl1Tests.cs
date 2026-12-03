@@ -40,13 +40,13 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         string[] all = items.Select(Name).ToArray();
         Assert.Equal(["ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
             "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadOpen", "ReaderSettingsOpen", "ReaderUnreadReturn", "ArchiveHistoryBack",
-            "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
+            "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
         Dictionary<string, int> groups = items.ToDictionary(Name, Group);
         Assert.All(items.Take(2), item => Assert.Equal(0, Group(item)));
         Assert.Equal(1, groups["ArchiveReadPosts"]); Assert.Equal(1, groups["ArchiveOpenGallery"]); Assert.Equal(1, groups["ReaderFindOpen"]);
         Assert.Equal(2, groups["ReaderTagsOpen"]); Assert.Equal(2, groups["ExportArchiveButton"]);
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]);
-        Assert.All(items.TakeLast(4), item => Assert.Equal(4, Group(item)));
+        Assert.All(items.TakeLast(5), item => Assert.Equal(4, Group(item)));
         Assert.Equal(4, GroupsOf(all, groups).Zip(GroupsOf(all, groups).Skip(1)).Count(pair => pair.First != pair.Second));
         Assert.Equal(["ArchiveThreadListToggle", "ReaderMediaSidebarToggle"], items[^1].Elements().Select(Name));
     }
@@ -164,7 +164,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
         // The order a narrow window moves things under More, from the end (owner 14.11., the gear in View's place).
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-            "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back"], WorkViewPolicy.ReaderToolbarKeepVisibleOrder);
+            "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"], WorkViewPolicy.ReaderToolbarKeepVisibleOrder);
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
         string[] ids = ToolbarItems().Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
         Assert.Contains("reader.toolbar.settings", ids);

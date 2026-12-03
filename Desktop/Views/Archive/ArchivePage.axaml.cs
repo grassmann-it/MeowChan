@@ -373,7 +373,7 @@ public partial class ArchivePage : UserControl
             // F2 (16.11.2026): the way back to the last read place belongs to the thread it was made in. A load of another thread (a jump from
             // Media, Tagging or the gallery, whose list selection runs under _updatingList and so never reaches the list's own clear) starts
             // without it; the same thread re-read in place (live follow, a list page) keeps it.
-            _history.Clear();
+            ClearQuoteHistory();
         }
         _retainedMediaPosition = CaptureMediaPosition();
         _mediaProjectionPending = true;
@@ -780,7 +780,7 @@ public partial class ArchivePage : UserControl
         ArchiveResetFilters.IsEnabled = readReady;
         UpdateResultsExportAction(ready);
         ExportArchiveButton.IsEnabled = ready && _selectedThread != null && !_exportRunning;
-        ArchiveHistoryBack.IsVisible = _history.Count > 0;
+        UpdateQuoteHistoryActions();
         RefreshArchiveButton.IsEnabled = readReady;
         PreviousThreadsButton.IsEnabled = readReady && _listOffset > 0;
         NextThreadsButton.IsEnabled = readReady && _listOffset + PageSize < _listTotal;
@@ -1227,6 +1227,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.Apply(PreviousReferences, "pagination.previous", iconOnly: true);
         CommandBindings.Apply(NextReferences, "pagination.next", iconOnly: true);
         CommandBindings.Apply(ArchiveHistoryBack, "reader.history-back", iconWithLabel: true);
+        CommandBindings.Apply(ArchiveHistoryForward, "reader.history-forward", iconWithLabel: true);
         CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconWithLabel: true);
         ApplyReaderCloseLabel();
         CommandBindings.Apply(ArchiveOpenGallery, "gallery.open", NoThreadSelectedReason, iconWithLabel: true);

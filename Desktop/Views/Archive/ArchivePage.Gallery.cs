@@ -177,6 +177,7 @@ public partial class ArchivePage
         string? postSelection = (ArchivePosts.SelectedItem as ArchivePostRow)?.Id;
         InlineRepliesSnapshot inlineReplies = CaptureInlineReplyState();
         var history = _history.ToArray();
+        var forwardHistory = _forwardHistory.ToArray();
         ReaderAnchor? backlinkOrigin = _backlinkOriginAnchor;
         ArchivePostId? backlinkPost = _backlinkPost;
         int referenceOffset = _referenceOffset;
@@ -202,8 +203,9 @@ public partial class ArchivePage
             _query = query; _appliedSearch = appliedSearch; _appliedWork = appliedWork; UpdateAppliedFilters(); _listOffset = listOffset; _listTotal = listTotal; _workFilter = workFilter;
             _mediaSort = mediaSort; _allVersions = allVersions;
             restoreDraft();
-            _history.Clear();
+            ClearQuoteHistory();
             foreach (ReaderHistoryEntry position in history) _history.AddLast(position);
+            foreach (ReaderHistoryEntry position in forwardHistory) _forwardHistory.AddLast(position);
             _backlinkOriginAnchor = backlinkOrigin;
             _backlinkPost = backlinkPost;
             _referenceOffset = referenceOffset;

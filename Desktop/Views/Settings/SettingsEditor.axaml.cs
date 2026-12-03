@@ -188,7 +188,8 @@ namespace MeowChan
         public event EventHandler? Cancelled;
         private bool _isAvailable = true;
         private string? _statusMessage;
-        private Action? _returnToReader;
+        private Action? _returnToWorkspace;
+        private string _settingsReturnLabelKey = "quicksettings.reader.return";
 
         public bool IsAvailable
         {
@@ -456,15 +457,23 @@ namespace MeowChan
         public string ImportGroupLabel => Texts.T("budgets.group.import");
 
         public string SettingsTitle => Texts.T("settings.title");
-        public string ReaderSettingsReturnLabel => Texts.T("quicksettings.reader.return");
+        public string SettingsReturnLabel => Texts.T(_settingsReturnLabelKey);
 
-        internal void SetReaderReturn(Action? returnToReader)
+        internal void SetReaderReturn(Action? returnToReader) =>
+            SetWorkspaceReturn(returnToReader, "quicksettings.reader.return");
+
+        internal void SetDownloadsReturn(Action? returnToDownloads) =>
+            SetWorkspaceReturn(returnToDownloads, "command.reader.close.toDownloads");
+
+        private void SetWorkspaceReturn(Action? returnToWorkspace, string labelKey)
         {
-            _returnToReader = returnToReader;
-            SettingsReaderReturn.IsVisible = returnToReader != null;
+            _returnToWorkspace = returnToWorkspace;
+            _settingsReturnLabelKey = labelKey;
+            SettingsReaderReturn.IsVisible = returnToWorkspace != null;
+            Raise([nameof(SettingsReturnLabel)]);
         }
 
-        private void OnReaderSettingsReturnClick(object? sender, RoutedEventArgs e) => _returnToReader?.Invoke();
+        private void OnSettingsReturnClick(object? sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
         public string SettingsSubtitle => Texts.T("settings.subtitle");
         public string DownloadsTitle => Texts.T("settings.downloads");
         public string InterfaceTitle => Texts.T("settings.interface");
@@ -982,7 +991,7 @@ namespace MeowChan
 
                 RefreshChoiceLabels();
                 RefreshProfileBackupText();
-                Raise([nameof(ReaderSettingsReturnLabel)]);
+                Raise([nameof(SettingsReturnLabel)]);
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {

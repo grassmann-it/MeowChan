@@ -117,7 +117,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 33;
+    public const int DefaultsRevision = 34;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -131,6 +131,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["reader.history-forward"] = 34,
         ["window.close"] = 33, ["menu.context-open"] = 33,
         ["gallery.background"] = 32,
         ["reader.thread-menu"] = 31,
@@ -439,6 +440,7 @@ public sealed class EffectiveShortcutBindings
             "archive.previous-page" => Of("Primary+Alt+Left", "Alt+PageUp"),
             "archive.next-page" => Of("Primary+Alt+Right", "Alt+PageDown"),
             "media.return" or "reader.history-back" or "gallery.return" => Of("Primary+Left"),
+            "reader.history-forward" => Of("Primary+Right"),
             "window.minimize" => Of("Primary+M"),
             "window.close" => Of("Primary+W"),
             "menu.context-open" => Of("Control+Primary+K", "Shift+F10", "Apps"),

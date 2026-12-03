@@ -58,7 +58,7 @@ public sealed class ReaderWorkViewTests
         XNamespace toolbarNamespace = readerToolbar.Name.Namespace;
         XElement[] toolbar = Items(readerToolbar);
         XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true).ToArray();
-        Assert.Equal(new[] { "reader.toolbar.unread-return", "reader.toolbar.history-back", "reader.toolbar.fullscreen", null }, viewGroup.Select(Id));
+        Assert.Equal(new[] { "reader.toolbar.unread-return", "reader.toolbar.history-back", "reader.toolbar.history-forward", "reader.toolbar.fullscreen", null }, viewGroup.Select(Id));
         Assert.Equal(new[] { "reader.toolbar.thread-list", "reader.toolbar.media-sidebar" }, viewGroup[^1].Elements().Select(Id));
         Assert.Equal(viewGroup, toolbar.TakeLast(viewGroup.Length));
         Assert.NotNull(Assert.Single(viewGroup.Select(item => (int?)item.Attribute(toolbarNamespace + "ActionToolBar.Group")).Distinct()));
@@ -248,8 +248,8 @@ public sealed class ReaderWorkViewTests
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
         int Rank(string id) => order.ToList().IndexOf(id);
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags"], order.Take(4));
-        Assert.Equal(["reader.toolbar.export", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back"], order.Skip(4));
-        foreach (string later in new[] { "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back" })
+        Assert.Equal(["reader.toolbar.export", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"], order.Skip(4));
+        foreach (string later in new[] { "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward" })
             Assert.True(Rank("reader.toolbar.export") < Rank(later), later);
         Assert.True(Rank("reader.toolbar.thread") < Rank("reader.toolbar.settings"));
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);

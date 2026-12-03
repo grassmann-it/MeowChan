@@ -39,6 +39,7 @@ internal static class DownloadsFeedbackChecks
             await CheckUndoToastWithoutInformationPopupsAsync(window);
             await CheckArchiveBridgeHintAsync(window);
             await CheckAdmissionProblemToolsAsync(window);
+            await CheckRecheckSettingsAsync(window);
         }
         finally
         {
@@ -46,6 +47,42 @@ internal static class DownloadsFeedbackChecks
             Texts.SetLanguage(language);
         }
         Console.WriteLine("SMOKE downloads feedback: undo toast with action, tray pause entry, show-in-list link, one-time Archive hint, empty toolbar and the problems-only filter with put-back passed.");
+    }
+
+    private static async Task CheckRecheckSettingsAsync(MainWindow window)
+    {
+        if (window.SelectedPage != MainWindow.WorkspacePage.Downloads)
+            SmokeActionClick.Execute(window.FindControl<Button>("DownloadsNavigationButton")!);
+        Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+        TabControl tabs = window.FindControl<TabControl>("DownloadsTabs")!;
+        DataGrid threads = window.FindControl<DataGrid>("ThreadsDataGrid")!;
+        int tab = tabs.SelectedIndex;
+        object[] selection = threads.SelectedItems.Cast<object>().ToArray();
+        int interval = window.SessionHost.Config.RecheckTimer;
+
+        MenuFlyout menu = (MenuFlyout)anchor.Flyout!;
+        menu.ShowAt(anchor);
+        MenuItem recheck = menu.Items.OfType<MenuItem>().Single(item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsRecheckSettings");
+        Require(recheck.IsEnabled && recheck.Header as string == Texts.T("settings.recheckLabel") + "…",
+            "The Downloads menu lacks the enabled, localized recheck settings entry.");
+        SmokeActionClick.Execute(recheck);
+        menu.Hide();
+
+        SettingsEditor editor = window.SettingsEditor;
+        NumericUpDown input = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+        Expander more = editor.FindControl<Expander>("SettingsDownloadsMoreGroup")!;
+        Button back = editor.FindControl<Button>("SettingsReaderReturn")!;
+        await Program.WaitUntilAsync(() => window.SettingsPageVisible && more.IsExpanded
+            && input.IsEffectivelyVisible && (input.IsFocused || input.IsKeyboardFocusWithin));
+        Require(input.Value == interval && back.IsEffectivelyVisible && back.Content as string == Texts.T("command.reader.close.toDownloads"),
+            "The Downloads settings entry did not reveal the existing timer with a return action.");
+
+        SmokeActionClick.Execute(back);
+        await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && anchor.IsFocused);
+        Require(!back.IsVisible && tabs.SelectedIndex == tab && threads.SelectedItems.Cast<object>().SequenceEqual(selection)
+            && window.SessionHost.Config.RecheckTimer == interval,
+            "The settings visit changed Downloads selection or timer without an edit, or kept its return action.");
     }
 
     internal static Button Status(MainWindow window) => window.FindControl<Button>("AdmissionStatusButton")!;

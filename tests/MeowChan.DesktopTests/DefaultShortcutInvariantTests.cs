@@ -197,6 +197,8 @@ public sealed class DefaultShortcutInvariantTests
         if (platform == ShortcutPlatform.MacOS)
             foreach (string id in new[] { "media.return", "reader.history-back", "gallery.return" })
                 Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Left, KeyModifiers = KeyModifiers.Meta }, id, "reader"));
+        KeyModifiers forwardModifier = platform == ShortcutPlatform.MacOS ? KeyModifiers.Meta : KeyModifiers.Alt;
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.Right, KeyModifiers = forwardModifier }, "reader.history-forward", "reader"));
     }
 
     [Theory, MemberData(nameof(Platforms))]

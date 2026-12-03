@@ -143,7 +143,7 @@ public partial class ArchivePage
             // A replacement post is not an anchor; clear any old mark from the same thread rather than
             // presenting an unrelated unread line after this explicit Continue reading jump.
             _unreadMark = ResumeUnreadMark(view, position, fallback);
-            _history.Clear(); // F2: continue reading is a jump; "Back to last read" never flips to the thread shown before it
+            ClearQuoteHistory(); // F2: continue reading is a jump; "Back to last read" never flips to the thread shown before it
             ShowCapturedViewWithReplies(view, postId, replies);
             contentCurrent = CaptureReadingRequestGuard();
             await RevealPostAsync(postId, Current); // The saved place is shown even where the reader view hides it.

@@ -176,7 +176,7 @@ public partial class ArchivePage
         if (target == null) return false;
         // Capture the previous archive state before publishing the exact target view.
         beforeShow();
-        _history.Clear(); CancelReferences();
+        ClearQuoteHistory(); CancelReferences();
         ShowCapturedView(target.View, key.Post);
         await RevealPostAsync(key.Post); // An explicit jump: a post the reader view hides is shown.
         await RestoreReaderAnchorAsync(new ReaderAnchor(key.Thread, key.Post, 0, key.Post));
