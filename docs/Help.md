@@ -376,8 +376,10 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
    details instead. Under **Recent posts** in the Downloads thread details, click a
-   reply or press Space on its row to expand it in place. Double-click the row,
-   press Enter, or choose **Open in reader** to jump to that reply. Opening local
+   reply or press Space on its row to expand it in place. For a long reply, Tab
+   moves into the text. Use the arrow keys, Page Up, Page Down, Home or End to
+   scroll, then Tab to **Open in reader**. Double-click the row or press Enter
+   to jump straight to that reply. Opening local
    content never initiates a download. Saved media remain usable offline. Reading
    requires captured posts.
 

@@ -78,6 +78,19 @@ internal static class ShowcaseData
             }
             string title = index == 0 ? "Landscape sketchbook — mountains & reflections"
                 : $"Landscape studies {index + 1:00} — {Subjects[index % Subjects.Length]}";
+            if (inspectorPosts && index == 0)
+            {
+                string oldDirectory = directory + "-old";
+                await catalog.RegisterThreadAsync(new(id, url.AbsoluteUri, title, oldDirectory, true, ThreadSourceState.Archived));
+                // A directory in place of the old manifest reliably denies the read without OS-specific ACL setup.
+                Directory.CreateDirectory(Path.Combine(oldDirectory, ".meowchan-manifest.json"));
+                try
+                {
+                    await MediaAssetReader.OpenAsync(oldDirectory);
+                    throw new InvalidOperationException("The synthetic old manifest must fail to open.");
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
             // Current captures require exact attachment-revision receipts, including
             // synthetic offline UI media; a stored asset alone is unassigned.
             CapturedPost[] boundPosts = await StrictMediaFixture.BindAsync(directory, id, posts);

@@ -123,7 +123,8 @@ internal sealed class InspectorRecentPostList : ListBox
                     OpenPost(post, item);
                     return;
                 case (Key.Tab, KeyModifiers.None) when _expandedPost == post.Id:
-                    e.Handled = item.GetVisualDescendants().OfType<Row>().FirstOrDefault()?.ReadButton.Focus() == true;
+                    if (item.GetVisualDescendants().OfType<Row>().FirstOrDefault() is { } current)
+                        e.Handled = (current.OverflowingText ?? (Control)current.ReadButton).Focus(NavigationMethod.Tab);
                     return;
             }
         }
@@ -137,7 +138,12 @@ internal sealed class InspectorRecentPostList : ListBox
             && button.FindAncestorOfType<ListBoxItem>() is { } parent && button.FindAncestorOfType<Row>() is { } row
             && button == row.ReadButton)
         {
-            e.Handled = parent.Focus();
+            e.Handled = (row.OverflowingText ?? (Control)parent).Focus(NavigationMethod.Tab, e.KeyModifiers);
+        }
+        else if (e.Source is ScrollViewer scroll && scroll.FindAncestorOfType<Row>() is { } reply
+            && scroll == reply.OverflowingText)
+        {
+            e.Handled = reply.HandleTextKey(e.Key, e.KeyModifiers);
         }
     }
 
@@ -158,7 +164,8 @@ internal sealed class InspectorRecentPostList : ListBox
         private readonly SelectableTextBlock _body = new() { TextWrapping = TextWrapping.Wrap, Focusable = false };
         private readonly ScrollViewer _scroll = new()
         {
-            MaxHeight = 144, Focusable = false,
+            Name = "RecentPostTextScroll", Classes = { "inspector-post-text" },
+            MaxHeight = 144, Focusable = true, IsTabStop = false,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         internal Button ReadButton { get; } = new()
@@ -187,6 +194,7 @@ internal sealed class InspectorRecentPostList : ListBox
             header.DoubleTapped += OnSummaryDoubleTapped;
             AutomationProperties.SetAccessibilityView(_thumbnail, AccessibilityView.Raw);
             AutomationProperties.SetAccessibilityView(disclosure, AccessibilityView.Raw);
+            AutomationProperties.SetLabeledBy(_scroll, _metadata);
 
             _scroll.Content = _body;
             _details = new StackPanel
@@ -221,6 +229,30 @@ internal sealed class InspectorRecentPostList : ListBox
         }
 
         private ListBoxItem? Item => this.FindAncestorOfType<ListBoxItem>();
+        internal ScrollViewer? OverflowingText => _scroll.IsVisible && _scroll.Viewport.Height > 0
+            && _scroll.Extent.Height > _scroll.Viewport.Height ? _scroll : null;
+
+        internal bool HandleTextKey(Key key, KeyModifiers modifiers)
+        {
+            if (key == Key.Tab && modifiers == KeyModifiers.Shift)
+                return Item?.Focus(NavigationMethod.Tab, modifiers) == true;
+            if (modifiers != KeyModifiers.None) return false;
+            switch (key)
+            {
+                case Key.Tab: return ReadButton.Focus(NavigationMethod.Tab);
+                case Key.Enter:
+                    if (DataContext is not InspectorRecentPost post || Item is not { } item) return false;
+                    _owner.OpenPost(post, item);
+                    return true;
+                case Key.Up: _scroll.LineUp(); return true;
+                case Key.Down: _scroll.LineDown(); return true;
+                case Key.PageUp: _scroll.PageUp(); return true;
+                case Key.PageDown: _scroll.PageDown(); return true;
+                case Key.Home: _scroll.ScrollToHome(); return true;
+                case Key.End: _scroll.ScrollToEnd(); return true;
+                default: return false;
+            }
+        }
 
         private void RefreshPost()
         {

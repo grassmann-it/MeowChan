@@ -1459,6 +1459,9 @@
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Padding" Value="4,2" />
     </Style>
+    <Style Selector="ScrollViewer.inspector-post-text">
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
+    </Style>
     <Style Selector="Border.workspace-status-warning, Border.workspace-warning-surface"><Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" /><Setter Property="BorderThickness" Value="1" /></Style>
     <Style Selector="Border.workspace-status-error"><Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" /><Setter Property="BorderThickness" Value="1" /></Style>
     <Style Selector="Border.workspace-status-success"><Setter Property="Background" Value="{DynamicResource Workspace.SuccessSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Success}" /><Setter Property="BorderThickness" Value="1" /></Style>

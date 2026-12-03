@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -194,8 +195,16 @@ public partial class MainWindow
     {
         ArchivedThreadView thread = result.Thread;
         List<MediaAssetSnapshot> manifests = new();
+        bool unreadableDirectory = false;
         foreach (string directory in thread.MediaDirectories)
-            manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false));
+        {
+            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false)); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                unreadableDirectory = true;
+                Serilog.Log.Debug("Could not read one Downloads post media directory ({FailureType}).", error.GetType().Name);
+            }
+        }
         // Resolve only the posts the current reader verdicts admitted to the inspector.
         GalleryEntry? opening = result.Projection.Opening is { } first ? ResolveImage(first.Post) : null;
         Dictionary<string, GalleryEntry> recent = new(StringComparer.Ordinal);
@@ -212,6 +221,8 @@ public partial class MainWindow
             foreach (CapturedAttachment attachment in attachments.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
             {
                 token.ThrowIfCancellationRequested();
+                // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
+                if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
                 if (MediaAttachmentResolver.Resolve(manifests, thread.Summary.Id, post.PostId, attachment) is not { } match) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)

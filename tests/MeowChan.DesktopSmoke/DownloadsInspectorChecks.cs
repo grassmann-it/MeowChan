@@ -94,10 +94,31 @@ internal static class DownloadsInspectorChecks
                     .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
                 "Space did not expand the original longer text in place and keep focus on its row.");
             Button readLong = Part<Button>(longReply, "RecentPostRead");
+            ScrollViewer longScroll = Part<ScrollViewer>(longReply, "RecentPostTextScroll");
+            await Program.WaitUntilAsync(() => longScroll.Viewport.Height > 0 && longScroll.Extent.Height > longScroll.Viewport.Height, Details);
             Press(longReply, Key.Tab);
-            Require(readLong.IsFocused, "Tab from the expanded reply did not reach Open in reader.");
+            Require(longScroll.IsFocused, "Tab from the expanded reply did not reach the overflowing text.");
+            Press(longScroll, Key.PageDown);
+            Require(longScroll.Offset.Y > 0 && longScroll.IsFocused, "Page Down moved the list instead of the reply text.");
+            Press(longScroll, Key.End);
+            Require(Math.Abs(longScroll.Offset.Y - (longScroll.Extent.Height - longScroll.Viewport.Height)) < 1,
+                "End did not reach the final line of the long reply.");
+            Press(longScroll, Key.Home);
+            Require(longScroll.Offset.Y < 1, "Home did not return to the start of the long reply.");
+            Press(longScroll, Key.End);
+            Press(longScroll, Key.Tab);
+            Require(readLong.IsFocused, "Tab from the reply text did not reach Open in reader.");
             Press(readLong, Key.Tab, KeyModifiers.Shift);
-            Require(longReply.IsFocused, "Shift+Tab did not return to the expanded reply.");
+            Require(longScroll.IsFocused, "Shift+Tab from Open in reader did not return to the reply text.");
+            Press(longScroll, Key.Tab, KeyModifiers.Shift);
+            Require(longReply.IsFocused, "Shift+Tab from the reply text did not return to its row.");
+            Press(longReply, Key.Tab);
+            Press(longScroll, Key.Enter);
+            await Program.WaitUntilAsync(() => reader.IsVisible
+                && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorLongReply }, Details);
+            Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
+            await Program.WaitUntilAsync(() => !reader.IsVisible && longReply.IsFocused, Details);
+            Require(longScroll.Offset.Y > 0 && longDetails.IsVisible, "Returning from the Reader lost the expanded text's place.");
             Tap(Part<Grid>(longReply, "RecentPostSummary"));
             Require(!longDetails.IsVisible && !reader.IsVisible, "A single click did not collapse in place.");
 
@@ -115,7 +136,10 @@ internal static class DownloadsInspectorChecks
             Tap(imageSummary);
             Require(!reader.IsVisible && Part<StackPanel>(imageReply, "RecentPostDetails").IsVisible
                 && recentImage.Width > collapsedWidth, "The image-only reply did not expand its local preview.");
-            SmokeActionClick.Execute(Part<Button>(imageReply, "RecentPostRead"));
+            Button readImage = Part<Button>(imageReply, "RecentPostRead");
+            Press(imageReply, Key.Tab);
+            Require(readImage.IsFocused, "The image-only reply added a text scroll stop before Open in reader.");
+            SmokeActionClick.Execute(readImage);
             await CheckImageReaderAndReturnAsync();
             Tap(imageSummary, twice: true);
             await CheckImageReaderAndReturnAsync();
