@@ -15,7 +15,7 @@ internal enum DigiKamXmpFieldState { Missing, Clear, Value, Rejected, Unsupporte
 
 internal sealed record DigiKamXmpParseResult(SidecarError Error, ImmutableArray<string> Tags,
     int? Rating, DigiKamXmpFieldState RatingState, string? Color, DigiKamXmpFieldState ColorState,
-    bool UnsupportedMetadata)
+    bool UnsupportedMetadata, bool HasTags)
 {
     internal bool Success => Error == SidecarError.None;
 }
@@ -116,9 +116,10 @@ internal static class DigiKamXmpCodec
         }
 
         var tags = ImmutableArray.CreateBuilder<string>();
-        if (fields.TryGetValue(Subject, out object? subject))
+        bool hasTags = fields.TryGetValue(Subject, out object? subject);
+        if (hasTags)
         {
-            var element = (XElement)subject;
+            var element = (XElement)subject!;
             XElement? bag = element.Element(Rdf + "Bag");
             if (bag is null || !PlainContainer(element) || element.Elements().Take(2).Count() != 1 || !PlainContainer(bag))
                 return Failed(SidecarError.InvalidSchema);
@@ -135,7 +136,7 @@ internal static class DigiKamXmpCodec
             return Failed(SidecarError.InvalidSchema);
         var (rating, ratingState) = ReadRating(ratingText);
         var (color, colorState) = ReadColor(colorText);
-        return new(SidecarError.None, tags.ToImmutable(), rating, ratingState, color, colorState, unsupportedMetadata);
+        return new(SidecarError.None, tags.ToImmutable(), rating, ratingState, color, colorState, unsupportedMetadata, hasTags);
     }
 
     private static bool TryReadScalar(Dictionary<XName, object> fields, XName name, out string? value)
@@ -203,9 +204,9 @@ internal static class DigiKamXmpCodec
 
     internal static SidecarExportResult Serialize(IReadOnlyList<string>? chosenTags, int? rating, string? color)
     {
-        if (chosenTags is null || rating is < 0 or > 5 || color is not null && !MediaLabelColors.IsValid(color))
+        if (rating is < 0 or > 5 || color is not null && !MediaLabelColors.IsValid(color))
             return ExportFailed(SidecarError.InvalidSchema);
-        if (chosenTags.Count > MaxTags) return ExportFailed(SidecarError.TooManyTags);
+        if (chosenTags?.Count > MaxTags) return ExportFailed(SidecarError.TooManyTags);
 
         try
         {
@@ -216,20 +217,24 @@ internal static class DigiKamXmpCodec
                 writer.WriteStartElement("rdf", "RDF", Rdf.NamespaceName);
                 writer.WriteStartElement("rdf", "Description", Rdf.NamespaceName);
                 writer.WriteAttributeString("rdf", "about", Rdf.NamespaceName, "");
-                writer.WriteStartElement("dc", "subject", Dc.NamespaceName);
-                writer.WriteStartElement("rdf", "Bag", Rdf.NamespaceName);
-                int count = 0;
-                foreach (string tag in chosenTags)
+                // A null selection omits the property. An explicitly empty selection writes an empty Bag.
+                if (chosenTags is not null)
                 {
-                    if (++count > MaxTags) return ExportFailed(SidecarError.TooManyTags);
-                    if (tag is null) return ExportFailed(SidecarError.InvalidSchema);
-                    if (Utf8.GetByteCount(tag) > MaxTagBytes) return ExportFailed(SidecarError.TagTooLarge);
-                    writer.WriteElementString("rdf", "li", Rdf.NamespaceName, tag);
-                    writer.Flush();
-                    if (output.Length > MaxPayloadBytes) return ExportFailed(SidecarError.PayloadTooLarge);
+                    writer.WriteStartElement("dc", "subject", Dc.NamespaceName);
+                    writer.WriteStartElement("rdf", "Bag", Rdf.NamespaceName);
+                    int count = 0;
+                    foreach (string tag in chosenTags)
+                    {
+                        if (++count > MaxTags) return ExportFailed(SidecarError.TooManyTags);
+                        if (tag is null) return ExportFailed(SidecarError.InvalidSchema);
+                        if (Utf8.GetByteCount(tag) > MaxTagBytes) return ExportFailed(SidecarError.TagTooLarge);
+                        writer.WriteElementString("rdf", "li", Rdf.NamespaceName, tag);
+                        writer.Flush();
+                        if (output.Length > MaxPayloadBytes) return ExportFailed(SidecarError.PayloadTooLarge);
+                    }
+                    writer.WriteEndElement();
+                    writer.WriteEndElement();
                 }
-                writer.WriteEndElement();
-                writer.WriteEndElement();
                 if (rating is int stars)
                     writer.WriteElementString("xmp", "Rating", Xmp.NamespaceName, stars.ToString(CultureInfo.InvariantCulture));
                 if (color is not null)
@@ -253,7 +258,7 @@ internal static class DigiKamXmpCodec
     }
 
     private static DigiKamXmpParseResult Failed(SidecarError error) =>
-        new(error, [], null, DigiKamXmpFieldState.Missing, null, DigiKamXmpFieldState.Missing, false);
+        new(error, [], null, DigiKamXmpFieldState.Missing, null, DigiKamXmpFieldState.Missing, false, false);
 
     private static SidecarExportResult ExportFailed(SidecarError error) => new(error, []);
 }

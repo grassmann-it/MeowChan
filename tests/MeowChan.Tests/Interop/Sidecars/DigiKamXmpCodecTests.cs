@@ -29,6 +29,7 @@ public sealed class DigiKamXmpCodecTests
         Assert.Equal(4, parsed.Rating);
         Assert.Equal("blue", parsed.Color);
         Assert.True(parsed.UnsupportedMetadata);
+        Assert.True(parsed.HasTags);
         Assert.Equal(original, bytes);
     }
 
@@ -104,6 +105,30 @@ public sealed class DigiKamXmpCodecTests
         }, imported.RatingState);
         Assert.Equal(color, imported.Color);
         Assert.False(imported.UnsupportedMetadata);
+    }
+
+    [Theory]
+    [InlineData(4, null)]
+    [InlineData(null, "blue")]
+    public void DistinguishesOmittedTagsFromAnExplicitlyEmptyBag(int? rating, string? color)
+    {
+        var omitted = DigiKamXmpCodec.Serialize(null, rating, color);
+        var empty = DigiKamXmpCodec.Serialize([], rating, color);
+        Assert.Equal(SidecarError.None, omitted.Error);
+        Assert.Equal(SidecarError.None, empty.Error);
+        Assert.DoesNotContain("dc:subject", Encoding.UTF8.GetString(omitted.Utf8.AsSpan()));
+        Assert.Contains("dc:subject", Encoding.UTF8.GetString(empty.Utf8.AsSpan()));
+
+        var parsedOmitted = DigiKamXmpCodec.Parse(omitted.Utf8.ToArray());
+        var parsedEmpty = DigiKamXmpCodec.Parse(empty.Utf8.ToArray());
+        Assert.True(parsedOmitted.Success);
+        Assert.True(parsedEmpty.Success);
+        Assert.False(parsedOmitted.HasTags);
+        Assert.True(parsedEmpty.HasTags);
+        Assert.Empty(parsedOmitted.Tags);
+        Assert.Empty(parsedEmpty.Tags);
+        Assert.Equal(rating, parsedOmitted.Rating);
+        Assert.Equal(color, parsedOmitted.Color);
     }
 
     [Fact]
