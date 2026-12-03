@@ -87,6 +87,57 @@ public sealed class ReaderThreadFindIndexTests
     }
 
     [Fact]
+    public void HiddenAndStubPostsDoNotConsumeVisibleSearchBudgets()
+    {
+        var view = View(Post("hidden", 0, "needle needle", "needle"),
+            Post("stub", 1, "needle needle", "needle"), Post("shown", 2, "visible needle"));
+        var projection = ReaderPostProjection.Build(view, null, [new ConcealingClassifier()], null,
+            new HashSet<string>(), CancellationToken.None);
+        var result = ReaderThreadFindIndex.Create(view, "needle", new(MaxPosts: 1, MaxHits: 1),
+            visiblePosts: projection);
+        var hit = Assert.Single(result.Hits);
+        var text = result.Texts[hit.TextIndex];
+        Assert.Equal("shown", text.PostId);
+        Assert.Equal(2, text.PostIndex);
+        Assert.Equal(1, result.PostsExamined);
+        Assert.Equal(ReaderFindTruncation.None, result.Truncation);
+        Assert.All(result.Texts, entry => Assert.Equal("shown", entry.PostId));
+    }
+
+    [Fact]
+    public void HiddenSpoilersConsumeNoHitsAndAreRedactedAtTheirOriginalOffsets()
+    {
+        const string html = "<s>needle 😀 SECRET</s> shown needle";
+        var view = View(Post("p1", 0, html));
+        var result = ReaderThreadFindIndex.Create(view, "needle", new(MaxHits: 1), hideSpoilers: true);
+        var hit = Assert.Single(result.Hits);
+        var text = result.Texts[hit.TextIndex];
+        Assert.Equal(ArchiveText.PlainText(html).LastIndexOf("needle", StringComparison.Ordinal), hit.Offset);
+        var snippet = ArchivePage.ThreadFindSnippet(text.Text, hit.Offset, hit.Length);
+        Assert.DoesNotContain("SECRET", snippet.Before);
+        Assert.Contains("••", snippet.Before);
+        Assert.Equal("needle", snippet.Match);
+        Assert.Equal(ReaderFindTruncation.None, result.Truncation);
+        Assert.Empty(ReaderThreadFindIndex.Create(view, "SECRET shown", hideSpoilers: true).Hits);
+        Assert.Empty(ReaderThreadFindIndex.Create(view, "SECRET", hideSpoilers: true).Hits);
+        Assert.Equal(2, ReaderThreadFindIndex.Create(view, "needle").Hits.Count);
+    }
+
+    private sealed class ConcealingClassifier : IReaderPostClassifier
+    {
+        public bool IsActive(ResourceId thread) => true;
+        public bool UsesQuoteGraph => false;
+        public long Revision => 1;
+
+        public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts,
+            CancellationToken cancellationToken)
+        {
+            verdicts[0] = new(ReaderPostVisibility.Hidden, ReaderPostMarks.None, null);
+            verdicts[1] = new(ReaderPostVisibility.Stub, ReaderPostMarks.None, null);
+        }
+    }
+
+    [Fact]
     public void CancellationAndInputBoundsDoNotReturnPartialSuccess()
     {
         var view = View(Post("a", 0, "x"));

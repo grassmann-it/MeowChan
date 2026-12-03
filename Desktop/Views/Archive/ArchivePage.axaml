@@ -402,7 +402,7 @@
                         <!-- AP2: the same scope chip as the archive field; File name and SHA-256 open their result
                              dialogs on Enter or Search, Text finds in the open thread as before. -->
                         <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                            <controls:SearchBox x:Name="ReaderFindQuery" AutomationProperties.AutomationId="ReaderFindQuery" Width="240" TextChanged="OnThreadFindQueryChanged">
+                            <controls:SearchBox x:Name="ReaderFindQuery" AutomationProperties.AutomationId="ReaderFindQuery" Width="240">
                                 <controls:SearchBox.ScopeChip><controls:SearchScopeChip x:Name="ReaderFindScope" /></controls:SearchBox.ScopeChip>
                             </controls:SearchBox>
                             <controls:SearchBox x:Name="ReaderFilenameQuery" Width="240" MaxLength="512" IsVisible="False" />
@@ -431,6 +431,14 @@
                     <StackPanel x:Name="ReaderFindDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
                         <TextBlock x:Name="ReaderFindStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <controls:SearchCarryOffer x:Name="ReaderFindCarryOffer" />
+                        <ToggleButton x:Name="ReaderFindListToggle" Classes="surface-toggle" HorizontalAlignment="Left"
+                                      AutomationProperties.AutomationId="ReaderFindListToggle" IsVisible="False"
+                                      Click="OnThreadFindListToggleClick" />
+                        <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
+                                 MaxHeight="180" IsVisible="False"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                        <Button x:Name="ReaderFindShowHit" AutomationProperties.AutomationId="ReaderFindShowHit"
+                                HorizontalAlignment="Left" IsVisible="False" Click="OnThreadFindShowHit" />
                         <TextBlock x:Name="ReaderFindExcerpt" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel x:Name="ReaderTagDetails" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">

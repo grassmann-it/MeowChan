@@ -98,7 +98,7 @@ internal static class ReaderThreadFindChecks
             TextBox query = C<TextBox>("ReaderFindQuery");
             Require(query.IsFocused && C<StackPanel>("ReaderFindBar").IsVisible, "Open did not focus own bar.");
             Task previous = page.ThreadFindTask;
-            query.Text = Needle; // actual TextChanged subscription, not private method invocation
+            query.Text = Needle; // actual editor property change, not private method invocation
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
             await page.ThreadFindTask.WaitAsync(Deadline);
             Require(query.IsFocused && Rows().SequenceEqual(initial), "Search finish stole focus or navigated.");
@@ -118,6 +118,20 @@ internal static class ReaderThreadFindChecks
             Click("ReaderFindPrevious");
             CheckHit(2, 26); // wrap, two occurrences in one post remain distinct
             Require(query.IsFocused && query.Text == Needle, "Hit navigation moved focus or changed the query.");
+            var hitList = C<ListBox>("ReaderFindResults");
+            var listToggle = C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindListToggle");
+            SmokeActionClick.Execute(listToggle);
+            Require(hitList.IsEffectivelyVisible && hitList.ItemCount == 2 && hitList.IsKeyboardFocusWithin,
+                "The hit list did not expose both occurrences or take focus on explicit open.");
+            hitList.SelectedIndex = 0;
+            hitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            CheckHit(1, 8);
+            hitList.SelectedIndex = 1;
+            Click("ReaderFindShowHit");
+            CheckHit(2, 26);
+            SmokeActionClick.Execute(listToggle);
+            Require(!hitList.IsVisible && hitList.ItemCount == 0, "Closing the hit list retained displayed rows.");
+            query.Focus();
             // Toggle audit, Reader Find: Escape collapses even with text. Only Clear discards the draft.
             Dispatch(Key.Escape);
             Require(query.Text == Needle && !C<StackPanel>("ReaderFindBar").IsVisible && posts.IsKeyboardFocusWithin,

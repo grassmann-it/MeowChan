@@ -72,8 +72,12 @@ public partial class ArchivePage
         get => _readerSpoilerMode;
         set
         {
-            _readerSpoilerMode = ReaderDisplayLimits.ClampSpoilerMode(value);
+            ReaderSpoilerMode next = ReaderDisplayLimits.ClampSpoilerMode(value);
+            if (_readerSpoilerMode == next) return;
+            DismissReaderThreadInfo();
+            _readerSpoilerMode = next;
             ArchivePosts.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
+            RefreshThreadFindVisibility();
         }
     }
 }
