@@ -161,6 +161,7 @@ public partial class ArchivePage
     {
         Button button = ReaderSettingsOpen;
         PopupToggle.Prepare(button);
+        button.Focusable = true;
         const string icon = "settings";
         MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
         button.ContentTemplate = new FuncDataTemplate<object>((content, _) =>

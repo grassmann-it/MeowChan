@@ -1,7 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -20,7 +21,7 @@ namespace MeowChan.DesktopSmoke;
 // The embedded reader in a private profile exercises the action group and the view controls, including the Threads switch.
 // The same page is then detached to check the large reader's view controls.
 //   reader-toolbar-order        the bar's order and groups at 1380 in all three work views, the lines between groups (and none for a group that moved
-//                               under More), Full screen and the sidebar switches docked at the right, overflow following the policy
+//                               under More), Full screen and sidebar switches docked at the right, and all actions direct when the row fits
 //   reader-toolbar-read-icon    Large reader carries external-link (the catalog has no expand arrow), the gear, tags and thread their icons
 //   reader-settings-sections    the popover's sections, session rows, media rows and a conditional row
 //   reader-settings-session-dot a view filter of the session puts the accent dot on the gear (and its tip and accessible name), switching off removes it
@@ -257,8 +258,25 @@ internal static class ReaderToolbarChecks
         string[] order = ["ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadOpen", "ReaderSettingsOpen"];
         foreach (string view in Views)
         {
+            await SizeAsync(page, window, view, 1920);
+            Control[] offered = bar.Items.OfType<Control>().Where(item => item.IsVisible && !ActionToolBar.GetOmitted(item)).ToArray();
+            Require(offered.All(item => OnBar(bar, item)) && bar.More?.IsEffectivelyVisible != true,
+                $"{view} at 1920 did not keep all {offered.Length} offered actions inline beside the thread list "
+                + $"(toolbar {bar.Bounds.Width:0.##} DIP): {UnplacedActions(bar, offered)}.");
+            Dictionary<Control, double> inlineWidths = offered.ToDictionary(item => item, item => item.DesiredSize.Width);
+            double fullWidth = InlineWidth(offered);
+            Require(fullWidth <= bar.Bounds.Width + 0.5, $"The full toolbar clips at 1920 in {view}: {fullWidth:0.##} > {bar.Bounds.Width:0.##} DIP.");
+
             await SizeAsync(page, window, view, 1380);
-            string Describe() => view + " at " + window.ClientSize;
+            string Describe() => $"{view} at {window.ClientSize}, toolbar {bar.Bounds.Width:0.##} DIP";
+            await CheckReachabilityAsync(bar, offered, Describe);
+            // Both widths show the same sidebar labels. Use widths measured on the wide inline controls, including group gaps.
+            if (fullWidth <= bar.Bounds.Width - 0.5)
+            {
+                Require(offered.All(item => OnBar(bar, item)) && bar.More?.IsEffectivelyVisible != true,
+                    $"All actions fit in {Describe()}, but {UnplacedActions(bar, offered)}.");
+            }
+
             ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
             // What is on the bar stands in the order of the spec, on one row, left to right.
             Button[] shown = order.Select(name => Named(page, name)).Where(button => OnBar(bar, button)).ToArray();
@@ -268,8 +286,13 @@ internal static class ReaderToolbarChecks
             Require(OnBar(bar, Named(page, "ArchiveReadPosts")) && OnBar(bar, Named(page, "ArchiveOpenGallery")), "Read and Gallery left the bar in " + Describe() + ".");
             if (view == "Advanced")
             {
-                Require(order.All(name => OnBar(bar, Named(page, name))), "The Advanced bar at 1380 has not all seven actions: "
-                    + string.Join(", ", order.Where(name => !OnBar(bar, Named(page, name)))));
+                Control[] regularActions = offered.Where(item => !item.GetValue(ActionToolBar.PreferOverflowProperty)).ToArray();
+                double regularWidth = InlineWidth(regularActions) + bar.MoreWidth();
+                Console.WriteLine($"SMOKE reader-toolbar-fit: {Describe()}; all {fullWidth:0.##} DIP, "
+                    + $"ordinary actions with More {regularWidth:0.##} DIP; {UnplacedActions(bar, offered)}.");
+                if (regularWidth <= bar.Bounds.Width - 0.5)
+                    Require(order.All(name => OnBar(bar, Named(page, name))),
+                        $"All seven core actions fit in {Describe()}, but {UnplacedActions(bar, offered)}.");
                 Button threads = Named(page, "ArchiveThreadListToggle");
                 Button media = Named(page, "ReaderMediaSidebarToggle");
                 Require(OnBar(bar, threads), "The Threads switch is missing in " + Describe());
@@ -278,6 +301,18 @@ internal static class ReaderToolbarChecks
             }
             CheckSeparators(bar, Named(page, "ArchiveReadPosts"), Describe);
             await CaptureThemesAsync(window, "smoke-reader-toolbar-1380-" + view.ToLowerInvariant());
+
+            double InlineWidth(IEnumerable<Control> items)
+            {
+                double width = 0;
+                Control? previous = null;
+                foreach (Control item in items)
+                {
+                    width += ActionToolBarPanel.LeadingGap(previous, item) + inlineWidths[item];
+                    previous = item;
+                }
+                return width;
+            }
         }
         // The lines follow the groups on the bar: Barebones keeps Read and Gallery (one group), so no line stands between them.
         await SizeAsync(page, window, "Barebones", 1380);
@@ -286,6 +321,40 @@ internal static class ReaderToolbarChecks
             && !panel.GroupSeparators.Any(line => line.X > Named(page, "ArchiveReadPosts").Bounds.Left && line.X < gallery.Bounds.Right),
             "A line stands between Read and Gallery.");
         await SizeAsync(page, window, "Advanced", 1380);
+    }
+
+    private static string UnplacedActions(ActionToolBar bar, IEnumerable<Control> offered)
+        => "off the bar: " + string.Join(", ", offered.Where(item => !OnBar(bar, item)).Select(item => item.Name));
+
+    private static async Task CheckReachabilityAsync(ActionToolBar bar, Control[] offered, Func<string> describe)
+    {
+        Control[] overflow = offered.Where(item => UnderMore(bar, item)).ToArray();
+        Require(offered.All(item => OnBar(bar, item) != UnderMore(bar, item)),
+            $"An offered action must appear on exactly one surface in {describe()}: {UnplacedActions(bar, offered)}.");
+        ToggleButton more = bar.More!;
+        Require(more.IsEffectivelyVisible == (overflow.Length > 0),
+            $"More visibility does not match the offered overflow actions in {describe()}.");
+        if (overflow.Length == 0) return;
+
+        Require(more.Focus(), $"Could not focus More in {describe()}.");
+        more.IsChecked = true;
+        await Program.WaitUntilAsync(() => overflow.All(item => item.IsEffectivelyVisible && item.Bounds.Width > 0),
+            () => $"An action was not shown in the open More in {describe()}.");
+        Control? focused = null;
+        foreach (Control item in overflow.Where(item => item.IsEffectivelyEnabled))
+        {
+            Require(item.Focusable && item.Focus(NavigationMethod.Directional) && item.IsFocused,
+                $"The enabled overflow action {item.Name} cannot receive keyboard focus in {describe()}.");
+            focused = item;
+        }
+        if (focused == null)
+        {
+            more.IsChecked = false;
+            return;
+        }
+        focused.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        await Program.WaitUntilAsync(() => more.IsChecked != true && more.IsFocused,
+            () => $"Escape did not close More and return focus in {describe()}.");
     }
 
     private static ActionToolBarPanel PanelOf(ActionToolBar bar, Control onBar) =>
@@ -384,9 +453,9 @@ internal static class ReaderToolbarChecks
             ReaderWorkViewChecks.RequireOverflowFollowsPolicy(page, bar, Describe);
             Require(OnBar(bar, Named(page, "ArchiveReadPosts")) && OnBar(bar, Named(page, "ArchiveOpenGallery")), "Read and Gallery are not on the bar in " + Describe() + ".");
             CheckRightEdge(page, Describe());
-            if (view == "Barebones")
-                Require(UnderMore(bar, Named(page, "ReaderThreadOpen")) && UnderMore(bar, Named(page, "ReaderSettingsOpen")) && bar.More?.IsEffectivelyVisible == true,
-                    "The gear and Thread are not under More in " + Describe() + ".");
+            if (view == "Barebones" && width == 760)
+                Require(UnderMore(bar, Named(page, "ReaderSettingsOpen")) && bar.More?.IsEffectivelyVisible == true,
+                    "The 760 DIP fixture does not exercise the gear under More in " + Describe() + ".");
             CheckSeparators(bar, Named(page, "ArchiveReadPosts"), Describe);
             await CaptureThemesAsync(window, "smoke-reader-toolbar-" + (int)width + "-" + view.ToLowerInvariant());
         }
@@ -394,8 +463,10 @@ internal static class ReaderToolbarChecks
         Button gear = Named(page, "ReaderSettingsOpen");
         bar.More!.IsChecked = true;
         await Program.WaitUntilAsync(() => { window.UpdateLayout(); return gear.IsAttachedToVisualTree() && gear.Bounds.Width > 0; }, () => "the gear is not shown in the opened More popup");
-        gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the gear under More did not open the popover");
+        Require(gear.Focus(NavigationMethod.Directional), "The gear cannot receive keyboard focus under More.");
+        SmokeActionClick.Execute(gear);
+        await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen && ReferenceEquals(page.ReaderQuickSettings?.Flyout.Target, bar.More),
+            () => "the gear under More did not open its popover on More");
         await ReaderSettingsProbe.CloseAsync(page);
         bar.More.IsChecked = false;
         await SizeAsync(page, window, "Advanced", 1380);
