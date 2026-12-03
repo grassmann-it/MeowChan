@@ -49,6 +49,7 @@ public partial class MainWindow
         _inspectorMediaDown = CommandBindings.NamedIcon("chevron-down", 12);
         _inspectorMediaRight = CommandBindings.NamedIcon("chevron-right", 12);
         ThumbnailDecodeGate gate = _archivePage?.ListThumbnailGate ?? new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+        InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);

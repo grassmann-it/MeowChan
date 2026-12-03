@@ -466,8 +466,8 @@
                     </Grid>
                 </Border>
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
-                              ResizeDirection="Columns" Background="Transparent" />
-                <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" MinWidth="260">
+                              ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent" />
+                <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">
                             <TextBlock Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
@@ -643,9 +643,10 @@
                                            AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
                                 <Button x:Name="InspectorMediaShowAll" Grid.Column="1" Classes="ghost" Click="OnInspectorShowAllMedia" />
                             </Grid>
+                            <!-- Keep the gutter stable when a reflow changes the number of rows. -->
                             <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
                                      KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
+                                     ScrollViewer.VerticalScrollBarVisibility="Visible" ScrollViewer.AllowAutoHide="False" IsVisible="False" />
                             <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
                                           AutomationProperties.AccessibilityView="Raw" />
                         </Grid>

@@ -598,6 +598,8 @@ public partial class MainWindow
 
     // Same value as the Workspace.Inset.Page token (12): every work view has the same page margin.
     private const double WorkspacePageInset = 12;
+    private const double WorkspaceInspectorMinWidth = 288;
+    private const double WorkspaceInspectorMaxWidth = 520;
 
     private void UpdateWorkspaceLayout()
     {
@@ -640,8 +642,9 @@ public partial class MainWindow
             ArrangeDownloadsTabsHeader();
             double rowHeight = barebones || _config.CompactDensity ? 32 : 44;
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
-            if (!_workspaceNarrowLayout && content.ColumnDefinitions[2].ActualWidth > 0)
-                _workspaceInspectorWidth = Math.Clamp(content.ColumnDefinitions[2].ActualWidth, 260, 520);
+            ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
+            if (!_workspaceNarrowLayout && inspectorColumn.Width.IsAbsolute && inspectorColumn.Width.Value > 0)
+                _workspaceInspectorWidth = Math.Clamp(inspectorColumn.Width.Value, WorkspaceInspectorMinWidth, WorkspaceInspectorMaxWidth);
             _workspaceNarrowLayout = narrow;
             bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen
                 : narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
@@ -652,15 +655,18 @@ public partial class MainWindow
                 else ClearInspectorPreviews();
             }
             ApplyInspectorHeight(shortWindow);
-            splitter.IsVisible = visible && !narrow;
+            bool docked = visible && !narrow;
+            splitter.IsVisible = docked;
             // A narrow window opens details over the right side of the table. Reserving a
             // fixed lower row would consume the entire list at small window heights.
             Grid.SetColumn(inspector, narrow ? 0 : 2);
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? Math.Min(320, Math.Max(inspector.MinWidth, Bounds.Width - 2 * WorkspacePageInset)) : double.NaN;
-            content.ColumnDefinitions[1].Width = new GridLength(visible && !narrow ? 6 : 0);
-            content.ColumnDefinitions[2].Width = new GridLength(visible && !narrow ? _workspaceInspectorWidth : 0);
+            inspector.Width = narrow ? Math.Clamp(Bounds.Width - 2 * WorkspacePageInset, 0, 320) : double.NaN;
+            content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
+            inspectorColumn.MinWidth = docked ? WorkspaceInspectorMinWidth : 0;
+            inspectorColumn.MaxWidth = docked ? WorkspaceInspectorMaxWidth : double.PositiveInfinity;
+            inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
             content.RowDefinitions[1].Height = new GridLength(0);
             RefreshDetailsToggleIcon();
         }

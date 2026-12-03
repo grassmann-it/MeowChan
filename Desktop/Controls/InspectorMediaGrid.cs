@@ -56,10 +56,12 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
 
+    internal void FitSquareCellsToViewport() => _panel.FitSquareCells = true;
+
     internal void SetTileSize(int size)
     {
         _panel.ColumnWidth = size + 4;
-        _panel.ItemHeight = size + 4;
+        if (!_panel.FitSquareCells) _panel.ItemHeight = size + 4;
     }
 
     internal void SetEntries(IReadOnlyList<GalleryEntry> entries, int count)

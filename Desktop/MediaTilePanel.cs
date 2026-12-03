@@ -50,6 +50,8 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     /// <summary>Share the available width across the same column axes in every row.</summary>
     internal bool FillColumns { get; init; }
+    /// <summary>Use the column width as the row height after fitting to the viewport.</summary>
+    internal bool FitSquareCells { get; set; }
     internal bool AppendWithoutReset { get; init; }
 
     private double _columnWidth = CellWidth;
@@ -97,14 +99,17 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
             {
                 double width = Math.Max(1, availableSize.Width);
                 int columns = Math.Max(1, (int)Math.Floor(width / _columnWidth));
-                if (!_scrolling && Columns != columns && _resizeAnchor is null && CaptureAnchor() is { } anchor)
+                double cellWidth = FillColumns || FitSquareCells ? width / columns : Math.Min(_columnWidth, width);
+                bool rowsChanged = Columns != columns || FitSquareCells && ItemHeight != cellWidth;
+                if (!_scrolling && rowsChanged && (!FitSquareCells || _viewport.Top > 0)
+                    && _resizeAnchor is null && CaptureAnchor() is { } anchor)
                 {
                     _resizeAnchor = anchor;
                     ++_restoreGeneration;
                 }
                 if (Columns != columns) SetCurrentValue(ColumnsProperty, columns);
-                double cellWidth = FillColumns ? width / columns : Math.Min(_columnWidth, width);
                 if (ItemWidth != cellWidth) SetCurrentValue(ItemWidthProperty, cellWidth);
+                if (FitSquareCells && ItemHeight != cellWidth) SetCurrentValue(ItemHeightProperty, cellWidth);
             }
             return base.MeasureOverride(availableSize);
         }
@@ -173,7 +178,9 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
             _resizeRestorePosted = false;
             if (_resizeAnchor is not { } restore) return;
             _resizeAnchor = null;
-            RestoreAnchor(restore.Index, restore.Offset);
+            // A smaller row must still contain the point that was inside the old row.
+            double offset = FitSquareCells ? Math.Max(restore.Offset, 1 - ItemHeight) : restore.Offset;
+            RestoreAnchor(restore.Index, offset);
         }, DispatcherPriority.Background);
     }
 
@@ -228,7 +235,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         int column = index % Columns;
         double left = column * ItemWidth;
         double width = ItemWidth;
-        if (FillColumns && UseLayoutRounding && VisualRoot is not null)
+        if ((FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null)
         {
             // Round shared edges before Avalonia rounds each container's origin and size.
             double scale = LayoutHelper.GetLayoutScale(this);

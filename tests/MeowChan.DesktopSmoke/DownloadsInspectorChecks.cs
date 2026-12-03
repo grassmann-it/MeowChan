@@ -34,6 +34,14 @@ internal static class DownloadsInspectorChecks
             var recent = window.FindControl<ListBox>("InspectorRecentList")!;
             Require(previews.SelectedIndex == 0, "The Post tab was not the default.");
             await Program.WaitUntilAsync(() => recent.ItemCount == 7 && Loaded(openingMedia), Details);
+            var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
+            Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
+                && openingPanel.ItemHeight == openingPanel.ColumnWidth, "The opening post stopped using its fixed preview size.");
+            var workspace = window.FindControl<Grid>("WorkspaceContentGrid")!;
+            var splitter = window.FindControl<GridSplitter>("WorkspaceInspectorSplitter")!;
+            Require(splitter.IsEffectivelyVisible && splitter.ResizeBehavior == GridResizeBehavior.PreviousAndNext
+                && workspace.ColumnDefinitions[2].MinWidth == 288 && workspace.ColumnDefinitions[2].MaxWidth == 520,
+                "The docked inspector splitter did not constrain the details column.");
             Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
@@ -90,6 +98,26 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
                 && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
+            ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
+            GridLength originalWidth = detailsColumn.Width;
+            double originalIncrement = splitter.KeyboardIncrement;
+            splitter.Focus();
+            try
+            {
+                splitter.KeyboardIncrement = 500;
+                Press(splitter, Key.Left);
+                window.UpdateLayout();
+                Require(Math.Abs(detailsColumn.ActualWidth - 520) < 1, "Left arrow did not widen details to the dock maximum.");
+                Press(splitter, Key.Right);
+                window.UpdateLayout();
+                Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");
+            }
+            finally
+            {
+                splitter.KeyboardIncrement = originalIncrement;
+                detailsColumn.Width = originalWidth;
+                window.UpdateLayout();
+            }
             await CaptureThemesAsync(window, "media");
 
             Image initial = tiles.GetVisualDescendants().OfType<Image>().First(image => image.Source is Bitmap);
@@ -154,6 +182,8 @@ internal static class DownloadsInspectorChecks
             await WorkViewCaptures.ResizeAsync(window, 960, 710);
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             await Program.WaitUntilAsync(() => inspector.IsVisible && !tiles.IsEffectivelyVisible);
+            Require(!splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
+                && workspace.ColumnDefinitions[2].ActualWidth == 0, "Compact inspector did not overlay the list.");
             Program.CaptureWindow(window, "smoke-downloads-inspector-compact.png");
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
