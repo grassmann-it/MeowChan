@@ -56,7 +56,7 @@ public sealed partial class MediaPage
         catch (Exception error) when (error is InvalidDataException or ArgumentException)
         {
             capture = null;
-            refusal = Texts.T(HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
+            refusal = Texts.T(_scopedAlbum is not null ? "media.albums.collectionScope" : HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
         }
         _collectionsDialogOpen = true;
         try
@@ -79,8 +79,12 @@ public sealed partial class MediaPage
         finally { _collectionsDialogOpen = false; }
     }
 
-    internal MediaCollectionDefinition CaptureCollection() => MediaCollectionDefinition.Capture(FilterTerms,
-        _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
+    internal MediaCollectionDefinition CaptureCollection()
+    {
+        if (_scopedAlbum is not null) throw new InvalidDataException("A saved media collection cannot include a fixed album.");
+        return MediaCollectionDefinition.Capture(FilterTerms,
+            _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
+    }
 
     private string DescribeCollection(MediaCollectionDefinition collection)
     {
@@ -111,6 +115,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         MediaFilterTerm[] terms = collection.FilterTerms();
+        SetAlbumScope(null);
         string text = terms.FirstOrDefault(term => term.Field == MediaFilterField.Name)?.Value ?? string.Empty;
         string? scope = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
         ResourceId? thread = terms.FirstOrDefault(term => term.Field == MediaFilterField.Thread)?.Resource;

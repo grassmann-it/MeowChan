@@ -20,7 +20,7 @@ using MeowChan.Persistence;
 
 namespace MeowChan;
 
-internal sealed record MediaAlbumGalleryRequest(SavedMediaAlbum Album, MediaAlbumMemberKey? StartMember);
+internal sealed record MediaAlbumOpenRequest(SavedMediaAlbum Album, MediaAlbumMemberKey? StartMember, bool FilterInMedia = false);
 
 [SuppressMessage("Design", "CA1001", Justification = "Each member read disposes its own cancellation source. Closing the window cancels the last read.")]
 internal sealed class MediaAlbumsDialog : Window
@@ -53,6 +53,7 @@ internal sealed class MediaAlbumsDialog : Window
     private readonly Button _down = Action("Down", "command.tagging.move-down");
     private readonly Button _remove = Action("Remove", "media.albums.remove");
     private readonly Button _open = Action("Open", "media.albums.open");
+    private readonly Button _filterInMedia = Action("FilterInMedia", "media.albums.filterInMedia");
     private readonly Button _close = Action("Close", "action.close");
     private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
     private readonly Button _confirm = Action("Confirm", "settings.save");
@@ -66,6 +67,8 @@ internal sealed class MediaAlbumsDialog : Window
     private bool _busy;
     private bool _updatingAlbums;
     private bool _closed;
+
+    internal IReadOnlyList<SavedMediaAlbum>? LoadedAlbums => _snapshot?.Albums;
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
@@ -86,7 +89,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _open]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -99,6 +102,11 @@ internal sealed class MediaAlbumsDialog : Window
         _cancel.Click += (_, _) => EndEdit();
         _close.Click += (_, _) => Close();
         _open.Click += (_, _) => OpenGallery();
+        _filterInMedia.Click += (_, _) =>
+        {
+            if (_filterInMedia.IsEnabled && SelectedAlbum is { } album)
+                Close(new MediaAlbumOpenRequest(album, null, FilterInMedia: true));
+        };
         _confirm.Click += async (_, _) => await CommitEditAsync();
         _add.Click += async (_, _) => await AppendAsync();
         _up.Click += async (_, _) => await MoveAsync(-1);
@@ -303,7 +311,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         if (!_open.IsEnabled || SelectedAlbum is not { } album) return;
         MediaAlbumMemberKey? start = SelectedMember is { } member && CanPlay(member) ? member.Key : null;
-        Close(new MediaAlbumGalleryRequest(album, start));
+        Close(new MediaAlbumOpenRequest(album, start));
     }
 
     private void BeginEdit(Edit edit)
@@ -442,7 +450,8 @@ internal sealed class MediaAlbumsDialog : Window
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;
-        _open.IsVisible = _close.IsVisible = browsing;
+        _open.IsVisible = _filterInMedia.IsVisible = _close.IsVisible = browsing;
+        _filterInMedia.IsEnabled = album;
         _open.IsEnabled = album && _resolution is null && _canOpen;
         _close.IsEnabled = !_busy;
         _cancel.IsVisible = _confirm.IsVisible = !browsing;

@@ -88,7 +88,7 @@ public sealed partial class MediaPage
 
     private void ToggleSortDirection()
     {
-        if (!MediaLibraryView.HasDirection(Sort)) return;
+        if (_scopedAlbum is not null || !MediaLibraryView.HasDirection(Sort)) return;
         _sortDirectionValue = _sortDirectionValue == MediaLibrarySortDirection.Default
             ? MediaLibrarySortDirection.Reversed : MediaLibrarySortDirection.Default;
         UpdateSortDirection();
@@ -108,7 +108,7 @@ public sealed partial class MediaPage
     private void UpdateSortDirection()
     {
         MediaLibrarySort sort = Sort;
-        bool available = MediaLibraryView.HasDirection(sort);
+        bool available = _scopedAlbum is null && MediaLibraryView.HasDirection(sort);
         _sortDirection.IsEnabled = available;
         if (!available)
         {

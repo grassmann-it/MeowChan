@@ -191,7 +191,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_sort, view);
         WorkViewGate.Apply(_focus, view);
         WorkViewGate.Apply(_refresh, view);
-        WorkViewGate.Apply(_shuffle, view, stateVisible: Sort == MediaLibrarySort.Random);
+        WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_manageRatings, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);

@@ -390,6 +390,7 @@ public sealed partial class MediaPage
 
     internal void ResetFilters()
     {
+        SetAlbumScope(null);
         _localizing = true;
         try
         {

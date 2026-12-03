@@ -25,6 +25,10 @@ public sealed class MediaAlbumAvailabilityTests
         Assert.Equal(key, found.Key);
         Assert.Equal(second, found.Tile?.Entry);
 
+        MediaAlbumResolvedMember scoped = Assert.Single(await MediaAlbumAvailability.CheckAsync(candidates,
+            (_, _) => Task.FromResult(manifest), null, CancellationToken.None, allOccurrences: true));
+        Assert.Same(second, Assert.Single(scoped.Tile!.Occurrences));
+
         File.Delete(available);
         MediaAlbumResolvedMember missing = Assert.Single(await CheckAsync());
         Assert.Equal(key, missing.Key);
