@@ -224,7 +224,8 @@ internal sealed partial class MediaPersonStore
     }
 
     internal MediaPersonCommit SetAdmitted(Guid personId, MediaPerson? create, IReadOnlyCollection<MediaTagSubject> subjects,
-        bool assigned, long expectedRevision, ProfileAdmissionToken admission, CancellationToken token = default) =>
+        bool assigned, long expectedRevision, ProfileAdmissionToken admission, CancellationToken token = default,
+        IReadOnlyCollection<MediaTagKeyHandover>? handovers = null) =>
         _lease.RunStoreWrite(admission, () =>
         {
             token.ThrowIfCancellationRequested();
@@ -243,6 +244,7 @@ internal sealed partial class MediaPersonStore
             var assignments = prior.Assignments.ToHashSet();
             var added = new List<MediaPersonAssignment>();
             var removed = new List<MediaPersonAssignment>();
+            var predecessors = !assigned ? handovers?.ToLookup(proof => proof.To) : null;
             foreach (var subject in subjects)
             {
                 token.ThrowIfCancellationRequested();
@@ -261,7 +263,19 @@ internal sealed partial class MediaPersonStore
                 else throw new PrivateTagStoreException(PrivateTagStoreError.InvalidTarget);
 
                 if (assigned && assignments.Add(item)) added.Add(item);
-                if (!assigned && assignments.Remove(item)) removed.Add(item);
+                if (!assigned)
+                {
+                    if (assignments.Remove(item)) removed.Add(item);
+                    if (predecessors == null || item.Bound == null) continue;
+                    // Reconcile would carry a surviving predecessor forward. Only the freshly proven
+                    // manifest chain may participate, even when another version has identical bytes.
+                    foreach (var proof in predecessors[item.Bound.Reference])
+                    {
+                        if (proof.PredecessorOf(item.Bound) is not { } target) continue;
+                        var predecessor = item with { Bound = target };
+                        if (assignments.Remove(predecessor)) removed.Add(predecessor);
+                    }
+                }
             }
             if (existing == null)
             {
@@ -270,7 +284,10 @@ internal sealed partial class MediaPersonStore
             }
             bool changed = added.Count + removed.Count > 0;
             var next = changed ? CommitChanges(prior, persons, assignments, new LocalMediaRegistry(registry.Occurrences), token) : prior;
-            return new MediaPersonCommit(next, added.AsReadOnly(), removed.AsReadOnly(), changed);
+            return new MediaPersonCommit(next, added.AsReadOnly(), removed.AsReadOnly(), changed)
+            {
+                Handovers = removed.Count > 0 && handovers != null ? Array.AsReadOnly(handovers.ToArray()) : []
+            };
         });
 
     internal MediaPersonCommit UpdateAdmitted(MediaPerson person, long expectedRevision, ProfileAdmissionToken admission,

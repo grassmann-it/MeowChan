@@ -70,4 +70,7 @@ internal sealed class MediaPersonSnapshot
 }
 
 internal sealed record MediaPersonCommit(MediaPersonSnapshot Snapshot, IReadOnlyList<MediaPersonAssignment> Added,
-    IReadOnlyList<MediaPersonAssignment> Removed, bool Changed);
+    IReadOnlyList<MediaPersonAssignment> Removed, bool Changed)
+{
+    internal IReadOnlyList<MediaTagKeyHandover> Handovers { get; init; } = [];
+}

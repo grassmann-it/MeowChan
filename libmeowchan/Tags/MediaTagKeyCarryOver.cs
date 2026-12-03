@@ -18,6 +18,14 @@ internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRev
 {
     internal string? MediaId { get; init; }
     internal string? Variant { get; init; }
+
+    internal PrivateMediaTagTarget? PredecessorOf(PrivateMediaTagTarget current)
+    {
+        if (To != current.Reference || MediaId != current.MediaId || Variant != current.Variant || Sha256 != current.Sha256)
+            return null;
+        return PrivateMediaTagTarget.TryCreate(To with { RevisionKey = FromRevisionKey }, MediaId, Variant,
+            current.Role, Sha256, out var predecessor, out _) ? predecessor : null;
+    }
 }
 
 /// <summary>
