@@ -36,6 +36,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private readonly HashSet<string> _selected;
     private readonly Action _selectionChanged;
     private readonly GalleryViewer _viewer = new();
+    private readonly BooruPreviewPresentation _presentation;
     private readonly BooruGallerySampleLoader _sample = new();
     private readonly Func<BooruGallerySampleLimits>? _sampleSettings;
     private readonly BooruGalleryToolbar _toolbar = new("BooruViewer", popout: true);
@@ -98,7 +99,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         };
         _toolbar.Close = Close;
 
-        Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _viewer, _tags } };
+        _presentation = new(_viewer, () => Row is { } row && PreviewTreatment(row.Post) != BooruPreviewTreatment.Hide);
+        Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _presentation, _tags } };
         Grid.SetColumn(_tags, 1);
         _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
         StackPanel caption = new() { Spacing = 4, Children = { _attribution, _caption } };
@@ -123,8 +125,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             Refresh();
             _viewer.Focus();
         };
-        _sample.AllowsMedia = _search.IsMediaAllowed;
+        _sample.AllowsMedia = post => PreviewTreatment(post) != BooruPreviewTreatment.Hide;
         _search.Changed += OnChanged;
+        if (_search.PreviewContent is { } content) content.PreviewPresentationChanged += OnPreviewPrivacyChanged;
         Texts.Changed += OnLanguageChanged;
         ShortcutService.Changed += OnChanged;
         Closed += (_, _) => OpenActions.Start(() => DisposeAsync().AsTask(), "booru.viewer.dispose");
@@ -137,6 +140,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             _ended = true;
             _sample.Pause();
             _search.Changed -= OnChanged;
+            if (_search.PreviewContent is { } content) content.PreviewPresentationChanged -= OnPreviewPrivacyChanged;
             Texts.Changed -= OnLanguageChanged;
             ShortcutService.Changed -= OnChanged;
             Cleanup = _viewer.DisposeAsync().AsTask();
@@ -254,17 +258,36 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)
             _viewer.Focus();
 
+        _presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: _shownId != CurrentPostId);
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide) _sample.Pause();
         if (_shownId != CurrentPostId)
             _sample.Reset(_search.Samples is not null && row.Post.SampleUrl is not null);
         if (_sample.State != BooruGallerySampleState.Shown && (_shownId != CurrentPostId
             || _shownPreview != row.Preview || !ReferenceEquals(_shownBytes, row.PreviewBytes)))
             ShowPreview(row);
 
-        if (IsVisible)
+        if (IsVisible && _presentation.Treatment != BooruPreviewTreatment.Hide)
             _sample.Start(_search.Samples, row.Post, _sampleSettings, BooruGallerySampleLoader.DefaultDelay,
                 (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels), image => ApplySample(row, image),
                 () => { if (!_ended && Row is { } current) RenderCaption(current); });
         RenderCaption(row);
+    }
+
+    private BooruPreviewTreatment PreviewTreatment(BooruPostView post) =>
+        !_search.IsMediaAllowed(post) ? BooruPreviewTreatment.Hide
+        : _search.PreviewContent?.PreviewTreatmentForAllowed(post.Rating != MeowChan.PluginSdk.BooruRating.General)
+            ?? BooruPreviewTreatment.Show;
+
+    private void OnPreviewPrivacyChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnPreviewPrivacyChanged, DispatcherPriority.Send);
+            return;
+        }
+        if (_ended) return;
+        _presentation.SetTreatment(Row is { } row ? PreviewTreatment(row.Post) : BooruPreviewTreatment.Hide, resetReveal: true);
+        Refresh();
     }
 
     private BooruGallerySampleLimits PreviewLimits() => _sampleSettings?.Invoke() ?? BooruGallerySampleLimits.FromSettings();
@@ -289,7 +312,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private bool ApplySample(BooruResultRowView requested, IImage image)
     {
         if (_ended || !IsVisible || image is not Bitmap bitmap
-            || Row is not { } row || !ReferenceEquals(requested.Post, row.Post)) return false;
+            || Row is not { } row || !ReferenceEquals(requested.Post, row.Post)
+            || PreviewTreatment(row.Post) == BooruPreviewTreatment.Hide) return false;
+        _presentation.SetTreatment(PreviewTreatment(row.Post));
         GalleryEntry entry = _shownEntry ?? CreateDisplayEntry(row, length: 0);
         if (!_viewer.TryPresentDisplayVariant(_shownEntry, entry, bitmap))
         {

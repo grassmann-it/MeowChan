@@ -72,11 +72,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal const string ImageName = "BooruGalleryImage";
 
     private readonly BooruGallerySampleLoader _sample = new();
-    internal Func<BooruPostView, bool>? AllowsMedia
-    {
-        get => _sample.AllowsMedia;
-        set => _sample.AllowsMedia = value;
-    }
+    private readonly BooruPreviewPresentation _presentation;
+    internal Func<BooruPostView, BooruPreviewTreatment>? Treatment { get; set; }
+    private BooruResultRowView? CurrentRow => _rows.FirstOrDefault(row => row.Post.Identity == _currentPost);
+    internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
     private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
@@ -111,7 +110,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
         Border focusRing = new() { Classes = { "booru-stage-focus" }, IsHitTestVisible = false };
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
-        _stage.Child = new Panel { Children = { _image, _placeholder, focusRing } };
+        _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
+        _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
+            && Treatment?.Invoke(row.Post) != BooruPreviewTreatment.Hide);
+        _stage.Child = new Panel { Children = { _presentation, _placeholder, focusRing } };
         _stage[!BackgroundProperty] = new DynamicResourceExtension(StageBackground);
         AddHandler(KeyDownEvent, (_, e) => RouteKey(e), RoutingStrategies.Tunnel);
         _stage.Classes.Add("booru-stage");
@@ -225,11 +227,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (_currentPost != row.Post.Identity)
         {
             ResetPost(row.Post.Identity);
+            ApplyPreviewTreatment(row, resetReveal: true);
             ShowPreview(row);
             _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
         }
         else if (!ReferenceEquals(_previewBytes, row.PreviewBytes) && _picture != BooruGalleryPicture.Sample)
             ShowPreview(row);
+        ApplyPreviewTreatment(row);
         _requestSample |= requestSample || !view.Restored;
         StartSampleIfVisible(row);
         Render(row);
@@ -260,6 +264,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _previewBytes = null;
         _picture = BooruGalleryPicture.None;
         _image.Source = null;
+        _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         Release(_previewBitmap);
         _previewBitmap = null;
         Release(_sampleBitmap);
@@ -291,6 +296,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             {
                 if (_disposed || _currentPost != row.Post.Identity || !ReferenceEquals(_previewBytes, bytes)
                     || _picture == BooruGalleryPicture.Sample || AllowsMedia?.Invoke(row.Post) == false) return false;
+                ApplyPreviewTreatment(row);
                 SetPreview(bitmap);
                 if (_rows.FirstOrDefault(current => current.Post.Identity == row.Post.Identity) is { } current) Render(current);
                 return true;
@@ -312,9 +318,22 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         else ResumeWhenVisible();
     }
 
+    internal void RefreshPreviewTreatment()
+    {
+        if (_disposed || CurrentRow is not { } row) return;
+        ApplyPreviewTreatment(row, resetReveal: true);
+        if (_presentation.Treatment == BooruPreviewTreatment.Hide) _sample.Pause();
+        else StartSampleIfVisible(row);
+        Render(row);
+    }
+
+    private void ApplyPreviewTreatment(BooruResultRowView row, bool resetReveal = false) =>
+        _presentation.SetTreatment(AllowsMedia?.Invoke(row.Post) == false ? BooruPreviewTreatment.Hide
+            : Treatment?.Invoke(row.Post) ?? BooruPreviewTreatment.Show, resetReveal);
+
     private void StartSampleIfVisible(BooruResultRowView row)
     {
-        if (!_requestSample || !CanShowSample) return;
+        if (!_requestSample || !CanShowSample || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return;
         BooruPostKey identity = row.Post.Identity;
         _sample.Start(Samples?.Invoke(), row.Post, SampleSettings, SampleDelay, Decode, bitmap => ApplySample(identity, bitmap),
             () =>
@@ -333,7 +352,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private bool ApplySample(BooruPostKey identity, IImage bitmap)
     {
-        if (_disposed || !CanShowSample || _currentPost != identity) return false;
+        if (_disposed || !CanShowSample || _currentPost != identity || CurrentRow is not { } row
+            || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide) return false;
+        ApplyPreviewTreatment(row);
         BooruPreviewWork.Cancel(ref _previewDecode);
         _image.Source = bitmap;
         Release(_sampleBitmap);
@@ -353,7 +374,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _attribution.Present(row.Post);
         _right.IsVisible = _tags.IsVisible;
 
-        _placeholder.IsVisible = _picture == BooruGalleryPicture.None;
+        _placeholder.IsVisible = _picture == BooruGalleryPicture.None && _presentation.Treatment != BooruPreviewTreatment.Hide;
         _placeholder.Text = Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"
             : row.Preview == BooruPreviewState.None ? "booru.ui.post.noPreview" : "booru.ui.post.previewUnavailable");
         AutomationProperties.SetName(_stage, Texts.T("booru.ui.post.title", id));

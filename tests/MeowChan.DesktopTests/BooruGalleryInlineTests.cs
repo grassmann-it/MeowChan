@@ -12,6 +12,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -443,6 +444,43 @@ public sealed class BooruGalleryInlineTests
             shellHost.IsVisible = true;
             await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "a sample after returning to the shell page");
             Assert.Equal(new[] { "101", "101" }, harness.Previews.SampleRequests);
+        }
+    });
+
+    [Fact]
+    public void HidingTheCurrentPreviewCancelsItsSampleAndKeepsTheHardGate() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        using (model)
+        using (view)
+        using (WindowScope window = new(view))
+        {
+            TaskCompletionSource canceled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Previews.OnSample = async (_, token) =>
+            {
+                try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+                finally { canceled.TrySetResult(); }
+                return null;
+            };
+            await SearchAsync(harness, model, view);
+            BooruPreviewTreatment treatment = BooruPreviewTreatment.Hide;
+            view.Gallery.Treatment = _ => treatment;
+            Assert.True(view.OpenGallery("101"));
+            Assert.Equal(BooruGallerySampleState.Deferred, view.Gallery.SampleState);
+            Assert.Empty(harness.Previews.SampleRequests);
+            treatment = BooruPreviewTreatment.Blur;
+            view.Gallery.RefreshPreviewTreatment();
+            await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 1, "the admitted sample");
+            treatment = BooruPreviewTreatment.Hide;
+            view.Gallery.RefreshPreviewTreatment();
+            await canceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            view.Gallery.AllowsMedia = _ => false;
+            treatment = BooruPreviewTreatment.Blur;
+            view.Gallery.RefreshPreviewTreatment();
+            Assert.Equal(BooruGallerySampleState.Deferred, view.Gallery.SampleState);
+            Assert.Single(harness.Previews.SampleRequests);
         }
     });
 

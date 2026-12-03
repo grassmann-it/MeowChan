@@ -10,7 +10,7 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
-internal sealed class BooruWorkspaceContent(BooruContentProfileSnapshot initial)
+internal sealed partial class BooruWorkspaceContent(BooruContentProfileSnapshot initial)
 {
     private static readonly ConditionalWeakTable<ProfileLease, BooruWorkspaceContent> Profiles = new();
 
@@ -29,6 +29,7 @@ internal sealed class BooruWorkspaceContent(BooruContentProfileSnapshot initial)
     {
         Volatile.Write(ref _snapshot, snapshot);
         Changed?.Invoke();
+        PreviewPresentationChanged?.Invoke();
     }
 
     internal bool Allows(BooruPostClaim post) => Snapshot.Filter.Evaluate(post).IsAllowed;

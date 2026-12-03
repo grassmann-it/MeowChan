@@ -99,7 +99,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private sealed record ResultPreview(Border Frame, Image Image, TextBlock Placeholder, int DecodeWidth)
+    private sealed record ResultPreview(Border Frame, Image Image, BooruPreviewPresentation Presentation, TextBlock Placeholder, int DecodeWidth)
     {
         internal BooruResultRowView? Row { get; set; }
     }
@@ -226,6 +226,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _clock.Tick += OnClockTick;
         RegisterWorkViewIds();
         InitializeHitList();
+        InitializePreviewPrivacy();
         Render(force: true);
     }
 
@@ -371,7 +372,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
         _contentSettings.Click += (_, _) => EditContent?.Invoke();
         InitializeContentProfiles();
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _contentProfiles, _contentSettings, _more, _searchHelp } };
+        WrapPanel actions = new()
+        {
+            ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top,
+            Children = { _contentProfiles, _contentSettings, _previewPrivacyButton, _more, _searchHelp }
+        };
         PageHeader.SetRole(actions, PageHeaderRole.Actions);
         PageHeader.SetRole(_openWatchers, PageHeaderRole.Help);
         PageHeader heading = new() { Children = { details, actions, _openWatchers } };
@@ -794,6 +799,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _contentSettings.Content = Texts.T("booru.content.title");
         _contentSettings.IsVisible = _model.Services.Content is not null;
         RenderContentProfiles();
+        RenderPreviewPrivacyButton();
         if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
             _linkNoteScope = null;
@@ -1298,14 +1304,21 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8)
         };
         AutomationProperties.SetAccessibilityView(placeholder, AccessibilityView.Raw);
-        _resultPreviews.Add(row.Post.Identity, new ResultPreview(frame, image, placeholder, decodeWidth));
+        BooruPreviewPresentation presentation = new(image, () =>
+            _resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? current) && current.Row is { } bound
+            && PreviewTreatment(bound.Post) != BooruPreviewTreatment.Hide);
+        ResultPreview preview = new(frame, image, presentation, placeholder, decodeWidth);
+        preview.Presentation.SetTreatment(PreviewTreatment(row.Post));
+        _resultPreviews.Add(row.Post.Identity, preview);
         return frame;
     }
 
     private void UpdatePreview(BooruResultRowView row, ResultPreview preview, BooruGallerySampleLimits limits)
     {
-        if (preview.Row is { } previous && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
+        BooruResultRowView? previous = preview.Row;
         preview.Row = row;
+        preview.Presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: !ReferenceEquals(previous?.Post, row.Post));
+        if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
         var key = (Post: row.Post.Identity, preview.DecodeWidth);
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
             || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > limits.Bytes)
@@ -1334,6 +1347,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     || !_resultPreviews.TryGetValue(key.Post, out ResultPreview? live) || live.DecodeWidth != key.DecodeWidth
                     || live.Row is not { } latest || !ReferenceEquals(latest.PreviewBytes, bytes)
                     || !_model.Search.IsMediaAllowed(latest.Post)) return false;
+                live.Presentation.SetTreatment(PreviewTreatment(latest.Post));
                 pending.Bitmap = bitmap;
                 pending.Completed = true;
                 ShowPreview(live, bitmap, latest.Preview);
@@ -1356,7 +1370,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             BooruPreviewState.None => "booru.ui.post.noPreview",
             _ => "booru.ui.post.previewUnavailable"
         });
-        preview.Frame.Child = bitmap is null ? preview.Placeholder : preview.Image;
+        preview.Frame.Child = bitmap is null ? preview.Placeholder : preview.Presentation;
     }
 
     /// <summary>
@@ -1627,6 +1641,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        DisposePreviewPrivacy();
         CloseSearchMemory();
         DismissLocalTags();
         DismissResultViewer();

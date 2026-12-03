@@ -169,7 +169,8 @@ internal sealed class BooruGalleryToolbar : Border
 
     internal void RouteKey(KeyEventArgs e, Control stage)
     {
-        if (e.Handled || ShortcutService.IsCapturing) return;
+        if (e.Handled || ShortcutService.IsCapturing
+            || e.Key == Key.Space && e.Source is BooruPreviewPresentation) return;
 
         using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
         EffectiveShortcutBindings bindings = ShortcutService.Current;

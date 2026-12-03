@@ -44,6 +44,7 @@ internal sealed partial class BooruWorkbenchView
     private void InitializeGallery()
     {
         _gallery.AllowsMedia = _model.Search.IsMediaAllowed;
+        _gallery.Treatment = PreviewTreatment;
         _gallery.Samples = () => _model.Search.Samples;
         _gallery.SampleSettings = ReadGallerySampleSettings;
         _gallery.IsSelected = postId => _selectedResults.Contains(postId);

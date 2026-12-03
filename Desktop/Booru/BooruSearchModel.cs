@@ -89,6 +89,8 @@ internal sealed record BooruSearchView(
 /// </summary>
 internal sealed partial class BooruSearchModel : IDisposable
 {
+    internal BooruWorkspaceContent? PreviewContent => _content;
+
     internal const int MaximumPage = BooruHostHttp.MaximumSearchPage;
     internal const int PageSize = BooruHostHttp.MaximumSearchLimit;
     private static readonly TimeSpan DefaultPause = TimeSpan.FromSeconds(60);
