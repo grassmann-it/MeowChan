@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using MeowChan.Desktop;
+using Microsoft.Extensions.Time.Testing;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -14,13 +15,21 @@ public sealed class BoundedShutdownTests
     public async Task AHangingStepEndsWithinTheLimitIsLoggedByNameAndTheStepsAfterItAreSkipped()
     {
         (ILogger log, CollectingSink sink) = Logger();
-        ShutdownBudget budget = new(TimeSpan.FromMilliseconds(300), log);
+        FakeTimeProvider time = new();
+        ShutdownBudget budget = new(TimeSpan.FromMilliseconds(300), log, time);
         TaskCompletionSource never = new();
         Stopwatch watch = Stopwatch.StartNew();
 
-        ShutdownStepOutcome[] first = await Task.WhenAll(
-            budget.RunAsync("engine-drain", never.Task),
-            budget.RunAsync("final-preferences", Task.Delay(20)));
+        Task<ShutdownStepOutcome> drain = budget.RunAsync("engine-drain", never.Task);
+        Task<ShutdownStepOutcome> preferences = budget.RunAsync("final-preferences", Task.Delay(TimeSpan.FromMilliseconds(20), time));
+        // Let the short step finish before advancing the shared deadline.
+        time.Advance(TimeSpan.FromMilliseconds(20));
+        Assert.Equal(ShutdownStepOutcome.Completed, await preferences.WaitAsync(TimeSpan.FromSeconds(5)));
+        time.Advance(TimeSpan.FromMilliseconds(279));
+        Assert.False(drain.IsCompleted);
+        Assert.False(budget.TimedOut);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        ShutdownStepOutcome[] first = await Task.WhenAll(drain, preferences).WaitAsync(TimeSpan.FromSeconds(5));
         ShutdownStepOutcome after = await budget.RunAsync("session-stop", () => throw new InvalidOperationException("must not start"));
 
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "The shutdown waited past its limit: " + watch.Elapsed);
