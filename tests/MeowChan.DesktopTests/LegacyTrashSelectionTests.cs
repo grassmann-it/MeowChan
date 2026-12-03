@@ -3,6 +3,7 @@ using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -59,10 +60,49 @@ public sealed class LegacyTrashSelectionTests
     }
 
     [Fact]
+    public async Task ArchivedDownloadParksItsPublishedConflictNameOutsideTheCurrentDownloadRoot()
+    {
+        using TempDirectory temp = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile");
+        string oldRoot = Path.Combine(root, "former-output");
+        ResourceId id = new("source", "board", "123");
+        string directory = ArchiveCleanupFixtures.DirectoryFor(oldRoot, id);
+        byte[] bytes = [11, 12, 13];
+        string published = Path.Combine(directory, "photo-conflict.png");
+        string requested = Path.Combine(directory, "photo.png");
+        ArchiveCleanupFixtures.Config(profile, Path.Combine(root, "new-output"));
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset("17", "original", "photo.png", "photo-conflict.png", bytes));
+        await File.WriteAllBytesAsync(requested, [99]);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            CapturedPost post = new("456", 456, PostFieldPresence.Attachments, Attachments:
+                [new(0, "17", Url: "https://offline.invalid/photo-conflict.png", PlannedPath: requested, ExpectedSize: bytes.Length)]);
+            await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/123", "Saved thread",
+                ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, [post]));
+        }
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync);
+        var indexed = Assert.Single(library.Entries, entry => entry.PostId == "456");
+        var preview = await host.PrepareLegacyTrashAsync(indexed);
+        Assert.Equal(published, preview.Snapshot.OriginalPath);
+        Assert.Contains(preview.Selection.References, value => value.Contains("#456", StringComparison.Ordinal));
+        await host.ParkLegacyTrashAsync(preview);
+        Assert.False(File.Exists(published));
+        Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(requested));
+        await host.RestoreLegacyTrashAsync(Assert.Single(await host.ReadLegacyTrashAsync()));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(published));
+        Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(requested));
+    }
+
+    [Fact]
     public async Task ExistingImportIsParkedAndRestoredAtItsOwnPathAcrossSessionRestart()
     {
         using TempDirectory temp = new();
-        string root = MeowChan.Persistence.ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
         string profile = Path.Combine(root, "profile");
         string source = Path.Combine(root, "selected.png");
         byte[] bytes = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2];
