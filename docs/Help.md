@@ -3372,6 +3372,19 @@ thread media. **Show favorites** opens a searchable overview scoped to the curre
 thread, selected threads, matching threads or all favorites. Missing originals
 remain identified as unavailable.
 
+In **Media**, hold the left mouse button on a tile’s image and drag it to an
+application that accepts files. MeowChan offers a copy of the verified local
+original for that occurrence. This also works for an original in a linked
+folder while the folder is available. If the file or destination is unavailable,
+refresh Media or use **Export original** if offered.
+
+Halte in **Medien** die linke Maustaste auf dem Bild einer Kachel gedrückt und
+ziehe es in eine Anwendung, die Dateien annimmt. MeowChan bietet eine Kopie
+des geprüften lokalen Originals dieser Fundstelle an. Das gilt auch für eine
+Datei in einem erreichbaren verknüpften Ordner. Ist die Datei oder das Ziel
+nicht verfügbar, aktualisiere Medien oder wähle, falls angeboten,
+**Original exportieren**.
+
 Choose **Export original** for one item, or **Export favorite originals** for the
 favorites in the chosen scope. Choose a local destination folder and start the
 copy. It uses verified saved originals and fetches nothing remotely. Files are
