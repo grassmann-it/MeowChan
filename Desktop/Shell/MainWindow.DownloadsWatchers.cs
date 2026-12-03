@@ -577,7 +577,8 @@ public partial class MainWindow
         DownloadsWatcherCheckReportHost.IsVisible = _downloadsWatcherCheckReport.IsVisible;
         string? contentProblem = DownloadsWatcherContentProblem();
         string? account = DownloadsWatcherAccountProblem(source, watcher);
-        DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, source.Services.Clock.GetUtcNow());
+        DateTimeOffset now = source.Services.Clock.GetUtcNow();
+        DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, now);
         if (watcher.PauseUntilUtc is not null && retry is { } retryAt)
             DownloadsWatcherTiming.Text += Environment.NewLine + Texts.T("downloads.watcher.retryAt", BooruText.Time(retryAt));
         List<string> reasons = new();
@@ -589,7 +590,7 @@ public partial class MainWindow
         var report = watcher.FindingsRevision == source.Model.FindingsRevision
             && ReferenceEquals(watcher.FindingsFilter, _downloadsWatcherContent?.Snapshot.Filter)
             ? watcher.LastCheckReport : null;
-        if (contentProblem is null && DownloadsWatcherProjection.CheckNotice(watcher, report) is { } checkNotice)
+        if (contentProblem is null && DownloadsWatcherProjection.CheckNotice(watcher, report, now) is { } checkNotice)
             reasons.Add(Texts.T(checkNotice));
         if (watcher.BudgetLimited) reasons.Add(Texts.T("booru.ui.watcher.budget"));
         if (watcher.Status == BooruWatcherStatus.Paused) reasons.Add(Texts.T("downloads.watcher.pausedHelp"));

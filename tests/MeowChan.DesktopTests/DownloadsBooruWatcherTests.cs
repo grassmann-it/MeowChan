@@ -731,11 +731,11 @@ public sealed class DownloadsBooruWatcherTests
         DanbooruWatcherCheckKind kind = Enum.Parse<DanbooruWatcherCheckKind>(kindName);
         BooruWatcherView watcher = new("w", "sky", BooruWatcherStatus.Active, Now);
         BooruWatcherCheckReportView report = new(Now, kind, []);
-        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher, report));
-        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, null));
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher, report, Now));
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, null, Now));
 
         DanbooruWatcherCheckSummary current = new(kind, Now, Now, 1, 0, 0, 0, 0, 0, 0);
-        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = current }, null));
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = current }, null, Now));
     }
 
     [Fact]
@@ -746,13 +746,23 @@ public sealed class DownloadsBooruWatcherTests
         DanbooruWatcherCheckSummary deferred = new(DanbooruWatcherCheckKind.Deferred, Now, Now.AddMinutes(1),
             1, 0, 0, 0, 0, 0, 0);
         Assert.Equal("downloads.watcher.check.deferred",
-            DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = deferred }, empty));
+            DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = deferred }, empty, Now));
+
+        BooruWatcherView restarted = watcher with
+        {
+            Status = BooruWatcherStatus.Cooldown,
+            LastCheckedAt = Now.AddMinutes(1),
+            CooldownUntil = Now.AddMinutes(6),
+            ErrorCode = "provider-throttled"
+        };
+        Assert.Equal("downloads.watcher.check.deferred", DownloadsWatcherProjection.CheckNotice(restarted, empty, Now.AddMinutes(2)));
+        Assert.Equal("downloads.watcher.check.noNewFindings", DownloadsWatcherProjection.CheckNotice(restarted, empty, Now.AddMinutes(7)));
 
         BooruWatcherCheckReportView pending = empty with
         {
             Rows = [new("123", BooruWatcherCheckRowState.Queued)]
         };
-        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, pending));
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, pending, Now));
     }
 
     [Fact]

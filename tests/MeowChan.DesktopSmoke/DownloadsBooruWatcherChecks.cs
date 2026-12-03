@@ -59,7 +59,12 @@ internal static class DownloadsBooruWatcherChecks
             },
             BooruUiFixtures.Watcher("w-wait", "flowers", BooruWatcherStatus.Cooldown, fixture.Clock,
                 cooldownUntil: fixture.Clock.GetUtcNow().AddMinutes(6), errorCode: "provider-throttled") with
-            { FindingsRevision = currentFindingsRevision },
+            {
+                FindingsRevision = currentFindingsRevision,
+                FindingsFilter = content.Snapshot.Filter,
+                LastCheckedAt = fixture.Clock.GetUtcNow(),
+                LastCheckReport = new(fixture.Clock.GetUtcNow().AddHours(-1), DanbooruWatcherCheckKind.Completed, [])
+            },
             BooruUiFixtures.Watcher("w-error", "sky", BooruWatcherStatus.Error, fixture.Clock, errorCode: "http-network") with
             {
                 LatestPostId = staleLatest,
@@ -124,6 +129,10 @@ internal static class DownloadsBooruWatcherChecks
             watchers.SelectedIndex = 0;
             Require(Find<TextBlock>("DownloadsWatcherTiming").Text!.Contains(Texts.T("downloads.watcher.retryAt", BooruText.Time(fixture.Clock.GetUtcNow().AddMinutes(6)))),
                 "The earliest retry was missing or computed from another watch.");
+            string? waitReason = Find<TextBlock>("DownloadsWatcherReason").Text;
+            Require(waitReason?.Contains(Texts.T("downloads.watcher.check.deferred"), StringComparison.Ordinal) == true
+                && !waitReason.Contains(Texts.T("downloads.watcher.check.noNewFindings"), StringComparison.Ordinal),
+                "The saved cooldown looked like the older completed check with no findings.");
             Require(!Find<Button>("DownloadsWatcherCheck").IsEnabled, "A watcher in cooldown offered to check.");
             if (native is not null)
             {
