@@ -1519,8 +1519,15 @@ arrow keys stay, and so do your own bindings.
 ### Header tagline and help notes
 
 In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
-one per start, a timed rotation or Off. Rotation favors lines you have seen
-least recently in this profile, with space between seasonal choices whenever
+one per start, a new line whenever you restore a minimized window or bring it
+back from the tray, timed-only rotation, combined rotation or Off. The default
+combines a 15-minute interval with one change on restore if the last visible
+line is at least two minutes old. While the window stays open, the two-minute
+rule has no effect. A long absence produces a single change and starts a fresh
+interval. Timed-only mode changes on restore only if its interval is already
+due. Switching focus or maximizing a normal window does not count as restoring.
+Rotation favors lines you have seen least
+recently in this profile, with space between seasonal choices whenever
 the pool allows it. **New every day** keeps its choice across restarts on the
 same day. An unseen release highlight can become that day's choice on the first
 start after an update. Right-click a visible tagline to choose another line for
@@ -1528,8 +1535,17 @@ the current session, hide it or open its settings. In narrow windows MeowChan
 shows a shorter form or hides the line.
 
 Unter Einstellungen → **Oberfläche → Tagline in der Kopfleiste** kannst du
-einen festen Spruch, eine tägliche Wahl, eine Wahl beim Start, ein Zeitintervall
-oder **Aus** einstellen. Die Rotation bevorzugt Sprüche, die in diesem Profil
+einen festen Spruch, eine tägliche Wahl, eine Wahl beim Start oder Wiederanzeigen,
+nur ein Zeitintervall, den kombinierten Modus oder **Aus** einstellen. Der
+Standard wechselt bei sichtbarem Fenster alle 15 Minuten und beim
+Wiederanzeigen nach Minimieren oder aus dem Infobereich, wenn der letzte
+sichtbare Spruch mindestens zwei Minuten alt ist. Am offenen Fenster gelten
+weiterhin die vollen 15 Minuten. Nach langer Abwesenheit erscheint beim
+Wiederanzeigen genau ein neuer Spruch und das Intervall beginnt neu. Im
+reinen Intervallmodus gibt es beim Wiederanzeigen nur einen Wechsel, wenn
+das Intervall bereits fällig ist. Fokuswechsel und Maximieren eines normalen
+Fensters zählen nicht als Wiederanzeigen. Die Rotation
+bevorzugt Sprüche, die in diesem Profil
 lange nicht zu sehen waren. Saisonale Sprüche bekommen Abstand, soweit die
 Auswahl das erlaubt. **Täglich neu** behält seine Wahl bei Neustarts am selben
 Tag. Beim ersten Start nach einem Update kann ein neuer Release-Spruch die Wahl

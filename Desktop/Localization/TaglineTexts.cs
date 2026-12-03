@@ -146,10 +146,12 @@ internal static class TaglineTexts
         ("settings.headerTagline.fixed", "Always the same", "Immer dieselbe"),
         ("settings.headerTagline.daily", "New every day", "Täglich neu"),
         ("settings.headerTagline.perStart", "New at every start", "Bei jedem Start neu"),
+        ("settings.headerTagline.perReopen", "New when the window returns from minimized or tray", "Neu beim Wiederanzeigen nach Minimieren oder aus dem Infobereich"),
         ("settings.headerTagline.interval", "New every N minutes", "Neu alle N Minuten"),
+        ("settings.headerTagline.mixed", "Timed and on restore after at least two minutes", "Nach Zeitintervall und beim Wiederanzeigen ab zwei Minuten"),
         ("settings.headerTagline.fixedLabel", "Tagline for “Always the same”", "Tagline für „Immer dieselbe“"),
         ("settings.headerTagline.fixedHint", "Only used with “Always the same”.", "Wird nur bei „Immer dieselbe“ verwendet."),
         ("settings.headerTagline.intervalLabel", "Minutes between changes", "Minuten zwischen den Wechseln"),
-        ("settings.headerTagline.intervalHint", "Only used with “New every N minutes”: the line changes while MeowChan runs. Default {0}, from {1} to {2}.", "Wird nur bei „Neu alle N Minuten“ verwendet: die Zeile wechselt, solange MeowChan läuft. Standard {0}, von {1} bis {2}.")
+        ("settings.headerTagline.intervalHint", "In timed modes, a new line appears when the interval is due and the header is visible, including when you restore the window. Default {0}, from {1} to {2}.", "In zeitgesteuerten Modi wechselt die sichtbare Zeile, sobald das Intervall fällig ist, auch beim Wiederanzeigen. Standard {0}, von {1} bis {2}.")
     ];
 }

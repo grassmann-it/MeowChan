@@ -12,18 +12,23 @@ internal readonly record struct TaglinePick(TaglineEntry? Entry, bool ReleaseHig
 /// <summary>Chooses a tagline from the current pool and the profile's visible history.</summary>
 internal static class TaglinePicker
 {
-    internal const string ModeOff = "Off", ModeFixed = "Fixed", ModeDaily = "Daily", ModePerStart = "PerStart", ModeInterval = "Interval";
+    internal const string ModeOff = "Off", ModeFixed = "Fixed", ModeDaily = "Daily", ModePerStart = "PerStart", ModeInterval = "Interval", ModePerReopen = "PerReopen", ModeMixed = "Mixed";
 
-    internal static IReadOnlyList<string> Modes { get; } = [ModeOff, ModeFixed, ModeDaily, ModePerStart, ModeInterval];
+    internal static IReadOnlyList<string> Modes { get; } = [ModeOff, ModeFixed, ModeDaily, ModePerStart, ModeInterval, ModePerReopen, ModeMixed];
 
-    /// <summary>A stored mode as the setting keeps it (case-insensitive); anything else is the default, a new quip at every start.</summary>
+    /// <summary>A stored mode as the setting keeps it (case-insensitive); anything else is the mixed default.</summary>
     internal static string NormalizeMode(string? value)
     {
         string? trimmed = value?.Trim();
         foreach (string mode in Modes)
             if (string.Equals(mode, trimmed, StringComparison.OrdinalIgnoreCase)) return mode;
-        return ModePerStart;
+        return ModeMixed;
     }
+
+    internal static bool HasInterval(string? mode) => mode is ModeInterval or ModeMixed;
+
+    internal static bool ShouldRotateOnRestore(string mode, TimeSpan elapsedSinceVisible) =>
+        mode == ModePerReopen || mode == ModeMixed && elapsedSinceVisible >= TimeSpan.FromMinutes(2);
 
     /// <summary>FNV-1a (32 bit) over the UTF-8 bytes of <c>yyyy-MM-dd</c>: the same value in every process on every machine.</summary>
     internal static uint DayHash(DateOnly day)

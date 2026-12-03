@@ -35,8 +35,8 @@ public partial class SettingsEditor
     /// <summary>The quip row is usable only while the mode is "Always the same".</summary>
     public bool HeaderTaglineFixedEnabled => SelectedHeaderTagline?.Value == TaglinePicker.ModeFixed;
 
-    /// <summary>The minutes row is usable (and shown) only while the mode is "New every N minutes"; hidden, it never blocks a save.</summary>
-    public bool HeaderTaglineIntervalEnabled => SelectedHeaderTagline?.Value == TaglinePicker.ModeInterval;
+    /// <summary>The minutes row is shown only in a timed mode.</summary>
+    public bool HeaderTaglineIntervalEnabled => TaglinePicker.HasInterval(SelectedHeaderTagline?.Value);
 
     public SettingsChoice? SelectedHeaderTagline
     {
@@ -67,7 +67,9 @@ public partial class SettingsEditor
             new(TaglinePicker.ModeFixed, Texts.T("settings.headerTagline.fixed")),
             new(TaglinePicker.ModeDaily, Texts.T("settings.headerTagline.daily")),
             new(TaglinePicker.ModePerStart, Texts.T("settings.headerTagline.perStart")),
-            new(TaglinePicker.ModeInterval, Texts.T("settings.headerTagline.interval"))
+            new(TaglinePicker.ModePerReopen, Texts.T("settings.headerTagline.perReopen")),
+            new(TaglinePicker.ModeInterval, Texts.T("settings.headerTagline.interval")),
+            new(TaglinePicker.ModeMixed, Texts.T("settings.headerTagline.mixed"))
         };
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
         var groups = pool.OrderBy(entry => entry.Category)

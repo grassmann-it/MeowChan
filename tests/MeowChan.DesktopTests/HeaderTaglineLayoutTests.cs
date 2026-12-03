@@ -78,7 +78,8 @@ public sealed class HeaderTaglineLayoutTests
     [InlineData("Daily", true)]
     [InlineData("PerStart", false)]
     [InlineData("Interval", false)]
-    public void TheMainWindowUsesTheSavedModeAndRotatesOnlyInIntervalMode(string mode, bool updated) =>
+    [InlineData("Mixed", false)]
+    public void TheMainWindowUsesTheSavedModeAndRotatesOnlyInTimedModes(string mode, bool updated) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -99,7 +100,8 @@ public sealed class HeaderTaglineLayoutTests
             {
                 await using DesktopSessionHost session = new(profile.Path, [],
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
-                await using MainWindow window = new(session) { Height = 600, Classes = { MotionPolicy.OffClass } };
+                var clock = new ManualTaglineClock();
+                await using MainWindow window = new(session) { TaglineClock = clock, Height = 600, Classes = { MotionPolicy.OffClass } };
                 Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
                 if (updated && mode != TaglinePicker.ModeOff) host.Width = 0;
                 window.Show();
@@ -142,13 +144,14 @@ public sealed class HeaderTaglineLayoutTests
                 }
                 else Assert.Contains(pool, entry => entry.Text == quip);
 
-                if (mode == TaglinePicker.ModeInterval)
+                if (TaglinePicker.HasInterval(mode))
                 {
                     Assert.NotNull(timer);
                     Assert.True(timer.IsEnabled);
                     Assert.Equal(TimeSpan.FromMinutes(17), timer.Interval);
                     string? initial = subtitle.Text;
                     // The real dispatcher timer delivers its tick without waiting seventeen minutes in the suite.
+                    clock.Advance(TimeSpan.FromMinutes(17));
                     timer.Interval = TimeSpan.FromMilliseconds(25);
                     using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
                     while (subtitle.Text == initial) await Task.Delay(10, timeout.Token);
@@ -159,6 +162,125 @@ public sealed class HeaderTaglineLayoutTests
                 else Assert.Null(timer);
             }
         });
+
+    [Theory]
+    [InlineData(TaglinePicker.ModeInterval, false)]
+    [InlineData(TaglinePicker.ModeInterval, true)]
+    [InlineData(TaglinePicker.ModeMixed, false)]
+    [InlineData(TaglinePicker.ModeMixed, true)]
+    [InlineData(TaglinePicker.ModePerReopen, false)]
+    [InlineData(TaglinePicker.ModePerReopen, true)]
+    [InlineData(TaglinePicker.ModePerStart, true)]
+    public void OnlyAnEligibleWindowReturnChangesTheVisibleTaglineOnce(string mode, bool tray) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, Language = "en",
+                HeaderTagline = mode, HeaderTaglineIntervalMinutes = 15, LastTaglineVersion = "999.0.0"
+            }.SaveConfig(profile.Path);
+            BooruComponentDispatcher.Wait(Exercise());
+
+            async Task Exercise()
+            {
+                await using DesktopSessionHost session = new(profile.Path, [],
+                    updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+                var clock = new ManualTaglineClock();
+                await using MainWindow window = new(session) { TaglineClock = clock, Height = 600, Classes = { MotionPolicy.OffClass } };
+                window.Show();
+                await window.StartupTimingRestoreTask;
+                BooruReviewTestPlatform.Resize(window, 1800);
+                ContextGestures.Settle(window);
+
+                var subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
+                Assert.NotEqual(HeaderTaglineStage.None, window.TaglineStage);
+                string? original = subtitle.Text;
+
+                window.WindowState = WindowState.Maximized;
+                window.WindowState = WindowState.Normal;
+                window.Show();
+                window.Activate();
+                ContextGestures.Settle(window);
+                Assert.Equal(original, subtitle.Text);
+
+                if (mode == TaglinePicker.ModeMixed)
+                {
+                    OpenAgainAfter(TimeSpan.FromSeconds(119));
+                    Assert.Equal(original, subtitle.Text);
+                    Assert.Equal(1, VisibleCount());
+                    clock.Advance(TimeSpan.FromSeconds(1));
+                    TickRotation();
+                    Assert.Equal(original, subtitle.Text); // Two minutes alone do not rotate an open window.
+                    OpenAgainAfter(TimeSpan.Zero);
+                    Assert.NotEqual(original, subtitle.Text);
+                    Assert.Equal(2, VisibleCount());
+                    original = subtitle.Text;
+                    OpenAgainAfter(TimeSpan.Zero);
+                    Assert.Equal(original, subtitle.Text);
+                    Assert.Equal(2, VisibleCount());
+                }
+
+                int beforeShortReturn = VisibleCount();
+                OpenAgainAfter(TimeSpan.FromMinutes(2));
+                bool shortReturnChanges = mode is TaglinePicker.ModePerReopen or TaglinePicker.ModeMixed;
+                Assert.Equal(!shortReturnChanges, original == subtitle.Text);
+                int shortReturnCount = beforeShortReturn + (shortReturnChanges ? 1 : 0);
+                Assert.Equal(shortReturnCount, VisibleCount());
+
+                string? beforeLongReturn = subtitle.Text;
+                OpenAgainAfter(TimeSpan.FromHours(4));
+                bool longReturnChanges = mode != TaglinePicker.ModePerStart;
+                Assert.Equal(!longReturnChanges, beforeLongReturn == subtitle.Text);
+                string? afterLongReturn = subtitle.Text;
+                window.Show();
+                window.Activate();
+                window.WindowState = WindowState.Maximized;
+                window.WindowState = WindowState.Normal;
+                ContextGestures.Settle(window);
+                Assert.Equal(afterLongReturn, subtitle.Text);
+                Assert.Equal(shortReturnCount + (longReturnChanges ? 1 : 0), VisibleCount());
+
+                int VisibleCount() => ((TaglineHistory)typeof(MainWindow).GetField("_taglineHistory",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Recent.Count;
+
+                void TickRotation() => typeof(MainWindow).GetMethod("OnTaglineRotationTick", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [null, EventArgs.Empty]);
+
+                void OpenAgainAfter(TimeSpan elapsed)
+                {
+                    window.WindowState = WindowState.Minimized;
+                    if (tray)
+                    {
+                        window.Hide();
+                        window.ShowInTaskbar = false;
+                    }
+                    ContextGestures.Settle(window);
+                    string? hidden = subtitle.Text;
+                    int hiddenCount = VisibleCount();
+                    clock.Advance(elapsed);
+                    TickRotation();
+                    Assert.Equal(hidden, subtitle.Text);
+                    Assert.Equal(hiddenCount, VisibleCount());
+                    if (tray)
+                    {
+                        window.ShowInTaskbar = true;
+                        window.Show();
+                    }
+                    window.WindowState = WindowState.Normal;
+                    ContextGestures.Settle(window);
+                }
+            }
+        });
+
+    private sealed class ManualTaglineClock : TimeProvider
+    {
+        private long _timestamp;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => _timestamp;
+        internal void Advance(TimeSpan elapsed) => _timestamp += elapsed.Ticks;
+    }
 
     [Theory]
     [InlineData(TaglinePicker.ModePerStart)]

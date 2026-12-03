@@ -337,9 +337,11 @@ public sealed class TaglineTests : IDisposable
     [InlineData("fixed", "Fixed")]
     [InlineData(" DAILY ", "Daily")]
     [InlineData("perstart", "PerStart")]
-    [InlineData("", "PerStart")]
-    [InlineData("Sometimes", "PerStart")]
-    [InlineData(null, "PerStart")]
+    [InlineData("perreopen", "PerReopen")]
+    [InlineData("mixED", "Mixed")]
+    [InlineData("", "Mixed")]
+    [InlineData("Sometimes", "Mixed")]
+    [InlineData(null, "Mixed")]
     public void AModeReadsCaseInsensitivelyAndAnythingElseIsTheDefault(string? value, string expected) =>
         Assert.Equal(expected, TaglinePicker.NormalizeMode(value));
 
@@ -503,6 +505,7 @@ public sealed class TaglineTests : IDisposable
     {
         string[] keys = { "shell.tagline.menuAnother", "shell.tagline.menuHide", "settings.headerTagline.label", "settings.headerTagline.hint",
             "settings.headerTagline.off", "settings.headerTagline.fixed", "settings.headerTagline.daily", "settings.headerTagline.perStart",
+            "settings.headerTagline.mixed", "settings.headerTagline.perReopen",
             "settings.headerTagline.fixedLabel", "settings.headerTagline.fixedHint", "settings.headerTagline.interval",
             "settings.headerTagline.intervalLabel", "settings.headerTagline.intervalHint", "settings.headerTagline.category.general",
             "settings.headerTagline.category.release", "settings.headerTagline.category.seasonal" };
@@ -521,10 +524,10 @@ public sealed class TaglineTests : IDisposable
     // ---- configuration -------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheDefaultsAreANewQuipAtEveryStartTheClassicOneAndNoSeenVersion()
+    public void TheDefaultsAreMixedRotationTheClassicOneAndNoSeenVersion()
     {
         Config config = new();
-        Assert.Equal("PerStart", config.HeaderTagline);
+        Assert.Equal("Mixed", config.HeaderTagline);
         Assert.Equal("cats", config.HeaderTaglineFixedId);
         Assert.Equal("", config.LastTaglineVersion);
     }
@@ -551,12 +554,12 @@ public sealed class TaglineTests : IDisposable
     }
 
     [Theory]
-    [InlineData("\"Weekly\"", "PerStart")]
+    [InlineData("\"Weekly\"", "Mixed")]
     [InlineData("\"daily\"", "Daily")]
-    [InlineData("42", "PerStart")]
-    [InlineData("null", "PerStart")]
-    [InlineData("true", "PerStart")]
-    [InlineData("[]", "PerStart")]
+    [InlineData("42", "Mixed")]
+    [InlineData("null", "Mixed")]
+    [InlineData("true", "Mixed")]
+    [InlineData("[]", "Mixed")]
     public void AnInvalidModeInTheSettingsFileReadsAsTheDefaultAndKeepsTheRest(string literal, string expected)
     {
         using TempDirectory directory = new();
@@ -584,7 +587,7 @@ public sealed class TaglineTests : IDisposable
         File.WriteAllText(file, changed);
         Config loaded = Config.LoadConfig(directory.Path);
         Assert.Null(loaded.LoadWarning);
-        Assert.Equal(("PerStart", "cats", ""), (loaded.HeaderTagline, loaded.HeaderTaglineFixedId, loaded.LastTaglineVersion));
+        Assert.Equal(("Mixed", "cats", ""), (loaded.HeaderTagline, loaded.HeaderTaglineFixedId, loaded.LastTaglineVersion));
     }
 
     [Fact]

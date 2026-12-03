@@ -629,14 +629,14 @@ namespace MeowChan
         /// <summary>Use coloured network/disk direction icons instead of words in the header. Off by default; the accessible description is unchanged.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool StatsHeaderIcons { get; set; }
-        /// <summary>What the header tagline does: "Off", "Fixed" (the quip of <see cref="HeaderTaglineFixedId"/>), "Daily" (one per day) or "PerStart" (a new one at every start, the default), "Interval" (a new one every <see cref="HeaderTaglineIntervalMinutes"/> minutes while the app runs); see TaglinePicker.</summary>
+        /// <summary>Header tagline mode. The default combines a timed rotation with a two-minute minimum age on window restore.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTagline
         {
             get => _headerTagline;
             set => _headerTagline = Desktop.TaglinePicker.NormalizeMode(value);
         }
-        private string _headerTagline = Desktop.TaglinePicker.ModePerStart;
+        private string _headerTagline = Desktop.TaglinePicker.ModeMixed;
         /// <summary>The quip the "Fixed" mode shows (a TaglineCatalog id; an id that no longer exists falls back to the classic one).</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTaglineFixedId
@@ -645,10 +645,10 @@ namespace MeowChan
             set => _headerTaglineFixedId = Desktop.TaglineCatalog.NormalizeId(value);
         }
         private string _headerTaglineFixedId = Desktop.TaglineCatalog.DefaultId;
-        /// <summary>Minutes between two quips in the "Interval" mode of the header tagline (default 5, from 1 to 1440, one day).</summary>
+        /// <summary>Minutes between two quips in the timed modes of the header tagline (default 15, from 1 to 1440, one day).</summary>
         [JsonConverter(typeof(DesktopPreferenceHeaderTaglineIntervalMinutesConverter))]
         public int HeaderTaglineIntervalMinutes { get; set; } = HeaderTaglineIntervalMinutesDefault;
-        internal const int HeaderTaglineIntervalMinutesDefault = 5, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
+        internal const int HeaderTaglineIntervalMinutesDefault = 15, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
         /// <summary>The version (major.minor.build) whose release quip this profile has had its chance to see; empty until the first start with a tagline.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string LastTaglineVersion
