@@ -150,11 +150,12 @@ public sealed class WorkViewDialogsTests : IDisposable
     public void TheShortcutHelpMarksOnlyCommandsWhoseButtonTheViewKeepsUnderMore()
     {
         WorkViewPage[] downloads = WorkViewHelp.HelpPages("Downloads", largeReaderOpen: false);
-        Assert.True(WorkViewHelp.UnderMore("watch.copy-all-links", WorkView.Barebones, downloads));
-        Assert.True(WorkViewHelp.UnderMore("watch.copy-all-links", WorkView.Simple, downloads));
-        Assert.True(WorkViewHelp.UnderMore("watch.copy-all-links", WorkView.Advanced, downloads));
         Assert.All(Enum.GetValues<WorkView>(), view =>
-            Assert.False(WorkViewHelp.UnderMore("input.focus-download-search", view, downloads)));
+        {
+            Assert.False(WorkViewHelp.UnderMore("watch.copy-all-links", view, downloads));
+            Assert.False(WorkViewHelp.UnderMore("input.focus-download-search", view, downloads));
+            Assert.True(WorkViewHelp.UnderMore("table.choose-columns", view, downloads));
+        });
         Assert.False(WorkViewHelp.UnderMore("watch.copy-all-links", WorkView.Barebones, WorkViewHelp.HelpPages("Archive", false)));
         // Footer destinations are in the shell's Tools menu where the view reduces them.
         Assert.False(WorkViewHelp.UnderMore("navigation.archive", WorkView.Barebones, downloads)); // Barebones shows Archive and Media directly (Tom 15.11.)
