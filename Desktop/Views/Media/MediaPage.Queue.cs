@@ -6,6 +6,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -129,8 +131,10 @@ public sealed partial class MediaPage
     {
         string walk = Texts.T("command.media.queue.open"), page = Texts.T("media.toolbar.taggingPage");
         _queueWalk.Content = walk;
+        IconButtons.Record(_queueWalk, CommandCatalog.Get("media.queue.open").Icon);
         Avalonia.Automation.AutomationProperties.SetName(_queueWalk, walk);
         _taggingPageOpen.Content = page;
+        IconButtons.Record(_taggingPageOpen, CommandCatalog.Get("navigation.tagging").Icon);
         string all = Texts.T("media.queue.all");
         _queueAll.Content = all;
         Avalonia.Automation.AutomationProperties.SetName(_queueAll, all);

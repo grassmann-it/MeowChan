@@ -272,13 +272,31 @@ public sealed partial class MediaPage
         AutomationProperties.SetHelpText(more, name);
     }
 
+    // Keep width-dependent tools first, then group the fixed commands by task.
+    private static int HeaderMoreGroup(Control control) => WorkViewElement.GetId(control) switch
+    {
+        "media.toolbar.collections" or "media.toolbar.albums" => 1,
+        "media.toolbar.queue-walk" or "media.toolbar.tagging-page" => 2,
+        "media.toolbar.queue-all" or "media.toolbar.tag-all" or "media.toolbar.stamp-all" => 3,
+        "media.toolbar.export-all" or "media.toolbar.size-overview" => 4,
+        "media.toolbar.manage-ratings" or "media.toolbar.folders" => 5,
+        "media.toolbar.booru" => 6,
+        _ => 0
+    };
+
     // The entries forward to the moved control itself: label, enabled state and disabled reason are mirrored when the menu opens,
     // there is no second feature logic (the button, the check box or the catalog command stays the executor).
     private void FillMore(MenuFlyout flyout, List<Control> items)
     {
         flyout.Items.Clear();
-        foreach (Control control in items)
+        bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
+        IEnumerable<Control> orderedItems = groupHeader ? items.OrderBy(HeaderMoreGroup) : items;
+        int previousGroup = -1;
+        foreach (Control control in orderedItems)
         {
+            int group = groupHeader ? HeaderMoreGroup(control) : 0;
+            if (previousGroup >= 0 && group != previousGroup) flyout.Items.Add(new Separator());
+            previousGroup = group;
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
             // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
