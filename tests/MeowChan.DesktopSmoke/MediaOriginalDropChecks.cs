@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -121,7 +122,8 @@ internal static class MediaOriginalDropChecks
             Window window = new()
             {
                 Position = new PixelPoint(position[0], position[1]), Width = 160, Height = 125,
-                ShowActivated = false, Topmost = true, Content = surface, Title = "MeowChan AJ receiver"
+                ShowActivated = false, Topmost = true, Title = "MeowChan AJ receiver",
+                Template = new FuncControlTemplate<Window>((_, _) => surface)
             };
             DragDrop.SetAllowDrop(surface, true);
             DragDrop.AddDragOverHandler(surface, (_, e) =>
