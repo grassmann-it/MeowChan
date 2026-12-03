@@ -12,7 +12,7 @@ internal enum ArchiveCleanupReason
     ActiveWatch, PendingWork, SharedDirectory, MediaUnknown, ProtectionUnknown, WorkUnknown,
     MoreThanTwoAssets, EvidenceChanged, CatalogChanged, RecycleReservation,
     // Appended so existing numeric values and their ordering stay unchanged.
-    PrivateTag, GalleryMetadata, MediaLabel, OpenTagQueue
+    PrivateTag, GalleryMetadata, MediaLabel, OpenTagQueue, MediaPerson
 }
 
 internal sealed record ArchiveCleanupStorageAnchor(ResourceId Thread, string Directory,

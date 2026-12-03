@@ -35,6 +35,7 @@ internal static class MediaLibraryCatalog
         ("media.persons.invalidName", "Enter a valid name, qualifier and aliases.", "Prüfe deine Eingaben für Name, Namenszusatz und Aliasse."),
         ("media.filter.error.unknownPerson", "The filter refers to a performer that is unavailable.", "Der Darsteller für diesen Filter ist nicht verfügbar."),
         ("media.query.reason.personAmbiguous", "Multiple performers match. Choose a performer.", "Mehrere Darsteller passen. Wähle einen aus."),
+        ("media.query.alias.person", "performer", "darsteller"),
         ("media.query.tip.person", "person:name filters by performer.", "person:Name filtert nach Darsteller."),
         ("nav.media", "Media", "Medien"),
         ("media.title", "Media", "Medien"),
