@@ -2167,7 +2167,7 @@ jobs:
   macos-intel-legacy-trash-diagnose:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'legacy-trash'
     runs-on: macos-15-intel
-    timeout-minutes: 25 # Leave time to upload evidence after a bounded restore/build/test failure.
+    timeout-minutes: 25 # Whole diagnostic budget including build, tests and evidence.
     defaults:
       run:
         shell: bash
@@ -2225,7 +2225,8 @@ jobs:
           dotnet restore "$TRASH_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
             2>&1 | tee "$RUNNER_TEMP/intel-legacy-trash-diagnosis/restore.log"
       - name: Build the Release Core test graph with analyzers enabled
-        timeout-minutes: 8
+        # The job deadline bounds the build. Run 47068194853 hit the former step cap
+        # after building libmeowchan and before finishing the Core test assembly.
         run: |
           dotnet build "$TRASH_PROJECT" --configuration Release --no-restore \
             -p:EnableNETAnalyzers=true -p:RunAnalyzersDuringBuild=true \
