@@ -2539,6 +2539,7 @@ namespace MeowChan
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
+                DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -2842,6 +2843,7 @@ namespace MeowChan
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
+            DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;

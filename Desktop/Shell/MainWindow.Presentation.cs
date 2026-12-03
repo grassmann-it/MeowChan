@@ -30,12 +30,13 @@ public partial class MainWindow
     private bool _workspaceNarrowLayout;
     private CoalescedUiUpdate? _workspaceRefresh;
     private string? _appliedWorkspaceMode;
-    private double _workspaceInspectorWidth = 320;
+    private double _workspaceInspectorWidth;
     private readonly BarebonesWindowGeometry _barebonesGeometry = new();
 
     private void InitializeWorkspace()
     {
         if (_workspaceInitialized) return;
+        _workspaceInspectorWidth = _config.DownloadsInspectorDockWidth;
         _workspaceInitialized = true;
         _workspaceRefresh = new CoalescedUiUpdate(RefreshWorkspace);
         UrlList.CollectionChanged += OnWorkspaceCollectionChanged;
@@ -598,8 +599,6 @@ public partial class MainWindow
 
     // Same value as the Workspace.Inset.Page token (12): every work view has the same page margin.
     private const double WorkspacePageInset = 12;
-    private const double WorkspaceInspectorMinWidth = 288;
-    private const double WorkspaceInspectorMaxWidth = 520;
 
     private void UpdateWorkspaceLayout()
     {
@@ -643,8 +642,6 @@ public partial class MainWindow
             double rowHeight = barebones || _config.CompactDensity ? 32 : 44;
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
             ColumnDefinition inspectorColumn = content.ColumnDefinitions[2];
-            if (!_workspaceNarrowLayout && inspectorColumn.Width.IsAbsolute && inspectorColumn.Width.Value > 0)
-                _workspaceInspectorWidth = Math.Clamp(inspectorColumn.Width.Value, WorkspaceInspectorMinWidth, WorkspaceInspectorMaxWidth);
             _workspaceNarrowLayout = narrow;
             bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen
                 : narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
@@ -664,8 +661,8 @@ public partial class MainWindow
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             inspector.Width = narrow ? Math.Clamp(Bounds.Width - 2 * WorkspacePageInset, 0, 320) : double.NaN;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
-            inspectorColumn.MinWidth = docked ? WorkspaceInspectorMinWidth : 0;
-            inspectorColumn.MaxWidth = docked ? WorkspaceInspectorMaxWidth : double.PositiveInfinity;
+            inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
+            inspectorColumn.MaxWidth = docked ? Config.DownloadsInspectorDockWidthMaximum : double.PositiveInfinity;
             inspectorColumn.Width = new GridLength(docked ? _workspaceInspectorWidth : 0);
             content.RowDefinitions[1].Height = new GridLength(0);
             RefreshDetailsToggleIcon();

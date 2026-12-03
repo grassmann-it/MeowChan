@@ -193,6 +193,10 @@ internal static class DownloadsInspectorChecks
                 && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
+            string profile = window.SessionHost.Config.ProfileDirectory!;
+            double initialDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
+            Require(Math.Abs(detailsColumn.ActualWidth - initialDockWidth) < 1,
+                "The inspector did not apply the dock width from the profile.");
             GridLength originalWidth = detailsColumn.Width;
             double originalIncrement = splitter.KeyboardIncrement;
             splitter.Focus();
@@ -205,6 +209,7 @@ internal static class DownloadsInspectorChecks
                 Press(splitter, Key.Right);
                 window.UpdateLayout();
                 Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");
+                await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == 288, Details);
             }
             finally
             {
@@ -212,6 +217,7 @@ internal static class DownloadsInspectorChecks
                 detailsColumn.Width = originalWidth;
                 window.UpdateLayout();
             }
+            await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == initialDockWidth, Details);
             await CaptureThemesAsync(window, "media");
 
             Image initial = tiles.GetVisualDescendants().OfType<Image>().First(image => image.Source is Bitmap);
@@ -273,14 +279,30 @@ internal static class DownloadsInspectorChecks
             previews.SelectedIndex = 1;
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
+            splitter.Focus();
+            Press(splitter, initialDockWidth <= 404 ? Key.Left : Key.Right);
+            window.UpdateLayout();
+            double dockWidth = detailsColumn.Width.Value;
+            Require(Math.Abs(dockWidth - initialDockWidth) > 1, "The dock width did not change before opening the overlay.");
             await WorkViewCaptures.ResizeAsync(window, 960, 710);
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             await Program.WaitUntilAsync(() => inspector.IsVisible && !tiles.IsEffectivelyVisible);
             Require(!splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
-                && workspace.ColumnDefinitions[2].ActualWidth == 0, "Compact inspector did not overlay the list.");
+                && workspace.ColumnDefinitions[2].ActualWidth == 0 && Math.Abs(inspector.Bounds.Width - 320) < 1,
+                "Compact inspector did not overlay the list at its own width.");
             Program.CaptureWindow(window, "smoke-downloads-inspector-compact.png");
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
+            await Program.WaitUntilAsync(() =>
+            {
+                Config saved = Config.LoadConfig(profile);
+                return saved.WindowWidth < 1120 && saved.DownloadsInspectorDockWidth == dockWidth;
+            }, Details);
+            await WorkViewCaptures.ResizeAsync(window, 1440, 920);
+            await Program.WaitUntilAsync(() => splitter.IsEffectivelyVisible && Math.Abs(detailsColumn.ActualWidth - dockWidth) < 1,
+                Details);
+            detailsColumn.Width = originalWidth;
+            await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == initialDockWidth, Details);
 
             async Task<Control> RealizeRecentAsync(int index)
             {
@@ -316,7 +338,7 @@ internal static class DownloadsInspectorChecks
         }
 
         await MediaRetryChecks.RunAsync(window);
-        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews and compact layout.");
+        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
     }
 
     private static async Task CaptureThemesAsync(MainWindow window, string tab)
