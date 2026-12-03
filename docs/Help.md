@@ -2857,6 +2857,28 @@ boundary. A thread you open from the list and a refresh through **Show new posts
 automatically** start without a line. The reading line sits between the last-read
 and first new card, across the full list width.
 
+### Preparing a local reply draft
+
+Open a post’s context menu with a right-click, **Shift+F10** or the Menu key.
+Choose **Quote in reply draft** to add its `>>number` and quote the post text.
+If you marked text in that post, the draft uses your selection. Repeat on other
+posts in the same thread to collect more quotes. Choose **Open reply draft** in
+the context menu to focus the editor, then edit the quotes or add your reply.
+**Copy draft** puts the entire plain-text draft on the clipboard.
+
+**Hide draft** or Esc while the editor has focus returns you to the posts. Each
+thread keeps its own draft in this Reader session, including when you switch
+threads and return. MeowChan keeps the draft in memory and sends nothing to the
+source.
+
+Im Beitragskontextmenü (**Umschalt+F10** oder Menütaste) fügt **Im
+Antwortentwurf zitieren** die Postreferenz und den Text oder die markierte
+Auswahl hinzu. Mit **Antwortentwurf öffnen** wechselst du in das Textfeld.
+Dort kannst du Zitate bearbeiten und eine Antwort ergänzen. **Entwurf
+kopieren** kopiert den gesamten Text in die Zwischenablage. **Entwurf
+ausblenden** oder Esc im Textfeld bringt dich zurück zu den Posts. Der Entwurf
+bleibt für seinen Thread im Reader verfügbar, solange die Sitzung läuft.
+
 ### Reader display settings
 
 Settings → **Reading & media** contains **Display** and **Long posts and previews**.

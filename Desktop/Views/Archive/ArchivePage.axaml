@@ -448,7 +448,7 @@
                             <TextBlock x:Name="ArchiveSelectHint" Tag="archive.select" Classes="muted localized" TextWrapping="Wrap" Margin="16" />
                             <TabControl x:Name="ArchiveContentTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
                                 <TabItem x:Name="ArchivePostsTab" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
-                                    <Grid RowDefinitions="Auto,*">
+                                    <Grid RowDefinitions="Auto,*,Auto">
                                         <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
                                                 Background="{DynamicResource Workspace.Card}"
                                                 CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="8,4">
@@ -761,6 +761,24 @@
                                                 </Border>
                                             </Border>
                                         </Grid>
+                                        <Border x:Name="ReaderReplyDraftPanel" Grid.Row="2" IsVisible="False"
+                                                Background="{DynamicResource Workspace.Card}" Padding="8" Margin="8,0,8,8"
+                                                CornerRadius="{StaticResource Workspace.Radius.Control}">
+                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                                <TextBlock x:Name="ReaderReplyDraftLabel" Classes="section-title localized" Tag="reader.replyDraft.title" TextWrapping="Wrap" />
+                                                <TextBox x:Name="ReaderReplyDraftText" AutomationProperties.AutomationId="ReaderReplyDraftText"
+                                                         AutomationProperties.LabeledBy="{Binding #ReaderReplyDraftLabel}"
+                                                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="128"
+                                                         ScrollViewer.VerticalScrollBarVisibility="Auto" TextChanging="OnReplyDraftTextChanging" />
+                                                <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                                                    <Button x:Name="ReaderReplyDraftCopy" AutomationProperties.AutomationId="ReaderReplyDraftCopy"
+                                                            Tag="reader.replyDraft.copy" Classes="localized" Click="OnCopyReplyDraft" IsEnabled="False" />
+                                                    <Button x:Name="ReaderReplyDraftHide" Tag="reader.replyDraft.hide" Classes="localized" Click="OnHideReplyDraft" />
+                                                </WrapPanel>
+                                                <TextBlock x:Name="ReaderReplyDraftStatus" Classes="workspace-meta localized" TextWrapping="Wrap"
+                                                           IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                            </StackPanel>
+                                        </Border>
                                     </Grid>
                                 </TabItem>
                                 <TabItem x:Name="ArchiveMediaTab" AutomationProperties.AutomationId="ArchiveMediaTab" wv:WorkViewElement.Id="reader.tabs.media" Header="Media">

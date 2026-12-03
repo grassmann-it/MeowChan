@@ -38,6 +38,7 @@ public partial class ArchivePage
         // Installed on the pane itself: the same handler survives reader detach/reattach.
         ArchiveReaderPane.AddHandler(ContextRequestedEvent, OnPostBookmarkContext,
             RoutingStrategies.Bubble);
+        ArchivePosts.AddHandler(KeyDownEvent, OnPostContextKeyDown, RoutingStrategies.Tunnel);
         // The posts list belongs to the pane and moves with it. Bubble, after the text has taken its own press (it handles one): see OnPostCardPressed.
         ArchivePosts.AddHandler(PointerPressedEvent, OnPostCardPressed, RoutingStrategies.Bubble, handledEventsToo: true);
     }
@@ -47,7 +48,8 @@ public partial class ArchivePage
 
     private void OnPostBookmarkContext(object? sender, ContextRequestedEventArgs e)
     {
-        if (e.Handled || _ended || IsFilenameSearchOpen || !_available || _thread == null || e.Source is not Control source) return;
+        if (e.Handled || _ended || IsReaderDialogOpen || !_available || _thread == null
+            || e.Source is not Control source || IsReplyDraftSource(source)) return;
         Control[] ancestors = source.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         if (ancestors.OfType<ArchiveAttachmentView>().Any()) return; // Existing media menu carries the same action.
         ArchivePostRow? row = ancestors.Select(node => node.DataContext).OfType<ArchivePostRow>().FirstOrDefault();
@@ -57,6 +59,16 @@ public partial class ArchivePage
         ContextMenu menu = BuildPostMenu(row, source, SelectedBodyText(row));
         PostMenu = menu;
         e.Handled = true; menu.Open(source);
+    }
+
+    private void OnPostContextKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!ContextClick.IsKey(e) || e.Source is not Control source) return;
+        ContextRequestedEventArgs request = new() { RoutedEvent = ContextRequestedEvent };
+        source.RaiseEvent(request);
+        if (!request.Handled) return;
+        e.Handled = true;
+        ContextClick.ConsumeOpeningKeyRelease(PostMenu, e.Key);
     }
 
     /// <summary>
@@ -89,9 +101,8 @@ public partial class ArchivePage
     }
 
     /// <summary>
-    /// The post menu: copy text, number and (where the source's address scheme is known) link, then the bookmark action; with a
-    /// <paramref name="selectedText"/> of the post's body, "Copy" for that selection comes first.
-    /// Everything is frozen to the post it was opened on; copying is local only and never starts a network request.
+    /// The post menu offers copying, drafting a reply and bookmarking. When <paramref name="selectedText"/> is available,
+    /// its own Copy entry comes first and the draft quote uses that selection. The menu captures the thread and post it opened on.
     /// </summary>
     internal ContextMenu BuildPostMenu(ArchivePostRow row, Control origin, string? selectedText = null)
     {
@@ -111,6 +122,7 @@ public partial class ArchivePage
         if (link != null)
             builder.Command("post.copy-link", () => _ = CopyPostTextAsync(link, "post.copy.linkDone"),
                 available: CanCopy(), availableWhen: CanCopy);
+        AddReplyDraftMenuItems(builder, thread, row, selectedText);
         if (EditPostBookmark != null)
         {
             Func<bool> CanEdit = () => !_ended && !IsFilenameSearchOpen && EditPostBookmark != null;
@@ -140,15 +152,21 @@ public partial class ArchivePage
 
     private async Task CopyPostTextAsync(string text, string doneKey)
     {
+        bool copied = await TryCopyPostTextAsync(text);
+        if (!_ended) Message(Texts.T(copied ? doneKey : "post.copy.failed"), !copied);
+    }
+
+    private async Task<bool> TryCopyPostTextAsync(string text)
+    {
         try
         {
             if (CopyTextForTests is { } seam) await seam(text);
-            else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
-            else throw new InvalidOperationException("The clipboard is unavailable.");
-            if (!_ended) Message(Texts.T(doneKey));
+            else if (TopLevel.GetTopLevel(ArchiveReaderPane)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
+            else return false;
+            return true;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { if (!_ended) Message(Texts.T("post.copy.failed"), true); }
+        { return false; }
     }
 
     private async Task ExecutePostBookmarkAsync(PostBookmarkKey frozen, Control origin)

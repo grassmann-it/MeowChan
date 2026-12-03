@@ -59,6 +59,7 @@ public partial class ArchivePage
             DismissThreadFind();
             return true;
         }
+        if (TryDismissReplyDraft(source)) return true;
         if (!_ended && TryDismissThreadTags(source)) return true;
         if (!_ended && (ReaderFindBar.IsVisible || ReaderTagBar.IsVisible) && IsThreadToolsCloseSource(source))
         {
@@ -1015,6 +1016,7 @@ public partial class ArchivePage
     private async void OnReaderKeyDown(object? sender, KeyEventArgs e)
     {
         if (IsThreadFindSource(e.Source)) return;
+        if (IsReplyDraftSource(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing) return;
         // The link confirmation is a dialog (IsReaderDialogOpen), but its Escape comes first and works in both readers.
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && IsExternalLinkDialogOpen)

@@ -850,7 +850,8 @@ public partial class MainWindow
             if (CanFocusDownloadSearch && IsAdmissionDismissSource(e.Source)) return;
             // A search field with text takes its first Escape to clear itself (SearchBox); nothing around it reacts to that key.
             bool readerFindSource = _archivePage?.IsThreadFindSource(e.Source) == true;
-            if ((readerFindSource || _archivePage?.IsTagBarSource(e.Source) == true) && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
+            if ((readerFindSource || _archivePage?.IsTagBarSource(e.Source) == true || _archivePage?.IsReplyDraftSource(e.Source) == true)
+                && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
             if (!readerFindSource && MeowChan.Desktop.Controls.SearchBox.OwnsEscape(e.Source)) return;
             if (e.Source is Visual inputVisual && inputVisual.GetSelfAndVisualAncestors().Any(v => v is Ursa.Controls.AutoCompleteBox)) return;
             if (e.Source is Control control && control.GetLogicalAncestors().Prepend(control).OfType<ComboBox>().Any(combo => combo.IsDropDownOpen)) return;
@@ -985,7 +986,8 @@ public partial class MainWindow
         { e.Handled = true; }
         else if (CommandBindings.Matches(e, "input.focus-search") && _selectedPage == WorkspacePage.Archive && !_largeReaderOpen && (_gallery == null || _gallerySuspended))
         {
-            if (_archivePage?.IsThreadFindSource(e.Source) == true && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source)) return;
+            if (_archivePage?.IsReplyDraftSource(e.Source) == true
+                || (_archivePage?.IsThreadFindSource(e.Source) == true && MeowChan.ArchivePage.ReaderInputIsComposing(e.Source))) return;
             e.Handled = true;
             _archivePage?.FocusArchiveTextSearch();
         }

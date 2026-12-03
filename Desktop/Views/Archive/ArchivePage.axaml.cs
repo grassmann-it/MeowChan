@@ -571,6 +571,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         if (_thread == null) CancelProjectionBuild();
         ResourceId? threadId = _thread?.Summary.Id ?? _selectedThread;
+        SwitchReplyDraftThread(threadId);
         if (_projection is { } previous && previous.Thread.Summary.Id != threadId) _projection = null;
         if (_quoteGraph is { } graph && graph.Thread != threadId) _quoteGraph = null;
         UpdateReaderThreadActions();
@@ -1275,6 +1276,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        ClearReplyDrafts();
         _pageKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();
         _sidebarKeyContext = null;
