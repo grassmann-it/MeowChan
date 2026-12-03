@@ -6,9 +6,9 @@ using MeowChan.Desktop.WorkViews;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>
-/// WV3: what the reader bars put under "More" follows WorkViewPolicy.Reader. Items the view reduces (Overflow) are under
-/// More; Required items never are; what the width moves is always the tail of ReaderToolbarKeepVisibleOrder (the bar has
-/// PrioritizedOverflow), so HTML export outlasts Thread, Settings and the history return.
+/// WV3: required items stay direct, fixed menu items stay under More, and preferred overflow may use spare room.
+/// Among direct items, width moves the tail of ReaderToolbarKeepVisibleOrder, so HTML export outlasts Thread, Settings
+/// and the history return.
 /// </summary>
 internal static class ReaderWorkViewChecks
 {
@@ -29,7 +29,7 @@ internal static class ReaderWorkViewChecks
             bool under = overflowed.Contains(item);
             if (PresenceOf(item) == Presence.Required && under)
                 throw new InvalidOperationException($"{view}: Required {item.Name} moved under More: " + describe());
-            if (PresenceOf(item) == Presence.Overflow && !under && toolbar.Name != "ReaderMediaTools")
+            if (PresenceOf(item) == Presence.Overflow && !under && !item.GetValue(ActionToolBar.PreferOverflowProperty))
                 throw new InvalidOperationException($"{view}: {item.Name} belongs under More in this view: " + describe());
         }
         // The width race: among the visible items the view keeps on the bar, the moved ones are the lowest-ranked tail.

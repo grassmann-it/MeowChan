@@ -30,7 +30,7 @@ public sealed partial class MediaPage
     // The one item gap of every toolbar row (design language, UX-LEDGER-01): the ActionToolBar's own 8 dip, not a local literal.
     private const double ToolbarGap = ActionToolBarPanel.ItemGap;
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
-    private MediaToolbarLayout.Level _headerActionLevel = MediaToolbarLayout.Level.Wide;
+    private readonly HashSet<Control> _headerActionsMovedByWidth = new();
     private double _headerRowWidth;
     private bool _headerFitPosted;
     private Grid? _toolbar;
@@ -46,6 +46,8 @@ public sealed partial class MediaPage
 
     /// <summary>The width class the toolbar row is laid out for (tests and smokes).</summary>
     internal MediaToolbarLayout.Level ToolbarLevel => _toolbarLevel;
+
+    internal IReadOnlyCollection<Control> HeaderActionsMovedByWidth => _headerActionsMovedByWidth;
 
     /// <summary>The toolbar row (smokes).</summary>
     internal Grid ToolbarRow => _toolbar!;
@@ -207,18 +209,14 @@ public sealed partial class MediaPage
     {
         if (CollectionsMovedUnderMore) _collections.IsVisible = false;
         if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, "media.toolbar.shuffle")) _shuffle.IsVisible = false;
-        _headerActionLevel = FitHeaderActions();
-        foreach (Control tool in new Control[] { _focus, _refresh, _layoutButton })
-            if (MediaToolbarLayout.IsMovedUnderMore(_headerActionLevel, Desktop.WorkViews.WorkViewElement.GetId(tool))) tool.IsVisible = false;
+        FitHeaderActions();
     }
 
-    internal MediaToolbarLayout.Level HeaderLevelFor(string? id) =>
-        id is "media.toolbar.focus" or "media.toolbar.refresh" or "media.toolbar.layout" ? _headerActionLevel : _toolbarLevel;
-
-    private MediaToolbarLayout.Level FitHeaderActions()
+    private void FitHeaderActions()
     {
+        _headerActionsMovedByWidth.Clear();
         if (!double.IsFinite(_headerRowWidth) || _headerRowWidth <= 0 || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarEnd is not { } end)
-            return _toolbarLevel;
+            return;
         // The work-view gate has just made every applicable candidate visible. Measure the original controls at their
         // inline size, independent of the last result. The optional Sort prefix can yield before any action does.
         query.Measure(Size.Infinity);
@@ -241,10 +239,18 @@ public sealed partial class MediaPage
             moreWidth = _more.DesiredSize.Width;
         }
         if (!double.IsFinite(moreWidth)) moreWidth = Math.Max(_more.MinWidth, WorkspaceMetrics.InputHeight);
-        double menuSlot = ReferenceEquals(_more.Parent, end) ? moreWidth + (shown > 0 ? end.Spacing : 0) : 0;
-        if (used + (fixedMenu ? menuSlot : 0) <= _headerRowWidth) return MediaToolbarLayout.Level.Wide;
-        foreach (Control tool in new Control[] { _focus, _refresh })
-            if (tool.IsVisible) used -= tool.DesiredSize.Width + end.Spacing;
-        return used + menuSlot <= _headerRowWidth ? MediaToolbarLayout.Level.Reduced : MediaToolbarLayout.Level.Compact;
+        double MenuSlot() => ReferenceEquals(_more.Parent, end) ? moreWidth + (shown > 0 ? end.Spacing : 0) : 0;
+        bool needsMenu = fixedMenu;
+        foreach (Control tool in new Control[] { _focus, _refresh, _layoutButton })
+        {
+            if (used + (needsMenu ? MenuSlot() : 0) <= _headerRowWidth) break;
+            if (!tool.IsVisible) continue;
+
+            used -= tool.DesiredSize.Width + (shown > 1 ? end.Spacing : 0);
+            shown--;
+            needsMenu = true;
+            _headerActionsMovedByWidth.Add(tool);
+            tool.IsVisible = false;
+        }
     }
 }

@@ -76,6 +76,14 @@ public sealed class MediaHeaderResizeTests
                 Layout(boundary - 1);
                 Assert.False(tool.IsEffectivelyVisible);
                 Assert.Single(page.HeaderMoreIds, entry => entry == id);
+                if (name == "MediaFocus")
+                {
+                    // Dropping focus alone frees enough room for both of the other measured actions.
+                    Assert.True(Group("MediaToolbarEnd").Children.OfType<Button>().Single(button => button.Name == "MediaRefresh").IsEffectivelyVisible);
+                    Assert.True(Group("MediaToolbarEnd").Children.OfType<Button>().Single(button => button.Name == "MediaLayout").IsEffectivelyVisible);
+                    Assert.DoesNotContain("media.toolbar.refresh", page.HeaderMoreIds);
+                    Assert.DoesNotContain("media.toolbar.layout", page.HeaderMoreIds);
+                }
                 Assert.Same(more, window.FocusManager!.GetFocusedElement());
                 Layout(boundary);
                 Assert.Same(tool, window.FocusManager.GetFocusedElement());

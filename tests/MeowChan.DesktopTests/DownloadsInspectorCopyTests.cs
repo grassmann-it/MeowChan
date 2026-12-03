@@ -106,6 +106,68 @@ public sealed class DownloadsInspectorCopyTests
     }
 
     [Theory]
+    [InlineData(760)]
+    [InlineData(960)]
+    [InlineData(1440)]
+    public void TheBoardInspectorOnlyOffersTheDirectCopyButtons(int width)
+    {
+        RecordingClipboard clipboard = new();
+        Run(async fixture =>
+        {
+            const string url = "https://downloads.invalid/a/";
+            using TempDirectory folder = new();
+            DesktopBoardEntry first = new(3, new(new("offline", "a"), url, "Board A", folder.Path, null, null), "Offline", "/a/");
+            DesktopBoardEntry second = new(4, new(new("offline", "b"), "https://downloads.invalid/b/", "Board B", "", null, null), "Offline", "/b/");
+            fixture.ShowRows([Thread(1), Thread(2)], [first, second]);
+            BooruReviewTestPlatform.Resize(fixture.Window, width);
+            fixture.Select(1);
+            fixture.CallWindow("OpenWorkspaceDetails");
+            fixture.Layout();
+
+            var more = fixture.Find<Button>("InspectorMoreActions");
+            var menu = Assert.IsType<MenuFlyout>(more.Flyout);
+            Assert.True(more.IsEffectivelyVisible);
+            menu.ShowAt(more);
+            MenuItem export = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorHtmlExport");
+            MenuItem retry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "InspectorRetryMenu");
+            Assert.True(export.IsVisible);
+
+            var tabs = fixture.Find<TabControl>("DownloadsTabs");
+            tabs.SelectedItem = fixture.Find<TabItem>("BoardsTab");
+            var boards = fixture.Find<DataGrid>("BoardsDataGrid");
+            var rows = boards.ItemsSource!.Cast<BoardRow>().ToArray();
+            boards.SelectedItem = rows.Single(row => row.WatchId == first.WatchId);
+            fixture.Layout();
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.False(menu.IsOpen);
+
+            foreach (string buttonName in new[] { "InspectorCopyUrlButton", "InspectorCopyDirectoryButton" })
+            {
+                var copy = fixture.Find<Button>(buttonName);
+                Assert.True(copy.IsEffectivelyVisible && copy.IsEnabled);
+                Assert.True(copy.Focus());
+                Press(fixture.Window, Key.Space, PhysicalKey.Space);
+                await fixture.WindowField<Task>("_inspectorClipboardWrite");
+            }
+            Assert.Equal(new[] { url, folder.Path }, clipboard.Writes);
+
+            boards.SelectedItems.Add(rows.Single(row => row.WatchId == second.WatchId));
+            fixture.Layout();
+            Assert.Equal(2, boards.SelectedItems.Count);
+            Assert.False(more.IsEffectivelyVisible);
+            Assert.False(fixture.Find<Button>("InspectorCopyUrlButton").IsEffectivelyVisible);
+
+            tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
+            fixture.Select(1, 2);
+            Assert.True(more.IsEffectivelyVisible);
+            menu.ShowAt(more);
+            Assert.False(export.IsVisible);
+            Assert.True(retry.IsVisible);
+            menu.Hide();
+        }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

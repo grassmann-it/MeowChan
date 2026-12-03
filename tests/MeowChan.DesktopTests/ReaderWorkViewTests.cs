@@ -310,17 +310,16 @@ public sealed class ReaderWorkViewTests
         Assert.Contains("ArchiveHistoryBack", moved);
     }
 
-    // The R4 thread information and date jump are available through More even when the regular tools all fit.
+    // The pure overflow resolver stays conservative. ActionToolBarFitTests covers the adaptive projection.
     [Theory]
     [InlineData(WorkView.Barebones)]
     [InlineData(WorkView.Simple)]
     [InlineData(WorkView.Advanced)]
-    public void TheWideReaderKeepsThreadInfoAndDateJumpUnderMore(WorkView view)
+    public void TheNarrowReaderKeepsThreadInfoAndDateJumpReachableUnderMore(WorkView view)
     {
-        string[] moved = MovedAt(1520 - 48, view);
+        string[] moved = MovedAt(760, view);
         Assert.Contains("ReaderThreadInfoOpen", moved);
         Assert.Contains("ReaderThreadDayOpen", moved);
-        if (view == WorkView.Advanced) Assert.Equal(["ReaderThreadInfoOpen", "ReaderThreadDayOpen"], moved);
         Assert.DoesNotContain(ReaderBar, item => item.Name is "ArchiveCloseReader" or "ArchiveGalleryReturn" or "ArchiveMediaReturn" or "ArchiveBackButton");
     }
 

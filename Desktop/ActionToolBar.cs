@@ -500,6 +500,7 @@ public sealed class ActionToolBarPanel : StackPanel
     private int[] _groups = Array.Empty<int>();
     private bool[] _segments = Array.Empty<bool>();
     private bool[] _previous = Array.Empty<bool>();
+    private bool[] _preferred = Array.Empty<bool>();
     private bool[] _ends = Array.Empty<bool>();
     private bool _hasPreferredOverflow;
     private bool _needsArrangedProjection;
@@ -509,7 +510,7 @@ public sealed class ActionToolBarPanel : StackPanel
         if (_widths.Length >= count) return;
         int size = Math.Max(count, 8);
         _widths = new double[size]; _modes = new OverflowMode[size]; _visible = new bool[size];
-        _overflowed = new bool[size]; _priorities = new int[size]; _order = new int[size];
+        _overflowed = new bool[size]; _preferred = new bool[size]; _priorities = new int[size]; _order = new int[size];
         _itemWidths = new double[size]; _gaps = new double[size]; _groups = new int[size]; _segments = new bool[size]; _previous = new bool[size];
     }
 
@@ -634,8 +635,8 @@ public sealed class ActionToolBarPanel : StackPanel
             if (visible) height = Math.Max(height, item.DesiredSize.Height);
             _itemWidths[i] = visible ? DecisionWidth(item) : 0;
             _modes[i] = ToolBar.GetOverflowMode(item);
-            if (visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty))
-                _hasPreferredOverflow = true;
+            _preferred[i] = visible && _modes[i] == OverflowMode.Always && item.GetValue(ActionToolBar.PreferOverflowProperty);
+            _hasPreferredOverflow |= _preferred[i];
             _groups[i] = ActionToolBar.GetGroup(item);
             _segments[i] = IsSegment(item);
             if (prioritized) _priorities[i] = ActionToolBar.GetOverflowPriority(item);
@@ -660,7 +661,7 @@ public sealed class ActionToolBarPanel : StackPanel
             bool needsMenu = false;
             for (int i = 0; i < count; i++)
             {
-                _overflowed[i] = _visible[i] && _modes[i] == OverflowMode.Always && !items[i].GetValue(ActionToolBar.PreferOverflowProperty);
+                _overflowed[i] = _visible[i] && _modes[i] == OverflowMode.Always && !_preferred[i];
                 needsMenu |= _overflowed[i];
             }
             double allWidth = ActionOverflowLayout.BarWidth(count, _itemWidths, _groups, _segments, _visible, _overflowed, _gaps);
@@ -669,7 +670,8 @@ public sealed class ActionToolBarPanel : StackPanel
         }
         double width = fullWidth ?? ActionOverflowLayout.ResolveSpaced(count, _itemWidths, _groups, _segments, _modes, _visible,
             available, moreWidth,
-            owner.PrioritizedOverflow ? _priorities : null, _overflowed, _gaps, _widths, _previous, _order);
+            owner.PrioritizedOverflow ? _priorities : null, _overflowed, _gaps, _widths, _previous, _order,
+            _hasPreferredOverflow ? _preferred : null);
         if (!commit) return width;
         _overflow.Clear();
         _omitted.Clear();
@@ -906,9 +908,10 @@ public static class ActionOverflowLayout
     /// the bar never keeps half of a List|Table choice while the other half sits under "More".
     /// <paramref name="gaps"/> ends with the real gap of each item that stays (0 for the others); <paramref name="widths"/>,
     /// <paramref name="previous"/> and <paramref name="order"/> are scratch of at least <paramref name="count"/>.
+    /// <paramref name="preferred"/> marks Always items that can return to the bar after the normal width race.
     /// </summary>
     public static double ResolveSpaced(int count, double[] itemWidths, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible,
-        double available, double moreWidth, int[]? priorities, bool[] result, double[] gaps, double[] widths, bool[] previous, int[] order)
+        double available, double moreWidth, int[]? priorities, bool[] result, double[] gaps, double[] widths, bool[] previous, int[] order, bool[]? preferred = null)
     {
         // First guess: every visible item stands on the bar except the Always ones.
         for (int i = 0; i < count; i++) { previous[i] = visible[i] && modes[i] == OverflowMode.Always; gaps[i] = 0; }
@@ -935,21 +938,30 @@ public static class ActionOverflowLayout
         // Each candidate is counted with the real gaps of the bar it would make, and More is counted while anything remains under it.
         // A joined pair comes back as a whole or not at all (its best-ranked member comes first in the order; the others then stand on
         // the bar already or the pass has stopped).
-        for (int k = 0; k < count; k++)
+        RestoreFittingItems(false);
+        // Work-view overflow is a soft preference. After placing normal tools, use any space left for these tools,
+        // in keep-visible order. The menu still needs its space for fixed or remaining actions.
+        if (preferred != null) RestoreFittingItems(true);
+        return BarWidth(count, itemWidths, groups, segments, visible, result, gaps);
+
+        void RestoreFittingItems(bool restorePreferred)
         {
-            int i = order[k];
-            if (!visible[i] || !result[i] || modes[i] == OverflowMode.Always) continue;
-            int start = UnitStart(i, groups, segments, modes, visible), end = UnitEnd(i, count, groups, segments, modes, visible);
-            SetUnit(start, end, visible, result, false);
-            bool remaining = false;
-            for (int j = 0; j < count; j++) if (visible[j] && result[j]) { remaining = true; break; }
-            if (BarWidth(count, itemWidths, groups, segments, visible, result) + (remaining ? moreWidth : 0) > available)
+            for (int k = 0; k < count; k++)
             {
+                int i = order[k];
+                if (!visible[i] || !result[i]) continue;
+                if (restorePreferred ? !preferred![i] : modes[i] == OverflowMode.Always) continue;
+                bool[]? unitPreferences = restorePreferred ? preferred : null;
+                int start = UnitStart(i, groups, segments, modes, visible, unitPreferences);
+                int end = UnitEnd(i, count, groups, segments, modes, visible, unitPreferences);
+                SetUnit(start, end, visible, result, false);
+                bool remaining = false;
+                for (int j = 0; j < count; j++) if (visible[j] && result[j]) { remaining = true; break; }
+                if (BarWidth(count, itemWidths, groups, segments, visible, result) + (remaining ? moreWidth : 0) <= available) continue;
                 SetUnit(start, end, visible, result, true);
-                break;
+                if (!restorePreferred) break;
             }
         }
-        return BarWidth(count, itemWidths, groups, segments, visible, result, gaps);
     }
 
     // The width of the items that stay on the bar with their real gaps (no allocation).
@@ -979,25 +991,25 @@ public static class ActionOverflowLayout
         segments[previous] && segments[item] && groups[previous] == groups[item] && modes[previous] == modes[item];
 
     // The first and last index of the joined unit of item i (i itself when it stands alone); invisible items in between take no part.
-    private static int UnitStart(int i, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible)
+    private static int UnitStart(int i, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible, bool[]? preferred = null)
     {
         int start = i;
         for (int j = i - 1; j >= 0; j--)
         {
             if (!visible[j]) continue;
-            if (!JoinedSegments(j, start, groups, segments, modes)) break;
+            if (!JoinedSegments(j, start, groups, segments, modes) || preferred?[j] != preferred?[start]) break;
             start = j;
         }
         return start;
     }
 
-    private static int UnitEnd(int i, int count, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible)
+    private static int UnitEnd(int i, int count, int[] groups, bool[] segments, OverflowMode[] modes, bool[] visible, bool[]? preferred = null)
     {
         int end = i;
         for (int j = i + 1; j < count; j++)
         {
             if (!visible[j]) continue;
-            if (!JoinedSegments(end, j, groups, segments, modes)) break;
+            if (!JoinedSegments(end, j, groups, segments, modes) || preferred?[end] != preferred?[j]) break;
             end = j;
         }
         return end;

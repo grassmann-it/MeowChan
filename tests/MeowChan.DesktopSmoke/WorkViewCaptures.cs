@@ -594,12 +594,14 @@ internal static class WorkViewCaptures
         string[] derived = ["media.toolbar.more", "media.selection.more", "media.toolbar.shuffle", "media.status.untagged", "media.filter.more", "media.filter.add",
             "media.filter.tag-mode", "media.selection.stamp"];
         Control[] controls = WorkViewElement.For(WorkViewPage.Media).Where(control => control.FindLogicalAncestorOfType<MediaPage>() == page).ToArray();
+        bool MovedByHeaderWidth(string id) => id == "media.toolbar.shuffle"
+            ? MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id)
+            : page.HeaderActionsMovedByWidth.Any(control => WorkViewElement.GetId(control) == id);
         foreach (Control control in controls)
         {
             string id = WorkViewElement.GetId(control)!;
             if (derived.Contains(id) || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
-            // S3: a narrow page also moves "Refresh" and "Shuffle again" under More (MediaToolbarLayout), whatever the view says.
-            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MediaToolbarLayout.IsMovedUnderMore(page.HeaderLevelFor(id), id)
+            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MovedByHeaderWidth(id)
                 && !page.SelectionActionsMovedByWidth.Contains(control)
                 && (id != "media.toolbar.collections" || WorkViewElement.GetStateVisible(control) && !page.CollectionsMovedUnderMore);
             if (control.IsVisible != expected)
@@ -613,7 +615,7 @@ internal static class WorkViewCaptures
         string[] stateGated = ["media.toolbar.collections", "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.tag-all", "media.toolbar.stamp-all", "media.toolbar.folders"];
         bool StateWants(string id) => !stateGated.Contains(id)
             || controls.FirstOrDefault(control => WorkViewElement.GetId(control) == id) is { } owner && WorkViewElement.GetStateVisible(owner);
-        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MediaToolbarLayout.IsMovedUnderMore(page.HeaderLevelFor(id), id)
+        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MovedByHeaderWidth(id)
                 || id == "media.toolbar.collections" && page.CollectionsMovedUnderMore)
                 && (id != "media.toolbar.shuffle" || page.Sort == MediaLibrarySort.Random) && StateWants(id))
             .OrderBy(id => WorkViewPolicy.Get(id).OverflowOrder).ToArray();
@@ -727,7 +729,8 @@ internal static class WorkViewCaptures
                 if (Ursa.Controls.ToolBar.GetOverflowMode(item) != WorkViewPresenter.ToolBarMode(presence)
                     || ActionToolBar.GetOmitted(item) != (presence == Presence.Hidden))
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} is not placed as {id} says ({presence}).");
-                if (presence == Presence.Overflow && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
+                if (presence == Presence.Overflow && !item.GetValue(ActionToolBar.PreferOverflowProperty)
+                    && item.IsVisible && toolbar.DirectHost?.Children.Contains(item) == true)
                     throw new InvalidOperationException($"{page}/{view}: {item.Name ?? id} belongs under More but sits on the bar.");
             }
         }

@@ -96,6 +96,62 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void ReaderInfoReturnsAsSoonAsItFitsBesideTheRemainingMenu() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ActionToolBar bar = new() { PrioritizedOverflow = true };
+        Button pinned = new() { Content = "Pinned", Width = 48 };
+        ToolBar.SetOverflowMode(pinned, OverflowMode.Never);
+        Button date = new() { Content = "Zum Datum…", Width = 140 };
+        WorkViewElement.SetId(date, "reader.toolbar.thread-day");
+        Button info = new() { Content = "Thread-Info", Width = 140 };
+        WorkViewElement.SetId(info, "reader.toolbar.thread-info");
+        Button fixedAction = new() { Content = "Menu", Width = 90 };
+        ToolBar.SetOverflowMode(fixedAction, OverflowMode.Always);
+        foreach (Button tool in new[] { date, info, fixedAction }) ActionToolBar.SetGroup(tool, 1);
+        info.Classes.Add(ActionToolBarPanel.SegmentClass);
+        fixedAction.Classes.Add(ActionToolBarPanel.SegmentClass);
+        foreach (Button tool in new[] { pinned, date, info, fixedAction }) bar.Items.Add(tool);
+        WorkViewPresenter.ApplyToolBar(bar, WorkView.Advanced);
+        Window window = new() { Width = 700, Height = 220, Content = bar };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Layout(600);
+            Assert.Same(fixedAction, Assert.Single(bar.OverflowHost!.Children));
+            double partialWidth = pinned.DesiredSize.Width + ActionToolBarPanel.GroupGap + info.DesiredSize.Width + bar.MoreWidth();
+            Layout(partialWidth - 1);
+            Assert.Equal(new Control[] { date, info, fixedAction }, bar.OverflowHost.Children);
+            bar.More!.IsChecked = true;
+            Layout(partialWidth - 1);
+            Assert.True(info.Focus(NavigationMethod.Tab));
+
+            Layout(partialWidth);
+            Assert.Contains(info, bar.DirectHost!.Children);
+            Assert.Equal(new Control[] { date, fixedAction }, bar.OverflowHost.Children);
+            Assert.True(bar.More.IsVisible);
+            Assert.Same(info, window.FocusManager!.GetFocusedElement());
+
+            fixedAction.IsVisible = false;
+            Layout(600);
+            Assert.Contains(date, bar.DirectHost.Children);
+            Assert.Contains(info, bar.DirectHost.Children);
+            Assert.Empty(bar.OverflowHost.Children);
+            Assert.False(bar.More.IsVisible);
+        }
+        finally { window.Close(); }
+
+        void Layout(double width)
+        {
+            bar.Width = width;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+    });
+
+    [Fact]
     public void ExplicitMenuActionsAndOmissionsKeepTheirPlacementWhenThePreferredToolsFit() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

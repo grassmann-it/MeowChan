@@ -497,6 +497,8 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
+        InspectorMoreActions.IsVisible = selected is ThreadRow;
+        if (!InspectorMoreActions.IsVisible) InspectorMoreActions.Flyout?.Hide();
         RefreshInspectorPreviews(selected, single);
         if (selected == null)
         {
@@ -509,7 +511,6 @@ public partial class MainWindow
         InspectorSourceDetails.IsVisible = single;
         InspectorMediaSection.IsVisible = isThread;
         InspectorStatusChip.IsVisible = single;
-        InspectorMoreActions.IsVisible = isThread || single;
         InspectorOpenFolderButton.IsVisible = single;
         InspectorOpenBrowserButton.IsVisible = single;
         InspectorOpenFolderButton.IsEnabled = InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
