@@ -91,10 +91,7 @@ internal sealed partial class GalleryViewer
         }
         else
         {
-            ClearValue(CursorProperty);
-            _nativeVideoOverlay.ClearValue(CursorProperty);
-            _pictureOnlyCursor?.Dispose();
-            _pictureOnlyCursor = null;
+            ReleasePictureOnlyCursor();
             _lastOverlayActivity = Stopwatch.GetTimestamp();
         }
 
@@ -116,6 +113,15 @@ internal sealed partial class GalleryViewer
                     FocusGallerySurface();
             }
         }
+    }
+
+    private void ReleasePictureOnlyCursor()
+    {
+        if (_pictureOnlyCursor == null) return;
+        ClearValue(CursorProperty);
+        _nativeVideoOverlay.ClearValue(CursorProperty);
+        _pictureOnlyCursor.Dispose();
+        _pictureOnlyCursor = null;
     }
 
     private void RefreshMediaStatusPlate() =>

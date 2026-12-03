@@ -2090,6 +2090,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CloseLayoutMenu();
         _layoutContextHost?.Dispose();
         _video?.RetireTransportPlacement();
+        ReleasePictureOnlyCursor();
         StopViewerInteraction();
         UnbindVideoPlaybackSignals();
         ++_request; CancelLoads();
