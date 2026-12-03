@@ -422,7 +422,13 @@ internal sealed class MediaAlbumsDialog : Window
                 RefreshActions();
                 if (_edit is Edit.Create or Edit.Rename) _name.Focus();
                 else if (_edit == Edit.Delete) _cancel.Focus();
-                else if (focusMembers && _shown.Count > 0) _members.Focus();
+                else if (focusMembers && SelectedMember is { } selected)
+                {
+                    // Reordering replaces the member rows. The selected item's container owns keyboard navigation.
+                    _members.ScrollIntoView(selected);
+                    _members.UpdateLayout();
+                    if (_members.ContainerFromItem(selected)?.Focus(NavigationMethod.Tab) != true) FocusAlbums();
+                }
                 else FocusAlbums();
             }
         }
