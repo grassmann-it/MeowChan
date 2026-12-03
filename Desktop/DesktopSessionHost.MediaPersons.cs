@@ -180,7 +180,7 @@ internal sealed partial class DesktopSessionHost
     private sealed class MediaPersonBindingEvidence
     {
         internal List<MediaTagKeyHandover> Handovers { get; } = new();
-        internal HashSet<MediaIdentity> Incomplete { get; } = new();
+        internal Dictionary<MediaIdentity, List<HashSet<PrivateMediaTagTarget>>> Incomplete { get; } = new();
     }
 
     private static void RequireUnambiguousPersonRemoval(MediaPersonStore store, Guid id, long revision,
@@ -188,10 +188,10 @@ internal sealed partial class DesktopSessionHost
     {
         MediaPersonSnapshot snapshot = store.ReadSnapshot();
         if (snapshot.Revision != revision) throw new PrivateTagStoreException(PrivateTagStoreError.StaleRevision);
-        var handovers = evidence.Handovers.ToLookup(item => item.To);
-        var established = confirmed.SelectMany(item => item.BoundTargets(handovers)).ToHashSet();
+        var explicitTargets = confirmed.Select(item => item.Subject).OfType<MediaTagSubject.Bound>().Select(item => item.Target).ToHashSet();
         if (snapshot.Assignments.Any(item => item.PersonId == id && item.Bound is { } target
-            && evidence.Incomplete.Contains(target.Identity) && !established.Contains(target)))
+            && !explicitTargets.Contains(target) && evidence.Incomplete.TryGetValue(target.Identity, out var selectedChains)
+            && selectedChains.Any(chain => !chain.Contains(target))))
             throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
     }
 
@@ -224,11 +224,17 @@ internal sealed partial class DesktopSessionHost
                 await VerifyPersonAssetAsync(match.Manifest, match.Asset, verifiedAssets, token).ConfigureAwait(false);
                 if (evidence != null && occurrence.Subject is MediaTagSubject.Bound target)
                 {
-                    if (incomplete) evidence.Incomplete.Add(target.Target.Identity);
                     if (match.AttachmentResolution?.Binding is not { } binding)
                         throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
-                    await CollectPersonHandoversAsync(manifests, binding, evidence.Handovers, verifiedAssets, token)
+                    HashSet<PrivateMediaTagTarget>? classified = incomplete ? new() : null;
+                    await CollectPersonHandoversAsync(manifests, binding, target.Target, evidence.Handovers, classified, verifiedAssets, token)
                         .ConfigureAwait(false);
+                    if (classified != null)
+                    {
+                        if (!evidence.Incomplete.TryGetValue(target.Target.Identity, out var chains))
+                            evidence.Incomplete.Add(target.Target.Identity, chains = new());
+                        chains.Add(classified);
+                    }
                 }
             }
         }
@@ -253,7 +259,8 @@ internal sealed partial class DesktopSessionHost
     }
 
     private static async Task CollectPersonHandoversAsync(IReadOnlyList<MediaAssetSnapshot> manifests, MediaAttachmentBinding selected,
-        List<MediaTagKeyHandover> handovers, HashSet<(string Directory, string AssetId)> verifiedAssets, CancellationToken token)
+        PrivateMediaTagTarget target, List<MediaTagKeyHandover> handovers, HashSet<PrivateMediaTagTarget>? classified,
+        HashSet<(string Directory, string AssetId)> verifiedAssets, CancellationToken token)
     {
         // A chain may span roots even if the gallery resolved this attachment in just one directory.
         AttachmentRevisionReference reference = selected.Reference;
@@ -265,8 +272,28 @@ internal sealed partial class DesktopSessionHost
         foreach (var group in copies)
         {
             token.ThrowIfCancellationRequested();
-            if (!group.Any(item => MediaTagKeyCarryOver.SameAttachmentAndBytes(item.Binding, selected))) continue;
             MediaAttachmentBinding first = group.First().Binding;
+            if (!group.Any(item => MediaTagKeyCarryOver.SameAttachmentAndBytes(item.Binding, selected)))
+            {
+                if (classified != null && first.Provider.Url != selected.Provider.Url && group.All(item => item.Binding == first)
+                    && PrivateMediaTagTarget.TryCreate(first.Reference, first.Provider.MediaId, first.Provider.Variant, target.Role,
+                        first.Actual.Sha256.ToLowerInvariant(), out var separate, out _) && separate is { } independent
+                    && independent.Identity == target.Identity)
+                {
+                    try
+                    {
+                        MediaIntegrityValidation.ValidateBinding(group.Key, first);
+                        foreach (var copy in group)
+                            await VerifyPersonBindingAssetAsync(copy.Manifest, copy.Binding, verifiedAssets, token).ConfigureAwait(false);
+                        classified.Add(independent);
+                    }
+                    catch (Exception error) when (MetadataReadError(error) || error is PrivateTagStoreException)
+                    {
+                        // An unreadable known revision supplies no proof of independence.
+                    }
+                }
+                continue;
+            }
             if (group.Any(item => item.Binding != first))
                 throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
             bindings.Add(group.Key, first);
@@ -275,19 +302,28 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyList<MediaTagKeyHandover> proofs = MediaTagKeyCarryOver.Handovers(bindings, [reference]);
         foreach (string key in proofs.Select(item => item.FromRevisionKey).Append(reference.RevisionKey))
         foreach (var copy in copies[key])
-        {
-            MediaAssetReference? asset = copy.Manifest.FindById(copy.Binding.AssetId);
-            if (asset == null || !MediaAttachmentResolver.BindingMatchesAsset(copy.Binding, asset))
-                throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
-            await VerifyPersonAssetAsync(copy.Manifest, asset, verifiedAssets, token).ConfigureAwait(false);
-        }
+            await VerifyPersonBindingAssetAsync(copy.Manifest, copy.Binding, verifiedAssets, token).ConfigureAwait(false);
         handovers.AddRange(proofs);
+        if (classified != null)
+            foreach (MediaTagKeyHandover proof in proofs)
+                if (proof.PredecessorOf(target) is { } predecessor) classified.Add(predecessor);
+    }
+
+    private static Task VerifyPersonBindingAssetAsync(MediaAssetSnapshot manifest, MediaAttachmentBinding binding,
+        HashSet<(string Directory, string AssetId)> verifiedAssets, CancellationToken token)
+    {
+        MediaAssetReference? asset = manifest.FindById(binding.AssetId);
+        if (asset == null || !MediaAttachmentResolver.BindingMatchesAsset(binding, asset))
+            throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+        return VerifyPersonAssetAsync(manifest, asset, verifiedAssets, token);
     }
 
     private static async Task VerifyPersonAssetAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
         HashSet<(string Directory, string AssetId)> verifiedAssets, CancellationToken token)
     {
-        if (!verifiedAssets.Add((manifest.Directory, asset.AssetId))) return;
+        var key = (manifest.Directory, asset.AssetId);
+        if (verifiedAssets.Contains(key)) return;
         await using Stream verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+        verifiedAssets.Add(key);
     }
 }

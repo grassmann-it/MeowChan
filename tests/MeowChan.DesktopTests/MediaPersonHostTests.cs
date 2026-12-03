@@ -186,6 +186,65 @@ public sealed class MediaPersonHostTests
             Assert.False(restored.Snapshot.Carries(other.PersonId, currentSubject));
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovalKeepsAProvenDifferentProviderUrlWhenTheConventionalManifestIsMissing(bool extended) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using TempDirectory profile = new();
+            using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, extended: extended);
+            string root = Path.Combine(profile.Path, "downloads");
+            MediaAttachmentBinding current = media.Binding!;
+            AttachmentRevisionReference reference = current.Reference;
+            MediaProviderMetadata oldProvider = current.Provider with { Url = "https://older.fixture.invalid/a.png" };
+            AttachmentRevisionReference oldReference = reference with
+            {
+                RevisionKey = MediaRevisionKeys.CreateAttachmentKey(reference.Resource, reference.PostId, reference.Position, oldProvider)
+            };
+            MediaAttachmentBinding historical = current with
+            {
+                Reference = oldReference,
+                AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(reference.Resource, oldProvider),
+                Provider = oldProvider
+            };
+            string manifest = Path.Combine(media.Directory, ".meowchan-manifest.json");
+            JsonNode document = JsonNode.Parse(await File.ReadAllTextAsync(manifest))!;
+            document["AttachmentBindings"]![oldReference.RevisionKey] = JsonSerializer.SerializeToNode(historical);
+            await File.WriteAllTextAsync(manifest, document.ToJsonString());
+
+            new Config { DownloadPath = root, FirstRunSetupVersion = 1, DownloadsPaused = true }.SaveConfig(profile.Path);
+            await RateAndTagWindowFixture.SeedAsync(profile.Path, RateAndTagWindowFixture.View(media));
+            MediaPerson person = new(Guid.NewGuid(), "Alex", null, []);
+            MediaTagSubject.Bound currentSubject = SubjectOf(current);
+            MediaTagSubject.Bound oldSubject = SubjectOf(historical);
+            Assert.Equal(currentSubject.Target.Identity, oldSubject.Target.Identity);
+            Assert.StartsWith(extended ? "att-v2:" : "att-v1:", oldReference.RevisionKey, StringComparison.Ordinal);
+
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            {
+                using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+                new MediaPersonStore(profile.Path, lease).SetAdmitted(person.PersonId, person,
+                    [currentSubject, oldSubject], true, 0, admission);
+            }
+
+            await using DesktopSessionHost host = new(profile.Path, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            await host.MediaTagReconcileForTests;
+            MediaPersonSnapshot before = Assert.IsType<MediaPersonSnapshot>(host.GetPublishedMediaPersonSnapshot());
+            string conventional = StorageLayout.GetThreadDirectory(root, reference.Resource.Source, reference.Resource.Board, reference.Resource.Thread!);
+            Assert.False(Directory.Exists(conventional));
+            MediaPersonOccurrence selected = new(currentSubject, media.Directory, media.Asset.AssetId);
+            MediaPersonCommit removed = await host.SetMediaPersonAsync(person.PersonId, null, [selected], false,
+                before.Revision, () => true, default);
+
+            Assert.Equal(currentSubject.Target, Assert.Single(removed.Removed).Bound);
+            Assert.True(removed.Snapshot.Carries(person.PersonId, oldSubject));
+            Assert.False(removed.Snapshot.Carries(person.PersonId, currentSubject));
+            await host.ReconcileMediaTagKeysAsync(default);
+            Assert.Equal(oldSubject.Target, Assert.Single(host.GetPublishedMediaPersonSnapshot()!.Assignments).Bound);
+        });
+
     private static MediaTagSubject.Bound SubjectOf(MediaAttachmentBinding binding)
     {
         Assert.True(PrivateMediaTagTarget.TryCreate(binding.Reference, binding.Provider.MediaId, binding.Provider.Variant,
