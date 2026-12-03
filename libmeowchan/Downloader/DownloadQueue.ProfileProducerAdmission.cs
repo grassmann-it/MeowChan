@@ -57,18 +57,52 @@ public partial class DownloadQueue
 
     private ProfileLease? ResolveExecutionProfileLease(DownloadItem item)
     {
+        if (GetExecutionProfileError(item, out ProfileLease? expected) is { } error)
+            throw new InvalidOperationException(error);
+        return expected;
+    }
+
+    private string? GetExecutionProfileError(DownloadItem item, out ProfileLease? expected)
+    {
         ProfileLease? bound, store;
         lock (_stateLock)
         {
             bound = _boundProfileLease;
             store = (_workStore as WorkStateStore)?.ProfileLease;
         }
-        ProfileLease? expected = bound ?? store ?? item.ContentProfileLease;
+        expected = bound ?? store ?? item.ContentProfileLease;
         if (store != null && !ReferenceEquals(store, expected))
-            throw new InvalidOperationException("The queue work store belongs to a different profile lease.");
+            return "The queue work store belongs to a different profile lease.";
         if (item.ContentProfileLease != null && !ReferenceEquals(item.ContentProfileLease, expected))
-            throw new InvalidOperationException("The queue media item belongs to a different profile lease.");
-        return expected;
+            return "The queue media item belongs to a different profile lease.";
+        return null;
+    }
+
+    private string? GetQueueProfileError(DownloadItem item, ProfileAdmissionToken? admission,
+        out ProfileLease? expected, bool requireToken)
+    {
+        if (GetExecutionProfileError(item, out expected) is { } error) return error;
+        if (expected is { IsHeld: false }) return "The queue profile lease is no longer held.";
+        // A paused compatibility queue can observe reservations without a producer
+        // token. Actual workers still require the job's token for profile media.
+        if (admission == null)
+            return requireToken && expected != null
+                ? "Profile media execution requires the queue job's producer admission." : null;
+        if (expected == null)
+            return "Profile queue execution has no expected lease. Root must call BindProfileLease before installing the first producer epoch.";
+        return expected.Admission.IsActiveOrdinary(admission)
+            ? null : "The profile admission token cannot be used for this operation.";
+    }
+
+    private bool PrepareQueueProfile(ref DownloadItem item, ProfileAdmissionToken? admission, out ProfileLease? lease)
+    {
+        bool external = item.Thread is IExternalMediaWorkOwner;
+        string? error = GetQueueProfileError(item, admission, out lease, requireToken: external || JournalFor(item) != null);
+        if (item.QueueProfileFailure != null || error == null) return true;
+        // External owners require a durable admission receipt before queue publication.
+        if (external) return false;
+        item = item.WithQueueProfileFailure(error);
+        return true;
     }
 
     internal void PrepareProfileProducers()
