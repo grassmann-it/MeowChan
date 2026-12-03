@@ -1,0 +1,85 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class MediaHeaderResizeTests
+{
+    [Theory]
+    [InlineData("MediaFocus", "media.toolbar.focus", MediaToolbarLayout.ReducedWidth, "en")]
+    [InlineData("MediaRefresh", "media.toolbar.refresh", MediaToolbarLayout.ReducedWidth, "de")]
+    [InlineData("MediaLayout", "media.toolbar.layout", MediaToolbarLayout.CompactWidth, "fr")]
+    public void BarebonesMovesTheOriginalToolAtTheRowBoundaryAndRetainsKeyboardFocus(string name, string id, double boundary, string language) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string previousLanguage = Texts.Language;
+            Texts.SetLanguage(language);
+            MediaPage page = new(_ => throw new InvalidOperationException("The toolbar does not read the library.")) { IsAvailable = true };
+            Window window = new() { Width = 1920, Height = 750, Content = page };
+            try
+            {
+                page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Button tool = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+                Button more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+                MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+                void Layout(double width)
+                {
+                    page.ToolbarRow.MaxWidth = width;
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Assert.Equal(width, page.ToolbarRow.Bounds.Width);
+                }
+
+                Layout(boundary);
+                Assert.True(tool.IsEffectivelyVisible && tool.Focus(NavigationMethod.Tab));
+                Assert.DoesNotContain(id, page.HeaderMoreIds);
+                Layout(boundary - 1);
+                Assert.False(tool.IsEffectivelyVisible);
+                Assert.Single(page.HeaderMoreIds, entry => entry == id);
+                Assert.Same(more, window.FocusManager!.GetFocusedElement());
+                Layout(boundary);
+                Assert.Same(tool, window.FocusManager.GetFocusedElement());
+
+                Layout(boundary - 1);
+                menu.ShowAt(more);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaLayoutSubmenu" && name == "MediaLayout"
+                    || Equals(item.Tag, id) || name == "MediaFocus" && CommandBindings.ActionId(item) == "media.focus-mode");
+                Assert.True(entry.Focus(NavigationMethod.Tab));
+                Layout(boundary);
+                Assert.False(menu.IsOpen);
+                Assert.DoesNotContain(id, page.HeaderMoreIds);
+                Assert.True(tool.IsEffectivelyVisible);
+                Assert.Same(tool, window.FocusManager.GetFocusedElement());
+                Assert.Equal(page.HeaderMoreIds.Count > 0, more.IsVisible);
+
+                Layout(boundary - 1);
+                Assert.True(page.NameFilter.Focus(NavigationMethod.Tab));
+                Assert.True(more.Focus(NavigationMethod.Tab));
+                Layout(boundary);
+                Assert.Same(more, window.FocusManager.GetFocusedElement());
+
+                Assert.True(page.NameFilter.Focus(NavigationMethod.Tab));
+                Layout(boundary - 1);
+                Layout(boundary);
+                Assert.True(page.NameFilter.IsKeyboardFocusWithin);
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+                Texts.SetLanguage(previousLanguage);
+            }
+        });
+}

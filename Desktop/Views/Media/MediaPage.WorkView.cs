@@ -277,6 +277,12 @@ public sealed partial class MediaPage
     {
         flyout.Items.Clear();
         bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
+        if (groupHeader) _headerMenuSources.Clear();
+        void AddItem(MenuItem item, Control source)
+        {
+            if (groupHeader) _headerMenuSources.Add(item, source);
+            flyout.Items.Add(item);
+        }
         IEnumerable<Control> orderedItems = groupHeader ? items.OrderBy(HeaderMoreGroup) : items;
         int previousGroup = -1;
         foreach (Control control in orderedItems)
@@ -287,7 +293,7 @@ public sealed partial class MediaPage
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
             // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
-            if (ReferenceEquals(control, _layoutButton)) { flyout.Items.Add(LayoutSubmenu()); continue; }
+            if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
             if (control is Button button && entry.CommandId != null)
             {
                 bool stampAction = control == _selStamp || control == _tagAllMatches || control == _stampAllMatches;
@@ -306,7 +312,7 @@ public sealed partial class MediaPage
                 }
                 else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,
                     label: button.Content is string ? () => (string)button.Content! : null);
-                flyout.Items.Add(commandItem);
+                AddItem(commandItem, control);
                 continue;
             }
             MenuItem item = new()
@@ -347,7 +353,7 @@ public sealed partial class MediaPage
             if (control is Button tool && OverflowIconOf(tool) is { } icon)
                 item.Icon = CommandBindings.NamedIcon(icon);
             AutomationProperties.SetName(item, item.Header as string);
-            flyout.Items.Add(item);
+            AddItem(item, control);
         }
     }
 

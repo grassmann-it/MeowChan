@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Automation;
 using MeowChan.Gallery;
 using MeowChan.Desktop;
@@ -28,6 +31,8 @@ public sealed partial class MediaPage
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private Grid? _toolbar;
     private bool _collectionsFit = true;
+    private Control? _headerResizeFocus;
+    private readonly Dictionary<MenuItem, Control> _headerMenuSources = new();
     private readonly SidebarToggleGroup _sidebarToggles = new() { Name = "MediaSidebarToggles" };
     private Func<bool>? _canOpenBooru;
     private Action? _openBooru;
@@ -90,6 +95,8 @@ public sealed partial class MediaPage
         tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         tools.ColumnDefinitions[2].MinWidth = MediaToolbarLayout.GroupGap;
         _toolbar = tools;
+        // A later Tab or click on More is a new choice. Only a resize that actually sends focus there records a return action.
+        _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
         tools.Children.Add(_nameFilter);
         // The tools under More stay in the tree (hidden): their handlers, names and shortcuts keep working, the menu entries forward to them.
@@ -132,10 +139,31 @@ public sealed partial class MediaPage
         MediaToolbarLayout.Level level = MediaToolbarLayout.For(width);
         bool collectionsFit = MediaToolbarLayout.ShowsCollections(width);
         if (_lifetime.IsCancellationRequested || (level == _toolbarLevel && collectionsFit == _collectionsFit)) return;
+        MenuFlyout menu = (MenuFlyout)_more.Flyout!;
+        var oldItems = menu.IsOpen ? HeaderOverflow() : null;
+        Control? menuAction = menu.IsOpen ? _headerMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value : null;
+        bool moreHadFocus = _more.IsKeyboardFocusWithin;
+        Control? action = menuAction ?? (moreHadFocus ? _headerResizeFocus
+            : _layoutFlyout.IsOpen ? _layoutButton
+            : new Control[] { _focus, _refresh, _layoutButton, _shuffle, _collections }.FirstOrDefault(tool => tool.IsKeyboardFocusWithin));
         _toolbarLevel = level;
         _collectionsFit = collectionsFit;
         ApplyToolbarMinWidths();
         RefreshWorkView();
+        var items = HeaderOverflow();
+        bool menuChanged = oldItems != null && !oldItems.SequenceEqual(items);
+        if (menuChanged) menu.Hide();
+        if (_layoutFlyout.IsOpen && !_layoutButton.IsEffectivelyVisible) _layoutFlyout.Hide();
+        if (action == null || (menu.IsOpen && !menuChanged)) return;
+        if (action.IsEffectivelyVisible)
+        {
+            if (moreHadFocus || menuAction != null) action.Focus(NavigationMethod.Tab);
+            _headerResizeFocus = null;
+        }
+        else if (items.Contains(action))
+        {
+            if (_more.Focus(NavigationMethod.Tab)) _headerResizeFocus = action;
+        }
     }
 
     private void ApplyToolbarMinWidths()

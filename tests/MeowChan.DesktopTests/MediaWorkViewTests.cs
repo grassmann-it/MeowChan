@@ -13,7 +13,7 @@ public sealed class MediaWorkViewTests
         foreach (WorkView view in WorkViewSetting.All)
             foreach (string id in new[] { "media.search", "media.filter.toggle", "media.sort", "media.toolbar.more" })
                 Assert.Equal(Presence.Required, P(id, view));
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.refresh", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, P("media.toolbar.refresh", view)));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.shuffle", view)));
         // S3: exporting every match is under More in every view, like the ratings manager; "missing files" is a filter field (below).
         Assert.DoesNotContain(WorkViewPolicy.Entries, entry => entry.Id == "media.toolbar.missing");
@@ -24,10 +24,9 @@ public sealed class MediaWorkViewTests
     }
 
     [Fact]
-    public void TheFocusModeIsUnderMoreInBarebonesAndAButtonFromSimpleAndKeepsItsCatalogCommand()
+    public void EveryViewAllowsTheFocusButtonAndKeepsItsCatalogCommand()
     {
-        // M4: Barebones keeps the header calm (⤢ under More), Simple and Advanced show the button; the entry under More forwards to the command.
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.toolbar.focus", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, P("media.toolbar.focus", view)));
         Assert.Equal("media.focus-mode", WorkViewPolicy.Get("media.toolbar.focus").CommandId);
         Assert.Equal(WorkViewKind.Action, WorkViewPolicy.Get("media.toolbar.focus").Kind);
         // It is the first entry under More: before refresh (10) and shuffle (20).

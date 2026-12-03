@@ -20,14 +20,13 @@ public static partial class WorkViewPolicy
         new("media.toolbar.albums", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 9),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
         Same("media.toolbar.more", WorkViewPage.Media, WorkViewKind.Element, Required),
-        // M4: the focus mode (⤢) hides the header rows above the grid; Barebones keeps it under More, from Simple it is a button of the
-        // header. The shortcut (Shift+F) is the catalog's in every view, so the entry under More forwards to the same command.
-        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, "media.focus-mode", OverflowOrder: 6),
-        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
+        // These ordinary header tools follow the width of the media row, including in Barebones.
+        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, "media.focus-mode", OverflowOrder: 6),
+        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 10),
         new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 20),
-        // Tag list and Media sidebar share a group on the bar in every view. Barebones puts the Layout menu under More.
+        // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.
         new("media.toolbar.tag-list", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 3),
-        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 4),
+        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 4),
         new("media.toolbar.panel", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, "media.panel.toggle", OverflowOrder: 5),
         // MP3: the two ways from the media page to tagging, side by side under More in every view.
         new("media.toolbar.queue-walk", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 32),
