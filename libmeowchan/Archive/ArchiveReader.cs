@@ -29,11 +29,9 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     internal string ProfileDirectory => Path.GetDirectoryName(DatabasePath)!;
 
     /// <summary>Reads the manifest of a media directory in this profile. Opening an original respects the profile's media trash.</summary>
-    public Task<MediaAssetSnapshot> OpenMediaManifestAsync(string mediaDirectory, CancellationToken cancellationToken = default)
-    {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        return MediaAssetReader.OpenAsync(mediaDirectory, ProfileDirectory, cancellationToken, presentation: false);
-    }
+    public Task<MediaAssetSnapshot> OpenMediaManifestAsync(string mediaDirectory, CancellationToken cancellationToken = default) =>
+        AdmitRead(() => Task.Run(() => MediaAssetReader.OpenAsync(mediaDirectory, ProfileDirectory, cancellationToken, presentation: false),
+            cancellationToken));
 
     internal bool HasIndexedBacklinks { get; }
 
@@ -374,12 +372,15 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             throw new ArgumentException("A post identity must be nonempty and contain no control characters.", nameof(post));
     }
 
-    private Task<T> ReadAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken cancellationToken)
+    private Task<T> ReadAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken cancellationToken) =>
+        AdmitRead(() => Task.Run(() => ReadSnapshot(DatabasePath, read, cancellationToken), cancellationToken));
+
+    private Task<T> AdmitRead<T>(Func<Task<T>> start)
     {
         lock (_readGate)
         {
             ObjectDisposedException.ThrowIf(_disposed != 0, this);
-            Task<T> pending = Task.Run(() => ReadSnapshot(DatabasePath, read, cancellationToken), cancellationToken);
+            Task<T> pending = start();
             _reads.Add(pending);
             _ = pending.ContinueWith(completed =>
             {
@@ -404,7 +405,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         return value;
     }
 
-    /// <summary>Closes admission and waits for admitted reads to release their connections.</summary>
+    /// <summary>Closes admission and waits for admitted catalog and manifest reads to complete.</summary>
     public ValueTask DisposeAsync()
     {
         lock (_readGate)

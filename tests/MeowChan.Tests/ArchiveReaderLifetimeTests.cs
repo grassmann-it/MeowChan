@@ -2,6 +2,7 @@ using System.Reflection;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
@@ -65,6 +66,42 @@ public sealed class ArchiveReaderLifetimeTests
         finally
         {
             release.Set();
+            await reader.DisposeAsync().AsTask().WaitAsync(Deadline);
+        }
+    }
+
+    [Fact]
+    public async Task DisposalWaitsForAnAdmittedManifestAndRejectsLateManifestReads()
+    {
+        using TempDirectory directory = new();
+        await CreateCatalog(directory.Path);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        string mediaRoot = Path.Combine(directory.Path, "test-manifests");
+        string media = Path.Combine(mediaRoot, "item");
+        MediaAssetSnapshot expected = new(media, MediaManifestStatus.Missing, null, null, []);
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<MediaAssetSnapshot> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable registration = VirtualMediaManifests.Register(mediaRoot, (_, _, _) =>
+        {
+            entered.SetResult();
+            return release.Task;
+        });
+
+        Task<MediaAssetSnapshot> read = reader.OpenMediaManifestAsync(media);
+        try
+        {
+            await entered.Task.WaitAsync(Deadline);
+            Task dispose = reader.DisposeAsync().AsTask();
+            Assert.False(dispose.IsCompleted);
+            await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.OpenMediaManifestAsync(media));
+            release.SetResult(expected);
+            await dispose.WaitAsync(Deadline);
+            Assert.True(read.IsCompletedSuccessfully);
+            Assert.Equal(MediaManifestStatus.Missing, (await read).Status);
+        }
+        finally
+        {
+            release.TrySetResult(expected);
             await reader.DisposeAsync().AsTask().WaitAsync(Deadline);
         }
     }
