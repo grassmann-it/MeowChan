@@ -94,6 +94,17 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         if (previous is not null) LinkOriginal("456", previous, "fixture-secondary");
     }
 
+    internal async Task DefineFreeTagWithDesktopHostAsync(string profile, string name)
+    {
+        Type hostType = _desktop.GetType("MeowChan.Desktop.DesktopSessionHost", true)!;
+        Type provider = _library.GetType("MeowChan.Interfaces.IImageBoard", true)!;
+        await using var host = (IAsyncDisposable)New(hostType, profile, Array.CreateInstance(provider, 0),
+            null!, null!, null!, null!, null!, null!);
+        await (Task)Call(hostType, host, "StartAsync")!;
+        Assert.Equal("Ready", Get(host, "State")!.ToString());
+        await (Task)Call(hostType, host, "DefinePrivateTagAsync", name, CancellationToken.None)!;
+    }
+
     internal async Task WriteTabsAsync(string profile, bool draft)
     {
         string file = Path.Combine(profile, "booru-search-tabs.json");
