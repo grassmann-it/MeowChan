@@ -958,6 +958,8 @@
     "downloads.searchEmpty": "V této kartě nejsou žádné výsledky.",
     "downloads.copySessionUrls": "Kopírovat adresy URL relace ({0})",
     "downloads.copySessionUrlsHint": "Zkopíruje všechny adresy URL vláken a boardů této relace včetně položek skrytých filtrem.",
+    "downloads.sessionUrlsCopied": "Počet zkopírovaných adres URL relace: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "Počet zkopírovaných adres URL relace: {0} (včetně položek skrytých filtrem)",
     "column.missingMedia": "Neuloženo / chyby",
     "column.earliestRetry": "Nejbližší pokus",
     "column.missingMediaHint": "Vybraná média, která ještě nejsou uložena, včetně čekajících přenosů. Vyloučená média se nepočítají.",

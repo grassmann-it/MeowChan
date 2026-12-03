@@ -156,6 +156,8 @@ internal static class BuiltInCatalog
         ("downloads.searchShowThreads", "Show {0} matching threads", "{0} passende Threads anzeigen"),
         ("downloads.copySessionUrls", "Copy session URLs ({0})", "Sitzungs-URLs kopieren ({0})"),
         ("downloads.copySessionUrlsHint", "Copies all thread and board URLs in this session, including entries hidden by the filter.", "Kopiert alle Thread- und Board-URLs dieser Sitzung, einschließlich ausgefilterter Einträge."),
+        ("downloads.sessionUrlsCopied", "Session URLs copied: {0}", "Kopierte Sitzungs-URLs: {0}"),
+        ("downloads.sessionUrlsCopiedWithFilter", "Session URLs copied: {0} (including filtered-out entries)", "Kopierte Sitzungs-URLs: {0} (einschließlich ausgefilterter Einträge)"),
         ("column.missingMedia", "Not saved / errors", "Ungespeichert / Fehler"),
         ("column.earliestRetry", "Earliest retry", "Frühestens erneut"),
         ("column.missingMediaHint", "Selected media not yet saved, including pending or waiting transfers. Excluded media do not count.", "Noch nicht gespeicherte ausgewählte Medien, einschließlich ausstehender oder wartender Transfers. Ausschlüsse zählen nicht mit."),

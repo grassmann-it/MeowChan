@@ -1163,6 +1163,8 @@
     "downloads.searchEmpty": "此标签页没有匹配项。",
     "downloads.copySessionUrls": "复制会话 URL（{0}）",
     "downloads.copySessionUrlsHint": "复制此会话中所有串和版块的 URL，包括被过滤隐藏的条目。",
+    "downloads.sessionUrlsCopied": "已复制的会话 URL 数：{0}",
+    "downloads.sessionUrlsCopiedWithFilter": "已复制的会话 URL 数：{0}（包括被筛选条件隐藏的条目）",
     "column.missingMedia": "未保存 / 错误",
     "column.earliestRetry": "最早重试",
     "column.missingMediaHint": "尚未保存的所选媒体，包括待处理或等待中的传输。已排除的媒体不计在内。",

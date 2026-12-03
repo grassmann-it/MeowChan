@@ -1163,6 +1163,8 @@
     "downloads.searchEmpty": "このタブには一致する項目がありません。",
     "downloads.copySessionUrls": "セッションのURLをコピー（{0}）",
     "downloads.copySessionUrlsHint": "フィルターで隠れている項目も含め、このセッションのすべてのスレッドと板のURLをコピーします。",
+    "downloads.sessionUrlsCopied": "コピーしたセッション URL の数：{0}",
+    "downloads.sessionUrlsCopiedWithFilter": "コピーしたセッション URL の数：{0}（フィルターで非表示の項目を含む）",
     "column.missingMedia": "未保存／エラー",
     "column.earliestRetry": "最短の再試行",
     "column.missingMediaHint": "保留中または待機中の転送を含む、まだ保存されていない選択メディアです。除外されたメディアは数えません。",

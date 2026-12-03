@@ -1359,21 +1359,24 @@ public partial class MainWindow : Window
     }
 
     private Task CopyUrlsAsync(IEnumerable<string> urls) => CopyUrlsAsync(urls, null);
-    private async Task CopyUrlsAsync(IEnumerable<string> urls, Action<string>? localError)
+    private async Task<int> CopyUrlsAsync(IEnumerable<string> urls, Action<string>? localError)
     {
-        string text = string.Join(Environment.NewLine, urls.Distinct(StringComparer.Ordinal));
-        if (_isClosing || string.IsNullOrEmpty(text)) return;
+        string[] unique = urls.Distinct(StringComparer.Ordinal).ToArray();
+        string text = string.Join(Environment.NewLine, unique);
+        if (_isClosing || string.IsNullOrEmpty(text)) return 0;
         try
         {
             if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
             await Clipboard.SetTextAsync(text);
+            return unique.Length;
         }
         catch (Exception exception)
         {
             Log.Warning(exception, "Could not copy URLs.");
-            if (_allowClose) return;
+            if (_allowClose) return 0;
             localError?.Invoke(Texts.T("clipboard.writeFailed"));
             ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.writeFailed"), NotificationType.Error, operation: "clipboard.write");
+            return 0;
         }
     }
 

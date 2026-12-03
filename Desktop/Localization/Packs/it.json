@@ -942,6 +942,8 @@
     "downloads.searchEmpty": "Nessun risultato in questa scheda.",
     "downloads.copySessionUrls": "Copia URL della sessione ({0})",
     "downloads.copySessionUrlsHint": "Copia tutti gli URL di thread e board di questa sessione, incluse le voci nascoste dal filtro.",
+    "downloads.sessionUrlsCopied": "URL della sessione copiati: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "URL della sessione copiati: {0} (incluse le voci nascoste dal filtro)",
     "column.missingMedia": "Non salvati / errori",
     "column.earliestRetry": "Primo nuovo tentativo",
     "column.missingMediaHint": "Media selezionati non ancora salvati, inclusi i trasferimenti in sospeso o in attesa. I media esclusi non contano.",

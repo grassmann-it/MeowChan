@@ -957,6 +957,8 @@
     "downloads.searchEmpty": "Brak wyników na tej karcie.",
     "downloads.copySessionUrls": "Kopiuj adresy URL sesji ({0})",
     "downloads.copySessionUrlsHint": "Kopiuje wszystkie adresy URL wątków i tablic w tej sesji, łącznie z wpisami ukrytymi przez filtr.",
+    "downloads.sessionUrlsCopied": "Liczba skopiowanych adresów URL sesji: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "Liczba skopiowanych adresów URL sesji: {0} (łącznie z wpisami ukrytymi przez filtr)",
     "column.missingMedia": "Niezapisane / błędy",
     "column.earliestRetry": "Najbliższe ponowienie",
     "column.missingMediaHint": "Wybrane media jeszcze niezapisane, w tym transfery oczekujące lub czekające. Wykluczone media nie są liczone.",

@@ -1192,6 +1192,8 @@
     "downloads.searchEmpty": "В этой вкладке ничего не найдено.",
     "downloads.copySessionUrls": "Копировать URL сеанса ({0})",
     "downloads.copySessionUrlsHint": "Копирует все URL тредов и досок в этом сеансе, включая скрытые фильтром записи.",
+    "downloads.sessionUrlsCopied": "Скопировано URL сеанса: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "Скопировано URL сеанса: {0} (включая записи, скрытые фильтром)",
     "column.missingMedia": "Не сохранено / ошибки",
     "column.earliestRetry": "Ближайший повтор",
     "column.missingMediaHint": "Выбранные, но ещё не сохранённые медиа, включая ожидающие передачи. Исключённые медиа не учитываются.",

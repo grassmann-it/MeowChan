@@ -1163,6 +1163,8 @@
     "downloads.searchEmpty": "이 탭에는 일치하는 항목이 없습니다.",
     "downloads.copySessionUrls": "세션 URL 복사({0})",
     "downloads.copySessionUrlsHint": "필터로 숨겨진 항목을 포함해 이 세션의 모든 스레드 및 게시판 URL을 복사합니다.",
+    "downloads.sessionUrlsCopied": "복사한 세션 URL 수: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "복사한 세션 URL 수: {0} (필터로 숨겨진 항목 포함)",
     "column.missingMedia": "미저장 / 오류",
     "column.earliestRetry": "가장 빠른 재시도",
     "column.missingMediaHint": "대기 중이거나 기다리는 전송을 포함해 아직 저장되지 않은 선택 미디어입니다. 제외된 미디어는 세지 않습니다.",

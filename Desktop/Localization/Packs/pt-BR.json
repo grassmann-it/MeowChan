@@ -942,6 +942,8 @@
     "downloads.searchEmpty": "Nenhum resultado nesta aba.",
     "downloads.copySessionUrls": "Copiar URLs da sessão ({0})",
     "downloads.copySessionUrlsHint": "Copia todas as URLs de tópicos e boards desta sessão, incluindo entradas ocultas pelo filtro.",
+    "downloads.sessionUrlsCopied": "URLs da sessão copiadas: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "URLs da sessão copiadas: {0} (incluindo entradas ocultas pelo filtro)",
     "column.missingMedia": "Não salvos / erros",
     "column.earliestRetry": "Próxima tentativa",
     "column.missingMediaHint": "Mídias selecionadas ainda não salvas, incluindo transferências pendentes ou em espera. Mídias excluídas não contam.",

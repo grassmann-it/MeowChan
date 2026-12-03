@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using static MeowChan.DesktopTests.DownloadWindowFixture;
@@ -100,6 +101,57 @@ public sealed class DownloadsInspectorCopyTests
                 Assert.Equal(Texts.T("detail.urlCopied"), urlStatus.Text);
                 Point rightEdge = copyFolder.TranslatePoint(new Point(copyFolder.Bounds.Width, 0), panel)!.Value;
                 Assert.InRange(rightEdge.X, copyFolder.Bounds.Width, panel.Bounds.Width + 1);
+            }
+        }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SessionCopyConfirmsOnlyTheDistinctUrlsActuallyWritten(bool filter, bool fail)
+    {
+        RecordingClipboard clipboard = new();
+        Run(async fixture =>
+        {
+            const string first = "https://downloads.invalid/a/thread/1";
+            const string second = "https://downloads.invalid/a/thread/2";
+            fixture.ShowThreads([Thread(1, first), Thread(2, second), Thread(3, second)]);
+            MainWindow window = fixture.Window;
+            using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+            if (filter)
+            {
+                window.FocusDownloadSearch();
+                fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
+                while (window.VisibleThreads.Count != 1) await Task.Delay(10, deadline.Token);
+            }
+
+            TaskCompletionSource releaseWrite = new();
+            clipboard.BeforeWrite = _ => releaseWrite.Task;
+            var button = fixture.Find<Button>("CopyAllUrlsButton");
+            button.Command!.Execute(null);
+            fixture.Layout();
+            string success = Texts.T(filter ? "downloads.sessionUrlsCopiedWithFilter" : "downloads.sessionUrlsCopied", 2);
+            bool ShowsSuccess() => window.GetVisualDescendants().OfType<FeedbackToastContent>().Any(toast => toast.Message == success);
+            Assert.False(ShowsSuccess());
+
+            if (fail)
+            {
+                releaseWrite.SetException(new IOException("Synthetic clipboard failure"));
+                var error = fixture.Find<TextBlock>("ShellActionError");
+                while (error.Text != Texts.T("clipboard.writeFailed")) await Task.Delay(10, deadline.Token);
+                Assert.False(ShowsSuccess());
+                Assert.Empty(clipboard.Writes);
+            }
+            else
+            {
+                releaseWrite.SetResult();
+                while (!ShowsSuccess())
+                {
+                    fixture.Layout();
+                    await Task.Delay(10, deadline.Token);
+                }
+                Assert.Equal(first + Environment.NewLine + second, Assert.Single(clipboard.Writes));
             }
         }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
     }

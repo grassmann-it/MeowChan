@@ -1179,6 +1179,8 @@
     "downloads.searchEmpty": "No hay coincidencias en esta pestaña.",
     "downloads.copySessionUrls": "Copiar URL de la sesión ({0})",
     "downloads.copySessionUrlsHint": "Copia todas las URL de hilos y tablones de esta sesión, incluidas las entradas ocultas por el filtro.",
+    "downloads.sessionUrlsCopied": "URL de la sesión copiadas: {0}",
+    "downloads.sessionUrlsCopiedWithFilter": "URL de la sesión copiadas: {0} (incluidas las entradas ocultas por el filtro)",
     "column.missingMedia": "Sin guardar / errores",
     "column.earliestRetry": "Próximo reintento posible",
     "column.missingMediaHint": "Medios seleccionados aún sin guardar, incluidas las transferencias pendientes o en espera. No se cuentan los medios excluidos.",
