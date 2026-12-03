@@ -88,6 +88,8 @@ public sealed partial class MediaPage
         _filterAdd.Snapshot = () => _userData.TagSnapshot;
         _filterAdd.Used = UsedTags;
         _filterAdd.Others = PickerChoices;
+        _filterAdd.HasAmbiguousPeople = name => _userData.PersonSnapshot?.Resolve(name).Count > 1;
+        _filterAdd.Status = () => PersonFilterEnabled && _userData.PersonSnapshot == null ? Texts.T("media.filter.peopleUnavailable") : null;
         _filterAdd.PickedTerm = AddFilterTerm;
         _filterAdd.IsVisible = false;
         // "+ Filter" and "Reset all" follow the last chip directly (M1): the columns are Auto, so the chips are held to the row width
@@ -154,6 +156,11 @@ public sealed partial class MediaPage
             case MediaFilterField.Tag:
                 string tag = TagLabel(Guid.Parse(term.Value));
                 return (Texts.T(term.Exclude ? "tags.filter.excludeChip" : "tags.filter.includeChip", tag), tag);
+            case MediaFilterField.Person:
+                MediaPersonSnapshot? people = _userData.PersonSnapshot;
+                string person = people?.Find(Guid.Parse(term.Value)) is { } found ? people.Label(found)
+                    : Texts.T("media.filter.personUnknown", term.Value);
+                return (person, null);
             case MediaFilterField.Thread:
                 string title = BooruMediaIdentity.TryGetPostKey(term.Resource, out var post) ? BooruText.SavedPostLabel(post)
                     : _threadTitle ?? "#" + term.Value;
@@ -213,10 +220,10 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_emptyReset, CommandCatalog.Get("media.filter.reset-all").Icon);
         List<FilterChip> chips = ActiveFilterChips();
         ActiveFilterCount = chips.Count;
-        _filterAdd.IsVisible = chips.Count > 0; // the work view re-applies it below (media.filter.add)
+        _filterAdd.IsVisible = ShowFilterAdd; // the work view re-applies it below (media.filter.add)
         RefreshWorkView(); // an active filter keeps its field shown in every view (R6)
         _filterChips.IsVisible = _filterResetAll.IsVisible = chips.Count > 0;
-        UpdateChipRowVisibility(); // no chip: no row (and no empty gap in the header)
+        UpdateChipRowVisibility();
         // An unchanged row is kept as it is: a late text event must not rebuild the chips under the keyboard focus.
         string[] rendered = chips.Select(chip => chip.Key + "\u0001" + chip.Label + "\u0001" + chip.Tip).ToArray();
         if (rendered.SequenceEqual(_renderedChips) && _filterChips.Children.Count == chips.Count) return;

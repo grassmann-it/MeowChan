@@ -20,7 +20,7 @@ using MeowChan.Tags;
 namespace MeowChan.Desktop.Controls;
 
 /// <summary>One entry the filter picker offers: a filter term of a field with the label it is shown by (an own tag carries its suggestion).</summary>
-internal sealed record FilterTermChoice(MediaFilterField Field, string Label, MediaFilterTerm Term, TagSuggestion? Tag = null)
+internal sealed record FilterTermChoice(MediaFilterField Field, string Label, MediaFilterTerm Term, TagSuggestion? Tag = null, IReadOnlyList<string>? SearchNames = null)
 {
     public override string ToString() => Label;
 }
@@ -57,6 +57,7 @@ internal class FilterTermPicker : Button
     private readonly TextBlock _empty;
     private readonly TextBlock _hint;
     private readonly TextBlock _error;
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly Path _plus = new() { Width = 16, Height = 16, Stretch = Stretch.None, StrokeThickness = 1.5, StrokeLineCap = PenLineCap.Round,
         VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
@@ -95,7 +96,7 @@ internal class FilterTermPicker : Button
             new TextBlock { Text = item?.Label ?? string.Empty, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 320 }));
         _list.ContainerPrepared += OnContainerPrepared;
         StackPanel modes = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { _asInclude, _asExclude } };
-        StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _empty, modes, _hint, _error } };
+        StackPanel body = new() { Spacing = 8, MinWidth = 280, MaxWidth = 360, Children = { _search, _list, _empty, modes, _hint, _status, _error } };
         _flyout.Content = new Border { Padding = new Thickness(4), Child = body };
         Flyout = _flyout;
         _flyout.Opened += (_, _) =>
@@ -125,6 +126,9 @@ internal class FilterTermPicker : Button
 
     /// <summary>The tags the filter already holds (included or excluded); they are not offered again.</summary>
     internal Func<IReadOnlySet<TagId>> Used { get; set; } = () => new HashSet<TagId>();
+
+    internal Func<string?> Status { get; set; } = () => null;
+    internal Func<string, bool> HasAmbiguousPeople { get; set; } = _ => false;
 
     /// <summary>The entries of every other group the page can add now (it leaves out what its filter holds). Unused in the tags-only form.</summary>
     internal Func<IReadOnlyList<FilterTermChoice>> Others { get; set; } = () => Array.Empty<FilterTermChoice>();
@@ -203,22 +207,24 @@ internal class FilterTermPicker : Button
     internal static int GroupOrder(MediaFilterField field) => field switch
     {
         MediaFilterField.Tag => 0,
-        MediaFilterField.Type => 1,
-        MediaFilterField.Sound => 2,
-        MediaFilterField.Source => 3,
-        MediaFilterField.Board => 4,
-        MediaFilterField.Rating => 5,
-        MediaFilterField.Label => 6,
-        MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged or MediaFilterField.Queue => 7,
-        MediaFilterField.Thread => 8,
-        MediaFilterField.Orientation => 9,
-        _ => 10
+        MediaFilterField.Person => 1,
+        MediaFilterField.Type => 2,
+        MediaFilterField.Sound => 3,
+        MediaFilterField.Source => 4,
+        MediaFilterField.Board => 5,
+        MediaFilterField.Rating => 6,
+        MediaFilterField.Label => 7,
+        MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged or MediaFilterField.Queue => 8,
+        MediaFilterField.Thread => 9,
+        MediaFilterField.Orientation => 10,
+        _ => 11
     };
 
     /// <summary>The heading of a field's group (the field's own label; the three flags share "Other filters").</summary>
     internal static string GroupName(MediaFilterField field) => Texts.T(field switch
     {
         MediaFilterField.Tag => "media.filter.group.tag",
+        MediaFilterField.Person => "media.filter.group.person",
         MediaFilterField.Type => "media.filter.kind",
         MediaFilterField.Sound => "media.filter.sound",
         MediaFilterField.Orientation => "media.filter.orientation",
@@ -251,9 +257,9 @@ internal class FilterTermPicker : Button
         CompareInfo compare = CultureInfo.InvariantCulture.CompareInfo;
         const CompareOptions options = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace;
         string label = choice.Label;
-        if (compare.IsPrefix(label, key, options)) return 0;
+        if (compare.IsPrefix(label, key, options) || choice.SearchNames?.Any(name => compare.IsPrefix(name, key, options)) == true) return 0;
         if (WordStarts(label, key)) return 1;
-        if (compare.IndexOf(label, key, options) >= 0) return 2;
+        if (compare.IndexOf(label, key, options) >= 0 || choice.SearchNames?.Any(name => compare.IndexOf(name, key, options) >= 0) == true) return 2;
         if (WordStarts(GroupName(choice.Field), key) || compare.IsPrefix(MediaFilterTerm.KeyOf(choice.Field), key, options)) return 3;
         return -1;
 
@@ -322,6 +328,7 @@ internal class FilterTermPicker : Button
         ToolTip.SetTip(this, reason == null ? name : name + " · " + reason);
         AutomationProperties.SetName(this, name);
         AutomationProperties.SetHelpText(this, reason ?? (_tagsOnly ? string.Empty : Texts.T("media.filter.add.help")));
+        if (_flyout.IsOpen) Refill(preserveSelection: true);
     }
 
     internal void ApplyTexts()
@@ -368,7 +375,7 @@ internal class FilterTermPicker : Button
 
     private bool ExcludeMode => ParseQuery(_search.Text, _asExclude.IsChecked == true).Exclude;
 
-    private void Refill()
+    private void Refill(bool preserveSelection = false)
     {
         if (_refilling) return;
         _refilling = true;
@@ -378,9 +385,14 @@ internal class FilterTermPicker : Button
             PrivateTagStoreSnapshot? snapshot = Snapshot();
             IReadOnlyList<FilterTermChoice> choices = Compose(query, exclude);
             IReadOnlyList<object> items = Arrange(choices, headings: !_tagsOnly);
+            MediaFilterTerm? selected = preserveSelection && _list.SelectedItem is FilterTermChoice old ? old.Term : null;
+            int restored = selected == null ? -1 : IndexOfTerm(items, selected);
             _list.ItemsSource = items;
             _list.IsVisible = choices.Count > 0;
-            _list.SelectedIndex = choices.Count > 0 ? NextChoice(items, -1, 1) : -1;
+            _list.SelectedIndex = restored >= 0 ? restored
+                : choices.Count > 0 && !HasAmbiguousPeople(query) ? NextChoice(items, -1, 1) : -1;
+            _status.Text = _tagsOnly ? null : Status();
+            _status.IsVisible = _status.Text != null;
             _empty.IsVisible = choices.Count == 0;
             bool typed = TagSuggestionIndex.QueryKey(query) != null;
             _empty.Text = _tagsOnly
@@ -391,6 +403,13 @@ internal class FilterTermPicker : Button
                 : typed ? Texts.T("media.filter.add.noMatch", query.Trim()) : Texts.T("media.filter.add.allUsed");
         }
         finally { _refilling = false; }
+    }
+
+    private static int IndexOfTerm(IReadOnlyList<object> items, MediaFilterTerm term)
+    {
+        for (int index = 0; index < items.Count; index++)
+            if (items[index] is FilterTermChoice choice && choice.Term == term) return index;
+        return -1;
     }
 
     // The index of the next entry (not a heading) from `from` in `step` direction, or `from` when there is none.
@@ -423,8 +442,9 @@ internal class FilterTermPicker : Button
         switch (e.Key)
         {
             case Key.Down or Key.Up when e.KeyModifiers == KeyModifiers.None && ShownChoices.Count > 0:
-                _list.SelectedIndex = NextChoice(items, _list.SelectedIndex, e.Key == Key.Down ? 1 : -1);
-                _list.ScrollIntoView(_list.SelectedIndex);
+                _list.SelectedIndex = NextChoice(items, _list.SelectedIndex < 0 && e.Key == Key.Up ? items.Count : _list.SelectedIndex,
+                    e.Key == Key.Down ? 1 : -1);
+                if (_list.SelectedIndex >= 0) _list.ScrollIntoView(_list.SelectedIndex);
                 e.Handled = true;
                 break;
             case Key.Enter when e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift:
@@ -445,7 +465,8 @@ internal class FilterTermPicker : Button
     {
         if (_tagsOnly || e.Text != ",") return;
         string query = ParseQuery(_search.Text, false).Query;
-        if (CommaContinuesATagName(Snapshot(), query)) return;
+        if (CommaContinuesATagName(Snapshot(), query) || Others().Any(choice => choice.Field == MediaFilterField.Person
+            && choice.SearchNames?.Any(name => name.StartsWith(query.Trim() + ",", StringComparison.CurrentCultureIgnoreCase)) == true)) return;
         e.Handled = true;
         PickSelected(shift: false, keepOpen: true);
     }

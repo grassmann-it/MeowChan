@@ -87,7 +87,11 @@ public sealed partial class MediaPage
     private sealed record Choice(string? Value, string Label, bool Summary = false) { public override string ToString() => Label; }
     private sealed record BoardChoice(string? Source, string? Board, string Label, bool Summary = false) { public override string ToString() => Label; }
 
-    /// <summary>Reads the profile's own tags, favorites and ratings; null parts are unavailable.</summary>
+    internal bool PersonFilterEnabled { get; set; }
+    private bool ShowFilterAdd => ActiveFilterCount > 0 || _userData.PersonSnapshot?.Persons.Count > 0
+        || (PersonFilterEnabled && _userData.PersonSnapshot == null);
+
+    /// <summary>Reads the published profile metadata. Null parts are unavailable.</summary>
     internal Func<MediaLibraryUserData>? ReadUserData { get; set; }
     internal string? FilterError => _filterError.IsVisible ? _filterError.Text : null;
     internal Button FilterRetryButton => _filterRetry;
@@ -246,7 +250,12 @@ public sealed partial class MediaPage
         if (IsEffectivelyVisible) RefreshUserData();
     }
 
-    /// <summary>Re-reads tags, favorites, ratings and colour labels, and filters again when one of them changed.</summary>
+    internal void RefreshPeopleIfChanged(MediaPersonSnapshot? published)
+    {
+        if (!ReferenceEquals(published, _userData.PersonSnapshot)) RefreshUserData();
+    }
+
+    /// <summary>Refreshes the published user metadata and refilters when a source changed.</summary>
     internal void RefreshUserData()
     {
         if (ReadUserData == null || _lifetime.IsCancellationRequested) return;
@@ -254,7 +263,9 @@ public sealed partial class MediaPage
         try { next = ReadUserData(); }
         catch (Exception error) when (error is IOException or InvalidDataException or ObjectDisposedException) { return; }
         if (next.SameSourcesAs(_userData)) return;
+        bool peopleChanged = !ReferenceEquals(_userData.PersonSnapshot, next.PersonSnapshot);
         _userData = next;
+        if (peopleChanged && _queryPersonPicker.IsVisible) UpdateQueryPersonChoices();
         RenderTagOptions();
         RenderFilterChips();
         if (_snapshot != null) Present(keepView: true); // PF-05: a favorite, rating, colour label or tag changed, not the query: the view stays
@@ -568,6 +579,15 @@ public sealed partial class MediaPage
     private IReadOnlyList<FilterTermChoice> PickerChoices()
     {
         List<FilterTermChoice> choices = new();
+        if (_userData.PersonSnapshot is { } people)
+            foreach (MediaPerson person in people.Persons.OrderBy(person => person.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(person => person.Qualifier, StringComparer.CurrentCultureIgnoreCase).ThenBy(person => person.PersonId))
+            {
+                MediaFilterTerm term = MediaFilterTerm.Person(person.PersonId);
+                if (!MediaFilterTermSet.Contains(_terms, term))
+                    choices.Add(new FilterTermChoice(term.Field, people.Label(person), term,
+                        SearchNames: [person.DisplayName, .. person.Aliases, term.Value]));
+            }
         void Offer(MediaFilterTerm term, string label) { if (!MediaFilterTermSet.Contains(_terms, term)) choices.Add(new FilterTermChoice(term.Field, label, term)); }
         foreach (MediaLibraryKindFilter kind in new[] { MediaLibraryKindFilter.Image, MediaLibraryKindFilter.Gif, MediaLibraryKindFilter.Video, MediaLibraryKindFilter.Other })
             Offer(MediaFilterTerm.Type(kind), KindLabel(kind));
@@ -710,7 +730,7 @@ public sealed partial class MediaPage
         _queryScopeAliases = null;
         UpdateScopeChip();
         RefreshBreakdown();
-        _searchScope.FieldHelpNote = Texts.T("media.query.tip").Replace("\n", " "); // the tooltip lists the syntax in lines; the help text reads as one sentence run
+        _searchScope.FieldHelpNote = SearchQueryTip().Replace("\n", " "); // the tooltip lists the syntax in lines; the help text reads as one sentence run
         ClearQueryHint();
         _searchCarryOffer.Localize();
         UpdateSearchTip();
@@ -784,7 +804,9 @@ public sealed partial class MediaPage
     }
 
     // The shortcut in the tooltip follows the user's current binding.
-    private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + Texts.T("media.query.tip"));
+    private void UpdateSearchTip() => ToolTip.SetTip(_nameFilter, CommandBindings.Tooltip("input.focus-media-search") + "\n" + SearchQueryTip());
+
+    private static string SearchQueryTip() => Texts.T("media.query.tip") + "\n" + Texts.T("media.query.tip.person");
 
     // The count belongs to the text that produced it: none for an empty name or a refused filter.
     private void UpdateSearchResult()
