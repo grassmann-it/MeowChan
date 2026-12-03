@@ -1344,8 +1344,6 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             activity = DanbooruWatcherActivity.Checking;
         else if (_manual.Any(item => item.WatcherId == watcher.WatcherId))
             activity = DanbooruWatcherActivity.QueuedForCheck;
-        else if (watcher.PauseUntilUtc is not null)
-            activity = DanbooruWatcherActivity.Paused;
         else
             activity = watcher.State switch
             {

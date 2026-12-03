@@ -213,7 +213,8 @@ internal static class BooruCatalogReadMapper
     /// <summary>Projection of the domain aggregate for the scheduler adapter (next check and counts come from it).</summary>
     internal static BooruWatcherView View(DanbooruWatcher watcher, DateTimeOffset? nextCheckAt, int hitCount, int localLinkCount) =>
         new(watcher.WatcherId, watcher.CanonicalQuery,
-            watcher.PauseUntilUtc is not null ? BooruWatcherStatus.Paused : FromDomain(watcher.State), watcher.CreatedAtUtc,
+            watcher.State == DanbooruWatcherState.Cooldown && watcher.PauseUntilUtc is not null
+                ? BooruWatcherStatus.Paused : FromDomain(watcher.State), watcher.CreatedAtUtc,
             watcher.LastCheckedAtUtc, nextCheckAt, watcher.CooldownUntilUtc, watcher.ErrorCode, hitCount, localLinkCount,
             watcher.BaselineEstablished, watcher.Progress.BudgetLimited)
         {

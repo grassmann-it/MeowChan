@@ -404,11 +404,10 @@ internal sealed record DanbooruWatcher
             || watcher.State == DanbooruWatcherState.Cooldown && watcher.ResumeState == DanbooruWatcherState.Paused)
             return Reject(watcher, "watcher_already_paused");
 
-        // A provider cooldown is durable scheduling state, not merely a transient activity label. When the
-        // user pauses during that wait, retain the retry fence and keep the aggregate in Cooldown while the
-        // scheduler projects it as Paused. Otherwise a restart loses the provider's retry time and Resume
-        // either sends early or has to invent a new cooldown (CX2-R2).
-        if (watcher.State == DanbooruWatcherState.Cooldown && watcher.CooldownUntilUtc is not null)
+        // A timed pause leaves hard errors in place. A pause during a provider wait also retains the
+        // durable retry fence, so resuming the watcher cannot send before the provider allows it.
+        if (watcher.State == DanbooruWatcherState.Cooldown && watcher.CooldownUntilUtc is not null
+            || watcher.State == DanbooruWatcherState.Error && pauseUntilUtc is not null)
             return new DanbooruWatcherTransition(watcher with
             {
                 ResumeState = DanbooruWatcherState.Paused,
@@ -492,8 +491,14 @@ internal sealed record DanbooruWatcher
         };
     }
 
-    internal static DanbooruWatcher ResumeExpiredPause(DanbooruWatcher watcher, DateTimeOffset nowUtc) =>
-        watcher.PauseUntilUtc is { } until && until <= nowUtc ? Resume(watcher, nowUtc).Watcher : watcher;
+    internal static DanbooruWatcher ResumeExpiredPause(DanbooruWatcher watcher, DateTimeOffset nowUtc)
+    {
+        if (watcher.PauseUntilUtc is not { } until || until > nowUtc) return watcher;
+        // A failed one-time check still needs explicit recovery after the user's pause ends.
+        if (watcher.State == DanbooruWatcherState.Error)
+            return watcher with { ResumeState = DanbooruWatcherState.Active, PauseUntilUtc = null };
+        return Resume(watcher, nowUtc).Watcher;
+    }
 
     private static IReadOnlyList<string> SortIds(IEnumerable<string> ids) =>
         Array.AsReadOnly(ids.OrderBy(id => id, Comparer<string>.Create(DanbooruPostReference.ComparePostIds)).ToArray());

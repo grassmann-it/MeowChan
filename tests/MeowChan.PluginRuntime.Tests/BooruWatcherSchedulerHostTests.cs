@@ -209,6 +209,87 @@ public sealed class BooruWatcherSchedulerHostTests
         Assert.Equal(1, harness.Provider.RequestCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TimedPauseExpiresWithoutClearingAForbiddenOneTimeCheck(bool restartBeforeDeadline)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("meowchan-watcher-403-");
+        try
+        {
+            PumpClock clock = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
+            string id;
+            await using (Harness harness = new(profileDirectory: directory.FullName, clock: clock))
+            {
+                harness.Provider.Respond = (_, _) => Status(HttpStatusCode.Forbidden);
+                id = harness.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
+                Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+                Assert.Null(await harness.RunNextAsync());
+
+                Task<DanbooruWatcherCheckSummary> requested = harness.Scheduler.CheckNowAsync(id);
+                Assert.Equal(DanbooruWatcherCheckKind.Failed, (await harness.RunNextAsync())!.Kind);
+                Assert.Equal("access-denied", (await requested).Code);
+                Assert.Equal(1, harness.Provider.RequestCount);
+                Assert.Equal(DanbooruWatcherActivity.Error, harness.Scheduler.GetStatus(id)!.Activity);
+                if (!restartBeforeDeadline)
+                {
+                    await AdvanceAndVerifyAsync(harness, expectedRequests: 1);
+                    return;
+                }
+            }
+
+            await using Harness restarted = new(profileDirectory: directory.FullName, clock: clock);
+            await AdvanceAndVerifyAsync(restarted, expectedRequests: 0);
+
+            async Task AdvanceAndVerifyAsync(Harness harness, int expectedRequests)
+            {
+                Assert.Equal(DanbooruWatcherActivity.Error, harness.Scheduler.GetStatus(id)!.Activity);
+                Assert.NotNull(harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+                clock.Advance(TimeSpan.FromHours(1));
+                Assert.Null(await harness.RunNextAsync());
+                BooruWatcherRecord saved = Assert.Single(harness.Catalog.Read().Watchers);
+                Assert.Equal("Error", saved.State);
+                Assert.Equal("access-denied", saved.ErrorCode);
+                Assert.Null(saved.PauseUntilUtc);
+                Assert.Equal(expectedRequests, harness.Provider.RequestCount);
+
+                Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+                clock.Advance(TimeSpan.FromHours(1));
+                Assert.Null(await harness.RunNextAsync());
+                Assert.Equal("access-denied", harness.Scheduler.GetStatus(id)!.ErrorCode);
+                Assert.Equal(expectedRequests, harness.Provider.RequestCount);
+
+                harness.Provider.Respond = null;
+                Assert.True(harness.Scheduler.Resume(id).Accepted);
+                Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await harness.RunNextAsync())!.Kind);
+                Assert.Equal(expectedRequests + 1, harness.Provider.RequestCount);
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public async Task LocalNetworkFailureDuringATimedPauseStillAllowsScheduledRecovery()
+    {
+        await using Harness harness = new();
+        string id = harness.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
+        DateTimeOffset due = harness.Clock.GetUtcNow().AddHours(1);
+        Assert.True(harness.Scheduler.PauseForOneHour(id).Accepted);
+        harness.Provider.Respond = (_, _) => throw new HttpRequestException("synthetic local network failure");
+
+        Task<DanbooruWatcherCheckSummary> requested = harness.Scheduler.CheckNowAsync(id);
+        Assert.Equal(DanbooruWatcherCheckKind.Deferred, (await harness.RunNextAsync())!.Kind);
+        Assert.Equal("http-network", (await requested).Code);
+        Assert.Equal(DanbooruWatcherActivity.Paused, harness.Scheduler.GetStatus(id)!.Activity);
+        Assert.Equal(due, harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+
+        harness.Provider.Respond = null;
+        harness.Clock.Advance(due - harness.Clock.GetUtcNow());
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await harness.RunNextAsync())!.Kind);
+        Assert.Null(harness.Scheduler.GetStatus(id)!.PauseUntilUtc);
+        Assert.Equal(DanbooruWatcherActivity.Scheduled, harness.Scheduler.GetStatus(id)!.Activity);
+    }
+
     [Fact]
     public async Task UnavailableWorkerSendsNothingAndKeepsTheWatcher()
     {
@@ -305,13 +386,17 @@ public sealed class BooruWatcherSchedulerHostTests
     /// <summary>Everything one test needs, on a private profile directory.</summary>
     private sealed class Harness : IAsyncDisposable
     {
-        private readonly string _root = Path.Combine(Path.GetTempPath(), "meowchan-b5-host-" + Guid.NewGuid().ToString("N"));
+        private readonly string _root;
+        private readonly bool _ownsRoot;
         private readonly ProfileLease _lease;
         private readonly HttpClient _transport;
         private readonly BooruHostHttp _http;
 
-        internal Harness(bool workerAvailable = true)
+        internal Harness(bool workerAvailable = true, string? profileDirectory = null, PumpClock? clock = null)
         {
+            _ownsRoot = profileDirectory is null;
+            _root = profileDirectory ?? Path.Combine(Path.GetTempPath(), "meowchan-b5-host-" + Guid.NewGuid().ToString("N"));
+            Clock = clock ?? new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
             Directory.CreateDirectory(_root);
             _lease = ProfileLease.Acquire(_root);
             Catalog = new BooruCatalogStore(_lease.ProfileDirectory, _lease);
@@ -331,7 +416,7 @@ public sealed class BooruWatcherSchedulerHostTests
             Scheduler.Load();
         }
 
-        internal PumpClock Clock { get; } = new(new DateTimeOffset(2026, 11, 12, 12, 0, 0, TimeSpan.Zero));
+        internal PumpClock Clock { get; }
         internal StubProvider Provider { get; }
         internal PluginLikeWorker Worker { get; }
         internal BooruHostServices Services { get; }
@@ -359,7 +444,8 @@ public sealed class BooruWatcherSchedulerHostTests
             _http.Dispose();
             _transport.Dispose();
             _lease.Dispose();
-            try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
+            if (_ownsRoot)
+                try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
         }
     }
 
