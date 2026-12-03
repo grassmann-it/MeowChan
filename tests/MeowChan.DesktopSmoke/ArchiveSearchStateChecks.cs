@@ -35,13 +35,19 @@ internal static class ArchiveSearchStateChecks
             }
             bool fail = true;
             TaskCompletionSource? gate = null;
+            TaskCompletionSource? readerOpened = null;
             int opens = 0;
             page = new ArchivePage(async token =>
             {
                 ++opens;
-                if (gate != null) await gate.Task; // deliberately ignores cancellation: publication must guard it
                 if (fail) throw new IOException("Injected catalog failure");
-                return await ArchiveReader.OpenAsync(directory);
+                ArchiveReader reader = await ArchiveReader.OpenAsync(directory, token);
+                if (gate is { } held)
+                {
+                    readerOpened?.TrySetResult();
+                    await held.Task; // deliver the already-open reader even when its caller canceled in the meantime
+                }
+                return reader;
             }, (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true, GetWorkSnapshots = () => work.ToArray(), ArchiveColumnModePreference = "Advanced" };
             ArchiveSearchSpec all = new(sources: ["A", "B"], boards: [new("A", "x"), new("B", "y")], sort: ArchiveThreadSort.Title);
             Require(!await page.ApplySearchSpecAsync(all), "First failed search unexpectedly succeeded.");
@@ -123,9 +129,10 @@ internal static class ArchiveSearchStateChecks
                 "Chip removal discarded an unrelated raw draft.");
             object lastApplied = page.AppliedSearchSpec;
             gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            readerOpened = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using CancellationTokenSource canceled = new();
             Task<bool> late = page.ApplySearchSpecAsync(new ArchiveSearchSpec(text: "missing"), canceled.Token);
-            await Program.WaitUntilAsync(() => page.IsSearchLoading);
+            await Program.WaitUntilAsync(() => page.IsSearchLoading && readerOpened.Task.IsCompleted);
             canceled.Cancel(); gate.SetResult();
             Require(!await late && ReferenceEquals(lastApplied, page.AppliedSearchSpec), "Canceled late answer replaced the applied result.");
             gate = null;

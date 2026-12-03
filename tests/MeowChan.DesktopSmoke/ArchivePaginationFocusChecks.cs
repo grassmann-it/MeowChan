@@ -8,7 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Localization;
+using Texts = MeowChan.Desktop.Localization.Texts;
 using MeowChan.Persistence;
 using MeowChan.Testing;
 using Ursa.Controls;
@@ -146,7 +146,8 @@ internal static class ArchivePaginationFocusChecks
                 await PointerClick(host, button, null, "archive-pager-" + target);
                 await Program.WaitUntilAsync(() => !page.IsBusy && navigation.CurrentPage == target);
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-                check(Button(ArchivePagerPanel.ButtonKind.Page, target).IsFocused, "archive-pager-focus-page-" + target);
+                check(Button(ArchivePagerPanel.ButtonKind.Page, target).IsFocused, "archive-pager-focus-page-" + target,
+                    State("after pager activation", target));
             }
 
             host.Width = 1280;
