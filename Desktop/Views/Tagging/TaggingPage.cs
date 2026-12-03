@@ -340,6 +340,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal async Task ActivateAsync()
     {
         if (_queueWork.Ended || _queueWork.Loading) return;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        var previousFocus = focus?.GetFocusedElement();
         bool first = !_queueWork.Loaded;
         if (first) ShowStatus(Texts.T("tagging.page.loading"));
         Task load = _queueWork.LoadAsync();
@@ -350,7 +352,10 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Show();
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_clearConfirm.IsEffectivelyVisible) FocusOnOpen();
+            // A selection may exist when the page loads. A user who already focused Start still owns the next Space.
+            if (!_clearConfirm.IsEffectivelyVisible && !IsKeyboardFocusWithin
+                && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
+                FocusOnOpen();
         }, DispatcherPriority.Input);
     }
 

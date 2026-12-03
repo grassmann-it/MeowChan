@@ -1668,7 +1668,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         Localize();
         ApplyFooterMode();
         Refresh();
-        if (FocusOnAttach) Dispatcher.UIThread.Post(() => { if (FocusOnAttach && _attached && !_disposed) _input.Focus(); }, DispatcherPriority.Input);
+        if (!FocusOnAttach) return;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        var previousFocus = focus?.GetFocusedElement();
+        Dispatcher.UIThread.Post(() =>
+        {
+            // Opening the field yields to a control the user focused while the surface was attaching.
+            if (FocusOnAttach && _attached && !_disposed
+                && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
+                _input.Focus();
+        }, DispatcherPriority.Input);
     }
 
     private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
