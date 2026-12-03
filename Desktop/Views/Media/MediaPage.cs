@@ -222,7 +222,8 @@ public sealed partial class MediaPage : UserControl
         header.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
-            ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true
+            ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
+            NavigateAcrossRowEdges = true
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView { ThumbnailLoader = LoadThumbnailAsync, ThumbnailCached = MediaTileThumbnails.TryGetCached, ThumbnailAllowed = AllowsThumbnail,
             ThumbnailTreatment = BooruPreviewTreatmentForTile,

@@ -52,6 +52,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
     internal bool FillColumns { get; init; }
     /// <summary>Use the column width as the row height after fitting to the viewport.</summary>
     internal bool FitSquareCells { get; set; }
+    internal bool NavigateAcrossRowEdges { get; init; }
     internal bool AppendWithoutReset { get; init; }
 
     private double _columnWidth = CellWidth;
@@ -347,8 +348,8 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
             NavigationDirection.Last => count - 1,
             NavigationDirection.Next => fromIndex + 1,
             NavigationDirection.Previous => fromIndex - 1,
-            NavigationDirection.Left when fromIndex % Columns > 0 => fromIndex - 1,
-            NavigationDirection.Right when fromIndex % Columns < Columns - 1 && fromIndex < count - 1 => fromIndex + 1,
+            NavigationDirection.Left when NavigateAcrossRowEdges || fromIndex % Columns > 0 => fromIndex - 1,
+            NavigationDirection.Right when NavigateAcrossRowEdges || fromIndex % Columns < Columns - 1 => fromIndex + 1,
             NavigationDirection.Up when fromIndex >= Columns => fromIndex - Columns,
             NavigationDirection.Down when fromIndex / Columns < lastRow => Math.Min(count - 1, fromIndex + Columns),
             NavigationDirection.PageUp => Math.Max(0, fromIndex - pageRows * Columns),

@@ -2646,8 +2646,8 @@ Refresh and Shuffle again are icon buttons beside the order, named in tooltips.
 
 The Media page's **Media sidebar** is on by default and shows the selected medium large to
 the right of the grid. It has no Previous/Next arrows and no counter: it follows the grid.
-Click a tile, or move the selection with the arrow keys (Up and Down in the grid
-move the shown medium by one row), to change the medium. The video keys (Space, **Shift+M**,
+Click a tile to select it. **Right** and **Left** follow the current result order across row breaks
+and stop at the last or first tile. **Up** and **Down** move by one row. The video keys (Space, **Shift+M**,
 L, the step and speed keys) act on the sidebar's video. A single click on a
 tile only selects it; a double-click or Enter opens the **gallery** at that tile, and the sidebar's
 **Open in gallery** button (or a double-click on its picture) opens it at the shown medium. Use
