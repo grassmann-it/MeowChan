@@ -23,12 +23,14 @@ internal static class ArchiveCleanupMediaInventory
         StorageLayout.GetPluginMediaPath(root, id.Source, id.Board, id.Thread!, "cleanup-proof", ".bin", "original"))!;
 
     internal static async Task<ArchiveCleanupDirectoryEvidence> ReadDirectoryAsync(string input, string profile,
-        CancellationToken token = default)
+        CancellationToken token = default, LegacyTrashDirectoryReservations? reservations = null)
     {
         string directory = input;
         try
         {
             directory = Canonical(input);
+            if ((reservations ?? LegacyTrashStore.ReadDirectoryReservations(profile)).Contains(directory))
+                return Unknown(directory, "A recycle-bin entry reserves a media path.") with { RecycleReserved = true };
             string normalizedProfile = Canonical(profile);
             if (Paths.Equals(directory, normalizedProfile) || normalizedProfile.StartsWith(directory + Path.DirectorySeparatorChar, PathComparison)
                 || directory.StartsWith(normalizedProfile + Path.DirectorySeparatorChar, PathComparison))

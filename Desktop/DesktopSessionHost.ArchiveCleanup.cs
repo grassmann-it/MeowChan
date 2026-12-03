@@ -105,10 +105,11 @@ internal sealed partial class DesktopSessionHost
         async Task<Dictionary<string, ArchiveCleanupDirectoryEvidence>> ReadMedia()
         {
             Dictionary<string, ArchiveCleanupDirectoryEvidence> result = new(ArchiveCleanupMediaInventory.Paths);
+            var reservations = LegacyTrashStore.ReadDirectoryReservations(ProfileDirectory);
             foreach (string directory in mediaDirectories.OrderBy(path => path, ArchiveCleanupMediaInventory.Paths))
             {
                 token.ThrowIfCancellationRequested();
-                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory, token).ConfigureAwait(false);
+                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory, token, reservations).ConfigureAwait(false);
                 ArchiveCleanupMediaVerified?.Invoke(directory, result[directory].VerifiedBytes);
             }
             return result;
@@ -182,11 +183,13 @@ internal sealed partial class DesktopSessionHost
                 reasons.Add(ArchiveCleanupReason.ProtectionUnknown);
                 if (before.Work == null || after.Work == null) reasons.Add(ArchiveCleanupReason.WorkUnknown);
             }
-            if (media.SavedAssetCount == null) reasons.Add(ArchiveCleanupReason.MediaUnknown);
+            bool recycleReserved = media.Directories.Any(directory => directory.RecycleReserved);
+            if (recycleReserved) reasons.Add(ArchiveCleanupReason.RecycleReservation);
+            else if (media.SavedAssetCount == null) reasons.Add(ArchiveCleanupReason.MediaUnknown);
             if (media.SavedAssetCount > ArchiveCleanupPreview.MaximumSavedAssets) reasons.Add(ArchiveCleanupReason.MoreThanTwoAssets);
             ArchiveCleanupEligibility eligibility = !before.Reliable || !after.Reliable ? ArchiveCleanupEligibility.Unknown
                 : active || pending ? ArchiveCleanupEligibility.Active
-                : protectedReasons?.Count > 0 || reasons.Contains(ArchiveCleanupReason.SharedDirectory) ? ArchiveCleanupEligibility.Protected
+                : protectedReasons?.Count > 0 || recycleReserved || reasons.Contains(ArchiveCleanupReason.SharedDirectory) ? ArchiveCleanupEligibility.Protected
                 : media.SavedAssetCount == null ? ArchiveCleanupEligibility.Unknown
                 : media.SavedAssetCount > ArchiveCleanupPreview.MaximumSavedAssets ? ArchiveCleanupEligibility.Kept
                 : ArchiveCleanupEligibility.Candidate;

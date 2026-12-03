@@ -29,6 +29,7 @@ internal static class ArchiveCleanupText
         ArchiveCleanupReason.ActiveWatch => Texts.T("archive.cleanup.reason.activeWatch"),
         ArchiveCleanupReason.PendingWork => Texts.T("archive.cleanup.reason.pendingWork"),
         ArchiveCleanupReason.SharedDirectory => Texts.T("archive.cleanup.reason.sharedDirectory"),
+        ArchiveCleanupReason.RecycleReservation => Texts.T("archive.delete.recycleReservation"),
         ArchiveCleanupReason.MediaUnknown => Texts.T("archive.cleanup.reason.mediaUnknown"),
         ArchiveCleanupReason.ProtectionUnknown => Texts.T("archive.cleanup.reason.protectionUnknown"),
         ArchiveCleanupReason.WorkUnknown => Texts.T("archive.cleanup.reason.workUnknown"),

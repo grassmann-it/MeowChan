@@ -21,16 +21,36 @@ internal sealed class LegacyTrashDirectoryReservations
 {
     private readonly HashSet<string> _paths = new(LegacyTrashStore.DirectoryComparer);
     private readonly HashSet<string> _tokens = new(StringComparer.Ordinal);
+    private readonly List<LegacyTrashLocation> _purged = new();
 
-    internal void Add(LegacyTrashLocation location)
+    internal void Add(LegacyTrashEntry entry)
     {
-        _paths.Add(ProfileLease.NormalizeDirectory(location.AbsoluteDirectory));
-        _tokens.Add(location.DirectoryIdentity);
+        var location = entry.Snapshot.Original;
+        if (entry.Phase == LegacyTrashPhase.Purged) _purged.Add(location);
+        else
+        {
+            _paths.Add(ProfileLease.NormalizeDirectory(location.AbsoluteDirectory));
+            _tokens.Add(location.DirectoryIdentity);
+        }
     }
 
-    internal bool Contains(string directory) => _paths.Count != 0
+    internal bool ContainsActive(string directory) => _paths.Count != 0
         && (_paths.Contains(ProfileLease.NormalizeDirectory(directory))
             || LegacyTrashStore.PhysicalDirectoryToken(directory) is { } token && _tokens.Contains(token));
+
+    internal IReadOnlySet<string> PurgedNames(string directory)
+    {
+        var names = new HashSet<string>(LegacyTrashStore.DirectoryComparer);
+        if (_purged.Count == 0) return names;
+        string path = ProfileLease.NormalizeDirectory(directory);
+        string? token = LegacyTrashStore.PhysicalDirectoryToken(directory);
+        foreach (var original in _purged)
+            if (LegacyTrashStore.DirectoryComparer.Equals(original.AbsoluteDirectory, path) || original.DirectoryIdentity == token)
+                names.Add(original.Name);
+        return names;
+    }
+
+    internal bool Contains(string directory) => ContainsActive(directory) || PurgedNames(directory).Count != 0;
 }
 
 internal sealed partial class LegacyTrashStore
@@ -49,7 +69,7 @@ internal sealed partial class LegacyTrashStore
         // A copy of the profile cannot act on another owner's parked object, but must protect its name.
         command.CommandText = "SELECT id,original_path,phase,entry_json FROM legacy_trash";
         using var rows = command.ExecuteReader();
-        while (rows.Read()) result.Add(ReadEntry(rows).Snapshot.Original);
+        while (rows.Read()) result.Add(ReadEntry(rows));
         return result;
     }
 
@@ -74,7 +94,7 @@ internal sealed partial class LegacyTrashStore
 
     // Registration and Park's final check use the same OS-lease monitor as journal insertion.
     // The returned token spans the asynchronous mutations without retaining the monitor.
-    internal static IDisposable ReserveDirectories(ProfileLease lease, IReadOnlyCollection<string> directories) =>
+    internal static IDisposable ReserveDirectories(ProfileLease lease, IReadOnlyCollection<string> directories, bool retainPurgedNames = false) =>
         lease.RunExclusive(() =>
         {
             var existing = ReadDirectoryReservations(lease.ProfileDirectory);
@@ -84,7 +104,8 @@ internal sealed partial class LegacyTrashStore
             {
                 foreach (string directory in directories.Distinct(DirectoryComparer))
                 {
-                    if (existing.Contains(directory)) throw new LegacyTrashDirectoryReservedException(directory, true);
+                    if (retainPurgedNames ? existing.ContainsActive(directory) : existing.Contains(directory))
+                        throw new LegacyTrashDirectoryReservedException(directory, true);
                     if (held.Any(scope => scope.Contains(directory))) throw new LegacyTrashDirectoryReservedException(directory, false);
                     pending.Add(directory);
                 }

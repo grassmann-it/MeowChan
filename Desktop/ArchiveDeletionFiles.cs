@@ -72,6 +72,7 @@ internal static class ArchiveDeletionFiles
         string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
         HashSet<string> seen = new(PathComparer);
         List<ArchiveDirectoryPlan> plans = new();
+        var reservations = LegacyTrashStore.ReadDirectoryReservations(profile);
         foreach (string input in mediaDirectories.Distinct(PathComparer))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,7 +85,7 @@ internal static class ArchiveDeletionFiles
                 continue;
             }
             if (seen.Add(directory))
-                plans.Add(await PrepareDirectoryAsync(directory, profile, cancellationToken).ConfigureAwait(false));
+                plans.Add(await PrepareDirectoryAsync(directory, profile, cancellationToken, reservations).ConfigureAwait(false));
         }
         return new ArchiveFilesPlan(profile, new ReadOnlyCollection<ArchiveDirectoryPlan>(plans));
     }
@@ -160,10 +161,13 @@ internal static class ArchiveDeletionFiles
     }
 
     private static async Task<ArchiveDirectoryPlan> PrepareDirectoryAsync(string directory, string profile,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, LegacyTrashDirectoryReservations? reservations = null)
     {
         try
         {
+            reservations ??= LegacyTrashStore.ReadDirectoryReservations(profile);
+            if (reservations.ContainsActive(directory))
+                return new(directory, null, [], [], Localization.Texts.T("archive.delete.recycleReservation"));
             EnsureSafeDirectory(directory, profile);
             if (!Directory.Exists(directory))
                 return new(directory, null, Array.Empty<ArchiveOwnedFile>(), Array.Empty<string>(), null);
@@ -196,6 +200,7 @@ internal static class ArchiveDeletionFiles
             owned.Add(hasCurrent ? CurrentManifest : LegacyManifest);
             foreach (string name in names)
                 if (IsKnownTemporary(name)) owned.Add(name);
+            var purgedNames = reservations.PurgedNames(directory);
             List<ArchiveOwnedFile> files = new();
             List<string> leftovers = new();
             foreach (string path in paths)
@@ -203,7 +208,7 @@ internal static class ArchiveDeletionFiles
                 cancellationToken.ThrowIfCancellationRequested();
                 string name = Path.GetFileName(path);
                 if (IsLease(name)) continue;
-                if (!owned.Contains(name) || Directory.Exists(path))
+                if (!owned.Contains(name) || purgedNames.Contains(name) || Directory.Exists(path))
                 { leftovers.Add(name); continue; }
                 FileInfo info = new(path);
                 files.Add(new(name, info.Length, info.LastWriteTimeUtc));

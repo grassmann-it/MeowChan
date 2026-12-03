@@ -102,8 +102,11 @@ internal static class ArchiveCleanupExecutionFiles
     internal static async Task DeleteAsync(IReadOnlyList<ArchiveCleanupDirectoryFiles> directories,
         string profile, Func<Task> revalidate, Action<long> committed, CancellationToken token)
     {
+        var reservations = LegacyTrashStore.ReadDirectoryReservations(profile);
         foreach (ArchiveCleanupDirectoryFiles directory in directories)
         {
+            if (reservations.Contains(directory.Evidence.Directory))
+                throw new InvalidDataException(Localization.Texts.T("archive.delete.recycleReservation"));
             EnsureSafeDirectory(directory.Evidence.Directory, profile);
             if (directory.Evidence.Missing)
             {

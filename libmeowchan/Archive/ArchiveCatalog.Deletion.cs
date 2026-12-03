@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Archive;
 
@@ -64,6 +65,7 @@ public sealed partial class ArchiveCatalog
         return WriteAdmittedAsync<IReadOnlyList<ArchiveDeletedThread>>(admission, (connection, transaction) =>
         {
             IReadOnlyList<ArchiveDeletedThread> deleted = ReadSelected(connection, transaction, selected, cancellationToken);
+            RequireUnreservedArchiveDirectories(deleted.SelectMany(thread => thread.MediaDirectories));
             foreach (ResourceId id in selected)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -80,6 +82,14 @@ public sealed partial class ArchiveCatalog
             }
             return deleted;
         }, cancellationToken);
+    }
+
+    // Called inside WriteAdmittedAsync's profile-writer critical section, before the first SQL DELETE.
+    private void RequireUnreservedArchiveDirectories(IEnumerable<string> directories)
+    {
+        var reservations = LegacyTrashStore.ReadDirectoryReservations(_lease.ProfileDirectory);
+        foreach (string directory in directories)
+            if (reservations.ContainsActive(directory)) throw new LegacyTrashDirectoryReservedException(directory, true);
     }
 
     private static string CanonicalDeletionDirectory(string directory)

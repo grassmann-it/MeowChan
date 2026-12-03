@@ -3596,6 +3596,7 @@
     "archive.delete.ratings": "Verranno rimosse {0} valutazioni dei media.",
     "archive.delete.effects": "Il monitoraggio di questi thread verrà interrotto. Le relative voci di archivio, i file associati, i contenuti multimediali preferiti e le associazioni dei tag verranno eliminati. Le board monitorate non aggiungeranno di nuovo questi thread. I contrassegni dei thread preferiti, le assegnazioni ai gruppi di lettura, le esportazioni e i file non correlati vengono conservati.",
     "archive.delete.retained": "Mantenuti: ",
+    "archive.delete.recycleReservation": "Il cestino riserva un percorso in questa cartella. Conserva l’archivio. Se il file è nel cestino, ripristinalo prima.",
     "archive.delete.shared": "Condivisi con altri thread: ",
     "archive.delete.blocked": "Questa selezione non può essere eliminata completamente. Controlla i dettagli o seleziona meno thread.",
     "archive.delete.tagRetry": "Riprova pulizia dei tag",

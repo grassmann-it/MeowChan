@@ -6,6 +6,28 @@ namespace MeowChan.Tests;
 public sealed class LegacyTrashServiceTests
 {
     [Fact]
+    public void DirectoryMutationPreventsNewParkAndDoesNotReserveOtherDirectories()
+        => WithFixture((service, backend, admission, lease) =>
+        {
+            var approved = Prepare(service, backend);
+            string affected = approved.Original.AbsoluteDirectory;
+            string unaffected = Path.Combine(backend.Root, "another-thread");
+            using (LegacyTrashStore.ReserveDirectories(lease, [affected]))
+            {
+                var busy = Assert.Throws<LegacyTrashDirectoryReservedException>(() => Park(service, approved, admission));
+                Assert.False(busy.IsLegacyReservation);
+                Assert.Equal(0, backend.MoveCalls);
+                using var independent = LegacyTrashStore.ReserveDirectories(lease, [unaffected]);
+                Assert.Empty(service.Read());
+            }
+            Park(service, approved, admission);
+            var reserved = Assert.Throws<LegacyTrashDirectoryReservedException>(() => LegacyTrashStore.ReserveDirectories(lease, [affected]));
+            Assert.True(reserved.IsLegacyReservation);
+            Assert.Equal(affected, reserved.Directory);
+            using var after = LegacyTrashStore.ReserveDirectories(lease, [unaffected]);
+        });
+
+    [Fact]
     public void ReplacingConfirmedObjectWithIdenticalBytesDoesNotAuthorizeItsMove() => WithFixture((service, backend, admission) =>
     {
         LegacyTrashSnapshot approved = Prepare(service, backend);
@@ -241,7 +263,10 @@ public sealed class LegacyTrashServiceTests
         return Assert.Single(service.Read());
     }
 
-    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test)
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test) =>
+        WithFixture((service, backend, admission, _) => test(service, backend, admission));
+
+    private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test)
     {
         string directory = Directory.CreateTempSubdirectory("meowchan-legacy-trash-").FullName;
         try
@@ -250,7 +275,7 @@ public sealed class LegacyTrashServiceTests
             using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
             var backend = new FakeBackend(Path.Combine(directory, "downloads"));
             var service = new LegacyTrashService(lease, backend: backend);
-            test(service, backend, admission);
+            test(service, backend, admission, lease);
         }
         finally { Directory.Delete(directory, recursive: true); }
     }

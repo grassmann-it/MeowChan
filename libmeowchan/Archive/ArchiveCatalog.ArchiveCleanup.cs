@@ -30,6 +30,7 @@ public sealed partial class ArchiveCatalog
                 || !current[0].MediaDirectories.Order(StringComparer.Ordinal).SequenceEqual(
                     expected.MediaDirectories.Order(StringComparer.Ordinal)))
                 throw new InvalidDataException("The archive changed after cleanup confirmation.");
+            RequireUnreservedArchiveDirectories(expected.MediaDirectories);
             StringComparer paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             HashSet<string> selectedPaths = expected.MediaDirectories.Select(CanonicalDeletionDirectory).ToHashSet(paths);
             using (SqliteCommand owners = ArchiveSql.Command(connection, transaction, """

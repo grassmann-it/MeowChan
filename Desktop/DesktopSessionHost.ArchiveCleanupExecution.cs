@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -133,6 +134,8 @@ internal sealed partial class DesktopSessionHost
             await using IAsyncDisposable? reservation = await _registry.TryReserveArchiveCleanupAsync(
                 CleanupResources(plan.Rows), token).ConfigureAwait(false);
             if (reservation == null) throw new InvalidDataException("Work changed. Review the cleanup preview again.");
+            using var directoryUse = LegacyTrashStore.ReserveDirectories(_profileLease, plan.Rows
+                .SelectMany(row => row.Media.Directories).Select(directory => directory.Directory).ToArray());
             await using IAsyncDisposable leases = await ArchiveCleanupExecutionFiles.AcquireAsync(
                 plan.Rows.SelectMany(row => row.Media.Directories), ProfileDirectory, token).ConfigureAwait(false);
             foreach (ArchiveCleanupPreviewRow row in plan.Rows)

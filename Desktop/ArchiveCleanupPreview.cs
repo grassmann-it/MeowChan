@@ -10,7 +10,7 @@ internal enum ArchiveCleanupReason
 {
     ThreadFavorite, MediaFavorite, MediaRating, PostBookmark, ReaderGroup, ReadingPosition, OpenView,
     ActiveWatch, PendingWork, SharedDirectory, MediaUnknown, ProtectionUnknown, WorkUnknown,
-    MoreThanTwoAssets, EvidenceChanged, CatalogChanged,
+    MoreThanTwoAssets, EvidenceChanged, CatalogChanged, RecycleReservation,
     // Appended so existing numeric values and their ordering stay unchanged.
     PrivateTag
 }
@@ -22,6 +22,8 @@ internal sealed record ArchiveCleanupDirectoryEvidence(string Directory, string?
     IReadOnlyList<MediaAssetReference> Assets, long VerifiedBytes, bool Missing,
     ArchiveCleanupStorageAnchor? StorageAnchor, string Fingerprint, string? Error)
 {
+    public bool RecycleReserved { get; init; }
+
     // Generation and verified asset fields already participate in the cleanup evidence token.
     [System.Text.Json.Serialization.JsonIgnore]
     public MediaAssetSnapshot? Manifest { get; init; }

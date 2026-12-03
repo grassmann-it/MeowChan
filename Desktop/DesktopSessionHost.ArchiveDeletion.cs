@@ -9,6 +9,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -59,6 +60,15 @@ internal sealed partial class DesktopSessionHost
         try
         {
             EnsureReady();
+            string[] selectedDirectories = plan.Catalog.Threads.SelectMany(thread => thread.MediaDirectories).ToArray();
+            IDisposable directoryUse;
+            try { directoryUse = LegacyTrashStore.ReserveDirectories(_profileLease, selectedDirectories, retainPurgedNames: true); }
+            catch (LegacyTrashDirectoryReservedException error)
+            {
+                return new ArchivePermanentDeletionResult([], [error.IsLegacyReservation
+                    ? Texts.T("archive.delete.recycleReservation") : error.Message], null);
+            }
+            using var protectedSelection = directoryUse;
             ValidateMediaRatingsForDeletion(plan.Catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
             List<string> errors = new();
             IReadOnlyList<ResourceId>? ratingCleanupThreads = null;
