@@ -99,6 +99,7 @@ public static class SettingsTransfer
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
             InspectorPostLimit = source.InspectorPostLimit,
+            DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,
