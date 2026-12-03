@@ -244,6 +244,56 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Equal("damaged.png", report.Issues[^1].Name);
     }
 
+    [Fact]
+    public async Task RecheckingAOneByteChangeDetectsDamageWithoutCreatingOrUpdatingStores()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string directory = Path.Combine(temp.Path, "media");
+        string empty = Directory.CreateDirectory(Path.Combine(temp.Path, "unused-media")).FullName;
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        var recorded = await SaveAsync(catalog, provider, Selected, directory, "original");
+        await catalog.RegisterThreadAsync(new(Selected, recorded.Url, "Fixture", empty, CaptureEnabled: true));
+        WorkStateStore journal = new(profile, owner);
+        journal.CommitIntent(new()
+        {
+            Url = recorded.Url, OutputRoot = temp.Path, Generation = 1, Intent = WorkIntent.Completed, IsThread = true
+        });
+        Assert.True(journal.CommitMedia(Assert.Single(recorded.Media)));
+        var work = recorded with { Media = journal.LoadMedia(recorded.Url, 1) };
+
+        string file = Path.Combine(directory, "original.png");
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        string workDatabase = Path.Combine(profile, "work-state.sqlite");
+        File.Delete(Path.Combine(directory, ".meowchan-store.lock"));
+        string[] Entries(string folder) => Directory.GetFileSystemEntries(folder).Order(StringComparer.Ordinal).ToArray();
+        string[] profileBefore = Entries(profile), mediaBefore = Entries(directory);
+        byte[] manifestBefore = await File.ReadAllBytesAsync(manifest);
+        byte[] journalBefore = await File.ReadAllBytesAsync(workDatabase);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        Task<ArchiveLocalFileCheckResult> Check() =>
+            ArchiveLocalFileCheck.RunAsync(reader, Selected, [work], null, default, readVolume: _ => Volume);
+
+        var first = await Check();
+        Assert.Equal(1L, first.Verified);
+        Assert.Equal(0L, first.Damaged);
+        DateTime before = File.GetLastWriteTimeUtc(file);
+        await File.WriteAllBytesAsync(file, [25, 51, 75]);
+        File.SetLastWriteTimeUtc(file, before);
+
+        var second = await Check();
+        Assert.Equal(0L, second.Verified);
+        Assert.Equal(1L, second.Damaged);
+        Assert.Contains(second.Issues, issue => issue.Name == "original.png" && issue.State == ArchiveLocalFileState.Damaged);
+        Assert.Empty(Entries(empty));
+        Assert.Equal(profileBefore, Entries(profile));
+        Assert.Equal(mediaBefore, Entries(directory));
+        Assert.Equal(manifestBefore, await File.ReadAllBytesAsync(manifest));
+        Assert.Equal(journalBefore, await File.ReadAllBytesAsync(workDatabase));
+    }
+
     private sealed class ScopedBoard(StubImageBoard provider, string code) : ProbeBoard(provider)
     {
         public override string BoardCode => code;
@@ -289,7 +339,9 @@ public sealed class ArchiveLocalFileCheckTests
             {
                 ResourceUrl = url, Generation = 1, MediaIdentifier = name, DestinationPath = destination,
                 DownloadUrl = provider.Url, TargetVolume = Volume, Status = MediaWorkStatus.Succeeded,
-                CommittedAssetId = committed.AssetId, AttachmentReferences = item.AttachmentReferences
+                CommittedAssetId = committed.AssetId, AttachmentReferences = item.AttachmentReferences,
+                OriginalFileName = item.OriginalFileName, ExpectedSize = item.ExpectedSize,
+                ExpectedSha256 = item.ExpectedSha256, AcquisitionRevisionKey = item.AcquisitionRevisionKey
             });
             posts.Add(new(post, i, PostFieldPresence.Attachments, Attachments:
                 [new CapturedAttachment(0, name, Url: provider.Url, OriginalFileName: provider.OriginalFileName,
