@@ -69,6 +69,10 @@ internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionP
             BooruOriginalAdmissionStatus.ContentBlocked => DanbooruWatcherAdmissionResult.ContentBlocked,
             BooruOriginalAdmissionStatus.Unavailable => DanbooruWatcherAdmissionResult.Unavailable,
             BooruOriginalAdmissionStatus.SourceUnavailable => DanbooruWatcherAdmissionResult.SourceUnavailable,
+            BooruOriginalAdmissionStatus.TargetUnconfirmed => DanbooruWatcherAdmissionResult.TargetUnconfirmed,
+            BooruOriginalAdmissionStatus.InMediaTrash => DanbooruWatcherAdmissionResult.InMediaTrash,
+            BooruOriginalAdmissionStatus.NotAdmitted when admission.Completion.IsCompletedSuccessfully
+                && admission.Completion.Result.State == BooruOriginalDownloadState.Cancelled => DanbooruWatcherAdmissionResult.KeptCancelled,
             _ => DanbooruWatcherAdmissionResult.NotAdmitted
         };
     }

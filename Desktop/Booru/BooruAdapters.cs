@@ -186,7 +186,10 @@ internal static class BooruCatalogReadMapper
                 return new BooruWatcherView(record.WatcherId, record.Query, Status(record.State), record.CreatedAtUtc,
                     record.LastCheckedAtUtc, null, record.CooldownUntilUtc, record.ErrorCode, hits.Hits, hits.Loaded,
                     record.BaselineEstablished, LatestPostId: hits.LatestPostId)
-                { LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter };
+                {
+                    LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter,
+                    LastCheckReport = BooruWatcherCheckReportProjection.Read(snapshot, record, filter)
+                };
             })
             .Where(view => view.Status != BooruWatcherStatus.Removed)
             .ToImmutableArray();

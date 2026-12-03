@@ -472,23 +472,28 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             throw new BooruPortException(BooruCodes.CatalogUnreadable);
         }
         var counts = BooruCatalogStore.WatcherFindings(catalog, filter);
-        List<DanbooruWatcher> watchers = new();
+        List<(DanbooruWatcher Watcher, BooruWatcherCheckReportView? Report)> watchers = new();
         foreach (BooruWatcherRecord record in catalog.Watchers)
         {
             if (record.SourceId != _sourceId || record.State == nameof(DanbooruWatcherState.Removed)) continue;
-            try { watchers.Add(DanbooruWatcher.RecoverAfterRestart(DanbooruWatcherRecordMapper.FromRecord(record, _sourceId))); }
+            try
+            {
+                DanbooruWatcher watcher = DanbooruWatcher.RecoverAfterRestart(DanbooruWatcherRecordMapper.FromRecord(record, _sourceId));
+                watchers.Add((watcher, BooruWatcherCheckReportProjection.Read(catalog, record, filter)));
+            }
             catch (InvalidDataException) { throw new BooruPortException("watcher_record_invalid"); }
         }
         return watchers
-            .OrderBy(item => item.CreatedAtUtc)
-            .ThenBy(item => item.WatcherId, StringComparer.Ordinal)
-            .Select(watcher =>
+            .OrderBy(item => item.Watcher.CreatedAtUtc)
+            .ThenBy(item => item.Watcher.WatcherId, StringComparer.Ordinal)
+            .Select(item =>
             {
+                DanbooruWatcher watcher = item.Watcher;
                 var hits = counts.GetValueOrDefault((_sourceId, BooruPostKey.DefaultInstance, watcher.WatcherId));
                 return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, hits.Hits, hits.Loaded) with
                 {
                     LatestPostId = hits.LatestPostId, LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter,
-                    FindingsRevision = findingsRevision
+                    FindingsRevision = findingsRevision, LastCheckReport = item.Report
                 };
             })
             .ToArray();
@@ -513,7 +518,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             stored?.LatestPostId)
         {
             HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck,
-            LatestPostSaved = stored?.LatestPostSaved, FindingsFilter = stored?.FindingsFilter
+            LatestPostSaved = stored?.LatestPostSaved, FindingsFilter = stored?.FindingsFilter,
+            LastCheckReport = stored?.LastCheckReport
         };
     }
 

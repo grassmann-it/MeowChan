@@ -721,7 +721,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             using LazySearchSession session = new(_search);
             DanbooruWatcherCheckSummary summary = await RunPagesAsync(watcherId, current, manual, started, counters, running,
                 session).ConfigureAwait(false);
-            return Record(watcherId, summary);
+            return RecordRun(watcherId, running, summary, counters);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -730,8 +730,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             // exception would stall all watchers until the next restart (CX-R1). The known trigger is an
             // OperationCanceledException from a token that is not this check's (plugin worker lifetime);
             // RunPagesAsync maps that one per call, this is the last line for everything else.
-            return Record(watcherId, FaultRun(watcherId, running, started, counters, manual,
-                cancelled: exception is OperationCanceledException && check.IsCancellationRequested));
+            DanbooruWatcherCheckSummary failed = FaultRun(watcherId, running, started, counters, manual,
+                cancelled: exception is OperationCanceledException && check.IsCancellationRequested);
+            return RecordRun(watcherId, running, failed, counters);
         }
         finally
         {
@@ -950,7 +951,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
                 if (result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                     return CancelRun(watcherId, current, started, counters, manual, running);
-                counters.Count(result);
+                counters.Count(postId, result);
             }
 
             lock (_sync)
@@ -1317,6 +1318,36 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             last);
     }
 
+    private DanbooruWatcherCheckSummary RecordRun(string watcherId, RunningCheck running,
+        DanbooruWatcherCheckSummary summary, CheckCounters counters)
+    {
+        lock (_sync)
+        {
+            if (!_watchers.ContainsKey(watcherId)) return summary;
+            _lastChecks[watcherId] = summary;
+            // Publish only a run that sent a request in the live profile generation. A Pause, Remove or
+            // profile cut can cancel the registered run before its response is consumed.
+            if (summary.PagesRead == 0 || !ReferenceEquals(_running, running)
+                || running.Cancellation.IsCancellationRequested || running.Use is { IsUncut: false })
+                return summary;
+            BooruWatcherCheckReport report = new(summary.FinishedAtUtc, summary.Kind,
+                counters.Posts.OrderByDescending(post => post.PostId,
+                    Comparer<string>.Create(DanbooruPostReference.ComparePostIds)).ToArray());
+            try
+            {
+                _catalog.RecordWatcherCheckReport(_sourceId, watcherId, report, running.Use?.Admission);
+            }
+            catch (Exception exception) when (exception is OperationCanceledException
+                || BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+            {
+                // Reporting is observational. A full or unavailable catalog must not change the result
+                // of a check whose scheduling state has already been persisted.
+                Log.Warning(exception, "Booru watcher check report could not be stored");
+            }
+        }
+        return summary;
+    }
+
     private DanbooruWatcherCheckSummary Record(string watcherId, DanbooruWatcherCheckSummary summary)
     {
         lock (_sync)
@@ -1417,16 +1448,21 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         internal int NotAdmitted;
         internal int KeptCancelled;
         internal int HiddenCount;
+        internal List<BooruWatcherCheckPost> Posts { get; } = new();
 
-        internal void Count(DanbooruWatcherAdmissionResult result)
+        internal void Count(string postId, DanbooruWatcherAdmissionResult result)
         {
+            if (result != DanbooruWatcherAdmissionResult.ContentBlocked)
+                Posts.Add(new(postId, result));
             switch (result)
             {
                 case DanbooruWatcherAdmissionResult.Queued: Queued++; break;
                 case DanbooruWatcherAdmissionResult.AlreadyQueued:
                 case DanbooruWatcherAdmissionResult.AlreadyLinked: AlreadyQueuedOrLinked++; break;
                 case DanbooruWatcherAdmissionResult.Unavailable: Unavailable++; break;
-                case DanbooruWatcherAdmissionResult.NotAdmitted: NotAdmitted++; break;
+                case DanbooruWatcherAdmissionResult.NotAdmitted:
+                case DanbooruWatcherAdmissionResult.TargetUnconfirmed:
+                case DanbooruWatcherAdmissionResult.InMediaTrash: NotAdmitted++; break;
                 case DanbooruWatcherAdmissionResult.KeptCancelled: KeptCancelled++; break;
                 case DanbooruWatcherAdmissionResult.ContentBlocked: HiddenCount++; break;
             }

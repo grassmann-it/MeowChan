@@ -1083,6 +1083,14 @@ for its source, instance and post ID. A new search or post tab can make the
 usual request to that source. For a finding marked **Saved locally**,
 **Show in Media** takes you to the saved original.
 
+Expand **Last check results** on the Booru card or in the Downloads watcher
+details. The report lists each visible new finding with its observed queue
+result. A queued original shows as saved after its verified catalog link and
+local file are available. For skipped posts, the report shows the reason
+observed by the queue. The report covers one check, follows your current Booru
+content rules and is retained after restart. An older profile can show an empty
+report placeholder until a new check has been recorded.
+
 **Deutsch:** Öffne auf der Seite **Booru** die **Suchbeobachtungen**. **Suche in
 MeowChan öffnen** öffnet oder verwendet einen Suchtab mit der Abfrage, Quelle
 und Instanz dieser Suchbeobachtung. **Lokale Funde** öffnet dieselbe
@@ -1120,6 +1128,15 @@ Wähle einen Fund und dann **Post in MeowChan öffnen**, um einen Posttab für
 Quelle, Instanz und Post-ID zu öffnen oder wiederzuverwenden. Ein neuer Such-
 oder Posttab kann die übliche Anfrage an diese Quelle senden. Bei einem
 **Lokal gespeichert** markierten Fund führt **In Medien zeigen** zum Original.
+
+Klappe auf der Booru-Karte oder in den Details unter Downloads **Funde der letzten
+Prüfung** auf. Dort steht für jeden sichtbaren neuen Fund, wie die Warteschlange
+ihn behandelt hat. Ein eingereihtes Original erscheint als gespeichert, sobald
+der verifizierte Kataloglink und die lokale Datei verfügbar sind. Übersprungene
+Funde zeigen den von der Warteschlange gemeldeten Grund. Die Fundbilanz umfasst
+eine Prüfung, folgt deinen aktuellen Booru-Inhaltsregeln und bleibt nach dem
+Neustart erhalten. In älteren Profilen erscheint bis zur nächsten erfassten
+Prüfung ein Leerhinweis.
 
 - **Watch** saves the query. The first successful check records the starting point
   without downloading existing originals. Later checks queue new matches.

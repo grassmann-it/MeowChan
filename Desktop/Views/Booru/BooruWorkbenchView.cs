@@ -174,6 +174,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
     private (Panel Panel, string Name, int Card)? _pendingFocus;
     private string? _watchersKey;
+    private BooruWorkbenchModel.WatcherBinding? _checkReportBinding;
+    private Dictionary<string, BooruWatcherCheckReportExpander> _watcherCheckReports = new(StringComparer.Ordinal);
     private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
     private Func<BooruPostKey, bool>? _isPostSavedInMedia;
     private bool _paused;
@@ -1046,7 +1048,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             moveTo = confirming is not null ? RemoveCancelPrefix + confirming : RemovePrefix + _confirmingId;
             _confirmingId = confirming;
         }
-        if (force || key != _watchersKey)
+        if (force || key != _watchersKey || !ReferenceEquals(_checkReportBinding, binding))
         {
             _watchersKey = key;
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
@@ -1055,9 +1057,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 foreach (Button action in _watcherWorkViewActions) ToolTip.SetIsOpen(action, false);
             }
             _watcherWorkViewActions.Clear();
-            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row)).ToList()),
+            Dictionary<string, BooruWatcherCheckReportExpander> previousReports = _watcherCheckReports;
+            bool sameBinding = ReferenceEquals(_checkReportBinding, binding);
+            _checkReportBinding = binding;
+            _watcherCheckReports = new(StringComparer.Ordinal);
+            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row,
+                sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList()),
                 moveTo, () => _watchersTab, waitWhileDisabled: true);
         }
+        foreach (BooruWatcherRowView row in view.Rows)
+            if (_watcherCheckReports.TryGetValue(row.WatcherId, out var report))
+                report.Update(row.Watcher, binding.List, binding.Content);
     }
 
     /// <summary>
@@ -1444,7 +1454,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         watcher.FindingsRevision == binding.List.FindingsRevision
         && ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
 
-    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row)
+    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row, bool checkReportExpanded)
     {
         BooruWatcherListModel model = binding.List;
         BooruWatcherView watcher = row.Watcher;
@@ -1480,6 +1490,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 + " · " + Texts.T("booru.ui.watcher.nextCheck", next),
             Classes = { "workspace-meta" }
         });
+        BooruWatcherCheckReportExpander checkReport = new()
+        {
+            Name = "BooruWatcherCheckReport:" + watcher.WatcherId, IsExpanded = checkReportExpanded
+        };
+        _watcherCheckReports.Add(watcher.WatcherId, checkReport);
+        panel.Children.Add(checkReport);
         bool findingsCurrent = WatcherFindingsCurrent(binding, watcher);
         if (findingsCurrent)
             panel.Children.Add(new TextBlock

@@ -79,7 +79,9 @@ internal enum DanbooruWatcherAdmissionResult
     /// <summary>The user cancelled this post's original before; the finding is kept, nothing is re-queued.</summary>
     KeptCancelled,
     ContentBlocked,
-    SourceUnavailable
+    SourceUnavailable,
+    TargetUnconfirmed,
+    InMediaTrash
 }
 
 internal interface IDanbooruWatcherAdmissionPort
@@ -152,6 +154,16 @@ internal enum DanbooruWatcherCheckKind
     Rejected,
     /// <summary>The search path was unavailable; no provider answer, watcher unchanged.</summary>
     SourceUnavailable
+}
+
+/// <summary>Admission evidence for an individual new post. A queue response never proves a download completed.</summary>
+internal sealed record BooruWatcherCheckPost(string PostId, DanbooruWatcherAdmissionResult Admission);
+
+/// <summary>The latest bounded check, as observed at the admission boundary.</summary>
+internal sealed record BooruWatcherCheckReport(DateTimeOffset FinishedAtUtc, DanbooruWatcherCheckKind Kind,
+    IReadOnlyList<BooruWatcherCheckPost> Posts)
+{
+    internal const int MaximumPosts = DanbooruWatcher.MaximumPageSize * DanbooruWatcher.MaximumPageBudget;
 }
 
 /// <summary>Runtime summary of one check. Not persisted; per-post outcomes stay in the queue/catalog.</summary>

@@ -670,6 +670,7 @@
                                                AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
+                                <ContentControl x:Name="DownloadsWatcherCheckReportHost" HorizontalContentAlignment="Stretch" IsVisible="False" />
                                 <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                     <Button x:Name="DownloadsWatcherCheck" Classes="primary" />

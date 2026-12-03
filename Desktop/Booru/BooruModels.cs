@@ -186,6 +186,7 @@ internal sealed record BooruWatcherView(
 {
     internal int HiddenCount { get; init; }
     internal DanbooruWatcherCheckSummary? LastCheck { get; init; }
+    internal BooruWatcherCheckReportView? LastCheckReport { get; init; }
     internal bool? LatestPostSaved { get; init; }
     internal BooruContentFilter? FindingsFilter { get; init; }
     internal long FindingsRevision { get; init; }

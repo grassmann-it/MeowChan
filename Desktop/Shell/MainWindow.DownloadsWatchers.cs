@@ -57,6 +57,8 @@ public partial class MainWindow
     private const int DownloadsWatcherFindingsPageSize = 8;
     private int _downloadsWatcherFindingsPage;
     private WatcherRow[] _downloadsWatcherRows = [];
+    private readonly BooruWatcherCheckReportExpander _downloadsWatcherCheckReport = new() { Name = "DownloadsWatcherCheckReport" };
+    private (WatcherSource Owner, DownloadsWatcherKey Key)? _downloadsWatcherCheckReportTarget;
 
     private bool IsDownloadsWatcherTab => ReferenceEquals(DownloadsTabs.SelectedItem, BooruWatchersTab);
     private bool DownloadsWatcherTabShowing => _workspaceInitialized && _selectedPage == WorkspacePage.Downloads
@@ -67,6 +69,7 @@ public partial class MainWindow
 
     private void InitializeDownloadsWatchers()
     {
+        DownloadsWatcherCheckReportHost.Content = _downloadsWatcherCheckReport;
         _downloadsWatcherUpdate = new(() =>
         {
             RenderDownloadsWatchers();
@@ -315,6 +318,7 @@ public partial class MainWindow
         _downloadsWatcherContent = null;
         _downloadsWatcherClock?.Stop();
         _downloadsWatcherDetails = null;
+        ClearDownloadsWatcherCheckReport();
         ResetDownloadsWatcherFindingsVisit();
         _downloadsWatcherFindingsPage = 0;
         SetDownloadsWatcherFindingRows([]);
@@ -541,6 +545,7 @@ public partial class MainWindow
         if (!DownloadsWatcherTabShowing || !WorkspaceInspector.IsVisible) return;
         if (SelectedDownloadsWatcher is not { } selected || FindDownloadsWatcher(selected, selected.Owner.Model.View) is not { } row)
         {
+            ClearDownloadsWatcherCheckReport();
             DownloadsWatcherInspector.IsVisible = false;
             InspectorEmptyState.IsVisible = true;
             ResetDownloadsWatcherFindingsVisit();
@@ -560,6 +565,10 @@ public partial class MainWindow
         DownloadsWatcherQuery.Text = watcher.Query;
         DownloadsWatcherTiming.Text = selected.Source + " · " + selected.Status + Environment.NewLine
             + Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never")) + Environment.NewLine + selected.Next;
+        if (_downloadsWatcherCheckReportTarget != (source, selected.Key)) ClearDownloadsWatcherCheckReport();
+        _downloadsWatcherCheckReportTarget = (source, selected.Key);
+        _downloadsWatcherCheckReport.Update(watcher, source.Model, _downloadsWatcherContent);
+        DownloadsWatcherCheckReportHost.IsVisible = _downloadsWatcherCheckReport.IsVisible;
         string? contentProblem = DownloadsWatcherContentProblem();
         string? account = DownloadsWatcherAccountProblem(source, watcher);
         DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, source.Services.Clock.GetUtcNow());
@@ -594,6 +603,13 @@ public partial class MainWindow
         DownloadsWatcherAccount.IsVisible = GetDownloadsWatcherAccount(source.Services) is not null;
         SetDownloadsWatcherButton(DownloadsWatcherAccount, WatcherAction.Account, null, unavailable);
         RenderDownloadsWatcherFindings(selected, watcher.LastCheck);
+    }
+
+    private void ClearDownloadsWatcherCheckReport()
+    {
+        _downloadsWatcherCheckReportTarget = null;
+        _downloadsWatcherCheckReport.Clear();
+        DownloadsWatcherCheckReportHost.IsVisible = false;
     }
 
     private static void SetDownloadsWatcherButton(Button button, WatcherAction action, string? accessibleName, string? problem)

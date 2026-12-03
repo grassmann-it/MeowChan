@@ -23,6 +23,9 @@ internal static class DownloadsBooruWatcherChecks
     {
         const string query = "landscape";
         const string latest = "940000010";
+        const string pending = "940000009";
+        const string unavailable = "940000008";
+        const string saved = "940000007";
         const string oldest = "940000001";
         const string staleLatest = "940000013";
         const long currentFindingsRevision = 1;
@@ -37,7 +40,12 @@ internal static class DownloadsBooruWatcherChecks
             return Task.FromResult(BooruCallResult<BooruPostView>.Ok(
                 BooruPostView.From(post.Post with { Id = new(search.ProviderId, id), RawRating = "s" })));
         };
-        BooruWorkbenchServices services = new(search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock, fixture.Links.Actions);
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new BooruContentFilter(1, rules)));
+        BooruWorkbenchServices services = new(search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock, fixture.Links.Actions)
+        {
+            Content = content
+        };
         fixture.Watchers.FindingsRevision = currentFindingsRevision;
         fixture.Watchers.Seed(
             BooruUiFixtures.Watcher("w-first", query, clock: fixture.Clock, baseline: false) with
@@ -45,6 +53,7 @@ internal static class DownloadsBooruWatcherChecks
             BooruUiFixtures.Watcher("w-target", query, BooruWatcherStatus.Paused, fixture.Clock) with
             {
                 LatestPostId = latest,
+                FindingsFilter = content.Snapshot.Filter,
                 FindingsRevision = currentFindingsRevision
             },
             BooruUiFixtures.Watcher("w-wait", "flowers", BooruWatcherStatus.Cooldown, fixture.Clock,
@@ -64,7 +73,9 @@ internal static class DownloadsBooruWatcherChecks
         try
         {
             Texts.SetLanguage("en");
-            await SeedFindingsAsync();
+            BooruWatcherCheckReportView checkReport = await SeedFindingsAsync();
+            fixture.Watchers.OnList = () => fixture.Watchers.Snapshot.Select(watcher => watcher.WatcherId == "w-target"
+                ? watcher with { LastCheckReport = checkReport } : watcher).ToArray();
             window.SessionHost.BooruServices = services;
             reconcile.Invoke(window, null);
             await WorkViewCaptures.ResizeAsync(window, 1340, 850);
@@ -132,6 +143,7 @@ internal static class DownloadsBooruWatcherChecks
             SelectFilter("Paused");
             Require(watchers.ItemCount == 1, "Paused did not isolate the second watcher.");
             watchers.SelectedIndex = 0;
+            await CheckReportAsync(Find<ContentControl>("DownloadsWatcherCheckReportHost"), "DownloadsWatcherCheckReport");
             int priorChecks = fixture.Watchers.Checks;
             SmokeActionClick.Execute(Find<Button>("DownloadsWatcherCheck"));
             await Program.WaitUntilAsync(() => Find<TextBlock>("DownloadsWatcherMessage").Text?.Contains("still paused", StringComparison.Ordinal) == true);
@@ -201,6 +213,7 @@ internal static class DownloadsBooruWatcherChecks
             Require(page.View.TryShowQueryInNewTab("unfinished_draft", search), "The existing draft could not be opened.");
             int draft = page.View.SearchTabs.ActiveId!.Value;
             page.View.ShowWatchers(search);
+            await CheckReportAsync(page.View, "BooruWatcherCheckReport:w-target");
             await CheckWatcherBrowserActionAsync(page, "w-error", canOpen: false);
             await CheckWatcherBrowserActionAsync(page, "w-target", canOpen: true);
             await Program.WaitUntilAsync(() => fixture.Links.Opened.Count > 0, () => "The authorized e926 browser action did not run.");
@@ -223,7 +236,7 @@ internal static class DownloadsBooruWatcherChecks
             var first = (DownloadsWatcherFinding)findings.Items[0]!;
             Require(first.Post == BooruPostKey.FromLegacy("e926", latest) && first.State == DownloadsWatcherFindingState.Local
                 && first.FoundAtUtc == fixture.Clock.GetUtcNow().AddMinutes(10)
-                && Find<TextBlock>("DownloadsWatcherCounts").Text == Texts.T("downloads.watcher.counts", 10, 1, 0, 1)
+                && Find<TextBlock>("DownloadsWatcherCounts").Text == Texts.T("downloads.watcher.counts", 10, 1, 0, 2)
                 && search.Requests == 1, "The local view used another watch, lost its status or requested provider results.");
             ListBoxItem findingRow = await RowAsync(findings, 0);
             string findingLabel = Texts.T("downloads.watcher.findingRow", latest, BooruText.Time(first.FoundAtUtc),
@@ -269,7 +282,7 @@ internal static class DownloadsBooruWatcherChecks
             reconcile.Invoke(window, null);
         }
 
-        async Task SeedFindingsAsync()
+        async Task<BooruWatcherCheckReportView> SeedFindingsAsync()
         {
             string profile = window.SessionHost.ProfileDirectory;
             var lease = window.SessionHost.ProfileLeaseForTests;
@@ -281,18 +294,62 @@ internal static class DownloadsBooruWatcherChecks
             {
                 string id = (940000000 + n).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 catalog.RecordObservation(Claim(id), now.AddMinutes(n), BooruFindingKind.Watcher, "w-target", query,
-                    n == 9 ? _ => BooruOriginalIntent.Requested : null);
+                    n switch
+                    {
+                        9 => _ => BooruOriginalIntent.Requested,
+                        8 => _ => BooruOriginalIntent.Unavailable,
+                        _ => null
+                    });
             }
             catalog.RecordObservation(Claim("940000011"), now.AddMinutes(11), BooruFindingKind.Watcher, "w-first", query);
             catalog.RecordObservation(Claim("940000012"), now.AddMinutes(12), BooruFindingKind.Search, null, query);
             catalog.RecordObservation(Claim(staleLatest), now.AddMinutes(13), BooruFindingKind.Watcher, "w-error", "sky");
-            BooruPostKey key = BooruPostKey.FromLegacy("e926", latest);
-            string directory = Path.Combine(profile, "watcher-fixture", latest);
-            string fileName = latest + ".png";
-            await BooruMediaChecks.WriteOriginalAsync(directory, fileName, BooruMediaKey.Original(key).StorageId, BooruUiFixtures.Png(10));
-            string assetId = (await MediaAssetReader.OpenAsync(directory)).GetPage().Single().AssetId;
-            catalog.LinkLocalAsset(key.SourceId, key.PostId, assetId, Path.Combine(directory, fileName));
+            foreach (string id in new[] { latest, saved })
+            {
+                BooruPostKey key = BooruPostKey.FromLegacy("e926", id);
+                string directory = Path.Combine(profile, "watcher-fixture", id);
+                string fileName = id + ".png";
+                await BooruMediaChecks.WriteOriginalAsync(directory, fileName, BooruMediaKey.Original(key).StorageId, BooruUiFixtures.Png(10));
+                string assetId = (await MediaAssetReader.OpenAsync(directory)).GetPage().Single().AssetId;
+                catalog.LinkLocalAsset(key.SourceId, key.PostId, assetId, Path.Combine(directory, fileName));
+            }
+            BooruWatcherRecord watcher = new("w-target", "e926", query, "Paused", now)
+            {
+                LastCheckReport = new(now, DanbooruWatcherCheckKind.Completed,
+                [
+                    new(latest, DanbooruWatcherAdmissionResult.AlreadyLinked),
+                    new(pending, DanbooruWatcherAdmissionResult.Queued),
+                    new(unavailable, DanbooruWatcherAdmissionResult.Unavailable),
+                    new(saved, DanbooruWatcherAdmissionResult.Queued)
+                ])
+            };
+            return BooruWatcherCheckReportProjection.Read(catalog.Read(), watcher, content.Snapshot.Filter)
+                ?? throw new InvalidOperationException("The selected watcher report was not projected.");
         }
+
+        async Task CheckReportAsync(Control root, string name)
+        {
+            BooruWatcherCheckReportExpander? report = null;
+            await Program.WaitUntilAsync(() => (report = root.GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>()
+                .FirstOrDefault(candidate => candidate.Name == name && candidate.IsEffectivelyVisible)) is not null,
+                () => "Missing last check report " + name);
+            BooruWatcherCheckReportExpander expander = report!;
+            Require(!expander.IsExpanded && expander.Content is null, "A collapsed report allocated visible rows.");
+            expander.IsExpanded = true;
+            Require(expander.Content is StackPanel details && details.Children.OfType<TextBlock>().Skip(1)
+                .Select(label => label.Text).SequenceEqual(
+                [
+                    ReportLabel(latest, "AlreadyLocal"),
+                    ReportLabel(pending, "Queued"),
+                    ReportLabel(unavailable, "OriginalUnavailable"),
+                    ReportLabel(saved, "Saved")
+                ]), "The watcher report did not display the observed per-post outcomes.");
+            expander.IsExpanded = false;
+            Require(expander.Content is null, "Collapsing the report retained the old row controls.");
+        }
+
+        static string ReportLabel(string id, string state) => Texts.T("booru.ui.watcher.checkReport.row", id,
+            Texts.T("booru.ui.watcher.checkReport.state" + state));
 
         async Task<Button> WatcherActionAsync(string prefix)
         {
