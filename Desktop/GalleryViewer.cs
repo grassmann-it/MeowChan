@@ -334,7 +334,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         SetAssociationIndex(entries, revision);
         if (_filmstrip.IsKeyboardFocusWithin) FocusGallerySurface();
         FilmstripShown(current, entries, duration);
+        RestrictFocusTagTransfer(current, entries);
         RefreshTagPanelEntries(current, entries);
+        RefreshFocusTagTransfer();
         UpdateContext();
     }
 
@@ -1327,6 +1329,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         HideFileOnlyPlate();
         ResetViewForMedium(entry);
         ReleaseTransientOverlays();
+        TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
         RefreshFitModeRows();
         UpdatePictureBackground();

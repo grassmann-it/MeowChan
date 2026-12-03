@@ -395,6 +395,18 @@ internal sealed class QuickTagSession : IDisposable
         return AddEntryAsync(entry, token);
     }
 
+    /// <summary>Assigns existing own tags to the displayed medium as a single undo step.</summary>
+    internal Task ApplyFocusTagsAsync(IReadOnlyList<PrivateTagDefinition> tags, CancellationToken token = default)
+    {
+        if (!Ready || IsSelection || _joining || Snapshot is not { } snapshot) return Task.CompletedTask;
+        TagCoverage coverage = Coverage();
+        TagEntryItem[] missing = tags.Select(tag => tag.Id).Distinct()
+            .Where(id => coverage.StateOf(id) != TagToggleState.All)
+            .Select(snapshot.Find).OfType<PrivateTagDefinition>()
+            .Select(tag => new TagEntryItem(tag.Name.Display, tag.Name, tag.Id, null)).ToArray();
+        return missing.Length == 0 ? Task.CompletedTask : AddEntryAsync(new TagEntry(missing, []), token);
+    }
+
     /// <summary>
     /// Adds the tags of one parsed entry in typed order, bound to the target the entry started on: one write per tag, but ONE undo step
     /// for the whole entry (one Undo takes every tag it gave back). A tag every file already carries is skipped and named as already
@@ -406,7 +418,7 @@ internal sealed class QuickTagSession : IDisposable
     internal async Task AddEntryAsync(TagEntry entry, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (!Ready) return;
+        if (!Ready || _joining) return;
         if (entry.TooMany || entry.Invalid.Count > 0)
         {
             _status = new QuickTagStatus(QuickTagStatusKind.Error, MessageKey: entry.TooMany ? "tags.entry.tooMany" : "tags.error.invalidName");
@@ -447,7 +459,11 @@ internal sealed class QuickTagSession : IDisposable
             }
             return;
         }
-        if (!ReferenceEquals(_target, bound) || added.Count == 0 && already.Count == 0) return;
+        if (!ReferenceEquals(_target, bound) || added.Count == 0 && already.Count == 0)
+        {
+            Updated?.Invoke();
+            return;
+        }
         // A single unmapped tag keeps the ordinary "Added" text of RunAsync.
         if (added is [{ Mapped: false }] && already.Count == 0) return;
         string? alreadyPresent = already.Count == 0 ? null : string.Join(", ", already.Select(item => item.Name.Display));

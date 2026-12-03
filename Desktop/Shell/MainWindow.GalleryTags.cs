@@ -231,6 +231,9 @@ public partial class MainWindow
         public QuickTagOptions Options => QuickTagSettings.SurfaceOptions(window._config);
         public TagContextOptions ContextOptions => QuickTagSettings.ContextOptions(window._config);
 
+        public PrivateTagStoreSnapshot? ReadOwnTags() =>
+            window._session.GetPublishedPrivateTagSnapshot() is { State: PrivateTagLoadState.Ready } loaded ? loaded.Snapshot : null;
+
         public BooruCatalogSnapshot? ReadSourceTags() => window._session.ReadBooruCatalog();
 
         public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) =>

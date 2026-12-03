@@ -3395,6 +3395,17 @@ advances; an empty stamp or refused write leaves the medium open. **Space** play
 video outside the tag panel; **Shift+Space** also plays/pauses video or animation; Page Down/Page Up browse
 without deciding. The next walk resumes at the last shown still-open entry.
 
+In a focus walk, the decision strip lists the own tags added during the previous
+image visit and still assigned there. **Copy tags** adds the missing tags to the
+current image. One Undo takes back the tags added by that transfer. Clear media
+marks before copying to the current image.
+
+**Deutsch:** Im Fokus-Durchgang stehen bei den Entscheidungen die eigenen Tags,
+die du am vorigen Bild hinzugefügt hast und die dort noch vergeben sind.
+**Tags übernehmen** ergänzt die fehlenden Tags am aktuellen Bild. Einmal
+**Rückgängig** nimmt die übernommenen Tags zurück. Hebe zum Übernehmen zuerst
+die Medienmarkierungen auf.
+
 **Shift+K** toggles **card mode** during a walk. Keys **1–5** choose the displayed cards
 under the picture, outside the tag panel and text entry. The defaults, from left to right, are
 **Back**, **Skip**, **Favorite & next**, **Stamp & next**, **Done & next**. Back

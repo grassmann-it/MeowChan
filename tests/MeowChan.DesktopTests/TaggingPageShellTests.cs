@@ -87,6 +87,53 @@ public sealed class TaggingPageShellTests
             Assert.Equal(selected.Key, Assert.IsType<TaggingQueueRow>(list.SelectedItem).Key);
         });
 
+    [Fact]
+    public void TheFocusWalkCopiesPreviousImageTagsAfterPagingAndUndoesThemTogether() =>
+        WithTaggingPage(false, async (window, session, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            page.ShownList.SelectedIndex = 0;
+            Button start = Find<Button>(window, "TaggingStart");
+            Assert.True(start.Focus());
+            Press(window, PhysicalKey.Space);
+
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsTagPanelOpen: true }, "the focus queue walk");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            GalleryEntry source = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Button copy = viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryFocusCopyPreviousTags");
+            Assert.False(copy.IsEffectivelyVisible);
+            await panel.Session.AddAsync("carry-one carry-two");
+
+            viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryNext")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(window, () => viewer.CurrentEntry?.EntryKey != source.EntryKey
+                && copy.IsEffectivelyVisible && copy.IsEnabled, "the previous image's tag offer");
+            GalleryEntry destination = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+            TextBlock offer = viewer.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == "GalleryFocusPreviousTagsList");
+            Assert.Contains("carry-one", offer.Text);
+            Assert.Contains("carry-two", offer.Text);
+            await panel.Session.AddAsync("manual");
+
+            copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(window, () => Names(destination).Length == 3 && !panel.Session.Busy && !copy.IsEnabled, "the copied tags");
+            Assert.Equal(new[] { "carry-one", "carry-two", "manual" }, Names(destination));
+            Assert.False(copy.IsEnabled);
+
+            viewer.TaggingBackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitAsync(window, () => Names(destination).Length == 1 && copy.IsEnabled, "the reverted tag transfer");
+            Assert.Equal(destination.EntryKey, viewer.CurrentEntry?.EntryKey);
+            Assert.Equal(new[] { "manual" }, Names(destination));
+            Assert.Equal(new[] { "carry-one", "carry-two" }, Names(source));
+
+            string[] Names(GalleryEntry entry)
+            {
+                MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+                return session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject).Select(tag => tag.Name.Display).Order().ToArray();
+            }
+        }, includeSecondImage: true);
+
     [Theory]
     [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 886)] // 640 DIP for the list, 6 for the splitter, 240 for the sidebar.
     [InlineData(Config.MediaPanelMinimumPageWidthDefault, Config.MediaPanelMinimumPageWidthDefault)]
@@ -193,7 +240,8 @@ public sealed class TaggingPageShellTests
     }
 
     private static void WithTaggingPage(bool panelEnabled, Func<MainWindow, DesktopSessionHost, FavoriteAssetKey, Task> test,
-        Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault) =>
+        Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault,
+        bool includeSecondImage = false) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -214,6 +262,18 @@ public sealed class TaggingPageShellTests
                 TagQueueItem item = Assert.IsType<TagQueueItem>(
                     TagQueueItem.From(Assert.Single(GallerySelection.Build(capture, [media.Snapshot]).Entries), DateTimeOffset.UnixEpoch));
                 await RateAndTagWindowFixture.SeedAsync(profile.Path, capture);
+                List<TagQueueItem> queued = [item];
+                using var second = includeSecondImage
+                    ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+                        fileName: "second.png", resource: capture.Summary.Id with { Thread = "41" })
+                    : null;
+                if (second != null)
+                {
+                    ArchivedThreadView secondCapture = RateAndTagWindowFixture.View(second);
+                    await RateAndTagWindowFixture.SeedAsync(profile.Path, secondCapture);
+                    queued.Add(Assert.IsType<TagQueueItem>(
+                        TagQueueItem.From(Assert.Single(GallerySelection.Build(secondCapture, [second.Snapshot]).Entries), DateTimeOffset.UnixEpoch)));
+                }
 
                 await using DesktopSessionHost session = new(profile.Path, [],
                     updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
@@ -223,13 +283,13 @@ public sealed class TaggingPageShellTests
                     ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(item.Thread));
                     Assert.True(archived.Summary.Revision > 0);
                 }
-                await session.EnqueueTagQueueAsync([item]);
+                await session.EnqueueTagQueueAsync(queued);
                 await using MainWindow window = new(session) { Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass } };
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();
                 await window.StartupTimingRestoreTask;
                 Assert.True(window.ShowTaggingPage());
-                await WaitAsync(window, () => window.TaggingPage is { IsBusy: false, Queue.Count: 1 }, "Tagging queue in the shell");
+                await WaitAsync(window, () => window.TaggingPage is { IsBusy: false } page && page.Queue.Count == queued.Count, "Tagging queue in the shell");
                 FavoriteAssetKey key = FavoriteAssetKey.From(item.Thread, media.Asset);
                 await test(window, session, key);
             }

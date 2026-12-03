@@ -45,6 +45,8 @@ internal sealed partial class GalleryViewer
         _tagNames = names;
         _tagsUnavailableReason = names == null ? unavailableReason : null;
         UpdateTagsButton();
+        if (_entry is { } entry) TrackFocusTagTransfer(entry);
+        RefreshFocusTagTransfer();
         // The Post segment lists the tags as chips: it is rebuilt when it is shown (now, or when it opens).
         _contextDirty = true;
         EnsureContextCurrent();

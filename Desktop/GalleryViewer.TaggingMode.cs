@@ -80,6 +80,7 @@ internal sealed partial class GalleryViewer
         Grid.SetColumn(_taggingProgress, 1);
         actionRow.Children.Add(_taggingProgress);
         content.Children.Add(actionRow);
+        AddFocusTagTransferRow(content);
         AddCardsRow(content); // the card mode's cards (PT4)
         content.Children.Add(_taggingStatus);
         _taggingStrip.Child = content;
@@ -112,6 +113,11 @@ internal sealed partial class GalleryViewer
         _tagging = walk;
         _focusWalk = focusWalk;
         _taggingOwner = owner;
+        if (_focusWalk && _entry is { } entry)
+        {
+            _focusTagTransfer = new FocusTagTransfer();
+            TrackFocusTagTransfer(entry);
+        }
         walk.Changed += OnTaggingChanged;
         ApplyTaggingLabels();
         RefreshTaggingStrip();
@@ -143,6 +149,9 @@ internal sealed partial class GalleryViewer
         _tagging = null;
         _focusWalk = false;
         _taggingOwner = null;
+        _focusTagTransfer = null;
+        _focusTagSource = null;
+        RefreshFocusTagTransfer();
         CloseTagPanel();
         _taggingStatus.Text = string.Empty;
         RefreshPanelCounter();
@@ -185,6 +194,7 @@ internal sealed partial class GalleryViewer
 
     private void ApplyTaggingLabels()
     {
+        ApplyFocusTagTransferLabels();
         CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon);
         _taggingBack.Content = Texts.T("tagging.back");
         CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"));
@@ -259,6 +269,7 @@ internal sealed partial class GalleryViewer
         _taggingStamp.IsEnabled = decidable && action != TaggingBackAction.Saving;
         _taggingFavorite.IsEnabled = decidable && CanApplyTaggingDecision(action);
         RefreshCards(action);
+        RefreshFocusTagTransfer();
     }
 
     private void OnTaggingChanged() => RefreshTaggingStrip();
@@ -464,6 +475,8 @@ internal sealed partial class GalleryViewer
         foreach (string id in new[] { "tags.queue.done-next", "tags.queue.skip", "tags.queue.back", QuickTagCommands.StampApply, QuickTagCommands.CommitNext, "tags.queue.play-pause", TaggingCardCommands.Toggle })
             _helpContent.Children.Add(new TextBlock { Text = CommandBindings.Tooltip(id), [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text"), TextWrapping = TextWrapping.Wrap });
         _helpContent.Children.Add(new TextBlock { Text = TaggingModeText.HelpNote(), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
+        if (_focusWalk)
+            _helpContent.Children.Add(new TextBlock { Text = Texts.T("tagging.focus.copyPreviousHelp"), Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });
         string cardHelp = TaggingCardsText.HelpNote();
         if (cardHelp.Length > 0)
             _helpContent.Children.Add(new TextBlock { Text = cardHelp, Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap });

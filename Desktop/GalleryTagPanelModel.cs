@@ -44,6 +44,7 @@ internal interface IGalleryTagPanelOwner
     TagContextOptions ContextOptions { get; }
     /// <summary>The profile's one stamp set (PT5), shared with the tag popover; null gives the panel an empty stamp of its own.</summary>
     QuickTagStamp? Stamp => null;
+    PrivateTagStoreSnapshot? ReadOwnTags() => null;
     BooruCatalogSnapshot? ReadSourceTags();
     /// <summary>Thread tags of <paramref name="thread"/> (the section Ctrl+T opens).</summary>
     GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken);
