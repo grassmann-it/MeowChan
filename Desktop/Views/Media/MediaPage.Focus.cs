@@ -131,7 +131,7 @@ public sealed partial class MediaPage
         if (on) DismissStampAsk();
         _focusRow.IsVisible = on;
         _topRows!.IsVisible = _bottomRows!.IsVisible = !on;
-        // The page title and the subtitle go too: the grid gets the whole page. The counter lives on in the focus row. MP5: the rows the layout left
+        // The title bar (including Managed images) and subtitle go too. The counter lives on in the focus row. MP5: the rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _mediaTitleBar.IsVisible = !on;
         ApplyLayoutPlan();
@@ -139,11 +139,18 @@ public sealed partial class MediaPage
         RefreshFocusRow();
         if (announce) _focusAnnouncement.Text = MediaFocusMode.Announcement(on);
         FocusModeChanged?.Invoke(on);
-        if (on && inHeader) FocusGrid();
+        if (on && inHeader)
+        {
+            // A filtered view can still enter focus with no tiles to take the keyboard focus.
+            if (_grid.ItemCount == 0) _focusExit.Focus(NavigationMethod.Tab); else FocusGrid(() => _focusMode);
+        }
         else if (!on && inRow)
         {
-            // Ended with the button: back on the tool that started it (it may sit under More on a narrow page).
-            if (_focus.IsEffectivelyVisible) _focus.Focus(NavigationMethod.Tab); else FocusGrid();
+            if (_focus.Focus(NavigationMethod.Tab)) return;
+            if (_grid.ItemCount > 0) FocusGrid(() => !_focusMode);
+            // The focus tool can be in More, or the empty library can have hidden the toolbar entirely.
+            else if (!_more.Focus(NavigationMethod.Tab) && !_managedImages.Focus(NavigationMethod.Tab))
+                (_filterActive ? _emptyReset : _goDownloads).Focus(NavigationMethod.Tab);
         }
     }
 
