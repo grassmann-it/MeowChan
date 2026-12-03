@@ -12,3 +12,9 @@ MeowChan.Downloader.DownloadRootBinding.Volume.get -> string!
 MeowChan.Downloader.DownloadRootBinding.Volume.init -> void
 static MeowChan.Favorites.FavoriteOriginalExporter.ExportAsync(System.Collections.Generic.IReadOnlyList<MeowChan.Favorites.FavoriteExportAsset!>! assets, string! destinationDirectory, string? filenameTemplate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Favorites.FavoriteExportResult!>!
 MeowChan.AdmissionStatus.ArchiveOncePending = 4 -> MeowChan.AdmissionStatus
+MeowChan.Persistence.WorkResource.ArchiveOnce.get -> bool
+MeowChan.Persistence.WorkResource.ArchiveOnce.init -> void
+MeowChan.Persistence.WorkResource.ArchiveOnceFailure.get -> MeowChan.FailureInfo?
+MeowChan.Persistence.WorkResource.ArchiveOnceFailure.init -> void
+MeowChan.ThreadWorkSnapshot.ArchiveOnce.get -> bool
+MeowChan.ThreadWorkSnapshot.ArchiveOnce.init -> void
