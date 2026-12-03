@@ -23,7 +23,7 @@ public partial class ArchivePage
     internal static readonly string[] ReaderThreadMenuIds =
     {
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
-        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "location.open-source", "selection.copy-links",
+        "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links",
         "watch.remove"
     };
 
@@ -105,6 +105,12 @@ public partial class ArchivePage
         Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.MediaDirectory), () => Texts.T("archive.command.noFolder"));
+        Add("archive.check-local-files", () =>
+        {
+            if (id != null && CheckLocalFiles is { } checkLocal)
+                OpenActions.Start(() => checkLocal(id, ArchiveReaderPane), "archive.check-local-files");
+        }, () => id != null && _thread?.Summary.Id == id && CheckLocalFiles != null,
+            () => Texts.T("archive.localCheck.unavailable"));
         Add("location.open-source", () => { if (row != null) RunArchiveLeadAction(row, "browser"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.Url), () => Texts.T("archive.command.noSource"));
         Uri? thirdPartyArchive = OpenThirdPartyArchive is { } openArchive

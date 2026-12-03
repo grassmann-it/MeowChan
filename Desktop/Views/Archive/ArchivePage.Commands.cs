@@ -22,6 +22,7 @@ public partial class ArchivePage
 {
     private readonly Dictionary<ContextMenu, DispatcherTimer> _archiveMenuRefreshTimers = new();
     internal Action<Uri>? OpenThirdPartyArchive { get; set; }
+    internal Func<ResourceId, Control, Task>? CheckLocalFiles { get; set; }
 
     private static bool MatchesArchiveCommand(KeyEventArgs e, string id) => CommandBindings.Matches(e, id);
 
@@ -173,6 +174,9 @@ public partial class ArchivePage
         Add("selection.copy-links", async () => { if (CopySelectedUrls != null) await CopySelectedUrls(urls); }, count: () => urls.Length);
         Add("location.open-folder", () => RunArchiveLeadAction(lead, "folder"),
             () => !string.IsNullOrWhiteSpace(lead.Summary.MediaDirectory), Texts.T("archive.command.noFolder"));
+        if (ids.Length == 1 && CheckLocalFiles is { } checkLocal)
+            Add("archive.check-local-files", () => OpenActions.Start(() => checkLocal(lead.Summary.Id, origin),
+                "archive.check-local-files"), () => ArchiveLead?.Summary.Id == lead.Summary.Id);
         Add("location.open-source", () => RunArchiveLeadAction(lead, "browser"),
             () => !string.IsNullOrWhiteSpace(lead.Summary.Url), Texts.T("archive.command.noSource"));
         Uri? thirdPartyArchive = OpenThirdPartyArchive is { } openArchive

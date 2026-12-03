@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Downloader;
+using MeowChan.FolderSources;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
+
+namespace MeowChan.Archive;
+
+internal enum ArchiveLocalFileState { Verified, Missing, Damaged, Unverifiable, InTrash }
+
+internal sealed record ArchiveLocalFileIssue(ResourceId Thread, string? Name, ArchiveLocalFileState State);
+
+internal sealed record ArchiveLocalFileCheckResult(int Threads, long Verified, long Missing, long Damaged,
+    long Unverifiable, long InTrash, IReadOnlyList<ArchiveLocalFileIssue> Issues)
+{
+    internal static ArchiveLocalFileCheckResult Empty { get; } = new(0, 0, 0, 0, 0, 0, []);
+}
+
+internal static class ArchiveLocalFileCheck
+{
+    internal const int MaximumIssueDetails = 50;
+    private static readonly StringComparer Paths = LegacyTrashReservations.Paths;
+
+    internal static async Task<ArchiveLocalFileCheckResult> RunAsync(ArchiveReader reader, ResourceId scope,
+        IReadOnlyList<ThreadWorkSnapshot> work, IProgress<int>? progress, CancellationToken token,
+        Action? requireProfile = null, Func<string, string?>? readVolume = null)
+    {
+        readVolume ??= path => DownloadVolumeIdentity.Read(path, requireExistingDirectory: true);
+        requireProfile?.Invoke();
+        var threads = await reader.SelectLocalFileCheckThreadsAsync(scope, token).ConfigureAwait(false);
+        var workByUrl = work.ToDictionary(item => item.Url, StringComparer.Ordinal);
+        Findings run = new();
+        foreach (ResourceId id in threads)
+        {
+            token.ThrowIfCancellationRequested();
+            requireProfile?.Invoke();
+            ArchiveLocalFileCheckThread? thread;
+            try { thread = await reader.ReadLocalFileCheckThreadAsync(id, token).ConfigureAwait(false); }
+            catch (Exception error) when (IsReadFailure(error))
+            {
+                run.Add(id, null, ArchiveLocalFileState.Unverifiable);
+                continue;
+            }
+
+            if (thread == null) continue;
+            run.Threads++;
+            IReadOnlyList<MediaWork> transfers = workByUrl.TryGetValue(thread.Summary.Url, out var snapshot) ? snapshot.Media : [];
+            var transfersByParent = transfers
+                .Where(item => item.Status == MediaWorkStatus.Succeeded && Path.IsPathFullyQualified(item.DestinationPath))
+                .ToLookup(item => Path.GetDirectoryName(item.DestinationPath), Paths);
+            var legacyAttachments = thread.LegacyAttachments.ToLookup(item => (item.MediaId, item.Variant));
+            Findings checkedThread = new();
+            foreach (string directory in thread.Directories.Distinct(Paths))
+            {
+                token.ThrowIfCancellationRequested();
+                requireProfile?.Invoke();
+                thread.Registrations.TryGetValue(directory, out var registration);
+                try
+                {
+                    Findings files = await CheckDirectoryAsync(reader.ProfileDirectory, id, directory, registration,
+                        transfersByParent[directory], thread.AttachmentRevisions, legacyAttachments, readVolume, token).ConfigureAwait(false);
+                    checkedThread.Append(files);
+                }
+                catch (Exception error) when (IsReadFailure(error))
+                {
+                    checkedThread.Add(id, null, ArchiveLocalFileState.Unverifiable);
+                }
+            }
+            // Captures, deletion and storage relocation can invalidate the scoped record while
+            // files are being hashed. Preserve only a report about the same catalog revision.
+            if (await reader.ReadThreadSummaryAsync(id, token).ConfigureAwait(false) == thread.Summary)
+                run.Append(checkedThread);
+            else run.Add(id, null, ArchiveLocalFileState.Unverifiable);
+
+            progress?.Report(run.Threads);
+        }
+
+        requireProfile?.Invoke();
+        token.ThrowIfCancellationRequested();
+        return run.Result();
+    }
+
+    private static async Task<Findings> CheckDirectoryAsync(string profile, ResourceId thread, string directory,
+        ArchiveExportMediaRegistration? registration, IEnumerable<MediaWork> transfers,
+        IReadOnlyDictionary<AttachmentRevisionReference, string?> revisions,
+        ILookup<(string?, string), CapturedAttachment> legacyAttachments, Func<string, string?> readVolume,
+        CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(directory) || VirtualMediaManifests.OwnsDirectory(directory)
+            || FolderSourceEntries.NeedsRecall(File.GetAttributes(directory)))
+            throw new InvalidDataException("A local registered media directory is required.");
+
+        var (physical, identity) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory);
+        string? volume = readVolume(physical);
+        string[] recordedVolumes = transfers.Where(item => !string.IsNullOrEmpty(item.TargetVolume))
+            .Select(item => item.TargetVolume!).Distinct(StringComparer.Ordinal).ToArray();
+        if (volume == null
+            || registration == null && recordedVolumes.Length > 0 && !recordedVolumes.Contains(volume, StringComparer.Ordinal)
+            || registration != null && identity.RelocationToken != registration.DirectoryIdentity)
+            throw new IOException("The recorded media location could not be established.");
+
+        // Keep all names relative to the physically attested directory through the read.
+        // Rechecking the original spelling also catches a changed mount or directory alias.
+        using var root = identity.OpenMatchingDirectory(physical);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token).ConfigureAwait(false);
+        if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation)
+            throw new InvalidDataException("There is no readable media manifest for this registered directory.");
+
+        var bindings = manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal);
+        var receipts = transfers.Where(item => item.CommittedAssetId != null
+            && (item.AttachmentReferences.Count == 0 || item.AttachmentReferences.Any(reference => reference.Resource == thread)))
+            .ToLookup(item => item.CommittedAssetId, StringComparer.Ordinal);
+        bool hasRegisteredManifest = registration != null && registration.ManifestGeneration == generation;
+        Findings result = new();
+        var files = new Dictionary<string, (MediaAssetReference Asset, bool CanReportDefect)>(Paths);
+        var conflicts = new HashSet<string>(Paths);
+        bool uncertainOwnership = false;
+        for (int offset = 0; offset < manifest.Count; offset += 500)
+            foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
+            {
+                token.ThrowIfCancellationRequested();
+                var matches = bindings[asset.AssetId];
+                string[] assetVolumes = receipts[asset.AssetId].Where(item => item.MediaIdentifier == asset.MediaIdentifier
+                    && item.Variant == asset.Variant && Path.GetFileName(item.DestinationPath) == asset.RequestedFileName)
+                    .Select(item => item.TargetVolume ?? string.Empty).Distinct(StringComparer.Ordinal).ToArray();
+                if (assetVolumes.Length > 0 && assetVolumes.Any(value => value.Length > 0 && value != volume))
+                { uncertainOwnership = true; continue; }
+
+                bool recordedBinding = false, archivedChecksum = false, belongsElsewhere = false;
+                foreach (var binding in matches)
+                {
+                    if (binding.Reference.Resource != thread) { belongsElsewhere = true; continue; }
+                    if (!revisions.TryGetValue(binding.Reference, out string? sha256)) continue;
+                    recordedBinding = true;
+                    archivedChecksum |= sha256 != null && string.Equals(sha256, asset.Sha256, StringComparison.OrdinalIgnoreCase);
+                }
+                bool registeredLegacy = hasRegisteredManifest && !matches.Any()
+                    && legacyAttachments[(asset.MediaIdentifier, asset.Variant)]
+                        .Any(attachment => attachment.Url == asset.SourceUrl && MediaAttachmentResolver.LegacyMatches(attachment, asset));
+                bool owned = assetVolumes.Length > 0 || registeredLegacy || recordedBinding && (registration != null || archivedChecksum);
+                if (!owned)
+                {
+                    if (!belongsElsewhere || matches.Any(binding => binding.Reference.Resource == thread)) uncertainOwnership = true;
+                    continue;
+                }
+
+                // A drive authenticated for a different asset cannot authorize this file's negative verdict.
+                bool canReportDefect = registration != null || assetVolumes.Contains(volume, StringComparer.Ordinal);
+                string name = Path.GetFileName(asset.Path);
+                if (!files.TryAdd(name, (asset, canReportDefect)))
+                {
+                    var existing = files[name];
+                    if (existing.Asset.Length != asset.Length
+                        || !string.Equals(existing.Asset.Sha256, asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                        conflicts.Add(name);
+                    else if (canReportDefect && !existing.CanReportDefect) files[name] = (asset, true);
+                }
+            }
+
+        // A manifest asset without a thread claim is not read. Avoid disclosing even its name.
+        if (uncertainOwnership) result.Add(thread, null, ArchiveLocalFileState.Unverifiable);
+        foreach (var (name, candidate) in files)
+        {
+            token.ThrowIfCancellationRequested();
+            var state = conflicts.Contains(name) ? ArchiveLocalFileState.Unverifiable
+                : await CheckFileAsync(profile, physical, candidate.Asset, root, candidate.CanReportDefect, token).ConfigureAwait(false);
+            result.Add(thread, name, state);
+        }
+
+        token.ThrowIfCancellationRequested();
+        if (ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory).Identity.RelocationToken != identity.RelocationToken
+            || readVolume(physical) != volume
+            || !await MediaStore.IsAssetSnapshotCurrentAsync(directory, root, generation, token).ConfigureAwait(false))
+            throw new IOException("The media location changed during the check.");
+        return result;
+    }
+
+    private static async Task<ArchiveLocalFileState> CheckFileAsync(string profile, string physical, MediaAssetReference asset,
+        SafeFileHandle root, bool canReportDefect, CancellationToken token)
+    {
+        try
+        {
+            if (LegacyTrashStore.IsOriginalReserved(profile, asset.Path)) return ArchiveLocalFileState.InTrash;
+
+            string name = Path.GetFileName(asset.Path);
+            string physicalPath = Path.Combine(physical, name);
+            ArchiveLocalFileState state;
+            try
+            {
+                // In particular, reading a Windows cloud placeholder must not fetch its contents.
+                var attributes = File.GetAttributes(physicalPath);
+                if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device)) != 0
+                    || FolderSourceEntries.NeedsRecall(attributes))
+                    return ArchiveLocalFileState.Unverifiable;
+
+                await using FileStream file = RegularProfileFile.OpenReadRelative(root, name);
+                if (RegularProfileFile.TryGetIdentity(file) is not { } before) return ArchiveLocalFileState.Unverifiable;
+                bool matches = before.Size == asset.Length
+                    && string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)),
+                        asset.Sha256, StringComparison.OrdinalIgnoreCase);
+                if (RegularProfileFile.TryGetIdentity(file) != before || RegularProfileFile.TryGetIdentity(physicalPath) != before)
+                    return ArchiveLocalFileState.Unverifiable;
+
+                state = matches ? ArchiveLocalFileState.Verified
+                    : canReportDefect ? ArchiveLocalFileState.Damaged : ArchiveLocalFileState.Unverifiable;
+            }
+            catch (FileNotFoundException)
+            {
+                // Confirm absence through the directory handle, even if an absolute lookup failed.
+                if (!canReportDefect) return ArchiveLocalFileState.Unverifiable;
+                try
+                {
+                    using FileStream appeared = RegularProfileFile.OpenReadRelative(root, name);
+                    return ArchiveLocalFileState.Unverifiable;
+                }
+                catch (FileNotFoundException) { state = ArchiveLocalFileState.Missing; }
+            }
+
+            token.ThrowIfCancellationRequested();
+            return LegacyTrashStore.IsOriginalReserved(profile, asset.Path) ? ArchiveLocalFileState.InTrash : state;
+        }
+        catch (Exception error) when (IsReadFailure(error)) { return ArchiveLocalFileState.Unverifiable; }
+    }
+
+    internal static bool IsReadFailure(Exception error) => error is IOException or InvalidDataException
+        or UnauthorizedAccessException or SqliteException or JsonException or ArgumentException or NotSupportedException;
+
+    private sealed class Findings
+    {
+        internal int Threads;
+        private long _verified, _missing, _damaged, _unverifiable, _inTrash;
+        private readonly List<ArchiveLocalFileIssue> _issues = new();
+
+        internal void Add(ResourceId thread, string? name, ArchiveLocalFileState state)
+        {
+            switch (state)
+            {
+                case ArchiveLocalFileState.Verified: _verified++; return;
+                case ArchiveLocalFileState.Missing: _missing++; break;
+                case ArchiveLocalFileState.Damaged: _damaged++; break;
+                case ArchiveLocalFileState.Unverifiable: _unverifiable++; break;
+                case ArchiveLocalFileState.InTrash: _inTrash++; break;
+            }
+            if (_issues.Count < MaximumIssueDetails) _issues.Add(new(thread, name, state));
+        }
+
+        internal void Append(Findings other)
+        {
+            _verified += other._verified;
+            _missing += other._missing;
+            _damaged += other._damaged;
+            _unverifiable += other._unverifiable;
+            _inTrash += other._inTrash;
+            _issues.AddRange(other._issues.Take(MaximumIssueDetails - _issues.Count));
+        }
+
+        internal ArchiveLocalFileCheckResult Result() =>
+            new(Threads, _verified, _missing, _damaged, _unverifiable, _inTrash, _issues.AsReadOnly());
+    }
+}
