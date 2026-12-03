@@ -3157,6 +3157,7 @@
     "reader.live.stateOn": "Affichage automatique des nouveaux messages",
     "reader.newPostsCount": "{0} nouveaux messages enregistrés",
     "reader.changes.title": "Examiner les modifications…",
+    "reader.changes.unavailable": "Impossible d’examiner les modifications dans la vue actuelle du lecteur.",
     "reader.changes.dialog": "Modifications depuis l’ouverture",
     "reader.changes.empty": "Aucun nouveau message ni aucune modification de texte confirmée n’a été enregistré depuis l’ouverture de ce fil.",
     "reader.changes.new": "Nouveau message enregistré n° {0}",

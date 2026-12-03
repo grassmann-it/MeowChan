@@ -2658,6 +2658,7 @@
     "reader.live.stateOn": "Nové příspěvky se zobrazují automaticky",
     "reader.newPostsCount": "Nové uložené příspěvky: {0}",
     "reader.changes.title": "Zobrazit změny…",
+    "reader.changes.unavailable": "V aktuálním zobrazení čtečky nelze změny zobrazit.",
     "reader.changes.dialog": "Změny od otevření",
     "reader.changes.empty": "Od otevření tohoto vlákna nebyly uloženy žádné nové příspěvky ani potvrzené změny textu.",
     "reader.changes.new": "Nově uložený příspěvek č. {0}",

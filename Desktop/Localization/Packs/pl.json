@@ -2657,6 +2657,7 @@
     "reader.live.stateOn": "Nowe posty są pokazywane automatycznie",
     "reader.newPostsCount": "Nowe zapisane posty: {0}",
     "reader.changes.title": "Przejrzyj zmiany…",
+    "reader.changes.unavailable": "W bieżącym widoku czytnika nie można przejrzeć zmian.",
     "reader.changes.dialog": "Zmiany od otwarcia",
     "reader.changes.empty": "Od otwarcia tego wątku nie zapisano nowych postów ani potwierdzonych zmian tekstu.",
     "reader.changes.new": "Nowo zapisany post nr {0}",
