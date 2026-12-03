@@ -80,7 +80,7 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || SearchMemoryIsPrivate || _searchMemory is not { } store || _searchMemoryDialog is not null
             || !IsSearchItem(_tabs.SelectedItem) || TopLevel.GetTopLevel(this) is not Window owner) return;
         BooruSearchView view = _model.Search.View;
-        BooruSearchScope scope = new(view.ProviderId, view.InstanceId);
+        BooruSearchMemoryScope scope = new(view.ProviderId, view.InstanceId);
         if (!_model.Sources.Any(source => source.Search.ProviderId == scope.Source && source.Search.InstanceId == scope.Instance)) return;
         int? tab = SearchTabs.ActiveId;
         bool Current() => !_closed && !SearchMemoryIsPrivate && IsSearchItem(_tabs.SelectedItem) && SearchTabs.ActiveId == tab

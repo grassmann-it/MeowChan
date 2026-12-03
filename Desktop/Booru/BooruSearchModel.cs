@@ -128,7 +128,7 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     /// <summary>Raised after every state change, from whatever thread caused it.</summary>
     internal event Action? Changed;
-    internal Func<BooruSearchScope, string, Task>? RememberSearch { get; set; }
+    internal Func<BooruSearchMemoryScope, string, Task>? RememberSearch { get; set; }
     internal Func<bool>? SearchMemoryIsPrivate { get; set; }
 
     internal BooruSearchView View { get { lock (_gate) return _view; } }

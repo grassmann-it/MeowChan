@@ -9,7 +9,7 @@ using MeowChan.Persistence;
 
 namespace MeowChan.Booru;
 
-internal readonly record struct BooruSearchScope(string Source, string Instance)
+internal readonly record struct BooruSearchMemoryScope(string Source, string Instance)
 {
     internal bool IsValid => BooruPostKey.IsValidScope(Source, Instance);
 }
@@ -37,24 +37,24 @@ internal sealed class BooruSearchMemoryStore(ProfileLease lease)
 
     private sealed record Section(string Source, string Instance, string[] Entries)
     {
-        internal BooruSearchScope Scope => new(Source, Instance);
+        internal BooruSearchMemoryScope Scope => new(Source, Instance);
     }
 
     private sealed record Document(int Version, Section[] Sections);
 
-    internal Task<string[]> ReadAsync(BooruSearchScope scope, bool pins) => Enqueue(() => lease.RunExclusive(() =>
+    internal Task<string[]> ReadAsync(BooruSearchMemoryScope scope, bool pins) => Enqueue(() => lease.RunExclusive(() =>
         ReadFile(File(pins), pins).Sections.FirstOrDefault(section => section.Scope == scope)?.Entries ?? []));
 
-    internal Task<string[]> RememberAsync(BooruSearchScope scope, string query) =>
+    internal Task<string[]> RememberAsync(BooruSearchMemoryScope scope, string query) =>
         !IsHistoryQuery(scope.Source, query) ? Task.FromResult(Array.Empty<string>())
             : ChangeAsync(scope, pins: false, entries => [query, .. entries.Where(entry => entry != query).Take(MaximumHistory - 1)]);
 
-    internal Task<string[]> RemoveAsync(BooruSearchScope scope, bool pins, string entry) =>
+    internal Task<string[]> RemoveAsync(BooruSearchMemoryScope scope, bool pins, string entry) =>
         ChangeAsync(scope, pins, entries => entries.Where(existing => existing != entry).ToArray());
 
-    internal Task<string[]> ClearHistoryAsync(BooruSearchScope scope) => ChangeAsync(scope, pins: false, _ => []);
+    internal Task<string[]> ClearHistoryAsync(BooruSearchMemoryScope scope) => ChangeAsync(scope, pins: false, _ => []);
 
-    internal Task<string[]> PinAsync(BooruSearchScope scope, string tag)
+    internal Task<string[]> PinAsync(BooruSearchMemoryScope scope, string tag)
     {
         if (!IsPin(scope.Source, tag)) throw new ArgumentException("Invalid provider tag.", nameof(tag));
         return ChangeAsync(scope, pins: true, entries =>
@@ -74,7 +74,7 @@ internal sealed class BooruSearchMemoryStore(ProfileLease lease)
 
     private string File(bool pins) => Path.Combine(lease.ProfileDirectory, pins ? PinsFileName : HistoryFileName);
 
-    private Task<string[]> ChangeAsync(BooruSearchScope scope, bool pins, Func<string[], string[]> update)
+    private Task<string[]> ChangeAsync(BooruSearchMemoryScope scope, bool pins, Func<string[], string[]> update)
     {
         if (!scope.IsValid) throw new ArgumentException("Invalid Booru source scope.", nameof(scope));
         // Reserve admission before leaving the caller so shutdown drains the pending write.

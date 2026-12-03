@@ -28,7 +28,7 @@ internal sealed class BooruSearchMemoryDialog
     private readonly Button _clear;
     private readonly Button _close;
     private readonly BooruSearchMemoryStore _store;
-    private readonly BooruSearchScope _scope;
+    private readonly BooruSearchMemoryScope _scope;
     private readonly bool _pins;
     private readonly Func<string, bool> _valid;
     private readonly Func<bool> _canUse;
@@ -37,7 +37,7 @@ internal sealed class BooruSearchMemoryDialog
     private bool _busy;
     private bool _closed;
 
-    internal BooruSearchMemoryDialog(BooruSearchMemoryStore store, BooruSearchScope scope, string sourceName, bool pins,
+    internal BooruSearchMemoryDialog(BooruSearchMemoryStore store, BooruSearchMemoryScope scope, string sourceName, bool pins,
         Func<string, bool> valid, Func<bool> canUse, string? tagDraft)
     {
         (_store, _scope, _pins, _valid, _canUse) = (store, scope, pins, valid, canUse);

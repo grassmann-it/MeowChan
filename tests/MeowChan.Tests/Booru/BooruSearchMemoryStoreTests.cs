@@ -5,14 +5,14 @@ namespace MeowChan.Tests;
 
 public sealed class BooruSearchMemoryStoreTests
 {
-    private static readonly BooruSearchScope Scope = new(DanbooruPostReference.ProviderId, "fixture");
+    private static readonly BooruSearchMemoryScope Scope = new(DanbooruPostReference.ProviderId, "fixture");
 
     [Fact]
     public async Task HistoryAndPinsAreScopedBoundedAndIndependentAcrossAReopen()
     {
         using TempDirectory profile = new();
-        BooruSearchScope otherInstance = Scope with { Instance = "other" };
-        BooruSearchScope otherSource = Scope with { Source = "gelbooru" };
+        BooruSearchMemoryScope otherInstance = Scope with { Instance = "other" };
+        BooruSearchMemoryScope otherSource = Scope with { Source = "gelbooru" };
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
             BooruSearchMemoryStore store = new(lease);
