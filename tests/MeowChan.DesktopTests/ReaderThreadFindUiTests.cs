@@ -93,7 +93,12 @@ public sealed class ReaderThreadFindUiTests
         string reader = Source("Desktop/Views/Archive/ArchivePage.Reader.cs");
         Assert.Contains("if (IsThreadFindSource(e.Source)) return;", reader);
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
-        Assert.Contains("result.Texts[result.Hits[_threadFindCursor].TextIndex]", find);
+        // The reader-find journey exercises Enter, Shift+Enter and explicit results-list selection against a real post.
+        Assert.Contains("OnThreadFindKeyDown, RoutingStrategies.Tunnel", find);
+        Assert.Contains("ActivateThreadFindHit(cursor);", find);
+        Assert.Contains("ActivateThreadFindHit(ReaderFindResults.SelectedIndex);", find);
+        Assert.Contains("result.Texts[result.Hits[cursor].TextIndex]", find);
+        Assert.Contains("if (_threadFindProjection!.IsConcealed(hit.PostId)) return;", find);
         Assert.Contains("ShowPost(hit.PostId, null, reveal: false)", find);
         Assert.Contains("ExpandPostForFind(hit.PostId)", find); // A folded post with a body hit opens (I6).
         Assert.Contains("request == _threadFindRequest", find);
