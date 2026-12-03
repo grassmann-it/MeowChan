@@ -1,5 +1,9 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
@@ -49,6 +53,117 @@ public sealed class MediaSidecarImportTests
                 new string('c', 64), out PrivateMediaTagTarget? target, out _));
             return new(target!);
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RepeatedFlatSidecarImportPreservesPersonAssignments(bool xmp)
+    {
+        using TempDirectory folder = new();
+        string media = Directory.CreateDirectory(Path.Combine(folder.Path, "media")).FullName;
+        new Config
+        {
+            DownloadPath = media,
+            DownloadsPaused = true,
+            AutomaticUpdateChecks = false
+        }.SaveConfig(folder.Path);
+
+        ResourceId thread = new("source", "board", "42");
+        const string fileName = "original.png";
+        const string url = "https://fixture.invalid/original.png";
+        byte[] original = [2, 3, 5, 7];
+        string sha256 = Convert.ToHexStringLower(SHA256.HashData(original));
+        string md5 = Convert.ToBase64String(MD5.HashData(original));
+        MediaProviderMetadata provider = new("image", "original", url, fileName, original.Length, md5, sha256);
+        string revision = MediaRevisionKeys.CreateAttachmentKey(thread, "42", 0, provider);
+        CapturedPost post = new("42", 0, PostFieldPresence.Attachments, Attachments:
+        [
+            new(0, provider.MediaId, provider.Variant, url, fileName, ExpectedSize: original.Length, ExpectedMd5: md5)
+            { ExpectedSha256 = sha256, AttachmentRevisionKey = revision }
+        ]);
+
+        await File.WriteAllBytesAsync(Path.Combine(media, fileName), original);
+        string manifestPath = Path.Combine(media, ".meowchan-manifest.json");
+        var manifestEntry = new
+        {
+            MediaIdentifier = provider.MediaId, provider.Variant, SourceUrl = url, FileName = fileName,
+            Length = original.Length, Sha256 = sha256, Md5 = md5, OriginalFileName = fileName
+        };
+        var entries = new Dictionary<string, object> { [fileName] = manifestEntry };
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(media);
+        string assetId = Assert.Single(manifest.GetPage()).AssetId;
+        MediaAttachmentBinding binding = new(new(thread, post.PostId, 0, revision),
+            MediaRevisionKeys.CreateAcquisitionKey(thread, provider), assetId, provider,
+            new(original.Length, md5, sha256), new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UnixEpoch));
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new
+        {
+            Version = 3,
+            Entries = entries,
+            Assets = new Dictionary<string, object> { [assetId] = new { RequestedFileName = fileName, Entry = manifestEntry } },
+            AttachmentBindings = new Dictionary<string, MediaAttachmentBinding> { [revision] = binding }
+        }));
+
+        Guid personId = Guid.Parse("a17fea79-e2b0-4092-8098-c7ccba326758");
+        const string personName = "Existing Performer";
+        const string alias = "Shared Alias";
+        using (ProfileLease lease = ProfileLease.Acquire(folder.Path))
+        {
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(folder.Path, lease);
+            await catalog.CapturePreservingRevisionsAsync(new(thread, "https://fixture.invalid/thread/42", "Fixture",
+                ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, media, [post]));
+            Assert.True(PrivateMediaTagTarget.TryCreate(binding.Reference, provider.MediaId, provider.Variant,
+                TransferMediaRole.Original, sha256, out var bound, out _));
+
+            MediaPersonStore people = new(folder.Path, lease);
+            using var admission = lease.Admission.EnterStoreWriter();
+            Assert.Single(people.SetAdmitted(personId, new(personId, personName, "Fixture Qualifier", [alias]),
+                [new MediaTagSubject.Bound(bound!)], true, 0, admission).Added);
+        }
+
+        string peoplePath = Path.Combine(folder.Path, MediaPersonStore.FileName);
+        byte[] peopleBefore = await File.ReadAllBytesAsync(peoplePath);
+        string sidecarPath = Path.Combine(folder.Path, xmp ? "external.png.xmp" : "external.png.json");
+        string[] flatTags = [personName, alias, "performer:External Performer", "artist:Example", "character:Example"];
+        SidecarExportResult sidecar = xmp ? DigiKamXmpCodec.Serialize(flatTags, null, null)
+            : PassiveSidecarCodec.SerializeChosenTags(flatTags);
+        Assert.Equal(SidecarError.None, sidecar.Error);
+        await File.WriteAllBytesAsync(sidecarPath, sidecar.Utf8.ToArray());
+
+        MediaTagSubject.Bound target;
+        await using (DesktopSessionHost host = new(folder.Path, []))
+        {
+            await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(thread));
+            manifest = await host.OpenMediaManifestAsync(media, default);
+            GalleryEntry gallery = Assert.Single(GallerySelection.Build(archived, [manifest]).Entries);
+            target = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(gallery));
+
+            MediaSidecarImport first = await MediaSidecarImport.ReadAsync(sidecarPath, default);
+            MediaSidecarTagChanges plan = first.PlanTags(host.GetPrivateTagSnapshot().Snapshot!, target);
+            Assert.Equal(flatTags, plan.Tags);
+            PrivateTagCommit commit = await host.ImportSidecarTagsAsync(gallery, target, plan.Tags, plan.Revision, default);
+            Assert.True(commit.Changed);
+            Assert.Equal(peopleBefore, await File.ReadAllBytesAsync(peoplePath));
+
+            MediaSidecarImport repeated = await MediaSidecarImport.ReadAsync(sidecarPath, default);
+            PrivateTagStoreSnapshot freeTags = Assert.IsType<PrivateTagStoreSnapshot>(host.GetPrivateTagSnapshot().Snapshot);
+            MediaSidecarTagChanges repeatedPlan = repeated.PlanTags(freeTags, target);
+            Assert.Empty(repeatedPlan.Tags);
+            Assert.Equal(flatTags.Length, repeatedPlan.AlreadyAssigned);
+            Assert.Equal(flatTags.Order(StringComparer.Ordinal),
+                freeTags.TagsOf(target.Target).Select(tag => tag.Name.Display).Order(StringComparer.Ordinal));
+        }
+
+        Assert.Equal(peopleBefore, await File.ReadAllBytesAsync(peoplePath));
+        using ProfileLease reopened = ProfileLease.Acquire(folder.Path);
+        MediaPersonSnapshot snapshot = new MediaPersonStore(folder.Path, reopened).ReadSnapshot();
+        Assert.Equal(personId, Assert.Single(snapshot.Persons).PersonId);
+        Assert.Single(snapshot.Assignments);
+        Assert.True(snapshot.Carries(personId, target));
     }
 
     [Theory]
