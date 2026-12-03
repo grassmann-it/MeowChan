@@ -854,9 +854,20 @@
                                                 <controls:TrimTipTextBlock x:Name="ArchiveThreadMediaTotal" Classes="muted tnum"
                                                                            VerticalAlignment="Center" IsVisible="False" />
                                                 <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions" Grid.Column="1" HorizontalAlignment="Right" PrioritizedOverflow="True">
-                                                    <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
-                                                    <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized" Click="OnPreviewClick" />
-                                                    <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
+                                                    <desktop:ActionToolBar.Styles>
+                                                        <!-- Direct actions leave focus on the selected media. Menu actions need keyboard focus. -->
+                                                        <Style Selector="Button.reader-media-footer-action:not(:in-overflow)">
+                                                            <Setter Property="Focusable" Value="False" />
+                                                            <Setter Property="IsTabStop" Value="False" />
+                                                        </Style>
+                                                        <Style Selector="Button.reader-media-footer-action:in-overflow">
+                                                            <Setter Property="Focusable" Value="True" />
+                                                            <Setter Property="IsTabStop" Value="True" />
+                                                        </Style>
+                                                    </desktop:ActionToolBar.Styles>
+                                                    <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
+                                                    <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized reader-media-footer-action" Click="OnPreviewClick" />
+                                                    <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Classes="reader-media-footer-action" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
                                                 </desktop:ActionToolBar>
                                             </Grid>
                                         </StackPanel>

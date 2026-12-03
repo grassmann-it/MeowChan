@@ -1109,6 +1109,43 @@ public sealed class SavedMediaReaderTests
         }
     }, additionalRevisions: true);
 
+    [Fact]
+    public void SavedMediaFooterActionsAcceptKeyboardFocusInOverflow() => Run((page, window) =>
+    {
+        int clicks = 0;
+        page.ManageMediaRatingsAsync = () => { clicks++; return Task.CompletedTask; };
+        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        page.MediaTilesPreference = true;
+        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
+        bar.Width = 600;
+        Layout(window);
+        ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
+        Click(window, Assert.IsAssignableFrom<Control>(tiles.ContainerFromIndex(0)));
+        Button[] actions = bar.Items.OfType<Button>().ToArray();
+        Button preview = ById<Button>(window, "PreviewArchiveMediaButton");
+        Button manage = ById<Button>(window, "ArchiveManageRatingsButton");
+        Assert.True(preview.IsEnabled);
+        Assert.All(actions, action => Assert.False(action.Focusable || action.IsTabStop));
+
+        bar.Width = bar.MoreWidth();
+        Layout(window);
+        Assert.Equal(actions, bar.OverflowHost!.Children.OfType<Button>());
+        Assert.All(actions, action => Assert.True(action.Focusable && action.IsTabStop));
+        Assert.True(bar.More!.Focus(NavigationMethod.Tab));
+        PressKey(window, PhysicalKey.Space);
+        Assert.Same(actions.First(action => action.IsEffectivelyEnabled), window.FocusManager!.GetFocusedElement());
+        PressKey(window, PhysicalKey.End);
+        Assert.True(manage.IsFocused);
+        PressKey(window, PhysicalKey.Enter);
+        Assert.Equal(1, clicks);
+        Assert.True(tiles.IsKeyboardFocusWithin);
+
+        bar.Width = 600;
+        Layout(window);
+        Assert.Empty(bar.OverflowHost.Children);
+        Assert.All(actions, action => Assert.False(action.Focusable || action.IsTabStop));
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

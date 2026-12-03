@@ -230,7 +230,7 @@ public partial class ArchivePage
         {
             if (!_archiveSelectionIds.Contains(row.Summary.Id))
             { _archiveSelectionIds.Clear(); _archiveSelectionIds.Add(row.Summary.Id); }
-            _selectedThread = row.Summary.Id;
+            // A context request selects list targets while the Reader retains its loaded thread.
             SynchronizeArchiveSelection(ArchiveVisibleRows);
             // This press is handled here, so native ListBox/DataGrid focus will
             // not run. DataGridRow is not itself focusable: use its clicked cell.
