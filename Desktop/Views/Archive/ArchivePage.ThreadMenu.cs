@@ -145,6 +145,7 @@ public partial class ArchivePage
     private void InitializeReaderThreadKeys()
     {
         PopupToggle.Prepare(ReaderThreadOpen);
+        ReaderThreadOpen.Focusable = true;
         CommandBindings.ObservePresentation(ReaderThreadOpen, UpdateReaderThreadActions);
         InitializeToolbarPopupAnchor(ReaderToolbar);
         ArchiveReaderPane.AddHandler(KeyDownEvent, (_, e) => TryRouteReaderThreadKey(e), RoutingStrategies.Bubble);
