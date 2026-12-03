@@ -110,7 +110,9 @@ public sealed class MediaPanelColorLabelTests
             Assert.Equal(760d, window.ClientSize.Width);
             Assert.True(page.IsPanelCollapsedByWidth);
             Assert.False(page.IsPanelShown);
-            Assert.True(page.Grid.Focus());
+            Control selectedTile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(page.Grid.SelectedIndex));
+            Assert.True(selectedTile.Focus());
+            Assert.True(page.Grid.IsKeyboardFocusWithin);
 
             MediaLibraryTile tile = Assert.Single(page.Tiles);
             FavoriteAssetKey key = MediaLibraryFilterEngine.AssetKey(tile.Entry)!;
