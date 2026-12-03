@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using MeowChan.Lifecycle;
 using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Desktop;
 
@@ -46,9 +47,11 @@ internal sealed partial class DesktopSessionHost
                     throw new InvalidDataException("The export staging file changed.");
                 token.ThrowIfCancellationRequested();
                 if (OperatingSystem.IsWindows()) File.Move(stage, path, overwrite: false);
-                // File.Move's Unix existence check does not reserve the destination. Link fails atomically if occupied.
-                else if (LinkManagedImageNoOverwrite(stage, path) != 0)
-                    throw new IOException("The original could not be published without replacing an existing entry.");
+                else
+                {
+                    using SafeFileHandle pinned = directory.OpenMatchingDirectory(parent);
+                    PublishManagedImageNoOverwrite(pinned, Path.GetFileName(stage), Path.GetFileName(path));
+                }
                 directory.EnsureMatches(parent);
                 if (RegularProfileFile.TryGetIdentity(output) is not { } published || RegularProfileFile.TryGetIdentity(path) != published)
                     throw new InvalidDataException("The published export file changed.");
@@ -56,7 +59,7 @@ internal sealed partial class DesktopSessionHost
             }
             finally
             {
-                // `link` changes ctime. Check the still-open object after publication before removing the staging name.
+                // A failed publish or the hardlink path may leave the staging name behind.
                 if (directory.Matches(parent) && RegularProfileFile.TryGetIdentity(output) is { } owned
                     && RegularProfileFile.TryGetIdentity(stage) == owned)
                 {
@@ -66,7 +69,22 @@ internal sealed partial class DesktopSessionHost
             }
         });
 
-    [DllImport("System.Native", EntryPoint = "SystemNative_Link", SetLastError = true)]
-    private static extern int LinkManagedImageNoOverwrite([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
-        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
+    internal static void PublishManagedImageNoOverwrite(SafeFileHandle directory, string stageName, string destinationName)
+    {
+        int error = PosixExclusiveRename.Move(directory, stageName, directory, destinationName);
+        if (error == 0) return;
+
+        // A filesystem can support hardlinks without supporting exclusive rename.
+        bool unsupported = OperatingSystem.IsMacOS()
+            ? error is 45 or 78 or 102 // ENOTSUP, ENOSYS, EOPNOTSUPP
+            : error is 22 or 38 or 95; // EINVAL for unsupported flags, ENOSYS, EOPNOTSUPP
+        if (unsupported && LinkManagedImageNoOverwrite(directory, stageName, directory, destinationName, 0) == 0) return;
+
+        throw new IOException("The original could not be published without replacing an existing entry.");
+    }
+
+    [DllImport("libc", EntryPoint = "linkat", SetLastError = true)]
+    private static extern int LinkManagedImageNoOverwrite(SafeFileHandle sourceDirectory,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string source, SafeFileHandle destinationDirectory,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination, int flags);
 }

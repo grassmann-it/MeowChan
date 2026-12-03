@@ -343,9 +343,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     }
 
     private static bool Rename(SafeFileHandle source, string sourceName, SafeFileHandle target, string targetName) =>
-        (OperatingSystem.IsMacOS()
-            ? DarwinRename(source, sourceName, target, targetName, 0x4 /* RENAME_EXCL */)
-            : LinuxRename(source, sourceName, target, targetName, 0x1 /* RENAME_NOREPLACE */)) == 0;
+        PosixExclusiveRename.Move(source, sourceName, target, targetName) == 0;
 
     private static void FlushDirectory(SafeFileHandle directory)
     {
@@ -528,12 +526,4 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     [DllImport("libc", EntryPoint = "fstatx_np$INODE64", SetLastError = true)]
     private static extern int DarwinFStatSecurityInode64(SafeFileHandle file, out DarwinStatus status, IntPtr security);
-
-    [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
-    private static extern int LinuxRename(SafeFileHandle source, [MarshalAs(UnmanagedType.LPUTF8Str)] string sourceName,
-        SafeFileHandle target, [MarshalAs(UnmanagedType.LPUTF8Str)] string targetName, uint flags);
-
-    [DllImport("libc", EntryPoint = "renameatx_np", SetLastError = true)]
-    private static extern int DarwinRename(SafeFileHandle source, [MarshalAs(UnmanagedType.LPUTF8Str)] string sourceName,
-        SafeFileHandle target, [MarshalAs(UnmanagedType.LPUTF8Str)] string targetName, uint flags);
 }

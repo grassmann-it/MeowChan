@@ -49,6 +49,42 @@ public sealed class ManagedImageHostTests
         Assert.Empty(Directory.GetFiles(folder.Path, ".meowchan-image-*.pending"));
     }
 
+    [UnixLinksFact]
+    public void PosixExportPublicationRenamesTheStageAndLeavesOccupiedEntriesUntouched()
+    {
+        using TempDirectory folder = new();
+        string parent = ProfileDirectoryIdentity.ResolvePhysicalDirectory(folder.Path).Path;
+        const string stageName = ".meowchan-image-original.pending";
+        const string occupiedName = "occupied.png";
+        const string linkName = "linked.png";
+        const string freeName = "original.png";
+        string stage = Path.Combine(parent, stageName);
+        string occupied = Path.Combine(parent, occupiedName);
+        string link = Path.Combine(parent, linkName);
+        string missingTarget = Path.Combine(parent, "missing.png");
+        byte[] existing = [1, 2, 3];
+        using var directory = ProfileDirectoryIdentity.Capture(parent).OpenMatchingDirectory(parent);
+        using FileStream output = new(stage, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete);
+        output.Write(Image);
+        output.Flush();
+
+        File.WriteAllBytes(occupied, existing);
+        File.CreateSymbolicLink(link, missingTarget);
+        Assert.Throws<IOException>(() => DesktopSessionHost.PublishManagedImageNoOverwrite(directory, stageName, occupiedName));
+        Assert.Throws<IOException>(() => DesktopSessionHost.PublishManagedImageNoOverwrite(directory, stageName, linkName));
+        Assert.Equal(Image, File.ReadAllBytes(stage));
+        Assert.Equal(existing, File.ReadAllBytes(occupied));
+        Assert.Equal(missingTarget, new FileInfo(link).LinkTarget);
+        Assert.False(File.Exists(missingTarget));
+
+        DesktopSessionHost.PublishManagedImageNoOverwrite(directory, stageName, freeName);
+
+        Assert.False(File.Exists(stage));
+        string published = Path.Combine(parent, freeName);
+        Assert.Equal(Image, File.ReadAllBytes(published));
+        Assert.Equal(RegularProfileFile.TryGetIdentity(output), RegularProfileFile.TryGetIdentity(published));
+    }
+
     [Fact]
     public async Task AnOldRegisteredImageCanBeCopiedOnceAndRetainedInAnotherProfileDuringPurge()
     {
