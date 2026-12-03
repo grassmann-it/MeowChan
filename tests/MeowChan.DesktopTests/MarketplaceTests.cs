@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Distribution;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
@@ -27,6 +28,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class MarketplaceTests
 {
+    private static readonly SemanticVersion FixtureAppVersion = SemanticVersion.Parse("1.2.0");
     private static readonly Uri Source = MarketplaceSettings.Repository(MarketplaceSettings.DefaultSource);
     private static readonly string Sha = new('a', 64);
     private static readonly byte[] AssemblyBytes = [2, 7, 1, 8];
@@ -674,7 +676,8 @@ public sealed class MarketplaceTests
     {
         PluginSession plugins = host.Plugins!;
         return new(host.ProfileLeaseForTests, plugins.ProfileStore, (IPluginBundleInstaller)plugins.CompilationService,
-            plugins.LocalTaggerModels, plugins.DescribeTestAsync, () => new HttpClient(http, disposeHandler: false));
+            plugins.LocalTaggerModels, plugins.DescribeTestAsync, () => new HttpClient(http, disposeHandler: false),
+            appVersion: FixtureAppVersion);
     }
 
     private static PluginCompilationService CreateCompiler(string profile) => new(new PluginCompilerOptions(TestApphost,
@@ -838,7 +841,7 @@ public sealed class MarketplaceTests
             {
                 _probes++;
                 throw new InvalidOperationException("Unapproved worker start.");
-            }), () => new HttpClient(Http, disposeHandler: false), "linux-x64");
+            }), () => new HttpClient(Http, disposeHandler: false), "linux-x64", appVersion: FixtureAppVersion);
 
         internal void AssertUnpublished()
         {
