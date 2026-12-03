@@ -208,8 +208,9 @@ tagging-page package and must then follow the settings checklist: EN/DE texts,
 
 ### Desktop integration
 
-- The tagging queue's **View model suggestions…** action opens saved results
-  for one selected medium. It shows the raw tag, category, score, model and
+- The tagging queue's **View model suggestions…** action appears for a single selected file
+  when its SHA-256 and length match a visible saved proposal or review history.
+  It remains available when the model is disabled or absent. It shows the raw tag, category, score, model and
   tagger provenance, and review state. The confidence threshold applies to
   pending proposals. Decisions and superseded proposals remain visible.
 

@@ -233,7 +233,8 @@ public sealed partial class TaggingPage
             if (!Current() || id == TaggingCommands.ContinueHere && scopeRevision != FocusWalkScopeRevision)
                 return Task.CompletedTask;
             return ExecuteRowCommandAsync(id);
-        }, "tagging.menu"), () => OpenActions.Start(() => ShowTagSuggestionsAsync(leadRow.Item), "tagging.suggestions"), mediaSource: menu =>
+        }, "tagging.menu"), HasSuggestions(leadRow.Item)
+            ? () => OpenActions.Start(() => ShowTagSuggestionsAsync(leadRow.Item), "tagging.suggestions") : null, mediaSource: menu =>
         {
             MediaLibraryEntry entry = EntryOf(leadRow.Item);
             bool several = keys.Length > 1;

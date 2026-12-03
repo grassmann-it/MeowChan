@@ -352,6 +352,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         {
             if (!_clearConfirm.IsEffectivelyVisible) FocusOnOpen();
         }, DispatcherPriority.Input);
+        await AttachSuggestionAvailabilityAsync();
     }
 
     /// <summary>Retries the queue read without presenting a failed read as an empty queue.</summary>
@@ -377,7 +378,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         int cursor = Queue.Cursor;
         if (_queueWork.Refresh()) Show(keepScroll: Queue.Cursor != cursor);
-        else UpdateStampUndo();
+        else
+        {
+            UpdateStampUndo();
+            UpdateSuggestionButton(); // The display confidence threshold can change independently of the queue.
+        }
     }
 
     private void OnHostChanged()
@@ -680,6 +685,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         if (_queueWork.Ended) return;
         CloseStamp();
         _queueWork.End();
+        if (_suggestionAvailability != null) _suggestionAvailability.Changed -= OnSuggestionAvailabilityChanged;
         DetachBooruPreviewPolicy();
         _keyContext.Dispose();
         EndTagging();

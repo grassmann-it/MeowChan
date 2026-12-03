@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -106,6 +107,31 @@ internal sealed record TagSuggestionSnapshot(long Revision, IReadOnlyList<Stored
     }
 }
 
+/// <summary>Reviewable content in this profile. Historical rows always qualify; a pending-only medium uses its best score.</summary>
+internal sealed class TagSuggestionAvailability
+{
+    private sealed record Index(long Revision, Dictionary<(string Hash, long Length), double> Scores);
+    private volatile Index _current = new(0, new());
+    internal long Revision => _current.Revision;
+    internal event Action? Changed;
+
+    internal bool Contains(string hash, long length, int thresholdPercent) =>
+        _current.Scores.TryGetValue((hash, length), out double score) && score >= thresholdPercent / 100.0;
+
+    internal void Update(TagSuggestionSnapshot snapshot)
+    {
+        Dictionary<(string Hash, long Length), double> scores = new();
+        foreach (StoredTagSuggestion row in snapshot.Suggestions)
+        {
+            var key = (row.MediaSha256, row.MediaLength);
+            double score = row.State == TagSuggestionState.Pending ? row.Confidence : 1;
+            if (!scores.TryGetValue(key, out double previous) || score > previous) scores[key] = score;
+        }
+        _current = new(snapshot.Revision, scores);
+        Changed?.Invoke();
+    }
+}
+
 internal enum TagSuggestionStoreError
 {
     None, StaleRevision, UnknownSuggestion, InvalidTransition, InvalidInput, LimitReached, NotWritable,
@@ -166,6 +192,16 @@ internal sealed partial class TagSuggestionStore
     }
 
     internal TagSuggestionSnapshot Load() => _lease.RunExclusive(LoadCore);
+
+    // Independent store instances share the profile lease. Load once on demand; subsequent commits publish under that same lease.
+    private static readonly ConditionalWeakTable<ProfileLease, TagSuggestionAvailability> Availability = new();
+    internal TagSuggestionAvailability GetAvailability() => _lease.RunExclusive(() =>
+        Availability.GetValue(_lease, _ =>
+        {
+            TagSuggestionAvailability index = new();
+            index.Update(LoadCore());
+            return index;
+        }));
 
     /// <summary>
     /// Records runs and their suggestions. Per medium and tagger: pending suggestions of an older model revision become
@@ -294,7 +330,9 @@ internal sealed partial class TagSuggestionStore
     private TagSuggestionSnapshot Publish(Document document, byte[] json, Action? checkAuthority, CancellationToken token)
     {
         AtomicJsonFile.ReplaceUnderLease(_path, json, checkAuthority, token);
-        return _current = document.ToSnapshot();
+        _current = document.ToSnapshot();
+        if (Availability.TryGetValue(_lease, out TagSuggestionAvailability? index)) index.Update(_current);
+        return _current;
     }
 
     private TagSuggestionSnapshot LoadCore()
