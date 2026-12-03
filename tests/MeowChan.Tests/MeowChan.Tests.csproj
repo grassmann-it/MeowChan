@@ -18,6 +18,7 @@
     <ProjectReference Include="../../libmeowchan/libmeowchan.csproj" />
     <Using Include="Xunit" />
     <EmbeddedResource Include="Fixtures/archive-schema-1.sql" />
+    <EmbeddedResource Include="Fixtures/digikam-exiftool.xmp" LogicalName="digikam-exiftool.xmp" />
     <!-- Bytes written by the released 1.0.2 stores (tests/fixtures/persistence-v1.0.2 regenerates them). -->
     <EmbeddedResource Include="../Fixtures/persistence102/*" LogicalName="persistence102/%(Filename)%(Extension)" />
   </ItemGroup>
