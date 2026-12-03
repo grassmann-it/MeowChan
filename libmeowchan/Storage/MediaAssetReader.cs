@@ -264,6 +264,21 @@ public static class MediaAssetReader
 
 public sealed partial class MediaStore
 {
+    // The generation is the digest of the pinned, already parsed manifest. Recheck the
+    // bytes directly when an operation only needs to reject a stale generation.
+    internal static async Task<bool> IsAssetSnapshotCurrentAsync(string directory, SafeFileHandle root,
+        string generation, CancellationToken token)
+    {
+        byte[] bytes;
+        try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token, root).ConfigureAwait(false); }
+        catch (FileNotFoundException)
+        {
+            try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, LegacyManifestFileName), token, root).ConfigureAwait(false); }
+            catch (FileNotFoundException) { return false; }
+        }
+        return string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), generation, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
         SafeFileHandle? root = null)
     {

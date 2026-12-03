@@ -21,6 +21,7 @@ internal sealed partial class DesktopSessionHost
     private static ReadOnlySpan<byte> ManagedPngSignature => [137, 80, 78, 71, 13, 10, 26, 10];
     private static ReadOnlySpan<byte> ManagedJpegSignature => [255, 216, 255];
     private ManagedMediaStore? _managedImages;
+    internal Func<Task>? BeforeManagedImageSourcePublishForTests { get; set; }
 
     private ManagedMediaStore ManagedImages => LazyInitializer.EnsureInitialized(ref _managedImages,
         () => new(_profileLease, () => Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024));
@@ -78,7 +79,8 @@ internal sealed partial class DesktopSessionHost
             using var directoryHandle = directory.OpenMatchingDirectory(batch.Directory);
             MediaAssetSnapshot manifest = await MediaStore.ReadAssetSnapshotAsync(batch.Directory, token, directoryHandle)
                 .ConfigureAwait(false);
-            if (manifest.Status != MediaManifestStatus.Available || manifest.Generation != entry.Manifest.Generation
+            if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation
+                || generation != entry.Manifest.Generation
                 || ManualImportMediaProjection.Matching(manifest, item) is not { } asset || asset != entry.Asset)
                 throw new InvalidDataException("The selected import revision changed.");
             RequireManagedImageLength(asset.Length);
@@ -90,16 +92,28 @@ internal sealed partial class DesktopSessionHost
                 || RegularProfileFile.TryGetIdentity(input) != selected || RegularProfileFile.TryGetIdentity(asset.Path) != selected)
                 throw new InvalidDataException("The selected import no longer contains its committed bytes.");
             string mediaType = await ReadManagedImageTypeAsync(input, asset.Length, token).ConfigureAwait(false);
-            directory.EnsureMatches(batch.Directory);
-            if (ManualImportStore.Read().Find(batchId) is not { } current || current.Directory != batch.Directory
-                || current.Find(itemId) != item)
-                throw new InvalidDataException("The selected import registration changed.");
+            if (BeforeManagedImageSourcePublishForTests is { } checkpoint)
+                await checkpoint().ConfigureAwait(false);
 
             // The archive reference records provenance only. The new row and its bytes are owned entirely by this profile.
             string sourceReference = $"manual-import:{batchId:N}:{itemId:N}:{asset.AssetId}";
             Guid operationId = new(SHA256.HashData(Encoding.UTF8.GetBytes(sourceReference)).AsSpan(0, 16));
             return await ManagedImages.ImportAsync(input, item.Name, mediaType, asset.Length, sha256, admission, token,
-                sourceReference, operationId).ConfigureAwait(false);
+                sourceReference, operationId, verifySourceBeforePublish: VerifySource).ConfigureAwait(false);
+
+            void VerifySource()
+            {
+                // This runs on the profile store writer, with relocation switches excluded.
+                if (ManualImportStore.Read(token).Find(batchId) is not { } current
+                    || current.Directory != batch.Directory || current.Find(itemId) != item)
+                    throw new InvalidDataException("The selected import registration changed.");
+                directory.EnsureMatches(batch.Directory);
+                if (!MediaStore.IsAssetSnapshotCurrentAsync(batch.Directory, directoryHandle, generation, token)
+                        .GetAwaiter().GetResult()
+                    || RegularProfileFile.TryGetIdentity(input) != selected || RegularProfileFile.TryGetIdentity(asset.Path) != selected)
+                    throw new InvalidDataException("The selected import revision changed.");
+                directory.EnsureMatches(batch.Directory);
+            }
         }, captureAfter: false);
     }
 

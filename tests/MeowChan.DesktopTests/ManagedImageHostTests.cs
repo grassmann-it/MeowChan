@@ -107,6 +107,61 @@ public sealed class ManagedImageHostTests
         Assert.Equal(item.AssetId, b.ReadManualImportCatalog()!.Find(old.Batch.Id)!.Find(item.Id)!.AssetId);
     }
 
+    [Fact]
+    public async Task CopyRequiresTheRegisteredImportPathAtPublicationWhenRelocationRetainsTheOldBytes()
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string downloads = Path.Combine(folder.Path, "downloads");
+        string target = Directory.CreateDirectory(Path.Combine(folder.Path, "target")).FullName;
+        string source = Directory.CreateDirectory(Path.Combine(folder.Path, "source")).FullName;
+        await File.WriteAllBytesAsync(Path.Combine(source, "source.png"), Image);
+        Configure(profile, downloads);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, default);
+        ManualImportOutcome old = await host.RunManualImportAsync(plan, new("Old album", []), null, default);
+        ManualImportItem item = Assert.Single(old.Batch.Items);
+        Assert.Equal(ManualImportItemState.Committed, item.State);
+
+        async Task<GalleryEntry> Selection(ManualImportBatch batch)
+        {
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(batch.Directory);
+            MediaAssetReference asset = Assert.IsType<MediaAssetReference>(manifest.FindById(item.AssetId!));
+            return new(new(batch.Thread, batch.Directory, asset.AssetId), manifest, asset,
+                null, null, Historical: false, Unassigned: true);
+        }
+
+        GalleryEntry picked = await Selection(old.Batch);
+        Config settings = host.Config.Clone();
+        settings.DownloadPath = target;
+        await host.ApplySettingsAsync(settings);
+        StorageRelocationService relocation = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+        host.BeforeManagedImageSourcePublishForTests = async () =>
+        {
+            host.BeforeManagedImageSourcePublishForTests = null;
+            StorageRelocationStatus moved = await relocation.StartAsync(new(target, StorageRelocationScope.AllManaged,
+                PreviousRoot: downloads), releaseSources: false);
+            Assert.Equal(StorageRelocationState.Completed, moved.State);
+            Assert.NotEqual(old.Batch.Directory, host.ReadManualImportCatalog()!.Find(old.Batch.Id)!.Directory);
+            Assert.Equal(Image, await File.ReadAllBytesAsync(picked.Asset.Path));
+        };
+
+        InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            host.CopyImportToManagedImageAsync(picked, default));
+        Assert.Contains("registration changed", error.Message, StringComparison.Ordinal);
+        Assert.Empty(await host.ListManagedImagesAsync(false, default));
+
+        ManualImportBatch current = Assert.IsType<ManualImportBatch>(host.ReadManualImportCatalog()!.Find(old.Batch.Id));
+        GalleryEntry moved = await Selection(current);
+        ManagedMediaEntry imported = await host.CopyImportToManagedImageAsync(moved, default);
+        Assert.Equal(moved.Asset.Sha256, imported.Sha256);
+        Assert.Equal(Image, await File.ReadAllBytesAsync(moved.Asset.Path));
+        Assert.Equal(Image, await File.ReadAllBytesAsync(picked.Asset.Path));
+    }
+
     private static void Configure(string profile, string downloads) => new Config
     {
         DownloadPath = downloads, DownloadsPaused = true, AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0

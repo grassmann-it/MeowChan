@@ -62,7 +62,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
 
     internal async Task<ManagedMediaEntry> ImportAsync(Stream original, string displayName, string mediaType,
         long expectedLength, string expectedSha256, ProfileAdmissionToken admission, CancellationToken token = default,
-        string? sourceReference = null, Guid? operationId = null)
+        string? sourceReference = null, Guid? operationId = null, Action? verifySourceBeforePublish = null)
     {
         ArgumentNullException.ThrowIfNull(original);
         ValidateDetails(displayName, mediaType, sourceReference);
@@ -79,6 +79,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
             new { displayName, mediaType, expectedLength, hash, sourceReference }));
         return await WriteAsync(admission, () =>
         {
+            verifySourceBeforePublish?.Invoke();
             if (ManagedMediaDatabase.Open(lease.ProfileDirectory, write: true) is { } existing)
             {
                 using (existing)
