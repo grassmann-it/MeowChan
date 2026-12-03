@@ -2118,9 +2118,6 @@ jobs:
           dotnet restore "$POSTER_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
             2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/restore.log"
       - name: Build only the Release DesktopTests project graph
-        # The previous Intel solution build took about ten minutes. Keep time
-        # for both independent native processes within the existing job budget.
-        timeout-minutes: 11
         run: |
           dotnet build "$POSTER_PROJECT" --configuration Release --no-restore \
             2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/build.log"
