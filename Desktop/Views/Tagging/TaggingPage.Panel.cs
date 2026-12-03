@@ -13,6 +13,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -407,6 +408,7 @@ public sealed partial class TaggingPage
         _taggingPanel?.ResetInfoOverride();
         OfferPanelVideo(null);
         _taggingPanel?.ShowEmpty();
+        _taggingPanel?.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         _ = ReleasePanelVideos();
     }
 
@@ -439,6 +441,11 @@ public sealed partial class TaggingPage
         MediaLibraryEntry entry = EntryOf(row.Item);
         string key = PanelMediaKey(row, entry);
         bool changed = key != _panelMediaKey;
+        BooruPreviewTreatment treatment = TaggingPreviewTreatment(entry);
+        panel.SetBooruPictureTreatment(treatment, resetReveal: changed,
+            canReveal: treatment == BooruPreviewTreatment.Blur
+                ? () => IsPanelShown && _panelMediaKey == key && TaggingPreviewTreatment(entry) == BooruPreviewTreatment.Blur
+                : null);
         if (changed)
         {
             _panelPictureMenu?.Close();
@@ -446,17 +453,17 @@ public sealed partial class TaggingPage
             _panelMediaKey = key;
             _panelFileAvailable = null;
             panel.SetImageVerification(true);
-            panel.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
+            panel.ShowPlaceholder(treatment == BooruPreviewTreatment.Hide ? string.Empty : Texts.T("reader.sidebar.loading"));
         }
 
         GalleryTagPanelPosition position = DescribePanel(panel, row, entry, key);
         if (changed) OfferPanelVideo(row);
         if (changed) AnnouncePanel(Texts.T("media.panel.region", position.Number, position.Count, row.Name));
-        if (panel.Load.Awaiting || _panelFileAvailable == false) return;
+        if (treatment == BooruPreviewTreatment.Hide || panel.Load.Awaiting || _panelFileAvailable == false) return;
         (double Width, double Height) target = PanelTarget(panel);
         ReaderMediaLoadTicket ticket = panel.Load.Begin(key, target);
         if (ticket.UpToDate) return;
-        OpenActions.Start(() => LoadTaggingPanelAsync(panel, entry, key, ticket, target), "tagging.panel.load");
+        OpenActions.Start(() => LoadTaggingPanelAsync(panel, entry, key, ticket, target, treatment), "tagging.panel.load");
     }
 
     private static string PanelMediaKey(TaggingQueueRow row, MediaLibraryEntry entry) =>
@@ -485,13 +492,13 @@ public sealed partial class TaggingPage
     }
 
     private async Task LoadTaggingPanelAsync(ReaderMediaSidebar panel, MediaLibraryEntry entry, string key, ReaderMediaLoadTicket ticket,
-        (double Width, double Height) target)
+        (double Width, double Height) target, BooruPreviewTreatment treatment)
     {
         // The field holds the newest load for cancelling; each load disposes its own source when it ends.
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken stopped = loading.Token;
         _panelLoading = loading;
-        bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request);
+        bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request) && TaggingPreviewTreatment(entry) == treatment;
         ReaderMediaSidebarImageLoad request = new(panel, key, ticket, ReaderSettingsPreferences.Gallery(_host.Config), Current, stopped);
         try
         {
@@ -537,7 +544,7 @@ public sealed partial class TaggingPage
                         MediaTileThumbnails.PosterKey(asset, width, height), token);
                 }
                 return poster == null ? new ReaderMediaSidebarContent.Unavailable("reader.sidebar.unavailable")
-                    : new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: true);
+                    : new ReaderMediaSidebarContent.Picture(poster, MediaTileThumbnails.Release, Playable: treatment == BooruPreviewTreatment.Show);
             }
             finally
             {

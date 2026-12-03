@@ -86,6 +86,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         {
             PosterCacheDirectory = System.IO.Path.Combine(host.ProfileDirectory, "cache", "video-posters-v1")
         };
+        AttachBooruPreviewPolicy();
         Name = "TaggingPage";
         // Every key of the page runs in the "tagging" context, as the commands of its queue list are declared (tagging.remove, media.tile-size.*): a default
         // that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
@@ -632,6 +633,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         if (_queueWork.Ended) return;
         CloseStamp();
         _queueWork.End();
+        DetachBooruPreviewPolicy();
         _keyContext.Dispose();
         EndTagging();
         // The page owns both token sources; a waiting follow or load sees the cancellation and leaves them alone.

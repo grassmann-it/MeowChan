@@ -6,6 +6,9 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -23,6 +26,12 @@ internal sealed class TaggingThumbnails
 
     internal TaggingThumbnails(CancellationToken lifetime = default, string? profileDirectory = null) =>
         _manifests = new MediaManifestCache(null, lifetime, profileDirectory: profileDirectory);
+
+    internal Func<MediaLibraryEntry, BooruPreviewTreatment>? PreviewTreatment { get; set; }
+    internal event Action? PreviewPresentationChanged;
+    internal void RefreshPreviewPresentation() => PreviewPresentationChanged?.Invoke();
+
+    internal BooruPreviewTreatment TreatmentFor(TagQueueItem item) => PreviewTreatment?.Invoke(item.ToLibraryEntry()) ?? BooruPreviewTreatment.Show;
 
     /// <summary>Where the derived video posters are kept (the same folder every surface uses).</summary>
     internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");
@@ -54,6 +63,8 @@ internal sealed class TaggingThumbnail : Border
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
     private readonly TextBlock _placeholder = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, IsVisible = false }.CaptionText();
+    private readonly BooruPreviewPresentation _presentation;
+    private TaggingThumbnails? _source;
     private Bitmap? _bitmap;
     private CancellationTokenSource? _loading;
     private TagQueueItem? _item;
@@ -66,7 +77,13 @@ internal sealed class TaggingThumbnail : Border
         Classes.Add("tagging-thumbnail");
         ClipToBounds = true;
         CornerRadius = new CornerRadius(5);
-        Child = new Grid { Children = { _image, _placeholder } };
+        _presentation = new(_image, () => CurrentTreatment == BooruPreviewTreatment.Blur);
+        Child = new Grid { Children = { _presentation, _placeholder } };
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
+            OnPreviewPresentationChanged();
+        };
         EffectiveViewportChanged += (_, e) =>
         {
             bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
@@ -74,11 +91,41 @@ internal sealed class TaggingThumbnail : Border
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
         };
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_source is { } source) source.PreviewPresentationChanged -= OnPreviewPresentationChanged;
+            _visible = false;
+            Reset();
+            _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
+        };
     }
 
     /// <summary>The page's loader; without one (a harness) the preview stays a placeholder.</summary>
-    internal TaggingThumbnails? Source { get; set; }
+    internal TaggingThumbnails? Source
+    {
+        get => _source;
+        set
+        {
+            if (ReferenceEquals(value, _source)) return;
+            bool attached = this.IsAttachedToVisualTree();
+            if (attached && _source is { } previous) previous.PreviewPresentationChanged -= OnPreviewPresentationChanged;
+            Reset();
+            _source = value;
+            if (attached && value is not null) value.PreviewPresentationChanged += OnPreviewPresentationChanged;
+            OnPreviewPresentationChanged();
+        }
+    }
+
+    private BooruPreviewTreatment CurrentTreatment =>
+        _item is { } item && _source is { } source ? source.TreatmentFor(item) : BooruPreviewTreatment.Show;
+
+    private void OnPreviewPresentationChanged()
+    {
+        BooruPreviewTreatment treatment = CurrentTreatment;
+        _presentation.SetTreatment(treatment, resetReveal: true);
+        if (treatment == BooruPreviewTreatment.Hide) Reset();
+        else if (_visible) _ = LoadAsync();
+    }
 
     /// <summary>True while a verified preview or poster is shown.</summary>
     internal bool HasPicture => _image.Source != null;
@@ -115,16 +162,26 @@ internal sealed class TaggingThumbnail : Border
             if (ReferenceEquals(_item, value)) return;
             _item = value;
             Reset();
-            if (_visible) _ = LoadAsync();
+            OnPreviewPresentationChanged();
         }
     }
 
     private async Task LoadAsync()
     {
         if (_item is not { } item || Source is not { } source || _loading != null || _bitmap != null) return;
+        BooruPreviewTreatment treatment = CurrentTreatment;
+        if (treatment == BooruPreviewTreatment.Hide) return;
+        _presentation.SetTreatment(treatment);
         int request = _request;
         if (source.Cached(item) is { } cached)
         {
+            treatment = CurrentTreatment;
+            _presentation.SetTreatment(treatment);
+            if (treatment == BooruPreviewTreatment.Hide)
+            {
+                MediaTileThumbnails.Release(cached);
+                return;
+            }
             _bitmap = cached;
             _image.Source = cached;
             _placeholder.IsVisible = false;
@@ -141,6 +198,14 @@ internal sealed class TaggingThumbnail : Border
             try { bitmap = await Task.Run(() => source.LoadAsync(item, loading.Token), loading.Token); }
             finally { Gate.Release(); }
             if (request != _request || !_visible || !ReferenceEquals(_item, item)) { if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }
+            treatment = CurrentTreatment;
+            _presentation.SetTreatment(treatment);
+            if (treatment == BooruPreviewTreatment.Hide)
+            {
+                if (bitmap != null) MediaTileThumbnails.Release(bitmap);
+                _placeholder.IsVisible = false;
+                return;
+            }
             _bitmap = bitmap;
             _image.Source = bitmap;
             _placeholder.Text = bitmap == null && _showText ? Texts.T("archive.previewUnavailable") : string.Empty;

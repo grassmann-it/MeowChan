@@ -10,7 +10,10 @@ using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -53,6 +56,89 @@ public sealed class TaggingPagePanelTests
         fixture.Page.SetViewMode(grid ? TaggingViewMode.List : TaggingViewMode.Grid, save: false);
         await fixture.ShowsAsync(next);
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActivePrivacyProtectsTheSameBooruPreviewAcrossTheTaggingViews(bool grid) => WithPage(grid, async fixture =>
+    {
+        await fixture.ShowsAsync(1);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap, "the initial unprotected Booru preview");
+        fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
+            && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Blur,
+            "the sidebar image is blurred after the live privacy change");
+        TaggingThumbnail thumbnail = Assert.Single(fixture.Entry(1).GetVisualDescendants().OfType<TaggingThumbnail>());
+        Assert.Equal(BooruPreviewTreatment.Blur, Assert.IsType<BooruPreviewPresentation>(Assert.Single(
+            thumbnail.GetVisualDescendants().OfType<BooruPreviewPresentation>())).Treatment);
+        Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
+
+        fixture.ClickEntry(2);
+        await fixture.ShowsAsync(2);
+        await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
+            && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Show,
+            "the recycled sidebar leaves the unrelated preview unmasked");
+    }, booruFirst: true);
+
+    [Fact]
+    public void ADecodeStartedUnderAnOlderBoundaryCannotRestoreADeniedBooruPreview()
+    {
+        TaskCompletionSource decoding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WithPage(false, async fixture =>
+        {
+            try
+            {
+                await decoding.Task.WaitAsync(Deadline);
+                BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+                fixture.Session.LocalMediaContent.Publish(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+                release.TrySetResult();
+                await returned.Task.WaitAsync(Deadline);
+                fixture.Pump();
+                Assert.Null(fixture.Picture.Source);
+                Assert.Equal(BooruPreviewTreatment.Hide,
+                    fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()!.Treatment);
+                Assert.False(fixture.Page.PanelVideo?.IsOffered == true);
+                Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
+            }
+            finally { release.TrySetResult(); }
+        }, booruFirst: true, decode: async (entry, request, token) =>
+        {
+            var image = await GalleryImageCache.DecodeAsync(entry, request, token);
+            decoding.TrySetResult();
+            await release.Task;
+            returned.TrySetResult();
+            return image;
+        });
+    }
+
+    [Fact]
+    public void SwitchingToPrivacyCancelsAnInFlightBooruAutoplayAndProtectsItsPoster()
+    {
+        ManualClock clock = new();
+        VideoOpens opens = new();
+        WithPage(false, async fixture =>
+        {
+            await fixture.ShowsAsync(1);
+            ReaderInlineVideoSlot video = Assert.IsType<ReaderInlineVideoSlot>(fixture.Page.PanelVideo);
+            Assert.True(video.IsOffered);
+            clock.Advance(ReaderInlineVideoRules.AutoplayDelayMs);
+            await fixture.WaitAsync(() => opens.ForPlaying == 1, "the initial video requested playback");
+
+            fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
+            await opens.PlayCancelled.Task.WaitAsync(Deadline);
+            await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap
+                && fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>()?.Treatment == BooruPreviewTreatment.Blur,
+                "the video poster remains masked");
+            Assert.False(video.IsOffered);
+            Assert.Empty(fixture.Panel.GetVisualDescendants().OfType<GalleryVideoPlayer>().Where(player => player.IsEffectivelyVisible));
+            clock.Advance(10 * ReaderInlineVideoRules.AutoplayDelayMs);
+            fixture.Pump();
+            Assert.Equal(1, opens.ForPlaying);
+        }, booruFirst: true, clock: clock, video: 1, openVideoManifest: opens.OpenAsync,
+            configure: config => config.ReaderSidebarVideoAutoplay = true);
+    }
 
     [Fact]
     public void TheSidebarStartsAtTheNextOpenEntryWithoutASelection() => WithPage(false, async fixture =>
@@ -839,7 +925,7 @@ public sealed class TaggingPagePanelTests
         Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap, GalleryImageInfo)>>? decode = null,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, int replaced = 0, bool windowsFileSharing = false,
         Action<Config>? configure = null,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openVideoManifest = null, bool? macOS = null) =>
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openVideoManifest = null, bool? macOS = null, bool booruFirst = false) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
@@ -880,8 +966,9 @@ public sealed class TaggingPagePanelTests
                 {
                     int number = index + 1;
                     MediaAssetReference asset = savedAssets.Single(candidate => candidate.RequestedFileName == name);
-                    return new TagQueueItem(ThreadId, directory, asset.AssetId, asset.Sha256!, asset.Length,
-                        asset.MediaIdentifier, asset.Variant, number == 12 ? null : number.ToString(), null, null, null,
+                    bool providerEntry = booruFirst && number == 1;
+                    return new TagQueueItem(providerEntry ? BooruMediaIdentity.Thread("42") : ThreadId, directory, asset.AssetId, asset.Sha256!, asset.Length,
+                        asset.MediaIdentifier, asset.Variant, providerEntry || number == 12 ? null : number.ToString(), null, null, providerEntry ? "42" : null,
                         false, name, name, number == video ? SavedMediaKind.Video : SavedMediaKind.Image,
                         TagQueueState.Open, DateTimeOffset.UnixEpoch.AddSeconds(number));
                 }).ToArray();

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -91,7 +92,14 @@ public sealed partial class TaggingPage
     {
         if (_panelVideoStopping || _panelVideo is not { } slot) return;
         MediaLibraryEntry? entry = row == null ? null : EntryOf(row.Item);
-        bool offered = IsPanelShown && entry != null && MediaPanelKeys.CanOfferVideo(_panelVideoController.Options.Enabled,
+        bool protectedPreview = entry != null && TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show;
+        if (protectedPreview && _taggingPanel is { } panel)
+        {
+            // The player owns native cleanup. Suppress its visual now while the slot retires it.
+            foreach (GalleryVideoPlayer player in panel.FrameArea.Children.OfType<GalleryVideoPlayer>())
+                player.IsVisible = false;
+        }
+        bool offered = IsPanelShown && !protectedPreview && entry != null && MediaPanelKeys.CanOfferVideo(_panelVideoController.Options.Enabled,
             entry.Directory != null && entry.AssetId != null, entry.Kind == SavedMediaKind.Video);
         slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
             offered ? token => ResolvePanelVideoAsync(entry!, token) : null, row?.Name ?? string.Empty, offered ? OpenPanelGallery : null,
@@ -102,10 +110,10 @@ public sealed partial class TaggingPage
     // The saved file for the player: the manifest of its directory and the asset the queue entry names (the player verifies the bytes itself).
     private async Task<GalleryEntry?> ResolvePanelVideoAsync(MediaLibraryEntry entry, CancellationToken token)
     {
-        if (entry.Directory == null) return null;
+        if (entry.Directory == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show) return null;
         MediaAssetSnapshot manifest = await (OpenPanelVideoManifestAsync ?? OpenPanelManifestAsync)(entry.Directory, token);
         MediaAssetReference? asset = MediaTileThumbnails.Matching(manifest, entry);
-        return asset == null ? null : new GalleryEntry(new GalleryAssetKey(entry.Thread, manifest.Directory, asset.AssetId), manifest, asset, null, null,
+        return asset == null || TaggingPreviewTreatment(entry) != BooruPreviewTreatment.Show ? null : new GalleryEntry(new GalleryAssetKey(entry.Thread, manifest.Directory, asset.AssetId), manifest, asset, null, null,
             !asset.IsCurrent, entry.Unassigned);
     }
 
