@@ -206,7 +206,7 @@ internal sealed partial class DesktopSessionHost
                             LoadFavoritesIfNeeded();
                             // These catalog deletions are already committed. Finish their
                             // metadata cleanup and return the actual result despite cancellation.
-                            _favoritesStore!.RemoveThreadsAdmitted(deleted, admission);
+                            _favoritesStore!.RemoveThreadsAdmitted(deleted, admission, CancellationToken.None);
                             FavoriteEntry[] retained = _favoriteEntries!.Where(entry =>
                                 !deleted.Contains(entry.Key.Thread)).ToArray();
                             _favoriteEntries = Array.AsReadOnly(retained);
