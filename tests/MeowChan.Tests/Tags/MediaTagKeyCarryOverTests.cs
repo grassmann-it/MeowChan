@@ -77,6 +77,52 @@ public sealed class MediaTagKeyCarryOverTests
     }
 
     [Fact]
+    public void RemovingCarriedPersonSurvivesReconcileAndUndoRestoresOnlyExactDelta()
+    {
+        using TempDirectory temp = new();
+        using var lease = ProfileLease.Acquire(temp.Path);
+        using var admission = lease.Admission.EnterStoreWriter();
+        var store = new MediaPersonStore(temp.Path, lease);
+        var bindings = Bindings(Binding('a'), Binding('b'), Binding('c', sha: OtherSha),
+            Binding('d', position: 1), Binding('e', asset: "another-asset"), Binding('f', url: "https://example.test/other"),
+            Binding('1', post: "101"));
+        MediaTagSubject.Bound Subject(char key, TransferMediaRole role = TransferMediaRole.Original)
+        {
+            var binding = bindings[Key(key)];
+            Assert.True(PrivateMediaTagTarget.TryCreate(binding.Reference, "m1", "original", role,
+                binding.Actual.Sha256, out var target, out _));
+            return new(target!);
+        }
+        var a = Subject('a');
+        var b = Subject('b');
+        MediaTagSubject[] neighbors = [Subject('c'), Subject('d'), Subject('e'), Subject('f'), Subject('1'),
+            Subject('a', TransferMediaRole.Preview)];
+        Guid person = Guid.NewGuid(), other = Guid.NewGuid();
+        store.SetAdmitted(person, new(person, "Alex", null, []), [a, .. neighbors], true, 0, admission);
+        store.SetAdmitted(other, new(other, "Alex", null, []), [a], true, 1, admission);
+        var proofs = MediaTagKeyCarryOver.Handovers(bindings, [b.Target.Reference]);
+        Assert.True(store.CarryAssignments(proofs, admission, default));
+        var before = store.ReadSnapshot();
+        var removal = store.SetAdmitted(person, null, [b], false, before.Revision, admission, handovers: proofs);
+        Assert.True(removal.Removed.ToHashSet().SetEquals([new(person, a.Target, null), new(person, b.Target, null)]));
+
+        var reopened = new MediaPersonStore(temp.Path, lease);
+        var retained = reopened.ReadSnapshot();
+        var sourceKeys = retained.Assignments.Select(item => item.Bound!.Reference.RevisionKey).ToHashSet();
+        Assert.False(reopened.CarryAssignments(MediaTagKeyCarryOver.ReconcileHandovers(bindings, sourceKeys), admission, default));
+        var after = reopened.ReadSnapshot();
+        Assert.False(after.Carries(person, a));
+        Assert.False(after.Carries(person, b));
+        Assert.All(neighbors, neighbor => Assert.True(after.Carries(person, neighbor)));
+        Assert.True(after.Carries(other, a));
+        Assert.True(after.Carries(other, b));
+
+        var undo = reopened.UndoAdmitted(removal, admission);
+        Assert.True(before.Assignments.ToHashSet().SetEquals(undo.Snapshot.Assignments));
+        Assert.True(removal.Removed.ToHashSet().SetEquals(undo.Added));
+    }
+
+    [Fact]
     public async Task APendingScanOpensOnlyThreadsThatCarryMediaTags()
     {
         using TempDirectory temp = new();
