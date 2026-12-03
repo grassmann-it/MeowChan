@@ -650,7 +650,7 @@ public sealed partial class Registry : IAsyncDisposable
                 if (resource.Board is BaseBoard baseBoard)
                 {
                     baseBoard.AttachSessionQueue(_queue);
-                    if (baseBoard.ImageBoard.Name == "4chan")
+                    if (CatalogEndgameSource.Supports(baseBoard.ImageBoard.Name))
                         baseBoard.CatalogPagesChanged = pages => PublishBoardEndgame(watch, pages);
                     baseBoard.WatchGeneration = (durable ?? _workResources.GetValueOrDefault(resource.Key))?.Generation ?? 0;
                 }

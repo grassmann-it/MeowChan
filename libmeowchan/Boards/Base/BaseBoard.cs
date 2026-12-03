@@ -22,9 +22,28 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     private readonly CoalescedSubscriptions<PropertyChangedEventHandler> _propertyChanges;
     private readonly SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>> _discovery = new SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>>();
     private RequestPolicyProgress? _requestProgress;
+    private ObservedCatalogPages? _directCatalogPages;
     internal Action<ObservedCatalogPages?>? CatalogPagesChanged { get; set; }
     internal bool ObservesCatalogPages => CatalogPagesChanged != null && SessionQueue?.AdaptiveRecheck != null;
     internal void PublishCatalogPages(ObservedCatalogPages? pages) => CatalogPagesChanged?.Invoke(pages);
+
+    // Inside the classic adapter's catalog gate. Only its accepted response can update the page proof.
+    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, string? acceptedBody, bool conditionalNotModified,
+        CancellationToken token)
+    {
+        if (!ObservesCatalogPages || CatalogEndgameSource.CatalogEndpoint(ImageBoard.Name, BoardCode, BoardUri) is not { } endpoint
+            || requested != endpoint || actual != null && actual != endpoint)
+        {
+            _directCatalogPages = null;
+        }
+        else
+        {
+            DateTimeOffset now = SessionQueue!.UtcNow;
+            _directCatalogPages = acceptedBody != null ? NumberedCatalogPages.Read(acceptedBody, now, token)
+                : conditionalNotModified && _directCatalogPages != null ? _directCatalogPages with { ObservedAtUtc = now } : null;
+        }
+        PublishCatalogPages(_directCatalogPages);
+    }
     private CancellationTokenSource? _monitoringCancellation;
     private Task? _monitoringTask;
     private DownloadQueue? _sessionQueue;

@@ -1,5 +1,4 @@
 using MeowChan.Boards.Base;
-using MeowChan.Boards.FourChan;
 using System.Net;
 using System.IO.Compression;
 using System.Net.Http.Headers;
@@ -342,12 +341,12 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         private CatalogReceipt? _completedCatalog;
         private CatalogRequest? _catalogRequest;
         private int _catalogRequestCount;
-        private sealed record CatalogRequest(Uri Endpoint, SourceValidators? Validators, TimeProvider Clock);
+        private sealed record CatalogRequest(string Source, Uri Endpoint, SourceValidators? Validators, TimeProvider Clock);
         internal sealed record CatalogReceipt(ObservedCatalogPages? Pages, DateTimeOffset ObservedAtUtc,
             SourceValidators Validators, bool Unchanged);
 
-        internal void ExpectFourChanCatalog(Uri endpoint, SourceValidators? validators, TimeProvider clock) =>
-            _catalogRequest = new(endpoint, validators, clock);
+        internal void ExpectNumberedCatalog(string source, Uri endpoint, SourceValidators? validators, TimeProvider clock) =>
+            _catalogRequest = new(source, endpoint, validators, clock);
 
         internal CatalogReceipt? CompletedCatalog()
         {
@@ -461,12 +460,12 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             internal void RecordCatalogResponse(HostHttpRequest request, Uri actual, int status, byte[] bytes,
                 SourceValidators validators, CancellationToken token)
             {
-                if (!exclusive || owner._catalogRequest is not { } expected || request.SourceId != "4chan"
+                if (!exclusive || owner._catalogRequest is not { } expected || request.SourceId != expected.Source
                     || request.Method != HostHttpMethod.Get || request.Url != expected.Endpoint || actual != expected.Endpoint
                     || status is not (200 or 304)) return;
                 DateTimeOffset observed = expected.Clock.GetUtcNow();
                 if (status == 200)
-                    _catalog = new(FourChanCatalogPages.Read(bytes, observed, token), observed, validators, Unchanged: false);
+                    _catalog = new(NumberedCatalogPages.Read(bytes, observed, token), observed, validators, Unchanged: false);
                 else if (expected.Validators is { } previous && (previous.EntityTag != null || previous.LastModified != null)
                     && request.Validators is { } sent && sent.EntityTag == previous.EntityTag && sent.LastModified == previous.LastModified)
                     _catalog = new(null, observed, validators, Unchanged: true);

@@ -716,7 +716,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
-                    token => succeeded && deferredCheck == null && currentAdaptive != null && Board.ImageBoard.Name == "4chan"
+                    token => succeeded && deferredCheck == null && currentAdaptive != null
+                        && CatalogEndgameSource.Supports(Board.ImageBoard.Name)
                         ? WaitWithCatalogEndgameAsync(queue, interval, minimumInterval, token)
                         : WaitForNextCheckAsync(interval, token), cancellationToken).ConfigureAwait(false);
                 if (requested && deferredCheck?.InitialNoSend != true)

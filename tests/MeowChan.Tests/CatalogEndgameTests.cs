@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
+using MeowChan.Boards.EightKun;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 
@@ -19,7 +20,7 @@ public sealed class CatalogEndgameTests
     [InlineData("""[{"page":1,"threads":[]},{"page":2,"page":3,"threads":[{"no":123}]}]""", null)]
     public void OnlyCompleteNumberedPagesProvideAThreadPosition(string payload, int? lastPage)
     {
-        ObservedCatalogPages? result = FourChanCatalogPages.Read(payload, Observed, default);
+        ObservedCatalogPages? result = NumberedCatalogPages.Read(payload, Observed, default);
         Assert.Equal(lastPage, result?.LastPage);
         if (result != null)
         {
@@ -27,6 +28,17 @@ public sealed class CatalogEndgameTests
             Assert.Equal("123", Assert.Single(result.LastPageThreads));
         }
     }
+
+    [Theory]
+    [InlineData("4chan", "https://boards.4chan.org/g/", "https://a.4cdn.org/g/catalog.json")]
+    [InlineData("8kun", "https://8kun.top/g/", "https://8kun.top/g/catalog.json")]
+    [InlineData("8kun", "https://8kun.top/a/", null)]
+    [InlineData("8kun", "https://8kun.top/g/?other=1", null)]
+    [InlineData("8kun", "https://boards.4chan.org/g/", null)]
+    [InlineData("vichan", "https://8kun.top/g/", null)]
+    [InlineData("jschan", "https://8kun.top/g/", null)]
+    public void OnlyTheKnownSourceAndItsExactCanonicalBoardIdentifyTheNumberedCatalog(string source, string board, string? endpoint)
+        => Assert.Equal(endpoint, CatalogEndgameSource.CatalogEndpoint(source, "g", new Uri(board))?.AbsoluteUri);
 
     [Fact]
     public async Task AwaitedPollUsesTheConfiguredMinimumAndKeepsTimeAlreadySpentWaiting()
@@ -72,13 +84,15 @@ public sealed class CatalogEndgameTests
         }
     }
 
-    [Fact]
-    public async Task ExistingBoardRequestsRefreshVerifiedPositionAndClearInvalidPageEvidence()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExistingBoardRequestsRefreshVerifiedPositionAndClearInvalidPageEvidence(bool eightKun)
     {
-        using TestCatalogHandler transport = new();
+        using TestCatalogHandler transport = new(eightKun);
         using HttpClient client = new(transport);
-        var provider = new FourChanImageBoard(client);
-        var board = (FourChanBoard)provider.GetBoard(new Uri("https://boards.4chan.org/g/"));
+        IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
+        var board = (BaseBoard)provider.GetBoard(new Uri(eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/"));
         BudgetTime clock = new();
         var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
         board.AttachSessionQueue(queue);
@@ -101,30 +115,34 @@ public sealed class CatalogEndgameTests
         finally { await queue.StopAllAsync(); }
     }
 
-    [Fact]
-    public async Task ActiveBoardObservationReachesTheSameBoardOnlyAndRetiresWithItsWatch()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActiveBoardObservationReachesTheSameBoardOnlyAndRetiresWithItsWatch(bool eightKun)
     {
         using TempDirectory folder = new();
+        string providerRoot = eightKun ? "https://8kun.top/" : "https://boards.4chan.org/";
+        string threadSuffix = eightKun ? "/res/123.html" : "/thread/123";
         int catalogReads = 0;
         using HttpClient client = new(new DelegateHandler((request, _) =>
         {
             string body = request.RequestUri!.AbsolutePath switch
             {
-                "/boards.json" => """{"boards":[{"board":"g","title":"Technology"}]}""",
-                "/g/thread/123.json" or "/a/thread/123.json" => """{"posts":[{"no":123}]}""",
+                "/boards.json" => eightKun ? "[]" : """{"boards":[{"board":"g","title":"Technology"}]}""",
+                "/g/thread/123.json" or "/a/thread/123.json" or "/g/res/123.json" or "/a/res/123.json" => """{"posts":[{"no":123}]}""",
                 "/g/catalog.json" => """[{"page":1,"threads":[]},{"page":2,"threads":[{"no":123}]}]""",
                 _ => throw new InvalidOperationException("Unexpected source request.")
             };
             if (request.RequestUri.AbsolutePath == "/g/catalog.json") Interlocked.Increment(ref catalogReads);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }));
-        var provider = new FourChanImageBoard(client);
+        IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
         await using var registry = new Registry([provider], queue, folder.Path, TimeSpan.FromMinutes(15), 900);
-        IThread g = (await registry.AddAsync("https://boards.4chan.org/g/thread/123")).Thread!;
-        IThread a = (await registry.AddAsync("https://boards.4chan.org/a/thread/123")).Thread!;
+        IThread g = (await registry.AddAsync(providerRoot + "g" + threadSuffix)).Thread!;
+        IThread a = (await registry.AddAsync(providerRoot + "a" + threadSuffix)).Thread!;
         Assert.Null(g.GetSnapshot(default).Endgame);
-        IBoard watch = (await registry.AddAsync("https://boards.4chan.org/g/")).Board!;
+        IBoard watch = (await registry.AddAsync(providerRoot + "g/")).Board!;
         await TestWait.UntilAsync(() => g.GetSnapshot(default).Endgame is { LastPage: 2 });
         Assert.Null(a.GetSnapshot(default).Endgame);
         Assert.Equal(1, catalogReads);
@@ -150,14 +168,14 @@ public sealed class CatalogEndgameTests
             => Task.Delay(interval, clock, cancellationToken);
     }
 
-    private sealed class TestCatalogHandler : HttpMessageHandler
+    private sealed class TestCatalogHandler(bool eightKun) : HttpMessageHandler
     {
         internal readonly ConcurrentQueue<DateTimeOffset?> Conditional = new();
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.RequestUri!.AbsolutePath == "/boards.json") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent("""{"boards":[{"board":"g","title":"Technology"}]}""") });
+                { Content = new StringContent(eightKun ? "[]" : """{"boards":[{"board":"g","title":"Technology"}]}""") });
 
             Assert.Equal("/g/catalog.json", request.RequestUri.AbsolutePath);
             Conditional.Enqueue(request.Headers.IfModifiedSince);

@@ -7,7 +7,7 @@ public sealed partial class Registry
 {
     private void SeedThreadEndgame(BaseThread thread)
     {
-        if (thread.Board.ImageBoard.Name != "4chan") return;
+        if (!CatalogEndgameSource.Supports(thread.Board.ImageBoard.Name)) return;
         lock (_state)
             if (_watches.TryGetValue(Key(thread.Board), out Watch? parent) && !parent.Stopping
                 && parent.Board is { } board && ReferenceEquals(board.ImageBoard, thread.Board.ImageBoard))

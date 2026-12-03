@@ -3,12 +3,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading;
-using MeowChan.Boards.Base;
 
-namespace MeowChan.Boards.FourChan;
+namespace MeowChan.Boards.Base;
 
 /// <summary>Reads position evidence from the provider's complete catalog, independently of discovery.</summary>
-internal static class FourChanCatalogPages
+internal static class NumberedCatalogPages
 {
     internal static ObservedCatalogPages? Read(ReadOnlyMemory<byte> body, DateTimeOffset now, CancellationToken token)
     {

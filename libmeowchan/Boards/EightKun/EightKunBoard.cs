@@ -88,14 +88,21 @@ public class EightKunBoard : BaseBoard
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (response.StatusCode == HttpStatusCode.NotModified)
-                return _lastCatalog ?? throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+            {
+                if (_lastCatalog == null) throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+                PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedBody: null,
+                    conditionalNotModified: request.Headers.IfModifiedSince != null, cancellationToken);
+                return _lastCatalog;
+            }
             response.EnsureSuccessStatusCode();
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new InvalidDataException("A catalog snapshot requires a complete HTTP 200 response.");
             IReadOnlyList<EightKunParser.CatalogEntry> catalog;
+            string body;
             try
             {
-                catalog = EightKunParser.ParseCatalog(await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken), cancellationToken);
+                body = await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken);
+                catalog = EightKunParser.ParseCatalog(body, cancellationToken);
             }
             catch (System.Text.Json.JsonException exception)
             {
@@ -114,6 +121,8 @@ public class EightKunBoard : BaseBoard
             cancellationToken.ThrowIfCancellationRequested();
             _catalogLastModified = response.Content.Headers.LastModified;
             _lastCatalog = threads.AsReadOnly();
+            PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, body,
+                conditionalNotModified: false, cancellationToken);
             return _lastCatalog;
         }
         finally

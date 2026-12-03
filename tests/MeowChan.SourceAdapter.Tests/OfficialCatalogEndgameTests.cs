@@ -4,6 +4,7 @@ using MeowChan.Boards.Base;
 using MeowChan.Downloader;
 using MeowChan.Http;
 using MeowChan.OfficialSources.FourChan;
+using MeowChan.OfficialSources.EightKun;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources;
@@ -11,17 +12,20 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.SourceAdapter.Tests;
 
-public sealed class FourChanCatalogEndgameTests
+public sealed class OfficialCatalogEndgameTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OfficialAdapterRevalidatesOnlyItsAcceptedLiveCatalogPosition(bool differentFirstValidator)
+    [InlineData("4chan", false)]
+    [InlineData("4chan", true)]
+    [InlineData("8kun", false)]
+    [InlineData("8kun", true)]
+    public async Task OfficialAdapterRevalidatesOnlyItsAcceptedLiveCatalogPosition(string source, bool differentFirstValidator)
     {
-        FourChanPlugin plugin = new();
+        bool eightKun = source == "8kun";
+        ISourcePlugin plugin = eightKun ? new EightKunPlugin() : new FourChanPlugin();
         PluginDescription description = plugin.Describe();
         Clock clock = new();
-        using CatalogTransport transport = new();
+        using CatalogTransport transport = new(new Uri(eightKun ? "https://8kun.top/g/catalog.json" : "https://a.4cdn.org/g/catalog.json"));
         using HttpClient client = new(transport);
         using PluginHostHttp host = new(client, new RequestPolicyState(clock), description.Sources);
         await using SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new InvalidOperationException("No thread check."),
@@ -33,8 +37,8 @@ public sealed class FourChanCatalogEndgameTests
                     ? new CatalogSnapshot(snapshot.Snapshot with { Validators = new(LastModified: CatalogTransport.Modified.AddHours(1)) })
                     : result;
             });
-        using PluginSourceImageBoard provider = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        var board = (BaseBoard)provider.GetBoard(new Uri("https://boards.4chan.org/g/"));
+        using PluginSourceImageBoard provider = new(description, source, _ => Task.FromResult<IPluginWorkerClient>(worker));
+        var board = (BaseBoard)provider.GetBoard(new Uri(eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/"));
         var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock);
         var adaptiveType = typeof(DownloadQueue).GetProperty("AdaptiveRecheck", BindingFlags.Instance | BindingFlags.NonPublic)!;
         adaptiveType.SetValue(queue, Activator.CreateInstance(adaptiveType.PropertyType,
@@ -91,14 +95,14 @@ public sealed class FourChanCatalogEndgameTests
             => http.SendAsync(request, operation, cancellationToken);
     }
 
-    private sealed class CatalogTransport : HttpMessageHandler
+    private sealed class CatalogTransport(Uri expectedEndpoint) : HttpMessageHandler
     {
         internal static readonly DateTimeOffset Modified = DateTimeOffset.FromUnixTimeSeconds(1700000000);
         internal readonly List<DateTimeOffset?> Validators = [];
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.Equal(new Uri("https://a.4cdn.org/g/catalog.json"), request.RequestUri);
+            Assert.Equal(expectedEndpoint, request.RequestUri);
             Validators.Add(request.Headers.IfModifiedSince);
             if (Validators.Count == 2)
             {

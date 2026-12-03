@@ -43,11 +43,10 @@ internal sealed class PluginSourceBoard : BaseBoard
             var operation = new PluginOperationContext(BoardUri.AbsoluteUri, WatchGeneration);
             history.Bind(operation);
             CatalogReadRequest request = new(new SourceBoardId(_source.Name, BoardCode), Validators: _validators, HasSnapshot: _lastCatalog != null);
-            // The SDK exposes continuation pages, not the board's own page numbers. Only the exact
-            // live 4chan host response can establish a page observation.
-            if (ObservesCatalogPages && _source.Name == "4chan" && BoardCode.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
-                && BoardUri == new Uri($"https://boards.4chan.org/{BoardCode}/"))
-                history.ExpectFourChanCatalog(new Uri($"https://a.4cdn.org/{BoardCode}/catalog.json"), _catalogProofValidators, Clock);
+            // SDK continuation pages describe requests. The matching live provider response
+            // supplies the physical catalog page numbers.
+            if (ObservesCatalogPages && CatalogEndgameSource.CatalogEndpoint(_source.Name, BoardCode, BoardUri) is { } endpoint)
+                history.ExpectNumberedCatalog(_source.Name, endpoint, _catalogProofValidators, Clock);
             var (result, singleResponse) = await ReadPagesAsync(request, operation, cancellationToken).ConfigureAwait(false);
             var catalogReceipt = singleResponse && ObservesCatalogPages ? history.CompletedCatalog() : null;
             cancellationToken.ThrowIfCancellationRequested();
