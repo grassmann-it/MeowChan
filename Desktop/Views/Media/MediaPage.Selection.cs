@@ -389,6 +389,13 @@ public sealed partial class MediaPage
         !_lifetime.IsCancellationRequested && IsEffectivelyVisible && _building == null
         && !(_presentPending && !_presentPendingKeepsView) && query == _queryVersion && boundary == _stampBoundaryVersion;
 
+    // User selection changes advance the stamp. Replacing and restoring rows during a data refresh does not.
+    internal Func<bool> CaptureMediaPersonScope(bool trackSelection = true)
+    {
+        long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
+        return () => SingleTagScopeIsCurrent(query, boundary) && (!trackSelection || selection == _selectionStamp);
+    }
+
     private static MediaSelectionTagServices GuardTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken scopeToken)
     {
         async Task<PrivateTagCommit> WriteAsync(CancellationToken token, Func<CancellationToken, Task<PrivateTagCommit>> write)
@@ -417,6 +424,8 @@ public sealed partial class MediaPage
         if (tiles.Count == 0 || _selectionBusy) return;
         long boundary = _stampBoundaryVersion;
         bool matches = matchQuery.CanBeCanceled;
+        Func<bool> personScope = CaptureMediaPersonScope(trackSelection: !matches && !sidebarToken.CanBeCanceled);
+        bool PersonCurrent() => personScope() && (!sidebarToken.CanBeCanceled || singleCurrent?.Invoke() == true);
         bool MatchQueryCurrent() => !matchQuery.IsCancellationRequested && !_lifetime.IsCancellationRequested
             && IsEffectivelyVisible && boundary == _stampBoundaryVersion;
         if (matches && !MatchQueryCurrent()) return;
@@ -520,12 +529,13 @@ public sealed partial class MediaPage
             while (_presentPending && MatchQueryCurrent()) await PresentTask;
             if (!MatchesCurrent()) return;
             if (confirmStamp) StartMediaStampCommand(MediaStampBar.StampAll, _more);
-            else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery, performersOnly, origin);
+            else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery, performersOnly, origin, PersonCurrent);
             return;
         }
         if (reason is not (QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) || _lifetime.IsCancellationRequested) return;
-        if (singleCurrent != null) await OpenSelectionTagDialogAsync(tiles, services, singleCurrent, sidebarToken, performersOnly, origin);
-        else if (performersOnly) await OpenSelectionTagDialogAsync(tiles, services, performersOnly: true, returnTo: origin);
+        if (performersOnly && !PersonCurrent()) return;
+        if (singleCurrent != null) await OpenSelectionTagDialogAsync(tiles, services, singleCurrent, sidebarToken, performersOnly, origin, PersonCurrent);
+        else if (performersOnly) await OpenSelectionTagDialogAsync(tiles, services, performersOnly: true, returnTo: origin, personCurrent: PersonCurrent);
         else await TagSelectionDialogAsync();
     }
 
@@ -539,10 +549,12 @@ public sealed partial class MediaPage
     }
 
     private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
-        Func<bool>? isCurrent = null, CancellationToken matchQuery = default, bool performersOnly = false, Control? returnTo = null)
+        Func<bool>? isCurrent = null, CancellationToken matchQuery = default, bool performersOnly = false, Control? returnTo = null,
+        Func<bool>? personCurrent = null)
     {
         if (isCurrent?.Invoke() == false || (_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
         Control? origin = returnTo ?? owner.FocusManager?.GetFocusedElement() as Control;
+        Func<bool> editorCurrent = personCurrent ?? CaptureMediaPersonScope();
         long query = _queryVersion, boundary = _stampBoundaryVersion;
         bool Current() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible && boundary == _stampBoundaryVersion
             && (isCurrent?.Invoke() ?? query == _queryVersion);
@@ -553,7 +565,7 @@ public sealed partial class MediaPage
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         DesktopSessionHost? host = services.Persons;
         Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
-            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), Current, writes.Token);
+            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), editorCurrent, writes.Token);
         _selectionBusy = true;
         UpdateSelectionBar();
         try
