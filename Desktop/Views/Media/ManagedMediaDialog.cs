@@ -9,6 +9,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -46,6 +47,8 @@ internal sealed class ManagedMediaDialog : Window
     private bool _busy;
     private bool _loaded;
     private bool _closed;
+    private bool _showingPreview;
+    private Key? _previewOpeningKey;
     private Action? _cancel;
 
     private bool InTrash => _tabs.SelectedIndex == 1;
@@ -76,12 +79,10 @@ internal sealed class ManagedMediaDialog : Window
         _tabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, _tabs)) UpdateActions(); };
         _images.SelectionChanged += (_, _) => UpdateActions();
         _trash.SelectionChanged += (_, _) => UpdateActions();
-        _images.KeyDown += (_, e) =>
-        {
-            if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled || Selected is not { } entry) return;
-            e.Handled = true;
-            Start(token => OpenImageAsync(entry, token));
-        };
+        // Take Enter before ListBoxItem consumes it. The trash list has no preview action.
+        _images.AddHandler(KeyDownEvent, OnImagesKeyDown, RoutingStrategies.Tunnel);
+        AttachPreviewOpeningKeyGuard(this);
+        Deactivated += (_, _) => { if (!_showingPreview) _previewOpeningKey = null; };
         _import.Click += (_, _) => { if (_import.IsEnabled) Start(ImportAsync); };
         _open.Click += (_, _) => WithSelection(_open, OpenImageAsync);
         _export.Click += (_, _) => WithSelection(_export, ExportAsync);
@@ -194,6 +195,40 @@ internal sealed class ManagedMediaDialog : Window
     private void WithSelection(Button action, Func<ManagedMediaEntry, CancellationToken, Task> run)
     {
         if (action.IsEnabled && Selected is { } entry) Start(token => run(entry, token));
+    }
+
+    private void OnImagesKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!ItemActivation.IsPrimaryKey(e) || _closed || _busy || !_loaded || InTrash) return;
+        if (e.Source is not Control { IsFocused: true }) return;
+        ManagedMediaEntry? entry = e.Source switch
+        {
+            ListBoxItem { DataContext: ManagedMediaEntry row } item
+                when ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(item), _images)
+                    && _images.IndexFromContainer(item) >= 0 => row,
+            _ when ReferenceEquals(e.Source, _images) => Selected,
+            _ => null
+        };
+        if (entry is not { IsTrashed: false }) return;
+        e.Handled = true;
+        _previewOpeningKey = e.Key;
+        if (!ReferenceEquals(_images.SelectedItem, entry)) _images.SelectedItem = entry;
+        WithSelection(_open, OpenImageAsync);
+    }
+
+    // The opening press must not click Stop or Close when focus moves to them.
+    private void AttachPreviewOpeningKeyGuard(Window window)
+    {
+        window.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == _previewOpeningKey && e.KeyModifiers == KeyModifiers.None) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        window.AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key != _previewOpeningKey) return;
+            _previewOpeningKey = null;
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private void Start(Func<CancellationToken, Task> operation, string? progress = null) =>
@@ -335,8 +370,15 @@ internal sealed class ManagedMediaDialog : Window
         preview.Opened += (_, _) => close.Focus(NavigationMethod.Tab);
         DialogWindow.Frame(preview, DialogFrame.Build(null, image, DialogFooter.Build(close), fillBody: true), modal: true);
         DialogEscape.Attach(preview);
+        AttachPreviewOpeningKeyGuard(preview);
+        preview.Deactivated += (_, _) => _previewOpeningKey = null;
+        _showingPreview = true;
         try { await preview.ShowDialog(this); }
-        finally { image.Source = null; }
+        finally
+        {
+            _showingPreview = false;
+            image.Source = null;
+        }
     }
 
     private static Bitmap DecodePreview(Stream original, CancellationToken token)
