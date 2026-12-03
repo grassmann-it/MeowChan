@@ -525,6 +525,7 @@ public sealed class LocalOriginalCopyTests
     {
         private readonly TempDirectory _temp = new();
         private readonly HttpClient _client;
+        private readonly DelegateHandler _transport;
         private readonly FourChanLocalPolicy _board;
         internal bool CanUseOriginal { set => _board.AllowLocal = value; }
         internal string Root => _temp.Path;
@@ -540,14 +541,15 @@ public sealed class LocalOriginalCopyTests
             Lease = ProfileLease.Acquire(profile ?? Path.Combine(Root, "profile"));
             Work = new(Lease.ProfileDirectory, Lease);
             Lease.Admission.CompleteStartup();
-            _client = new HttpClient(new DelegateHandler((request, _) =>
+            _transport = new DelegateHandler((request, _) =>
             {
                 Interlocked.Increment(ref Requests);
                 Uri uri = request.RequestUri!;
                 BeforeRequest?.Invoke(uri);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                     { Content = new ByteArrayContent(Responses[uri]) });
-            }));
+            });
+            _client = new HttpClient(_transport, disposeHandler: false);
             _board = new(_client);
             Queue = new(1, 1L << 30, media);
             Queue.ConfigureWorkState(Work);
@@ -602,6 +604,7 @@ public sealed class LocalOriginalCopyTests
             finally
             {
                 _client.Dispose();
+                _transport.Dispose();
                 Lease.Dispose();
                 _temp.Dispose();
             }

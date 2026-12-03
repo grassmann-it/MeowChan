@@ -32,7 +32,8 @@ internal static class ShowcaseData
         Directory.CreateDirectory(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        using HttpClient client = new(new OfflineOnlyHandler());
+        using OfflineOnlyHandler transport = new();
+        using HttpClient client = new(transport, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         MediaStore store = new();
         byte[][] artwork = Enumerable.Range(0, Subjects.Length).Select(DrawLandscape).ToArray();

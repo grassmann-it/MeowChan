@@ -22,14 +22,14 @@ public sealed class ContentRuntimeTests
     public async Task ExplicitTerminalRetrySavesMissingSelectedMediaWithoutRefetchingOrReevaluatingExclusions()
     {
         using TempDirectory profile = new TempDirectory();
-        ContentTransport transport = new ContentTransport
+        using ContentTransport transport = new ContentTransport
         {
             MediaStatus = HttpStatusCode.Forbidden,
             Json = ThreadJson(new { no = 123, archived = 1, com = "terminal", tim = 777, ext = ".png", filename = "image",
                 fsize = ContentTransport.Payload.Length, md5 = Convert.ToBase64String(MD5.HashData(ContentTransport.Payload)) },
                 new { no = 124, tim = 778, ext = ".webm", filename = "excluded", fsize = 4 })
         };
-        using HttpClient client = new HttpClient(transport);
+        using HttpClient client = new(transport, disposeHandler: false);
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
@@ -57,8 +57,8 @@ public sealed class ContentRuntimeTests
     public async Task ExclusionSurvivesRuleChangesRemoveRestartAnd404WhileNewMediaUsesNewRules()
     {
         using TempDirectory profile = new TempDirectory();
-        ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "first", 777)) };
-        using HttpClient client = new HttpClient(transport);
+        using ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "first", 777)) };
+        using HttpClient client = new(transport, disposeHandler: false);
         string output = Path.Combine(profile.Path, "media");
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
@@ -116,8 +116,8 @@ public sealed class ContentRuntimeTests
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
         Sql(profile.Path, "CREATE TRIGGER fail_capture BEFORE INSERT ON archive_posts BEGIN SELECT RAISE(ABORT, 'Fixture capture failure'); END;");
-        ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "retained", 777)) };
-        using HttpClient client = new HttpClient(transport);
+        using ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "retained", 777)) };
+        using HttpClient client = new(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = Registry(client, queue, Path.Combine(profile.Path, "media"), runtime);
         await registry.StartAsync(lease);
@@ -151,8 +151,8 @@ public sealed class ContentRuntimeTests
         await sessions.SaveAsync(new SessionSnapshot { ThreadUrls = new[] { Url } });
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
-        ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "previous watch", 777)) };
-        using HttpClient client = new HttpClient(transport);
+        using ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "previous watch", 777)) };
+        using HttpClient client = new(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new FourChanImageBoard(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, sessions, contentRuntime: runtime);
@@ -178,12 +178,12 @@ public sealed class ContentRuntimeTests
         await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
         await runtime.InitializeAsync();
         await runtime.Rules.SaveAsync(new[] { new MediaRule(MediaRuleScope.Global, types: new MediaTypeSelection(MediaTypeSelectionMode.Selected)) });
-        ContentTransport transport = new ContentTransport
+        using ContentTransport transport = new ContentTransport
         {
             Json = ThreadJson(new { no = 123, com = "eight", tim = "777", ext = ".png", filename = "first", extra_files = new[] { new { tim = "778", ext = ".png", filename = "second" } } },
                 new { no = 124, com = "text only" })
         };
-        using HttpClient client = new HttpClient(transport);
+        using HttpClient client = new(transport, disposeHandler: false);
         DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new EightKunImageBoard(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime);
@@ -208,8 +208,8 @@ public sealed class ContentRuntimeTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore journal = new(profile.Path, lease);
         await using ThreadContentRuntime runtime = new(profile.Path, lease);
-        ContentTransport transport = new() { Json = ThreadJson(Post(123, "captured", 777)) };
-        using HttpClient client = new(transport);
+        using ContentTransport transport = new() { Json = ThreadJson(Post(123, "captured", 777)) };
+        using HttpClient client = new(transport, disposeHandler: false);
         await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
         await registry.StartAsync(lease);
@@ -253,8 +253,8 @@ public sealed class ContentRuntimeTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore journal = new(profile.Path, lease);
         await using ThreadContentRuntime runtime = new(profile.Path, lease);
-        ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "resumed" }) };
-        using HttpClient client = new(transport);
+        using ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "resumed" }) };
+        using HttpClient client = new(transport, disposeHandler: false);
         await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
         await registry.StartAsync(lease);
@@ -304,8 +304,8 @@ public sealed class ContentRuntimeTests
         const string ordinaryUrl = "https://boards.4chan.org/g/thread/124";
         journal.CommitIntent(new WorkResource { Url = ordinaryUrl, OutputRoot = output, Generation = 1,
             Intent = WorkIntent.Watching, IsThread = true });
-        ContentTransport transport = new() { Status = HttpStatusCode.NotFound };
-        using HttpClient client = new(transport);
+        using ContentTransport transport = new() { Status = HttpStatusCode.NotFound };
+        using HttpClient client = new(transport, disposeHandler: false);
         await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
             output, TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime, workStore: journal);
         await registry.StartAsync(lease);
@@ -328,8 +328,8 @@ public sealed class ContentRuntimeTests
         string output = Path.Combine(profile.Path, "media");
         WorkResource pending = journal.CommitIntent(new WorkResource { Url = Url, OutputRoot = output, Generation = 1,
             Intent = WorkIntent.Watching, IsThread = true, ArchiveOnce = true, CapturePending = true });
-        ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "must not be discarded" }) };
-        using HttpClient client = new(transport);
+        using ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "must not be discarded" }) };
+        using HttpClient client = new(transport, disposeHandler: false);
         await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
             output, TimeSpan.FromHours(1), 60, persistSession: false, workStore: journal);
 
@@ -349,8 +349,8 @@ public sealed class ContentRuntimeTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore journal = new(profile.Path, lease);
         await using ThreadContentRuntime runtime = new(profile.Path, lease);
-        ContentTransport transport = new() { Status = HttpStatusCode.Forbidden };
-        using HttpClient client = new(transport);
+        using ContentTransport transport = new() { Status = HttpStatusCode.Forbidden };
+        using HttpClient client = new(transport, disposeHandler: false);
         await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
         await registry.StartAsync(lease);

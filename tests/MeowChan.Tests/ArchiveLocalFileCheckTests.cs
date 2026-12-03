@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using MeowChan.Archive;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -454,8 +455,8 @@ public sealed class ArchiveLocalFileCheckTests
         public void Report(int value) => callback(value);
     }
 
-    private static StubImageBoard OfflineProvider() => new(new DelegateHandler((_, _) =>
-        throw new InvalidOperationException("The local check must not contact a provider.")));
+    private static StubImageBoard OfflineProvider() => StubImageBoardFactory.Create((_, _) =>
+        throw new InvalidOperationException("The local check must not contact a provider."));
 
     private static Task<ThreadWorkSnapshot> SaveAsync(ArchiveCatalog catalog, StubImageBoard board, ResourceId id,
         string directory, params string[] media) => CommitFilesAsync(catalog, board, id, directory, capture: true, media);

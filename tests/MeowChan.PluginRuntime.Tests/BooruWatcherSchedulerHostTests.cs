@@ -498,7 +498,8 @@ public sealed class BooruWatcherSchedulerHostTests
             while (!step.IsCompleted)
             {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("The scheduler step did not finish.");
-                await Task.Delay(5);
+                // Keep pumping until the scheduler observes cancellation and retires the step.
+                await Task.Delay(5, CancellationToken.None);
                 if (!step.IsCompleted && Provider.InFlight == 0) Clock.AdvanceToNextDelay();
             }
             return await step;

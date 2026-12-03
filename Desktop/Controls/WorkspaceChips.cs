@@ -305,7 +305,7 @@ internal static class WorkspaceChips
         MarkRowItem(tag);
         MeowChan.Desktop.Commands.CommandPresentation.SetId(tag, "archive.clear-filter");
         if (menu != null)
-            AttachMenu(tag, () => menu.IsSuppressed?.Invoke() == true ? null
+            InstallMenu(tag, () => menu.IsSuppressed?.Invoke() == true ? null
                 : FilterChipMenu.Compose(TermChipLabel(tag), menu.TagName ?? valueName, exclude, negatable ? toggle : null, remove, menu, menu.IsAvailable?.Invoke() ?? true));
         if (!negatable)
         {
@@ -374,13 +374,15 @@ internal static class WorkspaceChips
     /// media page, a tag chip of the archive or a plain archive chip. A chip has one menu; a second call replaces the first.
     /// </summary>
     internal static ContextMenuHost AttachMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
+        => InstallMenu(chip, compose, fallbackFocus).Host;
+
+    private static ChipMenu InstallMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
     {
         ArgumentNullException.ThrowIfNull(chip);
         ArgumentNullException.ThrowIfNull(compose);
         if (Menus.TryGetValue(chip, out ChipMenu? previous)) previous.Host.Dispose();
-        ContextMenuHost host = new(chip, compose, fallbackFocus);
-        Menus.AddOrUpdate(chip, new ChipMenu(host, compose));
-        return host;
+        Menus.Remove(chip);
+        return Menus.GetValue(chip, origin => new ChipMenu(new ContextMenuHost(origin, compose, fallbackFocus), compose));
     }
 
     /// <summary>Whether the chip has its context menu already.</summary>

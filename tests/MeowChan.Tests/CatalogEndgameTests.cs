@@ -48,7 +48,8 @@ public sealed class CatalogEndgameTests
         using TempDirectory folder = new();
         BudgetTime clock = new();
         var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(15, 60, 900) };
-        using HttpClient client = new(new DelegateHandler((_, _) => throw new InvalidOperationException("No provider HTTP.")));
+        using DelegateHandler transport = new((_, _) => throw new InvalidOperationException("No provider HTTP."));
+        using HttpClient client = new(transport, disposeHandler: false);
         var provider = new FourChanImageBoard(client);
         ClockedThread thread = new(provider.GetBoard(new Uri("https://boards.4chan.org/g/")), clock);
         try
@@ -126,7 +127,7 @@ public sealed class CatalogEndgameTests
         string providerRoot = eightKun ? "https://8kun.top/" : "https://boards.4chan.org/";
         string threadSuffix = eightKun ? "/res/123.html" : "/thread/123";
         int catalogReads = 0;
-        using HttpClient client = new(new DelegateHandler((request, _) =>
+        using DelegateHandler transport = new((request, _) =>
         {
             string body = request.RequestUri!.AbsolutePath switch
             {
@@ -137,7 +138,8 @@ public sealed class CatalogEndgameTests
             };
             if (request.RequestUri.AbsolutePath == "/g/catalog.json") Interlocked.Increment(ref catalogReads);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
-        }));
+        });
+        using HttpClient client = new(transport, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
         await using var registry = new Registry([provider], queue, folder.Path, TimeSpan.FromMinutes(15), 900);
@@ -164,7 +166,7 @@ public sealed class CatalogEndgameTests
         const string archiveUrl = boardUrl + "thread/124";
         TaskCompletionSource releaseArchive = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int archiveReads = 0;
-        using HttpClient client = new(new DelegateHandler(async (request, token) =>
+        using DelegateHandler transport = new(async (request, token) =>
         {
             string body;
             switch (request.RequestUri!.AbsolutePath)
@@ -187,7 +189,8 @@ public sealed class CatalogEndgameTests
                     throw new InvalidOperationException("Unexpected source request.");
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
-        }));
+        });
+        using HttpClient client = new(transport, disposeHandler: false);
         var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
         await using var registry = new Registry([new FourChanImageBoard(client)], queue, folder.Path,
             TimeSpan.FromMinutes(15), 900, contentRuntime: content);
