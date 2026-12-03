@@ -18,7 +18,7 @@ using MeowChan.Boards.Base;
 using System.Text.Json;
 using Serilog;
 
-public enum AdmissionStatus { Added, AlreadyPresent, Invalid, Unsupported }
+public enum AdmissionStatus { Added, AlreadyPresent, Invalid, Unsupported, ArchiveOncePending }
 public sealed record AdmissionResult(AdmissionStatus Status, IThread? Thread = null, IBoard? Board = null);
 
 /// <summary>Owns admission, durable session intent, watch lifetimes and the shared queue. Construction is passive.</summary>
@@ -290,9 +290,11 @@ public sealed partial class Registry : IAsyncDisposable
                 else if (current != null)
                 {
                     if (current.Stopping) oldLifetime = current.Stopped.Task;
+                    else if (!archiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
+                        return new AdmissionResult(AdmissionStatus.ArchiveOncePending, current.Thread);
                     else
                     {
-                        if (current.Thread != null && !archiveOnce && current.Thread is not BaseThread { ArchivesOnce: true })
+                        if (current.Thread != null && !archiveOnce)
                         {
                             SessionSnapshot next = CopySnapshot(_session);
                             next.DiscoveredThreadUrls = next.DiscoveredThreadUrls.Where(value => value != resource.Url).ToArray();
@@ -310,15 +312,17 @@ public sealed partial class Registry : IAsyncDisposable
                 {
                     WorkResource? previous = _workResources.GetValueOrDefault(resource.Key)
                         ?? (_workStore == null ? null : WorkStateAccess.For(_workStore).FindResource(resource.Url));
+                    bool unfinishedArchive = HasUnfinishedArchive(previous);
+                    if (!archiveOnce && unfinishedArchive)
+                        return new AdmissionResult(AdmissionStatus.ArchiveOncePending);
                     if (archiveOnce && previous is { ArchiveOnce: true, Intent: WorkIntent.Completed })
                         return new AdmissionResult(AdmissionStatus.AlreadyPresent);
                     string root = previous?.OutputRoot ?? _outputDirectory;
                     oldLifetime = ArchiveCleanupWait(resource, root);
                     if (oldLifetime == null)
                     {
-                        bool resumeOnce = previous is { ArchiveOnce: true, Intent: WorkIntent.Watching };
-                        if (resumeOnce) _workResources[resource.Key] = previous!;
-                        result = await AdmitAsync(resource, root, persist: !resumeOnce, admission: admission,
+                        if (unfinishedArchive) _workResources[resource.Key] = previous!;
+                        result = await AdmitAsync(resource, root, persist: !unfinishedArchive, admission: admission,
                             archiveOnce: archiveOnce).ConfigureAwait(false);
                     }
                 }

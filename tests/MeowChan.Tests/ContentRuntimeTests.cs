@@ -247,6 +247,44 @@ public sealed class ContentRuntimeTests
     }
 
     [Fact]
+    public async Task ARegularWatchRequestCannotResumeAnOrphanedOneTimeArchive()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore journal = new(profile.Path, lease);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        ContentTransport transport = new() { Json = ThreadJson(new { no = 123, com = "resumed" }) };
+        using HttpClient client = new(transport);
+        await using Registry registry = new([new FourChanImageBoard(client)], new DownloadQueue(1, 1L << 30),
+            Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, contentRuntime: runtime, workStore: journal);
+        await registry.StartAsync(lease);
+        Sql(profile.Path, "CREATE TRIGGER fail_bind BEFORE INSERT ON archive_threads BEGIN SELECT RAISE(ABORT, 'Fixture bind failure'); END;");
+        using (ProfileAdmissionToken command = lease.Admission.EnterOrdinaryWriter())
+            await Assert.ThrowsAsync<SqliteException>(() => registry.AddAdmittedAsync(Url, command, archiveOnce: true));
+        Assert.Empty(registry.Threads);
+        WorkResource orphan = Assert.Single(journal.LoadResources());
+        Assert.True(orphan.ArchiveOnce);
+        Sql(profile.Path, "DROP TRIGGER fail_bind;");
+
+        AdmissionResult normal = await registry.AddAsync(Url);
+        Assert.Equal(AdmissionStatus.ArchiveOncePending, normal.Status);
+        Assert.Null(normal.Thread);
+        Assert.Equal(orphan, Assert.Single(journal.LoadResources()));
+        Assert.Equal(AdmissionStatus.ArchiveOncePending, (await registry.LookupDownloadLinkAsync(Url, default)).Status);
+        Assert.Equal(0, transport.ThreadRequests);
+
+        using (ProfileAdmissionToken command = lease.Admission.EnterOrdinaryWriter())
+            Assert.Equal(AdmissionStatus.Added, (await registry.AddAdmittedAsync(Url, command, archiveOnce: true)).Status);
+        await TestWait.UntilAsync(() => journal.LoadResources().Single().Intent == WorkIntent.Completed && registry.Threads.Count == 0);
+        Assert.Equal(orphan.Generation, Assert.Single(journal.LoadResources()).Generation);
+        Assert.Equal(1, transport.ThreadRequests);
+
+        Assert.Equal(AdmissionStatus.Added, (await registry.AddAsync(Url)).Status);
+        Assert.False(Assert.Single(journal.LoadResources()).ArchiveOnce);
+        Assert.Equal(orphan.Generation + 1, journal.LoadResources().Single().Generation);
+    }
+
+    [Fact]
     public async Task RestartRepairsFrozenOneTimeArchiveWithoutReadingSourceOrRestoringOrdinaryWatches()
     {
         using TempDirectory profile = new();

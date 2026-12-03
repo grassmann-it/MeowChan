@@ -34,7 +34,8 @@ public sealed partial class Registry
     public BoardAdmissionTarget? ClassifyAdmission(string url)
     {
         if (Resolve(url, out Resource? resource) != AdmissionStatus.Added || resource == null) return null;
-        lock (_state) return new(resource.Url, resource.Board != null, _watches.ContainsKey(resource.Key));
+        lock (_state) return new(resource.Url, resource.Board != null,
+            _watches.TryGetValue(resource.Key, out Watch? watch) && watch.Thread is not BaseThread { ArchivesOnce: true });
     }
 
     internal ResourceId? ResolveBoardAdmissionIdentity(string url) =>

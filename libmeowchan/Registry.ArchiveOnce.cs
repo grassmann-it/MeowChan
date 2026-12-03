@@ -10,6 +10,9 @@ using MeowChan.Persistence;
 
 public sealed partial class Registry
 {
+    private static bool HasUnfinishedArchive(WorkResource? work) =>
+        work is { ArchiveOnce: true, Intent: WorkIntent.Watching or WorkIntent.Repairing };
+
     private async Task CommitArchiveOnceProgressAsync(ResourceKey key, IThread thread,
         CapturedThreadSnapshot? snapshot, FailureInfo? failure, bool settled, ProfileAdmissionToken? admission,
         CancellationToken token)

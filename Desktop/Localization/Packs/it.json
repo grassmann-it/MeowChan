@@ -3,6 +3,7 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Completa o interrompi l’archiviazione singola prima di seguire questo thread.",
     "downloads.collectLinks.menu": "Raccogli collegamenti…",
     "downloads.collectLinks.hint": "Incolla o digita gli indirizzi oppure trascina i collegamenti sull’elenco. Controlla le voci prima di aggiungere la selezione.",
     "downloads.collectLinks.editor": "Elenco URL",

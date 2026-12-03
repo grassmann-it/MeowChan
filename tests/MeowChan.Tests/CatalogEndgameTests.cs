@@ -203,6 +203,11 @@ public sealed class CatalogEndgameTests
             await TestWait.UntilAsync(() => regular.GetSnapshot(default).Endgame?.LastPage == 2);
             Assert.Null(archive.GetSnapshot(default).Endgame);
             Assert.False(archive.IsInCatalogEndgame);
+            AdmissionResult conflictingWatch = await registry.AddAsync(archiveUrl);
+            Assert.Equal(AdmissionStatus.ArchiveOncePending, conflictingWatch.Status);
+            Assert.Same(archive, conflictingWatch.Thread);
+            Assert.Equal(AdmissionStatus.ArchiveOncePending,
+                (await registry.LookupDownloadLinkAsync(archiveUrl, default)).Status);
         }
         finally { releaseArchive.TrySetResult(); }
 

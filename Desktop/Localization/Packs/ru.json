@@ -3,6 +3,7 @@
   "code": "ru",
   "nativeName": "Русский (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Прежде чем начать отслеживание треда, завершите или остановите разовое архивирование.",
     "downloads.collectLinks.menu": "Собрать ссылки…",
     "downloads.collectLinks.hint": "Вставьте или введите адреса либо перетащите ссылки в список. Проверьте записи перед добавлением выбранных ссылок.",
     "downloads.collectLinks.editor": "Список URL",

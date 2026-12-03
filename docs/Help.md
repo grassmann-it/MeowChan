@@ -536,13 +536,16 @@ To review several addresses before adding them, open **Downloads → ⋯ → Col
 links…**. The window starts with the URL field’s contents. Paste or type more
 addresses, choose **Review clipboard links**, or drop links on the list. Review
 targets and duplicates locally, optionally **Group by target**, then choose
-**Add selected links** to submit the checked entries.
+**Add selected links** to submit the checked entries. Entries from disabled
+sources and addresses with existing download work stay visible in the review.
 
 Um mehrere Adressen vor dem Hinzufügen zu prüfen, öffne **Downloads → ⋯ →
 Links sammeln …**. Der Inhalt des URL-Felds wird übernommen. Füge weitere
 Adressen ein, wähle **Links aus Zwischenablage prüfen** oder ziehe Links auf
 die Liste. Prüfe Ziele und Duplikate lokal. Du kannst **Nach Ziel gruppieren**
 und mit **Ausgewählte Links hinzufügen** die markierten Einträge übergeben.
+Die Liste zeigt auch Adressen aus deaktivierten Quellen und Adressen mit
+bestehenden Downloadaufträgen.
 
 After adding a batch in Downloads, each URL has its own result. If accepted or
 already-present entries are mixed with rejected ones, **Problems only (n)**
@@ -577,14 +580,16 @@ To save a single thread as it stands, enter its address in **Downloads**, open
 **⋯** beside the URL field and choose **Archive thread once**. If the field is
 empty, MeowChan uses the address on the clipboard. Downloads shows the progress
 of the snapshot and its media. A thread you already watch keeps its regular
-schedule.
+schedule. You can start a regular watch after the one-time archive completes
+or you stop the request.
 
 Um den aktuellen Stand eines einzelnen Threads zu archivieren, gib seine
 Adresse unter **Downloads** ein. Öffne **⋯** neben dem URL-Feld und wähle
 **Thread einmal archivieren**. Ist das Feld leer, verwendet MeowChan die
 Adresse aus der Zwischenablage. Unter Downloads siehst du den Fortschritt der
 Erfassung und der Medien. Ein bereits beobachteter Thread behält seinen
-regulären Prüftakt.
+regulären Prüftakt. Nach Abschluss oder Abbruch des einmaligen Auftrags kannst
+du den Thread zur Beobachtung hinzufügen.
 
 #### Import a public video link
 

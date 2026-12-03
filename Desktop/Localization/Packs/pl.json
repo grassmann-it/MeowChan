@@ -3,6 +3,7 @@
   "code": "pl",
   "nativeName": "Polski (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Zakończ lub zatrzymaj jednorazową archiwizację, zanim dodasz wątek do obserwowanych.",
     "downloads.collectLinks.menu": "Zbierz linki…",
     "downloads.collectLinks.hint": "Wklej lub wpisz adresy albo przeciągnij linki na listę. Sprawdź wpisy przed dodaniem wybranych linków.",
     "downloads.collectLinks.editor": "Lista adresów URL",

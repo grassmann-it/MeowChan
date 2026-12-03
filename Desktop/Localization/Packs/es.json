@@ -3,6 +3,7 @@
   "code": "es",
   "nativeName": "Español (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Termina o detén el archivado único antes de empezar a seguir este hilo.",
     "downloads.collectLinks.menu": "Recopilar enlaces…",
     "downloads.collectLinks.hint": "Pega o escribe direcciones, o arrastra enlaces a la lista. Revisa las entradas antes de añadir tu selección.",
     "downloads.collectLinks.editor": "Lista de URL",

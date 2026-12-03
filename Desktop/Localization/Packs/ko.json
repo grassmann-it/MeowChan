@@ -3,6 +3,7 @@
   "code": "ko",
   "nativeName": "한국어 (Untested)",
   "strings": {
+    "admission.archiveOncePending": "이 스레드를 감시하기 전에 일회성 보관을 완료하거나 중지하세요.",
     "downloads.collectLinks.menu": "링크 모으기…",
     "downloads.collectLinks.hint": "주소를 붙여넣거나 입력하거나 링크를 목록에 놓으세요. 선택한 링크를 추가하기 전에 항목을 검토하세요.",
     "downloads.collectLinks.editor": "URL 목록",

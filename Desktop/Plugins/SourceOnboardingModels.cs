@@ -25,7 +25,11 @@ internal sealed record DisabledSourceMatch(
     bool IsBooru,
     bool IsExperimental,
     string MatchedUrl,
-    BooruSourceAddress? BooruAddress = null);
+    BooruSourceAddress? BooruAddress = null)
+{
+    internal string? CanonicalUrl { get; init; }
+    internal string? Board { get; init; }
+}
 
 /// <summary>Outcome of the shared source activation path used by Plugins, Setup, Downloads intake and Booru workbench.</summary>
 internal sealed record SourceToggleResult(

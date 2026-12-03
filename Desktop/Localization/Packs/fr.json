@@ -3,6 +3,7 @@
   "code": "fr",
   "nativeName": "Français (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Terminez ou arrêtez l’archivage ponctuel avant de suivre ce fil.",
     "downloads.collectLinks.menu": "Rassembler des liens…",
     "downloads.collectLinks.hint": "Collez ou saisissez des adresses, ou déposez des liens sur la liste. Vérifiez les entrées avant d’ajouter votre sélection.",
     "downloads.collectLinks.editor": "Liste d’URL",

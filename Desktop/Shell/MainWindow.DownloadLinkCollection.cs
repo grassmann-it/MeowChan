@@ -29,9 +29,9 @@ public partial class MainWindow
         }
     }
 
-    private async Task<DownloadLinkTarget?[]> ClassifyDownloadLinksAsync(IReadOnlyList<string> entries, CancellationToken token)
+    private async Task<DownloadLinkResolution?[]> ClassifyDownloadLinksAsync(IReadOnlyList<string> entries, CancellationToken token)
     {
-        var targets = new DownloadLinkTarget?[entries.Count];
+        var targets = new DownloadLinkResolution?[entries.Count];
         Dictionary<int, BooruSourceAddress> booru = RecognizeBooruAddresses(entries);
         List<int> unresolved = new();
         for (int index = 0; index < entries.Count; index++)
@@ -39,14 +39,16 @@ public partial class MainWindow
             string entry = entries[index];
             DisabledSourceMatch? disabled = FindInlineDisabledSource(entry);
             if (booru.TryGetValue(index, out BooruSourceAddress? address))
-                targets[index] = new(address.CanonicalText, address.SourceName, SourceDisabled: disabled != null);
+                targets[index] = new(disabled == null ? DownloadLinkState.Ready : DownloadLinkState.SourceDisabled,
+                    new(address.CanonicalText, address.SourceName));
             else if (disabled != null)
-                targets[index] = new(disabled.MatchedUrl, disabled.DisplayName, SourceDisabled: true);
+                targets[index] = new(DownloadLinkState.SourceDisabled,
+                    new(disabled.CanonicalUrl ?? disabled.BooruAddress?.CanonicalText ?? disabled.MatchedUrl, disabled.DisplayName, disabled.Board));
             else if (ArePastedUrls(entry)) unresolved.Add(index);
         }
         if (unresolved.Count != 0)
         {
-            DownloadLinkTarget?[] chan = await _session.ReadDownloadLinkTargetsAsync(unresolved.Select(index => entries[index]).ToArray(), token);
+            DownloadLinkResolution?[] chan = await _session.ReadDownloadLinkTargetsAsync(unresolved.Select(index => entries[index]).ToArray(), token);
             for (int index = 0; index < chan.Length; index++) targets[unresolved[index]] = chan[index];
         }
         return targets;

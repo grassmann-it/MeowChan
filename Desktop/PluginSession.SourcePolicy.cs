@@ -251,8 +251,9 @@ internal sealed partial class PluginSession
                         && _sourceOwners.TryGetValue(source, out string? owner))
                     {
                         bool experimental = ExperimentalSourceActivationPolicy.IsEligible(owner, source.Name);
+                        _ = source.Router.TryResolve(uri, out _, out string board, out _, out Uri? canonical);
                         return new DisabledSourceMatch(owner, source.Name, source.NiceName, IsBooru: false,
-                            IsExperimental: experimental, MatchedUrl: trimmed);
+                            IsExperimental: experimental, MatchedUrl: trimmed) { CanonicalUrl = canonical?.AbsoluteUri, Board = board };
                     }
                     return null;
                 }

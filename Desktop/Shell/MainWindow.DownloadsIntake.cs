@@ -69,7 +69,8 @@ public partial class MainWindow
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
         _archiveThreadOnceItem.Click += (_, _) => OpenActions.Start(ArchiveThreadOnceAsync, "downloads.archive-once");
-        _collectDownloadLinksItem.Click += (_, _) => OpenActions.Start(OpenDownloadLinkCollectionAsync, "downloads.collect-links");
+        _collectDownloadLinksItem.Click += (_, _) => Dispatcher.UIThread.Post(
+            () => OpenActions.Start(OpenDownloadLinkCollectionAsync, "downloads.collect-links"), DispatcherPriority.Input);
         _importVideoLinkItem.Click += (_, _) => OpenActions.Start(OpenVideoImportAsync, "downloads.video-import");
         _downloadStorageItem.Click += OnDownloadStorageMenuClick;
         _downloadRecheckSettingsItem.Click += OnDownloadRecheckSettingsClick;
@@ -147,7 +148,7 @@ public partial class MainWindow
     }
 
     private bool CanUseDownloadsIntakeAction => _restoreCompleted && !_isClosing && !_importing && !_applyingPreferences
-        && !WorkspaceCommandBusy;
+        && _selectedPage == WorkspacePage.Downloads && !WorkspaceCommandBusy;
 
     private bool CanChangeIntakeSettings => _restoreCompleted && !_isClosing && !_intakeSettingSaving && !_applyingPreferences;
 

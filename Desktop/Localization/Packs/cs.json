@@ -3,6 +3,7 @@
   "code": "cs",
   "nativeName": "Čeština (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Před zahájením sledování tohoto vlákna dokončete nebo zastavte jeho jednorázovou archivaci.",
     "downloads.collectLinks.menu": "Shromáždit odkazy…",
     "downloads.collectLinks.hint": "Vložte nebo napište adresy nebo přetáhněte odkazy na seznam. Před přidáním výběru položky zkontrolujte.",
     "downloads.collectLinks.editor": "Seznam adres URL",

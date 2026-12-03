@@ -230,6 +230,7 @@ public partial class MainWindow
                     AdmissionStatus.AlreadyPresent => "admission.alreadyPresent",
                     AdmissionStatus.Invalid => "admission.invalid",
                     AdmissionStatus.Unsupported => "admission.unsupported",
+                    AdmissionStatus.ArchiveOncePending => "admission.archiveOncePending",
                     _ => "admission.failed"
                 };
                 return Texts.T(key) + " · " + DesktopLog.RedactText(item.Url)
@@ -241,6 +242,7 @@ public partial class MainWindow
     {
         AdmissionFeedback? first = _admissionResults.FirstOrDefault(IsRejectedAdmission);
         if (first == null) return null;
+        if (first.Status == AdmissionStatus.ArchiveOncePending) return Texts.T("admission.archiveOncePending");
         string cause = first.Error ?? Texts.T(first.Status == AdmissionStatus.Invalid ? "admission.repairInvalid" : "admission.repairUnsupported");
         ProviderDescriptor[] providers = _session.GetProviderDescriptors().ToArray();
         string sources = providers.Length == 0 ? Texts.T("admission.repairNoSources") : Texts.T("admission.repairSources",

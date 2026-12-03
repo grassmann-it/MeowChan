@@ -200,7 +200,7 @@ internal sealed class BoardArchiveWindow : Window
                 _details = details with { AlreadyWatching = true };
                 SetStatus(result.Status == AdmissionStatus.Added ? "admission.added" : "admission.alreadyPresent");
             }
-            else SetStatus("boardArchive.failed");
+            else SetStatus(result.Status == AdmissionStatus.ArchiveOncePending ? "admission.archiveOncePending" : "boardArchive.failed");
         }
         catch (Exception) { if (!_closed) SetStatus("boardArchive.failed"); }
         finally

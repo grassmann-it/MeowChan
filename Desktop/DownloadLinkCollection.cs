@@ -8,10 +8,10 @@ using System.Threading.Tasks;
 namespace MeowChan.Desktop;
 
 internal enum DownloadLinkOrigin { Editor, Clipboard, Drop }
-internal enum DownloadLinkState { Ready, Invalid, Unsupported, Duplicate }
+internal enum DownloadLinkState { Ready, Invalid, Unsupported, Duplicate, SourceDisabled, AlreadyWatching, ArchiveOncePending }
 
-internal sealed record DownloadLinkTarget(string Canonical, string Source, string? Board = null,
-    string? Title = null, bool SourceDisabled = false);
+internal sealed record DownloadLinkTarget(string Canonical, string Source, string? Board = null, string? Title = null);
+internal sealed record DownloadLinkResolution(DownloadLinkState State, DownloadLinkTarget? Target = null);
 
 internal sealed record DownloadLinkReviewRow(int Number, int Line, string Entry, DownloadLinkOrigin Origin,
     DownloadLinkState State, DownloadLinkTarget? Target, int? FirstOccurrence = null)
@@ -27,7 +27,7 @@ internal sealed class DownloadLinkCollection
     internal IReadOnlyList<DownloadLinkReviewRow> Rows => _rows;
 
     internal async Task CollectAsync(string text, DownloadLinkOrigin origin,
-        Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkTarget?[]>> classify, CancellationToken token)
+        Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkResolution?[]>> classify, CancellationToken token)
     {
         List<(string Entry, int Line, Uri? WebAddress)> entries = new();
         using StringReader reader = new(text);
@@ -43,27 +43,22 @@ internal sealed class DownloadLinkCollection
         }
         string[] possible = entries.Where(entry => entry.WebAddress != null).Select(entry => entry.Entry).ToArray();
         if (entries.Count == 0) return;
-        DownloadLinkTarget?[] targets = possible.Length == 0 ? [] : await classify(possible, token);
+        DownloadLinkResolution?[] resolutions = possible.Length == 0 ? [] : await classify(possible, token);
         token.ThrowIfCancellationRequested();
 
         int targetIndex = 0;
         foreach ((string entry, int line, Uri? address) in entries)
         {
             int number = _rows.Count + 1;
-            DownloadLinkTarget? target = address == null ? null : targets[targetIndex++];
-            DownloadLinkState state;
+            DownloadLinkResolution? resolution = address == null ? null : resolutions[targetIndex++];
+            DownloadLinkTarget? target = resolution?.Target;
+            DownloadLinkState state = resolution?.State ?? (address?.IsWellFormedOriginalString() == true
+                ? DownloadLinkState.Unsupported : DownloadLinkState.Invalid);
             int? firstOccurrence = null;
-            if (target == null)
-                state = address?.IsWellFormedOriginalString() == true ? DownloadLinkState.Unsupported : DownloadLinkState.Invalid;
-            else if (_firstByTarget.TryGetValue(target.Canonical, out int first))
+            if (target != null && !_firstByTarget.TryAdd(target.Canonical, number))
             {
                 state = DownloadLinkState.Duplicate;
-                firstOccurrence = first;
-            }
-            else
-            {
-                state = DownloadLinkState.Ready;
-                _firstByTarget.Add(target.Canonical, number);
+                firstOccurrence = _firstByTarget[target.Canonical];
             }
             _rows.Add(new(number, line, entry, origin, state, target, firstOccurrence));
         }

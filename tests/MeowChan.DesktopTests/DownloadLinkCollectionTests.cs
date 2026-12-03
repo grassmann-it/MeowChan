@@ -14,14 +14,14 @@ public sealed class DownloadLinkCollectionTests
     {
         DownloadLinkCollection collection = new();
         var lookedUp = new List<string>();
-        Task<DownloadLinkTarget?[]> Classify(IReadOnlyList<string> entries, CancellationToken token)
+        Task<DownloadLinkResolution?[]> Classify(IReadOnlyList<string> entries, CancellationToken token)
         {
             lookedUp.AddRange(entries);
             return Task.FromResult(entries.Select(entry => entry switch
             {
-                Thread or Alias => new DownloadLinkTarget(Thread, "4chan", "g", "A locally saved title"),
-                Board => new DownloadLinkTarget(Board, "4chan", "g"),
-                Booru => new DownloadLinkTarget(Booru, "Danbooru"),
+                Thread or Alias => new DownloadLinkResolution(DownloadLinkState.Ready, new(Thread, "4chan", "g", "A locally saved title")),
+                Board => new DownloadLinkResolution(DownloadLinkState.Ready, new(Board, "4chan", "g")),
+                Booru => new DownloadLinkResolution(DownloadLinkState.Ready, new(Booru, "Danbooru")),
                 _ => null
             }).ToArray());
         }
@@ -52,18 +52,42 @@ public sealed class DownloadLinkCollectionTests
     }
 
     [Fact]
+    public async Task DisabledAliasesAndOwnedThreadsStayVisibleWithoutEnteringTheSelection()
+    {
+        const string disabled = "https://disabled.example/b/thread/9";
+        const string disabledAlias = "http://disabled.example/b/thread/9#p10";
+        const string invalidPath = "https://boards.4chan.org/g/no-such-route";
+        DownloadLinkCollection collection = new();
+        await collection.CollectAsync(string.Join("\n", disabled, disabledAlias, Thread, Board, invalidPath, Booru), DownloadLinkOrigin.Editor,
+            (_, _) => Task.FromResult<DownloadLinkResolution?[]>(
+            [
+                new(DownloadLinkState.SourceDisabled, new(disabled, "Disabled", "b")),
+                new(DownloadLinkState.SourceDisabled, new(disabled, "Disabled", "b")),
+                new(DownloadLinkState.ArchiveOncePending, new(Thread, "4chan", "g")),
+                new(DownloadLinkState.AlreadyWatching, new(Board, "4chan", "g")),
+                new(DownloadLinkState.Invalid),
+                new(DownloadLinkState.Ready, new(Booru, "Danbooru"))
+            ]), default);
+
+        Assert.Equal(new[] { DownloadLinkState.SourceDisabled, DownloadLinkState.Duplicate, DownloadLinkState.ArchiveOncePending,
+            DownloadLinkState.AlreadyWatching, DownloadLinkState.Invalid, DownloadLinkState.Ready }, collection.Rows.Select(row => row.State));
+        Assert.Equal(1, collection.Rows[1].FirstOccurrence);
+        Assert.Equal(Booru, Assert.Single(collection.SelectedEntries()));
+    }
+
+    [Fact]
     public async Task CanceledReviewDoesNotReplaceOrExtendTheConfirmedMaterial()
     {
         DownloadLinkCollection collection = new();
         await collection.CollectAsync(Thread, DownloadLinkOrigin.Editor,
-            (_, _) => Task.FromResult<DownloadLinkTarget?[]>([new(Thread, "4chan", "g")]), default);
+            (_, _) => Task.FromResult<DownloadLinkResolution?[]>([new(DownloadLinkState.Ready, new(Thread, "4chan", "g"))]), default);
 
         using CancellationTokenSource lifetime = new();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => collection.CollectAsync(Board, DownloadLinkOrigin.Drop,
             (_, _) =>
             {
                 lifetime.Cancel();
-                return Task.FromResult<DownloadLinkTarget?[]>([new(Board, "4chan", "g")]);
+                return Task.FromResult<DownloadLinkResolution?[]>([new(DownloadLinkState.Ready, new(Board, "4chan", "g"))]);
             }, lifetime.Token));
 
         Assert.Equal(Thread, Assert.Single(collection.Rows).Entry);

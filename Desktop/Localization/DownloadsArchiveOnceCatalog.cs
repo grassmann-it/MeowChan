@@ -11,6 +11,7 @@ internal static class DownloadsArchiveOnceCatalog
         ("downloads.archiveOnce.duplicate", "This thread already has a watch or a one-time archive request.", "Dieser Thread wird bereits beobachtet oder hat einen einmaligen Archivauftrag."),
         ("downloads.archiveOnce.failed", "Could not queue the archive request. {0}", "Der Archivauftrag konnte nicht hinzugefügt werden. {0}"),
         ("downloads.archiveOnce.stopped", "One-time archive requests stopped: {0}", "Einmalige Archivaufträge gestoppt: {0}"),
+        ("admission.archiveOncePending", "Finish or stop the one-time archive before adding a watch for this thread.", "Schließe den einmaligen Archivauftrag ab oder stoppe ihn, bevor du den Thread zur Beobachtung hinzufügst."),
         ("work.archiveOnce", "One-time archive", "Einmalige Archivierung")
     ];
 }

@@ -3,6 +3,7 @@
   "code": "pt-BR",
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
+    "admission.archiveOncePending": "Conclua ou interrompa o arquivamento único antes de adicionar o monitoramento deste tópico.",
     "downloads.collectLinks.menu": "Reunir links…",
     "downloads.collectLinks.hint": "Cole ou digite endereços, ou arraste links para a lista. Revise as entradas antes de adicionar sua seleção.",
     "downloads.collectLinks.editor": "Lista de URLs",

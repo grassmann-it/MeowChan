@@ -458,6 +458,11 @@ public sealed class SourceOnboardingTests : IDisposable
         Button activate = window.FindControl<Button>("DownloadsDisabledSourceActivate")!;
         string url = DesktopPluginFixtures.ThreadUrl("kohlchan");
         DisabledSourceMatch match = Assert.IsType<DisabledSourceMatch>(host.FindDisabledSourceForUrl(url));
+        DisabledSourceMatch alias = Assert.IsType<DisabledSourceMatch>(host.FindDisabledSourceForUrl(url + "#p123"));
+        Assert.Equal(url + "#p123", alias.MatchedUrl);
+        Assert.NotNull(match.CanonicalUrl);
+        Assert.Equal(match.CanonicalUrl, alias.CanonicalUrl);
+        Assert.Equal(match.Board, alias.Board);
         Assert.True(match.IsExperimental);
         input.Text = url;
         await BooruTestSupport.WaitAsync(() => activate.IsEffectivelyVisible, "experimental inline activation");

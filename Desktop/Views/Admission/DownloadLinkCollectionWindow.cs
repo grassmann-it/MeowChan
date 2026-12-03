@@ -20,7 +20,7 @@ namespace MeowChan;
 internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
 {
     private readonly DownloadLinkCollection _collection = new();
-    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkTarget?[]>> _classify;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkResolution?[]>> _classify;
     private readonly Func<Task<string?>> _readClipboard;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TextBox _draft = new() { AcceptsReturn = true, MinHeight = 66, MaxHeight = 120, TextWrapping = TextWrapping.Wrap };
@@ -40,7 +40,7 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     private DroppedContent? _dragContent;
 
     internal DownloadLinkCollectionWindow(string? draft,
-        Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkTarget?[]>> classify,
+        Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkResolution?[]>> classify,
         Func<Task<string?>> readClipboard)
     {
         _classify = classify;
@@ -176,6 +176,9 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
             DownloadLinkState.Invalid => Texts.T("downloads.collectLinks.invalid"),
             DownloadLinkState.Unsupported => Texts.T("downloads.collectLinks.unsupported"),
             DownloadLinkState.Duplicate => Texts.T("downloads.collectLinks.duplicate", row.FirstOccurrence),
+            DownloadLinkState.SourceDisabled => Texts.T("downloads.collectLinks.disabledSource"),
+            DownloadLinkState.AlreadyWatching => Texts.T("admission.alreadyPresent"),
+            DownloadLinkState.ArchiveOncePending => Texts.T("admission.archiveOncePending"),
             _ => null
         };
         DownloadLinkTarget? target = row.Target;
@@ -183,8 +186,7 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         var address = new SelectableTextBlock { Text = row.Entry, TextWrapping = TextWrapping.Wrap };
         var rowBody = new StackPanel { Spacing = 4, Children = { address } };
         if (target?.Title is { Length: > 0 } title) rowBody.Children.Add(Wrap(title));
-        rowBody.Children.Add(Wrap(string.Join(" · ", new[] { location, status, destination,
-            target?.SourceDisabled == true ? Texts.T("downloads.collectLinks.disabledSource") : null }.Where(value => value != null))));
+        rowBody.Children.Add(Wrap(string.Join(" · ", new[] { location, status, destination }.Where(value => value != null))));
 
         if (row.State != DownloadLinkState.Ready) return rowBody;
         var choose = new CheckBox { IsChecked = row.Selected, VerticalAlignment = VerticalAlignment.Top };

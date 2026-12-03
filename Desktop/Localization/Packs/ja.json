@@ -3,6 +3,7 @@
   "code": "ja",
   "nativeName": "日本語 (Untested)",
   "strings": {
+    "admission.archiveOncePending": "このスレッドの監視を追加する前に、一度だけの保存を完了するか停止してください。",
     "downloads.collectLinks.menu": "リンクをまとめる…",
     "downloads.collectLinks.hint": "アドレスを貼り付けるか入力するか、リンクを一覧にドロップします。内容を確認してから選択したリンクを追加してください。",
     "downloads.collectLinks.editor": "URL 一覧",
