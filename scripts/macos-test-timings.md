@@ -60,6 +60,77 @@ parallel execution, startup/discovery, partial observations, and platform-specif
 costs differ. Native validation must still pass the existing deadlines. A future
 class larger than the deadline needs diagnosis, not a longer timeout or a skip.
 
+## Intel native-05 and native-07 rebalance (2026-12-03)
+
+Both Intel workers in run **47035681974** reached the Desktop watchdog while
+VSTest was still reporting results. The 600 s suite budget left 583.089 s for
+VSTest on 05 and 587.924 s on 07 after discovery and setup. Neither worker
+produced a Desktop TRX. The watchdog had already recorded the timeout before
+reading the parent process's exit 0. [Intel job 05][intel05] · [Intel job 07][intel07]
+
+The hosted source was `0b7ac86dbcb147ad2075c98bd33b33d0db2abaff`.
+The VSTest execution traces from artifacts **15693603104** (05) and
+**15693689528** (07) contain these verified observations. Each result matched a
+local discovery UUID and exact method name. The counts also matched VSTest's
+cumulative `ExecutedTests` counter. Trace hashes are in the profile provenance.
+
+| Worker | Observed / assigned IDs | Complete classes | Time from complete classes | Profile weights raised or added |
+|---|---:|---:|---:|---:|
+| Intel 05 | 1,049 / 1,060 | 64 | 581.316 s | 43 |
+| Intel 07 | 1,156 / 1,240 | 65 | 623.985 s | 45 |
+
+Intel 05 reported 1,049 passes. Intel 07 reported 1,153 passes and 3 skips.
+Five classes lacked full observations and contribute no new profile weights.
+On 05, `YtDlpImportTests` had 42 of 52 results (19.362 s) and
+`BooruSortLocalizationLifetimeTests` had zero of one. On 07,
+`ReaderSidebarShortcutTests` had 8 of 57 results (2.101 s) and
+`StatisticsCurrentRatesLayoutTests` and `StatisticsResetContractTests` had zero
+of four and 31, respectively. All prior effective class weights and the 97 ms
+fallback are retained or exceeded on these inventories.
+
+The planner from `e995ceb27c442bc6350a00f952593c5b35f2d103` reproduced both
+captured Intel filters (514 methods on 05 and 617 on 07). The successful
+ARM64 native-06 job **144011330940** supplied an independent inventory from the
+same hosted source (artifact **15687326432**). All three inventories have the
+same method names and concrete/deferred case counts. Each replay assigns all
+8,298 methods and 16,450 local discovery IDs exactly once, with whole classes
+kept together. Worker 16 receives the 18 methods and 23 IDs in
+`StabilityRunnerHostTests` in every plan. [ARM64 job 06][arm06]
+
+These are summed class estimates. Each column applies the combined Intel
+weights to its assignment. The projections are identical for the Intel and
+ARM64 inventories.
+
+| Worker | Original assignment (s) | Assignment with 05 data (s) | Assignment with 05 + 07 data (s) |
+|---|---:|---:|---:|
+| 01 | 475.929 | 491.086 | 499.976 |
+| 02 | 475.929 | 492.578 | 499.975 |
+| 03 | 475.928 | 516.736 | 499.976 |
+| 04 | 475.928 | 501.299 | 499.975 |
+| 05 | 626.308 | 529.160 | 499.975 |
+| 06 | 475.928 | 488.325 | 499.975 |
+| 07 | 686.260 | 552.530 | 499.975 |
+| 08 | 475.928 | 489.888 | 499.976 |
+| 09 | 475.928 | 497.855 | 499.976 |
+| 10 | 475.927 | 497.708 | 499.975 |
+| 11 | 475.928 | 486.010 | 499.976 |
+| 12 | 475.927 | 489.402 | 499.975 |
+| 13 | 475.927 | 486.197 | 499.975 |
+| 14 | 475.927 | 493.231 | 499.975 |
+| 15 | 475.928 | 487.625 | 499.975 |
+| 16 | 357.000 | 357.000 | 357.000 |
+
+In the combined plan, raising incomplete classes to at least their measured
+lower bounds in a sensitivity replay puts the largest projected load at
+514.293 s on worker 14. This is 73.796 s below the tighter observed VSTest
+budget. The model omits the unobserved cases' actual runtimes. Running the new
+assignment on the native runners is required to verify wall-clock time and
+coverage against the existing gates.
+
+[intel05]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011331217
+[intel07]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011331222
+[arm06]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011330940
+
 ## Refresh
 
 Save completed native TRX artifacts and refresh with the offline generator:
