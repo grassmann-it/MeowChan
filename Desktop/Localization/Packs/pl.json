@@ -3377,7 +3377,7 @@
     "media.filter.rating": "Minimalna ocena",
     "media.filter.label": "Etykieta koloru",
     "media.filter.anyRating": "Dowolna ocena",
-    "media.filter.anyLabel": "Wszystkie etykiety kolorów",
+    "media.filter.anyLabel": "Wszystkie multimedia",
     "media.filter.minRating": "Co najmniej {0} z 5",
     "media.filter.includeHint": "Pokaż tylko media z tym tagiem, na pliku lub w jego wątku",
     "media.filter.excludeHint": "Ukryj media z tym tagiem, na pliku lub w jego wątku",

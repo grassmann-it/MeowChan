@@ -3412,7 +3412,7 @@
     "media.filter.rating": "最低评分",
     "media.filter.label": "颜色标签",
     "media.filter.anyRating": "任意评分",
-    "media.filter.anyLabel": "所有颜色标签",
+    "media.filter.anyLabel": "所有媒体",
     "media.filter.minRating": "至少 {0} / 5",
     "media.filter.includeHint": "只显示文件本身或其所在串带有此标签的媒体",
     "media.filter.excludeHint": "隐藏文件本身或其所在串带有此标签的媒体",

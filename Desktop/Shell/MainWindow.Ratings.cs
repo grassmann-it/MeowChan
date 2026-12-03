@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Controls;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 
@@ -30,15 +31,18 @@ public partial class MainWindow
         finally { _ratingChanges.Remove(key); if (!_isClosing) RefreshGalleryRating(); }
     }
     // The colour label of a medium (keys 6 to 9): written like a rating, then the gallery's info line and the media page's tiles follow.
-    private async Task SetMediaLabelAsync(GalleryEntry entry, string? color)
+    private async Task SetMediaLabelAsync(GalleryEntry entry, string? color, bool deferMediaPageRefresh = false,
+        System.Threading.CancellationToken token = default)
     {
         if (_isClosing) return;
         try
         {
-            await _session.SetMediaLabelAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), color);
-            if (_isClosing) return;
+            var commit = await _session.SetMediaLabelAsync(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset), color, token);
+            if (_isClosing || !commit.Changed) return;
             RefreshGalleryRating();
-            _mediaPage?.RefreshUserData();
+            if (deferMediaPageRefresh && QuickTagPopover.Current is { } popover)
+                popover.WhenClosed(RefreshMediaPageUserData);
+            else RefreshMediaPageUserData();
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {

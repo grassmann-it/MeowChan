@@ -130,6 +130,7 @@ public sealed partial class MediaPage : UserControl
     /// Null falls back to the tag dialog of <see cref="EditTagsForMenuAsync"/>.
     /// </summary>
     internal Func<MediaLibraryEntry, Control, TagContext, Func<bool>, RateAndTagRequest, Task>? TagPopoverAsync { get; set; }
+    internal Func<MediaLibraryEntry, Func<bool>, CancellationToken, bool, MediaColorLabelEditor?>? PopoverLabelEditor { get; set; }
     /// <summary>The favourite and rating row of the selection's "Rate and tag" popover over these entries (the shell supplies the decision session); null: no row.</summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, CancellationToken, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
     /// <summary>Limits and suggestions of the selection's tag popover (the shell binds the saved settings); unset uses the defaults.</summary>
@@ -1095,19 +1096,24 @@ public sealed partial class MediaPage : UserControl
             ShowSelectionNote(Texts.T("media.selection.reason.building"));
             return;
         }
+        long labelQuery = _queryVersion, labelBoundary = _stampBoundaryVersion, labelSelection = _selectionStamp;
+        bool LabelCurrent() => current() && SingleTagScopeIsCurrent(labelQuery, labelBoundary)
+            && labelSelection == _selectionStamp && RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is { } presented
+            && SamePanelTagTarget(entry, presented.Entry);
         if (TagServices is { } services && (row.Tile.IsGroup || entry.FolderItemId != null && entry.Sha256 == null
                 || TagPopoverAsync == null && EditTagsForMenuAsync == null && ExecuteMediaMenuActionAsync == null))
         {
             long query = _queryVersion, boundary = _stampBoundaryVersion;
             bool ScopeCurrent() => SingleTagScopeIsCurrent(query, boundary) && (!sidebarToken.CanBeCanceled || current());
             await OpenSelectionTagPopoverAsync([MatchingTagTile(row.Tile)], anchor, initialFocus, services,
-                singleCurrent: ScopeCurrent, singleIndex: row.Index, sidebarToken: sidebarToken);
+                singleCurrent: ScopeCurrent, singleIndex: row.Index, sidebarToken: sidebarToken,
+                colorLabelTarget: entry, colorLabelCurrent: LabelCurrent, showColorLabelOccurrence: row.Tile.IsGroup);
             return;
         }
         string? blocked = TagsBlockedReason(entry, row.State);
         if (TagPopoverAsync is { } popover)
         {
-            await popover(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shown, row.Index), current, new RateAndTagRequest(initialFocus, blocked, FocusGridNow, sidebarToken));
+            await popover(entry, anchor, QuickTagPopoverContext.ContextOf(entry, _shown, row.Index), current, new RateAndTagRequest(initialFocus, blocked, FocusGridNow, sidebarToken, LabelCurrent));
             return;
         }
         if (blocked != null)

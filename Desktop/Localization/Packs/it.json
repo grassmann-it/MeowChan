@@ -3355,7 +3355,7 @@
     "media.filter.rating": "Valutazione minima",
     "media.filter.label": "Etichetta colore",
     "media.filter.anyRating": "Qualsiasi valutazione",
-    "media.filter.anyLabel": "Tutte le etichette colore",
+    "media.filter.anyLabel": "Tutti i media",
     "media.filter.minRating": "Almeno {0} su 5",
     "media.filter.includeHint": "Mostra solo i media che hanno questo tag, sul file o sul suo thread",
     "media.filter.excludeHint": "Nascondi i media che hanno questo tag, sul file o sul suo thread",

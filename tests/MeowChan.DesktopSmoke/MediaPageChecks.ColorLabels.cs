@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -43,7 +44,7 @@ internal static partial class MediaPageChecks
         await host.SetMediaRatingAsync(b, 2).WaitAsync(Deadline);
         page.RefreshUserData();
 
-        async Task SelectAsync(MediaLibraryEntry entry)
+        async Task SelectAsync(MediaLibraryEntry entry, bool panel = true)
         {
             await UntilAsync(() => page.ShownEntries.Contains(entry));
             int index = page.ShownEntries.ToList().IndexOf(entry);
@@ -54,22 +55,60 @@ internal static partial class MediaPageChecks
                 ListBoxItem tile = (ListBoxItem)page.Grid.ContainerFromIndex(index)!;
                 await input.ClickAsync(tile, new Point(tile.Bounds.Width / 2, 55));
             }
-            await UntilAsync(() => page.PanelRow?.Entry == entry && page.Panel?.ColorLabelEditor is { IsEffectivelyEnabled: true });
+            await UntilAsync(() => page.Grid.SelectedItem is MediaLibraryTileRow row && row.Entry == entry);
+            if (panel) await UntilAsync(() => page.PanelRow?.Entry == entry && page.Panel?.ColorLabelEditor is { IsEffectivelyEnabled: true });
         }
 
-        async Task SetLabelAsync(string suffix)
+        async Task SetLabelAsync(Button editor, string suffix)
         {
-            var editor = page.Panel!.ColorLabelEditor!;
-            page.Panel.RevealBars();
             await UntilAsync(() => editor.IsEffectivelyVisible && editor.IsEffectivelyEnabled);
             MenuFlyout menu = (MenuFlyout)editor.Flyout!;
             if (input == null) menu.ShowAt(editor);
             else await input.ClickButtonAsync(editor);
-            MenuItem choice = menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaPanelColorLabel" + suffix);
+            MenuItem choice = menu.Items.OfType<MenuItem>().Single(item => item.Name == editor.Name + suffix);
             await UntilAsync(() => menu.IsOpen && choice.IsEffectivelyEnabled && choice.Bounds.Width > 0);
             if (input == null) { SmokeActionClick.Execute(choice); menu.Hide(); }
             else await input.ClickAsync(choice);
             await UntilAsync(() => !menu.IsOpen);
+        }
+
+        async Task SetCompactLabelAsync()
+        {
+            // The ordinary sidebar is collapsed at this width. Reach the popover via the selection action or its overflow.
+            Button edit = C<Button>(page, "MediaSelectionTag");
+            if (edit.IsEffectivelyVisible)
+            {
+                if (input == null) SmokeActionClick.Execute(edit);
+                else await input.ClickButtonAsync(edit);
+            }
+            else
+            {
+                Button more = C<Button>(page, "MediaSelectionMore");
+                MenuFlyout menu = (MenuFlyout)more.Flyout!;
+                if (input == null) menu.ShowAt(more);
+                else await input.ClickButtonAsync(more);
+                MenuItem action = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "media.selection.tag"));
+                if (input == null) { SmokeActionClick.Execute(action); menu.Hide(); }
+                else await input.ClickAsync(action);
+            }
+            await UntilAsync(() => QuickTagPopover.Current is { IsOpen: true, DecisionRow: not null });
+            QuickTagPopover popup = QuickTagPopover.Current!;
+            Button compactEditor = C<Button>(popup.Frame, "MediaTagPopoverColorLabel");
+            if (input != null)
+            {
+                bool reachedStars = false, reachedColor = false;
+                for (int step = 0; step < 32 && !(reachedStars && reachedColor); step++)
+                {
+                    await input.KeyAsync(MediaNativeInput.Tab);
+                    reachedStars |= popup.DecisionRow!.IsRatingFocused;
+                    reachedColor |= compactEditor.IsKeyboardFocusWithin;
+                }
+                Require(reachedStars && reachedColor, "Tab did not reach both the stars and the color chooser at 760 DIP.");
+            }
+            await SetLabelAsync(compactEditor, "Blue");
+            await UntilAsync(() => host.GetMediaLabel(b) == "blue");
+            if (popup.IsOpen) popup.Close();
+            await popup.Result.WaitAsync(Deadline);
         }
 
         // Narrow by occurrence first so either copy can represent the same tile in the preview.
@@ -77,8 +116,22 @@ internal static partial class MediaPageChecks
         {
             page.ResetFilters();
             Require(page.AddFilterTerm(MediaFilterTerm.InThread(entry.Thread)) == null, "Could not select the fixture thread.");
-            await SelectAsync(entry);
-            await SetLabelAsync(suffix);
+            if (key == b)
+            {
+                shell.Width = 760;
+                await UntilAsync(() => Math.Abs(shell.ClientSize.Width - 760) < 1 && !page.IsPanelShown);
+                await SelectAsync(entry, panel: false);
+                await SetCompactLabelAsync();
+                shell.Width = 1440;
+                await UntilAsync(() => page.IsPanelShown && Math.Abs(shell.ClientSize.Width - 1440) < 1);
+                await SelectAsync(entry);
+            }
+            else
+            {
+                await SelectAsync(entry);
+                page.Panel!.RevealBars();
+                await SetLabelAsync(page.Panel.ColorLabelEditor!, suffix);
+            }
             await UntilAsync(() => host.GetMediaLabel(key) == color && page.PanelRow?.State?.Label == color);
             Require(AutomationProperties.GetName(page.Panel!.ColorLabelEditor!)?.Contains(MediaLabelText.Name(color), StringComparison.Ordinal) == true,
                 "The preview did not name the active color.");
@@ -133,7 +186,8 @@ internal static partial class MediaPageChecks
 
         await ChooseAsync(labels, 1);
         await SelectAsync(first);
-        await SetLabelAsync("Clear");
+        page.Panel!.RevealBars();
+        await SetLabelAsync(page.Panel.ColorLabelEditor!, "Clear");
         await UntilAsync(() => host.GetMediaLabel(a) == null && page.Tiles.Count == 0);
         await ChooseAsync(labels, 0);
         await UntilAsync(() => page.Tiles.Count == 2);

@@ -67,8 +67,9 @@ internal enum QuickTagInitialFocus { TagInput, Rating }
 /// <param name="FocusFallback">Where the keyboard goes after the popover closed when the control it was opened from is gone or hidden (the page's
 /// selected post, tile or list); see <see cref="QuickTagPopoverOptions.FocusFallback"/>.</param>
 /// <param name="SidebarToken">The lifetime of the displayed sidebar target, from resolution through tag writes. Tile and menu requests use the default.</param>
+/// <param name="ColorLabelCurrent">The lifetime of a single Media editor target, including the presenting row and selection.</param>
 internal sealed record RateAndTagRequest(QuickTagInitialFocus InitialFocus = QuickTagInitialFocus.TagInput, string? TagsBlocked = null,
-    Func<bool>? FocusFallback = null, CancellationToken SidebarToken = default);
+    Func<bool>? FocusFallback = null, CancellationToken SidebarToken = default, Func<bool>? ColorLabelCurrent = null);
 
 /// <summary>What a host passes besides the target: the suggestion source, the guard and the tag dialog hand-over.</summary>
 internal sealed record QuickTagPopoverOptions
@@ -116,6 +117,7 @@ internal sealed record QuickTagPopoverOptions
     /// rate).
     /// </summary>
     internal QuickTagPopoverDecision? Decision { get; init; }
+    internal MediaColorLabelEditor? ColorLabelEditor { get; init; }
 
     /// <summary>A host without the profile settings (tests, a page not bound by the shell): the built-in limits and the panel's ranking over <paramref name="context"/>.</summary>
     internal static QuickTagPopoverOptions Defaults(TagContext context) => new()
@@ -354,7 +356,22 @@ internal sealed class QuickTagPopover
         row.Show(SafeView(decision));
         // The caption (the rating value) is said when it changes; the gallery panel announces through its status line instead.
         AutomationProperties.SetLiveSetting(row.RatingBar, AutomationLiveSetting.Polite);
+        if (options.ColorLabelEditor is { } editor) AddColorLabel(row, editor);
         return row;
+    }
+
+    private static void AddColorLabel(GalleryDecisionRow decision, MediaColorLabelEditor editor)
+    {
+        Grid labels = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8, Children = { editor } };
+        if (editor.TargetName is { } name)
+        {
+            TextBlock target = new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-meta" } };
+            ToolTip.SetTip(target, name);
+            Grid.SetColumn(target, 1);
+            labels.Children.Add(target);
+        }
+        decision.Children.Add(labels);
     }
 
     private static GalleryDecisionView SafeView(QuickTagPopoverDecision decision)
@@ -495,6 +512,7 @@ internal sealed class QuickTagPopover
         if (Reason != null) return;
         Reason = reason;
         if (ReferenceEquals(s_latchOwner, this)) { s_latchOwner = null; s_swallowText = false; }
+        _options.ColorLabelEditor?.InvalidateTarget();
         _guard?.Stop();
         _guard = null;
         _flyout.Opened -= OnOpened;
@@ -782,6 +800,16 @@ internal sealed class QuickTagPopover
     {
         _compositionKey = null;
         if (e.Handled) return;
+        if (_options.ColorLabelEditor is { } editor && e.Source is Visual source
+            && source.GetSelfAndVisualAncestors().Contains(editor))
+        {
+            if (editor.Flyout is { IsOpen: true } menu && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+            {
+                menu.Hide();
+                e.Handled = true;
+            }
+            if (e.Handled || CommandRouter.IsNativeInput(e.Source, e.Key)) return;
+        }
         if (Surface?.FieldHasComposition == true)
         {
             _compositionKey = e;

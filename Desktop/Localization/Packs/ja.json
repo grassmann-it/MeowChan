@@ -3412,7 +3412,7 @@
     "media.filter.rating": "最低評価",
     "media.filter.label": "カラーラベル",
     "media.filter.anyRating": "評価を問わない",
-    "media.filter.anyLabel": "すべてのカラーラベル",
+    "media.filter.anyLabel": "すべてのメディア",
     "media.filter.minRating": "5段階の{0}以上",
     "media.filter.includeHint": "ファイルまたはそのスレッドにこのタグを持つメディアのみ表示",
     "media.filter.excludeHint": "ファイルまたはそのスレッドにこのタグを持つメディアを隠す",

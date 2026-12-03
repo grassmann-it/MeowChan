@@ -3412,7 +3412,7 @@
     "media.filter.rating": "최소 평가",
     "media.filter.label": "색상 라벨",
     "media.filter.anyRating": "모든 평가",
-    "media.filter.anyLabel": "모든 색상 라벨",
+    "media.filter.anyLabel": "모든 미디어",
     "media.filter.minRating": "5점 중 {0}점 이상",
     "media.filter.includeHint": "파일이나 해당 스레드에 이 태그가 있는 미디어만 표시",
     "media.filter.excludeHint": "파일이나 해당 스레드에 이 태그가 있는 미디어 숨기기",

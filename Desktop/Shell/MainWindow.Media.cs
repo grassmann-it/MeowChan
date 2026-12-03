@@ -96,6 +96,7 @@ public partial class MainWindow
             EditTags = EditMediaLibraryTagsAsync,
             EditTagsForMenuAsync = (entry, current) => EditMediaLibraryTagsForMenuAsync(entry, current),
             TagPopoverAsync = OpenMediaLibraryTagPopoverAsync,
+            PopoverLabelEditor = CreateMediaPopoverLabelEditor,
             TagPopoverOptions = TagPopoverDefaults,
             BuildPanelTagMenu = BuildSidebarTagMenu,
             DecisionForEntries = DecisionForMediaEntries,

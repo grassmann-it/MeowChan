@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -82,4 +83,53 @@ public sealed class MediaPanelColorLabelTests
                     { IsEffectivelyVisible: true, IsEffectivelyEnabled: true };
             }, "a verified preview with its color label editor");
         }, duplicateBytes: true);
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheNarrowRateAndTagPopoverTabsThroughStarsAndTheRepresentativeLabel(bool grouped) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
+        {
+            window.Width = 760;
+            page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+            window.UpdateLayout();
+            Assert.False(page.IsPanelShown);
+            Assert.True(page.Grid.Focus());
+
+            MediaLibraryTile tile = Assert.Single(page.Tiles);
+            FavoriteAssetKey key = MediaLibraryFilterEngine.AssetKey(tile.Entry)!;
+            RateAndTagWindowFixture.PressR(window);
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface.Input.IsKeyboardFocusWithin: true },
+                "the Rate and tag popover in the narrow Media page");
+            QuickTagPopover popover = QuickTagPopover.Current!;
+            GalleryDecisionRow stars = Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
+            MediaColorLabelEditor editor = Assert.Single(popover.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>());
+            Assert.Equal(grouped ? tile.Entry.Name : null, editor.TargetName);
+            Assert.True(editor.IsEffectivelyVisible && editor.IsEffectivelyEnabled);
+
+            bool reachedStars = false, reachedEditor = false;
+            for (int i = 0; i < 16 && !(reachedStars && reachedEditor); i++)
+            {
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+                reachedStars |= stars.IsRatingFocused;
+                reachedEditor |= editor.IsKeyboardFocusWithin;
+            }
+            Assert.True(reachedStars && reachedEditor);
+            Assert.True(editor.Focus());
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            MenuFlyout menu = Assert.IsType<MenuFlyout>(editor.Flyout);
+            await BooruTestSupport.WaitAsync(() => menu.IsOpen, "the label menu in the narrow popover");
+            MenuItem green = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaTagPopoverColorLabelGreen");
+            green.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Hide();
+            await BooruTestSupport.WaitAsync(() => session.GetMediaLabel(key) == "green", "the representative's green label");
+            Assert.True(popover.IsOpen);
+            foreach (MediaLibraryEntry other in tile.Occurrences.Where(entry => entry != tile.Entry))
+                Assert.Null(session.GetMediaLabel(MediaLibraryFilterEngine.AssetKey(other)!));
+            popover.Close();
+            await BooruTestSupport.WaitAsync(() => page.Grid.ItemsSource!.OfType<MediaLibraryTileRow>().Single().State?.Label == "green",
+                "the refreshed tile badge state after dismissing the narrow popover");
+        }, duplicateBytes: grouped);
+
 }

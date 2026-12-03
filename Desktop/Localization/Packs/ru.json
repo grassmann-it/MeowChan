@@ -3626,7 +3626,7 @@
     "media.filter.rating": "Минимальная оценка",
     "media.filter.label": "Цветовая метка",
     "media.filter.anyRating": "Любая оценка",
-    "media.filter.anyLabel": "Все цветовые метки",
+    "media.filter.anyLabel": "Все медиафайлы",
     "media.filter.minRating": "Не менее {0} из 5",
     "media.filter.includeHint": "Показывать только медиа с этим тегом — у файла или у его треда",
     "media.filter.excludeHint": "Скрывать медиа с этим тегом — у файла или у его треда",

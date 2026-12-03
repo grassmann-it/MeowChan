@@ -3377,7 +3377,7 @@
     "media.filter.rating": "Minimální hodnocení",
     "media.filter.label": "Barevný štítek",
     "media.filter.anyRating": "Libovolné hodnocení",
-    "media.filter.anyLabel": "Všechny barevné štítky",
+    "media.filter.anyLabel": "Všechna média",
     "media.filter.minRating": "Alespoň {0} z 5",
     "media.filter.includeHint": "Zobrazit jen média s tímto štítkem, na souboru nebo na jeho vlákně",
     "media.filter.excludeHint": "Skrýt média s tímto štítkem, na souboru nebo na jeho vlákně",

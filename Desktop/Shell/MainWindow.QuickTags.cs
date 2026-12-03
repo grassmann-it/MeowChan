@@ -38,6 +38,57 @@ public partial class MainWindow
         Name = name
     };
 
+    private MediaColorLabelEditor? CreateMediaPopoverLabelEditor(MediaLibraryEntry indexed, Func<bool> scopeCurrent,
+        CancellationToken token, bool showOccurrence)
+    {
+        if (MediaLibraryFilterEngine.AssetKey(indexed) is not { } key) return null;
+        Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
+        bool Current() => !token.IsCancellationRequested && hostCurrent() && scopeCurrent();
+        MediaColorLabelEditor editor = new("MediaTagPopoverColorLabel") { TargetName = showOccurrence ? indexed.Name ?? indexed.MediaId : null };
+        bool known = false, writing = false;
+
+        void Read()
+        {
+            string? color = null;
+            try { color = _session.GetMediaLabel(key); known = true; }
+            catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { known = false; }
+            editor.Configure(() => known && Current(), known, color, WriteAsync);
+        }
+
+        async Task WriteAsync(string? color)
+        {
+            if (!known || writing || !Current()) return;
+            writing = true;
+            try
+            {
+                GalleryEntry? match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
+                    _session.OpenMediaManifestAsync, Current, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+                    decisionOnly: true);
+                if (!Current()) return;
+                if (match == null)
+                {
+                    ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.label");
+                    return;
+                }
+                await SetMediaLabelAsync(match, color, deferMediaPageRefresh: true, token: token);
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or Microsoft.Data.Sqlite.SqliteException)
+            {
+                if (Current()) ShowNotification(Texts.T("notification.error"),
+                    MediaRatingText.FormatError(Texts.T("media.label.error.save"), error.Message), NotificationType.Error, operation: "media.label");
+            }
+            finally
+            {
+                writing = false;
+                if (Current()) Read();
+            }
+        }
+
+        Read();
+        return editor;
+    }
+
     private async Task OpenMediaLibraryTagPopoverAsync(MediaLibraryEntry indexed, Control anchor, TagContext context, Func<bool> presentationCurrent,
         RateAndTagRequest request)
     {
@@ -47,6 +98,7 @@ public partial class MainWindow
         // Sidebar requests can be replaced while resolving. Only the one that reaches the UI owns the open flag.
         bool sidebar = request.SidebarToken.CanBeCanceled;
         using CancellationTokenSource? popoverWrites = sidebar ? new() : null;
+        using CancellationTokenSource labelLifetime = CancellationTokenSource.CreateLinkedTokenSource(request.SidebarToken);
         bool ownsDialog = !sidebar;
         if (ownsDialog) _mediaTagDialogOpen = true;
         Control? origin = FocusManager?.GetFocusedElement() as Control;
@@ -82,9 +134,14 @@ public partial class MainWindow
             string label = match.Asset.OriginalFileName ?? Path.GetFileName(match.Asset.Path);
             decision = DecisionFor(new[] { match }, request.InitialFocus);
             // The popover gives the keyboard back at once (↑/↓ and R work right after Esc); the page places it again after it rebuilt its tiles.
-            QuickTagPopoverOptions options = PopoverOptions(context, sidebar ? Current : hostCurrent, restoreFocus: true, "MediaTagPopover") with
+            Func<bool>? labelCurrent = request.ColorLabelCurrent;
+            bool EditorCurrent() => Current() && labelCurrent?.Invoke() == true;
+            QuickTagPopoverOptions options = PopoverOptions(context, labelCurrent != null ? EditorCurrent : sidebar ? Current : hostCurrent,
+                restoreFocus: true, "MediaTagPopover") with
             {
-                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback
+                Decision = decision, TooltipKeyContext = "media", FocusFallback = request.FocusFallback,
+                ColorLabelEditor = labelCurrent == null ? null
+                    : CreateMediaPopoverLabelEditor(indexed, labelCurrent, labelLifetime.Token, showOccurrence: false)
             };
             if (target != null) session = NewPopoverTagSession(target, Current, request.SidebarToken);
             using QuickTagSession? quickSession = session == null ? null : options.NewSession(QuickTagTarget.For(session));
@@ -107,6 +164,7 @@ public partial class MainWindow
                 surface.WriteToken = popoverWrites.Token;
                 popover.WhenClosed(popoverWrites.Cancel);
             }
+            popover.WhenClosed(labelLifetime.Cancel);
             popover.WhenClosed(Release);
             reason = await popover.Result;
         }

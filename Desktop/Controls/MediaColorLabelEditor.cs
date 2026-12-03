@@ -36,9 +36,11 @@ internal sealed class MediaColorLabelEditor : Button
 
     protected override Type StyleKeyOverride => typeof(Button);
 
-    internal MediaColorLabelEditor()
+    internal string? TargetName { get; init; }
+
+    internal MediaColorLabelEditor(string name = "MediaPanelColorLabel")
     {
-        Name = "MediaPanelColorLabel";
+        Name = name;
         AutomationProperties.SetAutomationId(this, Name);
         Classes.Add("panel-action");
         Height = 32;
@@ -134,7 +136,8 @@ internal sealed class MediaColorLabelEditor : Button
         if (_color != null) _swatch.Fill = new SolidColorBrush(MediaLabelText.Of(this, _color));
         string label = Texts.T("media.rating.accessibleValue", title, value);
         AutomationProperties.SetName(this, label);
-        ToolTip.SetTip(this, label);
+        AutomationProperties.SetHelpText(this, TargetName);
+        ToolTip.SetTip(this, TargetName == null ? label : label + "\n" + TargetName);
         foreach (var (color, item) in _choices)
         {
             item.Header = CommandCatalog.Label(color == null ? "media.label.clear" : MediaLabelText.CommandId(color));

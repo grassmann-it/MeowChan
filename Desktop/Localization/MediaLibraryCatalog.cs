@@ -97,7 +97,7 @@ internal static class MediaLibraryCatalog
         ("media.filter.rating", "Minimum rating", "Mindestbewertung"),
         ("media.filter.label", "Color label", "Farblabel"),
         ("media.filter.anyRating", "Any rating", "Jede Bewertung"),
-        ("media.filter.anyLabel", "All color labels", "Alle Farblabel"),
+        ("media.filter.anyLabel", "All media", "Alle Medien"),
         ("media.filter.minRating", "At least {0} of 5", "Mindestens {0} von 5"),
         ("media.filter.includeHint", "Show only media that have this tag, on the file or on its thread", "Nur Medien zeigen, die diesen Tag haben, an der Datei oder an ihrem Thread"),
         ("media.filter.excludeHint", "Hide media that have this tag, on the file or on its thread", "Medien ausblenden, die diesen Tag haben, an der Datei oder an ihrem Thread"),

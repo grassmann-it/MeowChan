@@ -451,7 +451,8 @@ public sealed partial class MediaPage
     private async Task OpenSelectionTagPopoverAsync(IReadOnlyList<MediaLibraryTile> tiles, Control? anchor,
         QuickTagInitialFocus initialFocus, MediaSelectionTagServices services, string? scopeLabel = null,
         Func<bool>? singleCurrent = null, int singleIndex = -1, CancellationToken sidebarToken = default,
-        CancellationToken matchQuery = default)
+        CancellationToken matchQuery = default, MediaLibraryEntry? colorLabelTarget = null, Func<bool>? colorLabelCurrent = null,
+        bool showColorLabelOccurrence = false)
     {
         if (tiles.Count == 0 || _selectionBusy) return;
         long boundary = _stampBoundaryVersion;
@@ -508,7 +509,7 @@ public sealed partial class MediaPage
             QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? MediaLibraryCatalog.SelectionCount(tiles.Count), options with
             {
                 ReadSourceTags = ReadBooruCatalog,
-                IsCurrent = singleCurrent ?? MatchQueryCurrent,
+                IsCurrent = colorLabelCurrent ?? singleCurrent ?? MatchQueryCurrent,
                 // The keyboard goes back at once (↑/↓ and R right after Esc); the page places it again below once its tiles were rebuilt.
                 RestoreFocus = true,
                 FocusFallback = () => FocusGridNow(),
@@ -519,7 +520,9 @@ public sealed partial class MediaPage
                     shown?.Close();
                 },
                 // The rating (and favourite where the shell offers it) of every selected tile rides on top of the tag field.
-                Decision = decision
+                Decision = decision,
+                ColorLabelEditor = colorLabelTarget != null && colorLabelCurrent != null
+                    ? PopoverLabelEditor?.Invoke(colorLabelTarget, colorLabelCurrent, writeLifetime.Token, showColorLabelOccurrence) : null
             });
             // QuickTagPopover owns the session after a successful Open; retain a nullable local so an exception before transfer still disposes it.
             quick = null;

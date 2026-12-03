@@ -3609,7 +3609,7 @@
     "media.filter.rating": "Évaluation minimale",
     "media.filter.label": "Étiquette de couleur",
     "media.filter.anyRating": "Toute évaluation",
-    "media.filter.anyLabel": "Toutes les étiquettes de couleur",
+    "media.filter.anyLabel": "Tous les médias",
     "media.filter.minRating": "Au moins {0} sur 5",
     "media.filter.includeHint": "N’afficher que les médias portant ce tag, sur le fichier ou sur son fil",
     "media.filter.excludeHint": "Masquer les médias portant ce tag, sur le fichier ou sur son fil",
