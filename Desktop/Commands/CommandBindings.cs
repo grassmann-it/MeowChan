@@ -192,11 +192,11 @@ public static class CommandBindings
     }
 
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
-        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false)
+        bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null)
     {
         Track(button, id);
-        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel));
-        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel);
+        Observe(button, () => Apply(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext));
+        PresentButton(button, id, unavailableReason, iconOnly, iconSize, iconWithLabel, keyContext);
     }
 
     // The owning view routes this key from its working control. A visible sibling's button must never claim it.
@@ -207,7 +207,7 @@ public static class CommandBindings
     }
 
     private static void PresentButton(Button button, string id, Func<string?>? unavailableReason,
-        bool iconOnly, int iconSize, bool iconWithLabel)
+        bool iconOnly, int iconSize, bool iconWithLabel, string? keyContext = null)
     {
         string label = CommandCatalog.Label(id);
         button.Classes.Set("command-icon", iconOnly || iconWithLabel);
@@ -218,7 +218,7 @@ public static class CommandBindings
             ButtonContents.Remove(button);
             button.Content = label;
         }
-        string tip = Tooltip(id, unavailableReason?.Invoke());
+        string tip = Tooltip(id, unavailableReason?.Invoke(), keyContext: keyContext);
         ToolTip.SetTip(button, tip);
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetHelpText(button, tip);

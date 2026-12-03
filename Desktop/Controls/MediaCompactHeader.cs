@@ -17,6 +17,7 @@ internal sealed class MediaCompactHeader : Grid
     private readonly MediaPositionPill _pill;
     private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly Button?[] _labeled;
+    private readonly string? _infoKeyContext;
     private readonly string[] _captions = ["", "", ""];
     private readonly bool?[] _visibleLabels = new bool?[3];
     private static readonly int[] LabelPriority = [2, 0, 1];
@@ -38,11 +39,12 @@ internal sealed class MediaCompactHeader : Grid
     };
 
     internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, ArchiveFavoriteButton favorite, ToggleButton info, Button? open, Button? settings,
-        PanelCloseButton close, bool keyboardActions = false)
+        PanelCloseButton close, bool keyboardActions = false, string? infoKeyContext = null)
     {
         _title = title;
         _pill = pill;
         _labeled = [favorite, info, open];
+        _infoKeyContext = infoKeyContext;
         RowDefinitions = new RowDefinitions("32,Auto");
         ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto");
         Children.Add(title);
@@ -130,9 +132,9 @@ internal sealed class MediaCompactHeader : Grid
                 {
                     string command = i == 1 ? "media.sidebar.info" : "gallery.open";
                     if (fits && i == 1) CommandBindings.ApplyLabeled(button, command, _captions[i],
-                        _ => CommandBindings.Tooltip("media.sidebar.info"));
+                        _ => CommandBindings.Tooltip(command, keyContext: _infoKeyContext));
                     else if (fits) CommandBindings.ApplyLabeled(button, command, _captions[i]);
-                    else CommandBindings.Apply(button, command, iconOnly: true);
+                    else CommandBindings.Apply(button, command, iconOnly: true, keyContext: i == 1 ? _infoKeyContext : null);
                 }
             }
             button.Width = 32 + (fits ? extra : 0);
