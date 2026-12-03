@@ -42,16 +42,18 @@ internal static class SecondaryWindowChromeChecks
         try
         {
             Task dialog = about.ShowDialog(owner);
-            using MediaNativeInput input = await StageDialogAsync(about, "about");
-            // Modals plan MD3: About is a modal dialog on the factory, so its caption has no minimize.
-            await CheckCaptionAsync(about, input, "about", WindowChromeKind.Dialog);
-            Button close = Caption(about, "WindowCloseButton");
-            Require(close.Focus(), "About caption close cannot receive keyboard focus.");
-            await input.KeyAsync(MediaNativeInput.Enter);
-            await Program.WaitUntilAsync(() => closed);
-            await dialog;
-            await WaitActiveAsync(owner, "unforced-owner-return");
-            Console.WriteLine("SMOKE About caption: native pointer min/max/restore/double-click; native keyboard Enter-close; Closed observed.");
+            await WithStagedDialogAsync(about, "about", async input =>
+            {
+                // Modals plan MD3: About is a modal dialog on the factory, so its caption has no minimize.
+                await CheckCaptionAsync(about, input, "about", WindowChromeKind.Dialog);
+                Button close = Caption(about, "WindowCloseButton");
+                Require(close.Focus(), "About caption close cannot receive keyboard focus.");
+                await input.KeyAsync(MediaNativeInput.Enter);
+                await Program.WaitUntilAsync(() => closed);
+                await dialog;
+                await WaitActiveAsync(owner, "unforced-owner-return");
+                Console.WriteLine("SMOKE About caption: native pointer min/max/restore/double-click; native keyboard Enter-close; Closed observed.");
+            });
         }
         finally { if (!closed) about.Close(); }
     }
@@ -80,7 +82,10 @@ internal static class SecondaryWindowChromeChecks
             try
             {
                 Task shown = window.ShowDialog(owner);
-                using MediaNativeInput input = await StageFallbackAsync(window);
+                await WaitForFallbackMappingAsync(window);
+                using MediaNativeInput input = new(window);
+                window.Activate();
+                await Program.WaitUntilAsync(() => window.IsActive);
                 WindowChromeBar bar = window.GetVisualDescendants().OfType<WindowChromeBar>().Single();
                 Control content = ((Grid)bar.Parent!).Children.First(child => Grid.GetRow(child) == 1);
                 Require(window.WindowDecorations == WindowDecorations.Full && !window.ExtendClientAreaToDecorationsHint
@@ -100,7 +105,7 @@ internal static class SecondaryWindowChromeChecks
         owner.Activate();
     }
 
-    private static async Task<MediaNativeInput> StageFallbackAsync(Window window)
+    private static async Task WaitForFallbackMappingAsync(Window window)
     {
         using var native = new NativeFocusProbe();
         await Program.WaitUntilAsync(() =>
@@ -108,10 +113,6 @@ internal static class SecondaryWindowChromeChecks
             window.UpdateLayout();
             return window.IsVisible && window.ClientSize.Width > 0 && native.IsViewable(window);
         });
-        var input = new MediaNativeInput(window);
-        window.Activate();
-        await Program.WaitUntilAsync(() => window.IsActive);
-        return input;
     }
 
     // Modal list dialog on the dialog factory (modals plan MD2): Dialog variant, no minimize; Escape keeps closing it.
@@ -123,13 +124,15 @@ internal static class SecondaryWindowChromeChecks
         try
         {
             Task shown = dialog.ShowDialog(owner);
-            using MediaNativeInput input = await StageDialogAsync(dialog, "ratings-manager");
-            await CheckCaptionAsync(dialog, input, "ratings-manager", WindowChromeKind.Dialog);
-            await input.KeyAsync(MediaNativeInput.Escape);
-            await Program.WaitUntilAsync(() => closed);
-            await shown;
-            await WaitActiveAsync(owner, "ratings-manager-owner-return");
-            Console.WriteLine("SMOKE ratings-manager caption: Dialog variant (no minimize); native Escape closed the modal; owner active again.");
+            await WithStagedDialogAsync(dialog, "ratings-manager", async input =>
+            {
+                await CheckCaptionAsync(dialog, input, "ratings-manager", WindowChromeKind.Dialog);
+                await input.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => closed);
+                await shown;
+                await WaitActiveAsync(owner, "ratings-manager-owner-return");
+                Console.WriteLine("SMOKE ratings-manager caption: Dialog variant (no minimize); native Escape closed the modal; owner active again.");
+            });
         }
         finally { if (!closed) dialog.Close(); }
     }
@@ -137,20 +140,18 @@ internal static class SecondaryWindowChromeChecks
     // Modeless owned window (Show, not ShowDialog): caption close ends it, the owner stays usable.
     private static async Task CheckModelessBookmarksAsync(MainWindow owner)
     {
-        var dialog = new PostBookmarksDialog(owner.SessionHost, (_, _) => Task.FromResult(false));
+        using PostBookmarksDialog dialog = new(owner.SessionHost, (_, _) => Task.FromResult(false));
         bool closed = false;
         dialog.Closed += (_, _) => closed = true;
-        try
+        dialog.Show(owner);
+        Require(owner.IsEnabled, "A modeless bookmark list disabled its owner.");
+        await WithStagedDialogAsync(dialog, "bookmarks", async input =>
         {
-            dialog.Show(owner);
-            Require(owner.IsEnabled, "A modeless bookmark list disabled its owner.");
-            using MediaNativeInput input = await StageDialogAsync(dialog, "bookmarks");
             await CheckCaptionAsync(dialog, input, "bookmarks");
             await input.ClickAsync(Caption(dialog, "WindowCloseButton"));
             await Program.WaitUntilAsync(() => closed);
             Console.WriteLine("SMOKE bookmarks caption: modeless Window variant; native caption click closed it.");
-        }
-        finally { if (!closed) dialog.Close(); }
+        });
     }
 
     // Ownerless window shown before MainWindow in production: minimize keeps a taskbar return path.
@@ -162,11 +163,13 @@ internal static class SecondaryWindowChromeChecks
         try
         {
             window.Show();
-            using MediaNativeInput input = await StageDialogAsync(window, "startup-error");
-            await CheckCaptionAsync(window, input, "startup-error");
-            await input.KeyAsync(MediaNativeInput.Escape); // the dialog Escape policy closes it, unchanged by the caption
-            await Program.WaitUntilAsync(() => closed);
-            Console.WriteLine("SMOKE startup-error caption: ownerless Window variant; native Escape closed it through the dialog policy.");
+            await WithStagedDialogAsync(window, "startup-error", async input =>
+            {
+                await CheckCaptionAsync(window, input, "startup-error");
+                await input.KeyAsync(MediaNativeInput.Escape); // the dialog Escape policy closes it, unchanged by the caption
+                await Program.WaitUntilAsync(() => closed);
+                Console.WriteLine("SMOKE startup-error caption: ownerless Window variant; native Escape closed it through the dialog policy.");
+            });
         }
         finally { if (!closed) window.Close(); }
     }
@@ -189,27 +192,29 @@ internal static class SecondaryWindowChromeChecks
         try
         {
             Task dialog = settings.ShowDialog(owner);
-            using MediaNativeInput input = await StageDialogAsync(settings, "settings");
-            await CheckCaptionAsync(settings, input, "settings");
-            await SettingsSectionChecks.OpenAsync(settings.Editor, "settings.downloads");
-            await Program.WaitUntilAsync(() => settings.Editor.FindControl<Control>("SettingsDownloadsPage")!.IsVisible);
-            Button browse = settings.Editor.FindControl<Button>("BrowseButton")!;
-            browse.BringIntoView();
-            await ReachableAsync(settings, browse);
-            await input.ClickAsync(browse);
-            await Program.WaitUntilAsync(() => settings.Editor.IsBusy && provider.PickerCalls == 1);
-            int previous = closeAttempts;
-            await input.ClickAsync(Caption(settings, "WindowCloseButton"));
-            await Program.WaitUntilAsync(() => closeAttempts > previous);
-            Require(!closed && settings.IsVisible && settings.Editor.IsBusy,
-                "Settings caption bypassed pending-picker OnClosing guard.");
-            pending.SetResult(Array.Empty<IStorageFolder>());
-            await Program.WaitUntilAsync(() => !settings.Editor.IsBusy);
-            await input.ClickAsync(Caption(settings, "WindowCloseButton"));
-            await Program.WaitUntilAsync(() => closed);
-            await dialog;
-            await WaitActiveAsync(owner, "unforced-owner-return");
-            Console.WriteLine("SMOKE Settings caption: native pointer min/max/restore/double-click/close; pending-picker close cancelled; later close and Closed observed. Save-in-flight not exercised.");
+            await WithStagedDialogAsync(settings, "settings", async input =>
+            {
+                await CheckCaptionAsync(settings, input, "settings");
+                await SettingsSectionChecks.OpenAsync(settings.Editor, "settings.downloads");
+                await Program.WaitUntilAsync(() => settings.Editor.FindControl<Control>("SettingsDownloadsPage")!.IsVisible);
+                Button browse = settings.Editor.FindControl<Button>("BrowseButton")!;
+                browse.BringIntoView();
+                await ReachableAsync(settings, browse);
+                await input.ClickAsync(browse);
+                await Program.WaitUntilAsync(() => settings.Editor.IsBusy && provider.PickerCalls == 1);
+                int previous = closeAttempts;
+                await input.ClickAsync(Caption(settings, "WindowCloseButton"));
+                await Program.WaitUntilAsync(() => closeAttempts > previous);
+                Require(!closed && settings.IsVisible && settings.Editor.IsBusy,
+                    "Settings caption bypassed pending-picker OnClosing guard.");
+                pending.SetResult(Array.Empty<IStorageFolder>());
+                await Program.WaitUntilAsync(() => !settings.Editor.IsBusy);
+                await input.ClickAsync(Caption(settings, "WindowCloseButton"));
+                await Program.WaitUntilAsync(() => closed);
+                await dialog;
+                await WaitActiveAsync(owner, "unforced-owner-return");
+                Console.WriteLine("SMOKE Settings caption: native pointer min/max/restore/double-click/close; pending-picker close cancelled; later close and Closed observed. Save-in-flight not exercised.");
+            });
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally
@@ -225,10 +230,10 @@ internal static class SecondaryWindowChromeChecks
 
     // Harness staging only: visibility/handle creation is not X11 viewability or
     // completion of Loaded/layout work. Never use this for the owner-return check.
-    private static async Task<MediaNativeInput> StageDialogAsync(Window window, string name)
+    private static async Task WithStagedDialogAsync(Window window, string name, Func<MediaNativeInput, Task> check)
     {
         using var native = new NativeFocusProbe();
-        MediaNativeInput? input = null;
+        bool staged = false;
         string phase = "visible-handle";
         try
         {
@@ -245,18 +250,18 @@ internal static class SecondaryWindowChromeChecks
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
             native.Log(window, name + " mapped-ready (before test activation)");
             phase = "explicit-test-activation";
-            input = new MediaNativeInput(window);
+            using MediaNativeInput input = new(window);
             // One WM/platform activation request after the real map/layout barrier,
             // not repeated direct X focus writes racing initial WM map processing.
             window.Activate();
             await Program.WaitUntilAsync(() => window.IsActive);
             native.Log(window, name + " staged (explicit test activation; not product initial focus)");
-            return input;
+            staged = true;
+            await check(input);
         }
-        catch
+        catch when (!staged)
         {
             native.Log(window, name + " staging-failed phase=" + phase);
-            input?.Dispose();
             throw;
         }
     }

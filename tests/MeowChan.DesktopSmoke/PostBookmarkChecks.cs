@@ -25,7 +25,6 @@ internal static class PostBookmarkChecks
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot,
             "meowchan-bookmark-save-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
-        PostBookmarksDialog? dialog = null;
         DesktopSessionHost? host = null;
         ArchivePage? page = null;
         Window? readerWindow = null;
@@ -52,7 +51,7 @@ internal static class PostBookmarkChecks
             readerWindow = new Window { Width = 900, Height = 650, Content = readerPage.DetachReader(), Title = "Bookmark exact target" };
             Window activeReader = readerWindow;
             readerPage.IsAvailable = true;
-            dialog = new PostBookmarksDialog(host, async (requested, token) =>
+            using PostBookmarksDialog dialog = new(host, async (requested, token) =>
             {
                 Require(requested == expectedTarget, "The bookmark command retargeted a different identity.");
                 bool shown = await readerPage.OpenPostBookmarkAsync(requested, () => activeReader.Show(owner), token);
@@ -120,9 +119,8 @@ internal static class PostBookmarkChecks
                 // The overview is still hidden on neighbour. Remove it in a separate real
                 // post editor, then use the overview's actual ReturnFromReader/reload path.
                 await host.SavePostBookmarkAsync(key, "return neighbour note", 4, false);
-                PostBookmarksDialog postEditor = new(host, (_, _) => Task.FromResult(false));
-                try
                 {
+                    using PostBookmarksDialog postEditor = new(host, (_, _) => Task.FromResult(false));
                     Task editorClosed = postEditor.ShowDialog(owner);
                     await postEditor.InitializeAsync(neighbour);
                     await ConfirmRemovalAsync(postEditor);
@@ -134,7 +132,6 @@ internal static class PostBookmarkChecks
                     postEditor.CloseForProfileEnd();
                     await editorClosed;
                 }
-                finally { postEditor.CloseForProfileEnd(); }
                 readerWindow.Hide();
                 dialog.ReturnFromReader();
                 await Program.WaitUntilAsync(() => open.IsEnabled
@@ -149,7 +146,6 @@ internal static class PostBookmarkChecks
         }
         finally
         {
-            dialog?.CloseForProfileEnd();
             page?.EndLifetime(); readerWindow?.Close();
             if (host != null) await host.DisposeAsync();
             try { Directory.Delete(profile, recursive: true); }

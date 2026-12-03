@@ -106,94 +106,91 @@ internal static class PostBookmarkComparisonChecks
     {
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync();
-        PostBookmarksDialog? overview = null, editorA = null, editorB = null;
-        try
+        Log(new { task = "open-1000-edit-8000", variant = "current-reference", prediction_before_action =
+            "1000 stored entries; select exact P; two paragraphs and 8000 Unicode scalars preserved; save revision 1→2" });
+        long allocated = GC.GetTotalAllocatedBytes(); Stopwatch watch = Stopwatch.StartNew();
+        using PostBookmarksDialog overview = new(host, (_, _) => Task.FromResult(false));
+        overview.Show(owner); await overview.InitializeAsync();
+        await Program.WaitUntilAsync(() => B(overview, "OpenTarget").IsEnabled);
+        await FlushAsync(overview);
+        LogMetric("open-1000", watch, allocated);
+        ListBox list = overview.FindControl<ListBox>("Bookmarks")!;
+        Require(list.ItemCount == 1000 && (list.SelectedItem as PostBookmark)?.Key == P,
+            "1000-entry overview lost count or exact first identity.");
+        TextBox note = overview.FindControl<TextBox>("Note")!;
+        Require(note.Text == LongNote && note.Text.EnumerateRunes().Count() == 8000,
+            "Stored Unicode fixture was truncated by the current editor.");
+        string edited = LongNote.Replace("use in another project.", "use in a later project.", StringComparison.Ordinal);
+        allocated = GC.GetTotalAllocatedBytes(); watch.Restart();
+        await EditNoteAsync(overview, edited); Execute(B(overview, "Save"));
+        await Program.WaitUntilAsync(() => B(overview, "OpenTarget").IsEnabled && B(overview, "Save").IsEnabled);
+        PostBookmarkSnapshot saved = await host.ReadPostBookmarksAsync();
+        LogMetric("save-8000-with-1000", watch, allocated);
+        Require(saved.Revision == 2 && saved.Bookmarks.Count == 1000
+            && saved.Bookmarks.Single(entry => entry.Key == P).Note == edited,
+            "Long note save changed identity/count or lost an independent motive.");
+        Log(new { task = "open-1000-edit-8000", result = "pass", actual_actions = new[] {
+            "Show real PostBookmarksDialog", "edit Note.Text", "execute Save ICommand" },
+            displayed_identity = P.ToString(), before = NoteEvidence(LongNote), after = NoteEvidence(edited),
+            persisted_revision_before = 1, persisted_revision_after = saved.Revision });
+        await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, overview, "overview-long-note");
+        string valid = note.Text!;
+        string invalid = valid + "🙂";
+        byte[] beforeInvalid = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
+        await EditNoteAsync(overview, invalid, () =>
         {
-            Log(new { task = "open-1000-edit-8000", variant = "current-reference", prediction_before_action =
-                "1000 stored entries; select exact P; two paragraphs and 8000 Unicode scalars preserved; save revision 1→2" });
-            long allocated = GC.GetTotalAllocatedBytes(); Stopwatch watch = Stopwatch.StartNew();
-            overview = new PostBookmarksDialog(host, (_, _) => Task.FromResult(false));
-            overview.Show(owner); await overview.InitializeAsync();
-            await Program.WaitUntilAsync(() => B(overview, "OpenTarget").IsEnabled);
-            await FlushAsync(overview);
-            LogMetric("open-1000", watch, allocated);
-            ListBox list = overview.FindControl<ListBox>("Bookmarks")!;
-            Require(list.ItemCount == 1000 && (list.SelectedItem as PostBookmark)?.Key == P,
-                "1000-entry overview lost count or exact first identity.");
-            TextBox note = overview.FindControl<TextBox>("Note")!;
-            Require(note.Text == LongNote && note.Text.EnumerateRunes().Count() == 8000,
-                "Stored Unicode fixture was truncated by the current editor.");
-            string edited = LongNote.Replace("use in another project.", "use in a later project.", StringComparison.Ordinal);
-            allocated = GC.GetTotalAllocatedBytes(); watch.Restart();
-            await EditNoteAsync(overview, edited); Execute(B(overview, "Save"));
-            await Program.WaitUntilAsync(() => B(overview, "OpenTarget").IsEnabled && B(overview, "Save").IsEnabled);
-            PostBookmarkSnapshot saved = await host.ReadPostBookmarksAsync();
-            LogMetric("save-8000-with-1000", watch, allocated);
-            Require(saved.Revision == 2 && saved.Bookmarks.Count == 1000
-                && saved.Bookmarks.Single(entry => entry.Key == P).Note == edited,
-                "Long note save changed identity/count or lost an independent motive.");
-            Log(new { task = "open-1000-edit-8000", result = "pass", actual_actions = new[] {
-                "Show real PostBookmarksDialog", "edit Note.Text", "execute Save ICommand" },
-                displayed_identity = P.ToString(), before = NoteEvidence(LongNote), after = NoteEvidence(edited),
-                persisted_revision_before = 1, persisted_revision_after = saved.Revision });
-            await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, overview, "overview-long-note");
-            string valid = note.Text!;
-            string invalid = valid + "🙂";
-            byte[] beforeInvalid = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
-            await EditNoteAsync(overview, invalid, () =>
-            {
-                Log(new { task = "reject-8001-note-before-render", raw_draft = NoteEvidence(note.Text!),
-                    save_button_enabled = B(overview, "Save").IsEnabled,
-                    save_command_available = B(overview, "Save").Command!.CanExecute(null),
-                    observation_scope = "immediately after TextBox.Text assignment, before asynchronous TextChanged" });
-                Require(!B(overview, "Save").Command!.CanExecute(null),
-                    "8001-codepoint raw draft was accepted by the live Save command.");
-            });
-            Require(note.Text == invalid && invalid.EnumerateRunes().Count() == 8001 && invalid.Length == valid.Length + 2
-                && !B(overview, "Save").IsEnabled && !B(overview, "Save").Command!.CanExecute(null)
-                && overview.FindControl<TextBlock>("Status")!.Text == Texts.T("bookmarks.invalidNote"),
-                "8001-codepoint draft was unexpectedly savable after its real TextChanged event.");
-            B(overview, "Save").Command!.Execute(null); // Real command must reject even a direct disabled invocation.
-            await FlushAsync(overview);
-            byte[] afterInvalid = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
-            PostBookmarkSnapshot invalidAttempt = await host.ReadPostBookmarksAsync();
-            Require(beforeInvalid.SequenceEqual(afterInvalid) && invalidAttempt.Revision == 2
-                && invalidAttempt.Bookmarks.Single(entry => entry.Key == P).Note == edited && note.Text == invalid,
-                "Disabled invalid-note Save changed persistence or the raw draft.");
-            Log(new { task = "reject-8001-note", result = "pass", raw_draft = NoteEvidence(invalid),
+            Log(new { task = "reject-8001-note-before-render", raw_draft = NoteEvidence(note.Text!),
                 save_button_enabled = B(overview, "Save").IsEnabled,
                 save_command_available = B(overview, "Save").Command!.CanExecute(null),
-                persisted_revision = invalidAttempt.Revision, unchanged_bookmark_bytes = true });
-            await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, overview, "invalid-8001-note");
-            Require(note.Text == invalid, "Invalid raw Unicode draft changed during presentation matrix.");
-            await EditNoteAsync(overview, valid);
-            await CancelRemoveAsync(overview, host, "remove-existing-abort");
-            overview.CloseForProfileEnd(); overview = null;
+                observation_scope = "immediately after TextBox.Text assignment, before asynchronous TextChanged" });
+            Require(!B(overview, "Save").Command!.CanExecute(null),
+                "8001-codepoint raw draft was accepted by the live Save command.");
+        });
+        Require(note.Text == invalid && invalid.EnumerateRunes().Count() == 8001 && invalid.Length == valid.Length + 2
+            && !B(overview, "Save").IsEnabled && !B(overview, "Save").Command!.CanExecute(null)
+            && overview.FindControl<TextBlock>("Status")!.Text == Texts.T("bookmarks.invalidNote"),
+            "8001-codepoint draft was unexpectedly savable after its real TextChanged event.");
+        B(overview, "Save").Command!.Execute(null); // Real command must reject even a direct disabled invocation.
+        await FlushAsync(overview);
+        byte[] afterInvalid = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
+        PostBookmarkSnapshot invalidAttempt = await host.ReadPostBookmarksAsync();
+        Require(beforeInvalid.SequenceEqual(afterInvalid) && invalidAttempt.Revision == 2
+            && invalidAttempt.Bookmarks.Single(entry => entry.Key == P).Note == edited && note.Text == invalid,
+            "Disabled invalid-note Save changed persistence or the raw draft.");
+        Log(new { task = "reject-8001-note", result = "pass", raw_draft = NoteEvidence(invalid),
+            save_button_enabled = B(overview, "Save").IsEnabled,
+            save_command_available = B(overview, "Save").Command!.CanExecute(null),
+            persisted_revision = invalidAttempt.Revision, unchanged_bookmark_bytes = true });
+        await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, overview, "invalid-8001-note");
+        Require(note.Text == invalid, "Invalid raw Unicode draft changed during presentation matrix.");
+        await EditNoteAsync(overview, valid);
+        await CancelRemoveAsync(overview, host, "remove-existing-abort");
+        overview.CloseForProfileEnd();
 
-            editorA = new(host, (_, _) => Task.FromResult(false)); editorA.Show(owner); await editorA.InitializeAsync(P);
-            editorB = new(host, (_, _) => Task.FromResult(false)); editorB.Show(owner); await editorB.InitializeAsync(P);
-            string winner = edited.Replace("Reason A", "Reason E", StringComparison.Ordinal);
-            string stale = edited.Replace("Reason A", "Reason F", StringComparison.Ordinal);
-            Log(new { task = "two-editor-revision", variant = "current-reference", prediction_before_action =
-                "A commits revision3; stale B reports conflict, keeps 8000-scalar raw draft; disk remains A" });
-            await EditNoteAsync(editorA, winner);
-            await EditNoteAsync(editorB, stale);
-            Execute(B(editorA, "Save"));
-            await Program.WaitUntilAsync(() => B(editorA, "Save").IsEnabled && B(editorA, "Reload").IsEnabled);
-            Execute(B(editorB, "Save"));
-            await Program.WaitUntilAsync(() => editorB.FindControl<TextBlock>("Status")!.Text == Texts.T("bookmarks.conflict"));
-            PostBookmarkSnapshot conflicted = await host.ReadPostBookmarksAsync();
-            Require(conflicted.Revision == 3 && conflicted.Bookmarks.Single(entry => entry.Key == P).Note == winner
-                && editorB.FindControl<TextBox>("Note")!.Text == stale && !B(editorB, "Save").IsEnabled,
-                "Conflict lost raw draft or overwrote the other editor's note.");
-            await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, editorB, "revision-conflict");
-            Require(editorB.FindControl<TextBox>("Note")!.Text == stale, "Conflict raw draft changed during visual matrix.");
-            Log(new { task = "two-editor-revision", result = "pass", actual_actions = new[] {
-                "open two real editors", "edit A Note.Text", "edit B Note.Text", "execute A Save", "execute stale B Save" },
-                raw_draft_retained = NoteEvidence(stale), persisted = NoteEvidence(winner), revision = conflicted.Revision });
-            return winner;
-        }
-        finally { overview?.CloseForProfileEnd(); editorB?.CloseForProfileEnd(); editorA?.CloseForProfileEnd(); }
+        using PostBookmarksDialog editorA = new(host, (_, _) => Task.FromResult(false));
+        editorA.Show(owner); await editorA.InitializeAsync(P);
+        using PostBookmarksDialog editorB = new(host, (_, _) => Task.FromResult(false));
+        editorB.Show(owner); await editorB.InitializeAsync(P);
+        string winner = edited.Replace("Reason A", "Reason E", StringComparison.Ordinal);
+        string stale = edited.Replace("Reason A", "Reason F", StringComparison.Ordinal);
+        Log(new { task = "two-editor-revision", variant = "current-reference", prediction_before_action =
+            "A commits revision3; stale B reports conflict, keeps 8000-scalar raw draft; disk remains A" });
+        await EditNoteAsync(editorA, winner);
+        await EditNoteAsync(editorB, stale);
+        Execute(B(editorA, "Save"));
+        await Program.WaitUntilAsync(() => B(editorA, "Save").IsEnabled && B(editorA, "Reload").IsEnabled);
+        Execute(B(editorB, "Save"));
+        await Program.WaitUntilAsync(() => editorB.FindControl<TextBlock>("Status")!.Text == Texts.T("bookmarks.conflict"));
+        PostBookmarkSnapshot conflicted = await host.ReadPostBookmarksAsync();
+        Require(conflicted.Revision == 3 && conflicted.Bookmarks.Single(entry => entry.Key == P).Note == winner
+            && editorB.FindControl<TextBox>("Note")!.Text == stale && !B(editorB, "Save").IsEnabled,
+            "Conflict lost raw draft or overwrote the other editor's note.");
+        await PostBookmarkVisualEvidence.CaptureMatrixAsync(owner, editorB, "revision-conflict");
+        Require(editorB.FindControl<TextBox>("Note")!.Text == stale, "Conflict raw draft changed during visual matrix.");
+        Log(new { task = "two-editor-revision", result = "pass", actual_actions = new[] {
+            "open two real editors", "edit A Note.Text", "edit B Note.Text", "execute A Save", "execute stale B Save" },
+            raw_draft_retained = NoteEvidence(stale), persisted = NoteEvidence(winner), revision = conflicted.Revision });
+        return winner;
     }
 
     private static async Task CheckChangedAndMissingAsync(MainWindow owner, string profile, string winner)
@@ -203,7 +200,6 @@ internal static class PostBookmarkComparisonChecks
         ArchivePage page = new(token => host.OpenArchiveReaderAsync(token), (_, _) => Task.CompletedTask, _ => { });
         Window reader = new() { Width = 900, Height = 650, Content = page.DetachReader(), Title = "Comparison exact local post" };
         page.IsAvailable = true;
-        PostBookmarksDialog? overview = null;
         int opens = 0;
         try
         {
@@ -216,7 +212,7 @@ internal static class PostBookmarkComparisonChecks
                 && reloaded.Bookmarks.Single(entry => entry.Key == P).Note == winner
                 && winner.EnumerateRunes().Count() == 8000,
                 "Stored restart did not recover revision3/count1000/full8000-scalar committed note.");
-            overview = new(host, async (key, token) =>
+            using PostBookmarksDialog overview = new(host, async (key, token) =>
             {
                 Require(key == P, "Current UI retargeted Q.");
                 bool opened = await page.OpenPostBookmarkAsync(key, () => reader.Show(owner), token);
@@ -270,7 +266,7 @@ internal static class PostBookmarkComparisonChecks
                 exact_p_available = false, similarly_named_q_available = true, entries = retained.Bookmarks.Count,
                 persisted = NoteEvidence(afterMissing), opens });
         }
-        finally { overview?.CloseForProfileEnd(); page.EndLifetime(); reader.Close(); }
+        finally { page.EndLifetime(); reader.Close(); }
     }
 
     private static async Task CancelRemoveAsync(PostBookmarksDialog dialog, DesktopSessionHost host, string task)

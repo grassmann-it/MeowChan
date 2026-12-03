@@ -23,8 +23,6 @@ internal static class PostBookmarkLocaleChecks
         string configLanguage = owner.SessionHost.Config.Language, configTheme = owner.SessionHost.Config.Theme;
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;
         double width = owner.Width, height = owner.Height;
-        PostBookmarksDialog? dialog = null;
-        DesktopSessionHost? host = null;
         var releaseOpen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool openEntered = false;
         var key = new PostBookmarkKey(new ResourceId("4chan", "g", "7200"), "7201");
@@ -40,7 +38,7 @@ internal static class PostBookmarkLocaleChecks
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(key.Thread, "https://offline.invalid/g/thread/7200",
                     sourceTitle, ThreadSourceState.Archived, DateTimeOffset.UtcNow, Path.Combine(profile, "media"),
                     [new CapturedPost(key.Post, 0, PostFieldPresence.Html, Html: "<p>Locale fixture.</p>")]));
-            host = new DesktopSessionHost(profile, Array.Empty<IImageBoard>());
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
             await host.StartAsync();
             await host.SavePostBookmarkAsync(key, raw, 0, false);
             byte[] stored = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
@@ -50,7 +48,7 @@ internal static class PostBookmarkLocaleChecks
             await SetLanguageAsync(owner, "en");
             Application.Current.RequestedThemeVariant = ThemeVariant.Light;
             owner.Width = 640; owner.Height = 480;
-            dialog = new PostBookmarksDialog(host, async (_, _) => { openEntered = true; return await releaseOpen.Task; });
+            using PostBookmarksDialog dialog = new(host, async (_, _) => { openEntered = true; return await releaseOpen.Task; });
             dialog.Width = 640; dialog.Height = 480; dialog.Show(owner);
             await dialog.InitializeAsync();
             TextBox note = dialog.FindControl<TextBox>("Note")!;
@@ -108,8 +106,7 @@ internal static class PostBookmarkLocaleChecks
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
-                releaseOpen.TrySetResult(false); dialog?.CloseForProfileEnd();
-                if (host != null) await host.DisposeAsync();
+                releaseOpen.TrySetResult(false);
                 await owner.SessionHost.SaveViewPreferencesAsync(config => { config.Language = configLanguage; config.Theme = configTheme; });
                 ComboBox modes = owner.FindControl<ComboBox>("WorkspaceModeComboBox")!;
                 modes.SelectedItem = modes.Items.OfType<ComboBoxItem>().Single(item => item.Tag as string == mode);
