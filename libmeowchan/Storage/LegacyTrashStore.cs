@@ -83,6 +83,42 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
         return command.ExecuteScalar() != null;
     }
 
+    // A missing destination has no manifest or parent token. Seek only the requested name, its
+    // potential SHA conflict names and the optional legacy basename, across all owners.
+    internal static IReadOnlyList<LegacyTrashLocation> ReadDownloadCandidates(string profileDirectory, string name, string? legacyName,
+        bool includeConflicts)
+    {
+        using SqliteConnection? db = OpenReservations(profileDirectory);
+        if (db == null) return Array.Empty<LegacyTrashLocation>();
+        using var command = db.CreateCommand();
+        command.CommandText = $"""
+            SELECT json_extract(entry_json,'$.Snapshot.Original.AbsoluteDirectory'),{ParentToken},
+                json_extract(entry_json,'$.Snapshot.Original.Name'),original_directory,{Leaf} FROM legacy_trash
+            WHERE {Leaf} IN ($name,$legacy)
+            """;
+        command.Parameters.AddWithValue("$name", Key(name));
+        command.Parameters.AddWithValue("$legacy", legacyName == null ? DBNull.Value : Key(legacyName));
+        if (includeConflicts)
+        {
+            string stem = Key(Path.GetFileNameWithoutExtension(name));
+            // Under SQLite's BINARY ordering '/' immediately follows '.', including for Unicode stems.
+            command.CommandText += $" OR ({Leaf}>=$prefix AND {Leaf}<$end)";
+            command.Parameters.AddWithValue("$prefix", stem + ".");
+            command.Parameters.AddWithValue("$end", stem + "/");
+        }
+        using var rows = command.ExecuteReader();
+        var result = new List<LegacyTrashLocation>();
+        while (rows.Read())
+        {
+            LegacyTrashLocation location = new(rows.GetString(0), rows.GetString(1), rows.GetString(2));
+            if (!Path.IsPathFullyQualified(location.AbsoluteDirectory) || !LegacyTrashService.ValidLeaf(location.Name)
+                || Key(location.AbsoluteDirectory) != rows.GetString(3) || Key(location.Name) != rows.GetString(4))
+                throw new InvalidDataException("Invalid reserved legacy path.");
+            result.Add(location);
+        }
+        return result;
+    }
+
     internal static bool HasReservedDirectory(string profileDirectory, string canonicalDirectory, string? nativeDirectoryToken)
     {
         using SqliteConnection? db = OpenReservations(profileDirectory);

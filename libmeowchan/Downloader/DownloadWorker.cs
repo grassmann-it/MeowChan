@@ -96,8 +96,7 @@ public sealed class DownloadWorker
 
         await using IOriginalMediaFilterLease? filterLease = acquiringItem.Filter == null ? null
             : await acquiringItem.Filter.AcquireAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
-        if (_store.ReservedDownloadPath(acquiringItem.ContentProfileLease?.ProfileDirectory, acquiringItem) is { } reserved)
-            throw new LegacyTrashMediaUnavailableException(reserved);
+        _store.PrepareDownloadDirectory(acquiringItem, cancellationToken);
         HttpClient client = acquiringItem.ImageBoard.GetHttpClient();
         using HttpResponseMessage response = await client.GetAsync(acquiringItem.DownloadUri,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);

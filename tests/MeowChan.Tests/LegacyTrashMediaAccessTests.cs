@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
@@ -78,6 +79,114 @@ public sealed class LegacyTrashMediaAccessTests
             Assert.True(queue.TryEnqueue(original));
         }
         finally { await queue.StopAllAsync(); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstDownloadInANewDirectoryWithAnIndependentlyParkedNameIsAdmittedAndPersisted(bool conflictName)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease owner = ProfileLease.Acquire(Path.Combine(temp.Path, "profile"));
+        WorkStateStore work = new(owner.ProfileDirectory, owner);
+        owner.Admission.CompleteStartup();
+        string existing = Directory.CreateDirectory(Path.Combine(temp.Path, "existing")).FullName;
+        string parkedName = conflictName ? "image." + Convert.ToHexString(SHA256.HashData(Bytes)).ToLowerInvariant() + ".1.png" : "image.png";
+        string old = Path.Combine(existing, parkedName);
+        Reserve(owner, old, Bytes, LegacyTrashPhase.Parked);
+        await File.WriteAllBytesAsync(old, [81]); // Another object at the retained source name.
+        string newDirectory = Path.Combine(temp.Path, "new-thread", "originals");
+        string target = Path.Combine(newDirectory, "image.png");
+        string legacyDirectory = Path.Combine(temp.Path, "g", "123");
+        int requests = 0;
+        using StubImageBoard board = new(new DelegateHandler((_, _) =>
+        {
+            Interlocked.Increment(ref requests);
+            Assert.True(Directory.Exists(newDirectory));
+            Assert.False(LegacyTrashStore.IsOriginalReserved(owner.ProfileDirectory, target));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Bytes) });
+        }));
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        var item = new DownloadItem(new Uri("https://stub.test/media/123"), target, board, thread, "new",
+            expectedSize: Bytes.Length, expectedMd5: Convert.ToBase64String(MD5.HashData(Bytes)),
+            legacyPath: Path.Combine(legacyDirectory, "image.png")) { ContentProfileLease = owner };
+        var media = new MediaStore();
+        Assert.Null(await media.TryRestoreAsync(item, CancellationToken.None));
+        Assert.False(Directory.Exists(newDirectory));
+        var queue = new DownloadQueue(1, 1L << 30);
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(owner);
+            var watched = work.CommitIntent(new WorkResource
+            {
+                Url = thread.Url, Generation = 1, OutputRoot = temp.Path, Intent = WorkIntent.Watching, IsThread = true
+            });
+            queue.BindWork(thread, watched);
+            queue.SetPaused(true);
+            Assert.True(await queue.EnqueueAsync(item).WaitAsync(TestWait.Timeout));
+            Assert.Equal(MediaWorkStatus.Ready, Assert.Single(work.LoadMedia(watched.Url, watched.Generation)).Status);
+            Assert.False(Directory.Exists(newDirectory));
+            queue.SetPaused(false);
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(watched.Url, watched.Generation)).Status);
+            Assert.Equal(1, requests);
+            Assert.False(Directory.Exists(legacyDirectory));
+            Assert.Equal(Bytes, await File.ReadAllBytesAsync(target));
+            Assert.Equal(new byte[] { 81 }, await File.ReadAllBytesAsync(old));
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOfflineRecordedParentAndAnUnreachableDownloadBaseKeepTheirOriginalAndConflictNames(bool conflictName)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease owner = ProfileLease.Acquire(Path.Combine(temp.Path, "profile"));
+        owner.Admission.CompleteStartup();
+        string existing = Directory.CreateDirectory(Path.Combine(temp.Path, "once-online")).FullName;
+        string unavailable = Path.Combine(temp.Path, "unavailable-base");
+        await File.WriteAllBytesAsync(unavailable, [91]); // A regular file cannot supply a target directory identity.
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        DownloadItem Item(string directory) => new(new Uri("https://stub.test/media/123"), Path.Combine(directory, "image.png"),
+            board, thread, "123") { ContentProfileLease = owner };
+        var media = new MediaStore();
+        if (conflictName) await File.WriteAllBytesAsync(Path.Combine(existing, "image.png"), [99]);
+        using MemoryStream data = new(Bytes);
+        var original = await media.CommitAsync(Item(existing), data, CancellationToken.None);
+        Assert.Equal(conflictName, Path.GetFileName(original.Path) != "image.png");
+        Reserve(owner, original.Path, Bytes, LegacyTrashPhase.Parked);
+        File.Move(original.Path, Path.Combine(temp.Path, "held-original"));
+        var queue = new DownloadQueue(1, 1L << 30);
+        try
+        {
+            queue.BindProfileLease(owner);
+            queue.SetPaused(true);
+            var obstructed = Item(Path.Combine(unavailable, "media"));
+            Assert.False(queue.TryEnqueue(obstructed));
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => media.CommitAsync(obstructed, Stream.Null, CancellationToken.None));
+
+            string proposed = Path.Combine(temp.Path, "proposed");
+            var fresh = Item(proposed);
+            var unmounted = fresh.WithTargetVolume("unavailable-prior-volume");
+            Assert.False(queue.TryEnqueue(unmounted));
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => media.CommitAsync(unmounted, Stream.Null, CancellationToken.None));
+            Assert.False(Directory.Exists(proposed));
+            Assert.Null(await media.TryRestoreAsync(fresh, CancellationToken.None));
+            Directory.Move(existing, proposed); // The earlier proof may now refer to this actual target.
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() =>
+                media.CommitAsync(Item(Path.Combine(existing, "absent-child")), Stream.Null, CancellationToken.None));
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => media.CommitAsync(Item(existing), Stream.Null, CancellationToken.None));
+            Assert.False(queue.TryEnqueue(Item(existing)));
+            Assert.False(Directory.Exists(existing));
+            Assert.Equal(new byte[] { 91 }, await File.ReadAllBytesAsync(unavailable));
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => media.CommitAsync(fresh, Stream.Null, CancellationToken.None));
+            Assert.False(queue.TryEnqueue(fresh));
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
     [Fact]

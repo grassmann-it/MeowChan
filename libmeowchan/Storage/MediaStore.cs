@@ -207,12 +207,13 @@ public sealed partial class MediaStore
         if (item.ExpectedSize.HasValue && expectedMd5 != null && !string.IsNullOrWhiteSpace(item.LegacyPath))
         {
             string legacyPath = Path.GetFullPath(item.LegacyPath);
-            LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, legacyPath);
             if (!PathsEqual(legacyPath, destination) && File.Exists(legacyPath))
             {
+                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, legacyPath);
                 try
                 {
                     await using FileStream legacyStream = OpenRead(legacyPath);
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, legacyPath);
                     MediaCommitResult imported = await CommitAsync(item, legacyStream, cancellationToken).ConfigureAwait(false);
                     return imported with { Reused = true };
                 }
@@ -260,15 +261,11 @@ public sealed partial class MediaStore
         ArgumentNullException.ThrowIfNull(source);
         SourceMediaIntegrityPolicySnapshot? startedPolicy = item.MediaIntegrityPolicy?.GetSnapshot();
         string destination = GetDestination(item);
-        if (ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
-            throw new LegacyTrashMediaUnavailableException(reserved);
         MediaIntegrityValidation.ValidateItem(item);
         byte[]? expectedMd5 = ValidateExpectedMetadata(item);
         SourceCounters counters = CountersFor(item);
         string directory = Path.GetDirectoryName(destination)!;
-        cancellationToken.ThrowIfCancellationRequested();
-        RequireTargetVolume(directory, item);
-        Directory.CreateDirectory(directory);
+        PrepareDownloadDirectory(item, cancellationToken, createForCommit: true);
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
 
@@ -789,39 +786,25 @@ public sealed partial class MediaStore
                 yield break;
             }
 
-            string name = Path.GetFileName(path);
-            if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(extension, StringComparison.Ordinal)
-                || name.Length < prefix.Length + 64 + extension.Length)
-            {
-                continue;
-            }
-
-            string suffix = name.Substring(prefix.Length, name.Length - prefix.Length - extension.Length);
-            string sha256 = suffix[..64];
-            bool validSha256 = true;
-            foreach (char character in sha256)
-            {
-                if (!(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f'))
-                {
-                    validSha256 = false;
-                    break;
-                }
-            }
-
-            if (!validSha256)
-            {
-                continue;
-            }
-
-            if (suffix.Length > 64 && (suffix.Length < 66 || suffix[64] != '.' || suffix[65] == '0'
-                || !int.TryParse(suffix[65..], System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out int conflictNumber) || conflictNumber <= 0))
-            {
-                continue;
-            }
-
-            yield return (path, sha256);
+            if (ConflictDigest(Path.GetFileName(path), prefix, extension) is { } sha256)
+                yield return (path, sha256);
         }
+    }
+
+    private static string? ConflictDigest(string name, string prefix, string extension, bool matchJournalName = false)
+    {
+        var comparison = matchJournalName && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!name.StartsWith(prefix, comparison) || !name.EndsWith(extension, comparison)
+            || name.Length < prefix.Length + 64 + extension.Length) return null;
+        string suffix = name.Substring(prefix.Length, name.Length - prefix.Length - extension.Length);
+        string sha256 = suffix[..64];
+        string digits = comparison == StringComparison.OrdinalIgnoreCase ? "0123456789abcdefABCDEF" : "0123456789abcdef";
+        if (sha256.AsSpan().IndexOfAnyExcept(digits) >= 0) return null;
+        if (suffix.Length > 64 && (suffix.Length < 66 || suffix[64] != '.' || suffix[65] == '0'
+            || !int.TryParse(suffix.AsSpan(65), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out int conflictNumber) || conflictNumber <= 0)) return null;
+        return sha256;
     }
 
     private static bool PathsEqual(string first, string second)
