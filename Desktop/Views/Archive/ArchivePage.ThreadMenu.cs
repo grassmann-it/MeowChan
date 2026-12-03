@@ -101,6 +101,8 @@ public partial class ArchivePage
         Add("post-bookmarks.open-manager", () => OpenPostBookmarks?.Invoke(), () => OpenPostBookmarks != null && !_largeReader,
             () => Texts.T("reader.thread.bookmarksUnavailable"), () => Texts.T("reader.thread.postBookmarks"));
         Add("thread.details", () => { if (row != null) _ = ShowArchiveDetailsAsync(row); });
+        builder.Item("reader.review-changes", Texts.T("reader.changes.title"), () => _ = ReviewReaderChangesAsync(),
+            CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges);
         // QW-A #7: the thread's media on the Media page (the thread: chip).
         Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },

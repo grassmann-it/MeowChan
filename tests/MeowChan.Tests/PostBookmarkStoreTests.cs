@@ -35,6 +35,60 @@ public sealed class PostBookmarkStoreTests
     }
 
     [Fact]
+    public void FingerprintsDisambiguateRepeatedTextAndFollowUniqueTextAfterAnEdit()
+    {
+        const string sentence = "The selected sentence 🙂.";
+        const string before = "First section which differs significantly: ";
+        const string between = " with first context before the second section which is different: ";
+        const string after = " with the second occurrence's own context.";
+        string body = before + sentence + between + sentence + after;
+        int second = before.Length + sentence.Length + between.Length;
+        PostBookmarkTextAnchor duplicate = PostBookmarkTextAnchor.Create(body, second, second + sentence.Length)!;
+
+        Assert.Equal(second, duplicate.Locate(body));
+        Assert.Equal(second + 7, duplicate.Locate("Prefix " + body));
+        Assert.Null(duplicate.Locate(before + sentence));
+        PostBookmarkTextAnchor unique = PostBookmarkTextAnchor.Create(before + sentence, before.Length, before.Length + sentence.Length)!;
+        Assert.Equal(5, unique.Locate("Edit " + sentence));
+        Assert.Null(unique.Locate(sentence.Replace("selected", "changed")));
+        Assert.Null(PostBookmarkTextAnchor.Create("🙂", 0, 1));
+    }
+
+    [Fact]
+    public void LocalAnchorSurvivesNoteEditsAndPrivateBatchRetirementButIsOmittedFromNativeTransfer()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PostBookmarkStore store = new(temp.Path, lease);
+        PostBookmarkSnapshot initial = store.Upsert(Key(), "existing note", 0, false);
+        const string source = "Only in the captured post.";
+        PostBookmarkTextAnchor anchor = PostBookmarkTextAnchor.Create(source, 0, source.Length)!;
+
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            store.SaveTextAnchorAdmitted(Key(), anchor, admission);
+        PostBookmarkSnapshot anchored = new PostBookmarkStore(temp.Path, lease).Read();
+        Assert.Equal(initial.Revision + 1, anchored.Revision);
+        Assert.Equal(anchor, Assert.Single(anchored.Bookmarks).TextAnchor);
+        Assert.DoesNotContain(source, File.ReadAllText(store.Path));
+
+        store.Upsert(Key(), "updated note", anchored.Revision, true);
+        Assert.Equal(anchor, Assert.Single(store.Read().Bookmarks).TextAnchor);
+        Assert.Null(Assert.Single(PostBookmarkStore.ReadTransferSnapshot(temp.Path, lease).Bookmarks).TextAnchor);
+
+        Guid operation = Guid.NewGuid();
+        string plan = new string('a', 64);
+        var batch = store.PrepareAdditiveBatch(operation, plan, new[] { new PostBookmark(Key(post: "125"), "imported note") });
+        Assert.Equal(4, batch.Fence.ExpectedAfter.Schema);
+        Assert.Equal(PrivateStoreBatchInspection.ExactAfterWithMarker, store.CommitPreparedBatch(batch));
+        Assert.Equal(PrivateStoreMarkerRetirementResult.Retired,
+            store.RetirePreparedBatchMarker(batch, operation, plan, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+        Assert.Equal(PrivateStoreMarkerRetirementResult.AlreadyRetired,
+            store.RetirePreparedBatchMarker(batch, operation, plan, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+        Assert.Equal(anchor, store.Read().Bookmarks[0].TextAnchor);
+        Assert.Null(store.Read().Bookmarks[1].TextAnchor);
+    }
+
+    [Fact]
     public void ConflictingEditorsAndOldSaveAfterRemoveCannotOverwriteOrRecreate()
     {
         using TempDirectory temp = new(); using ProfileLease lease = ProfileLease.Acquire(temp.Path);

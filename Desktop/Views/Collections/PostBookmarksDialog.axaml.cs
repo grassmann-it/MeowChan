@@ -148,14 +148,20 @@ internal partial class PostBookmarksDialog : Window
     {
         TextBlock availability = new() { Text = Texts.T("bookmarks.loading"), TextWrapping = TextWrapping.Wrap };
         availability.Classes.Add("muted");
+        TextBlock anchorStatus = new() { TextWrapping = TextWrapping.Wrap, IsVisible = entry.TextAnchor != null };
         StackPanel row = new() { Spacing = 4, Margin = new Thickness(4, 8), Children =
         {
             new TextBlock { Text = entry.Key.ToString(), TextWrapping = TextWrapping.Wrap }, availability,
+            anchorStatus,
             new TextBlock { Text = Preview(entry.Note), TextWrapping = TextWrapping.Wrap, IsVisible = entry.Note.Length > 0 }
         } };
         string rowStatusKey = "bookmarks.loading";
         object?[] rowStatusArguments = [];
-        void RenderRowStatus() => availability.Text = Texts.T(rowStatusKey, rowStatusArguments);
+        void RenderRowStatus()
+        {
+            availability.Text = Texts.T(rowStatusKey, rowStatusArguments);
+            if (anchorStatus.IsVisible) anchorStatus.Text = Texts.T("bookmarks.textAttached");
+        }
         void SetRowStatus(string key, params object?[] arguments)
         { rowStatusKey = key; rowStatusArguments = arguments; RenderRowStatus(); }
         CancellationTokenSource? current = null;

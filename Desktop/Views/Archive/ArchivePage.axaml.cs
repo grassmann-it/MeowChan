@@ -1101,6 +1101,12 @@ public partial class ArchivePage : UserControl
     private void UpdateLayoutMode()
     {
         if (!IsInitialized && !_largeReader) return;
+        if (!_showReader)
+        {
+            _readerChangesBaseline = null;
+            _readerChangesDialog?.Close();
+            ClearBookmarkHighlight();
+        }
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
         ArchivePageHeader.IsVisible = !(_showReader && narrow);
@@ -1279,6 +1285,10 @@ public partial class ArchivePage : UserControl
         CloseQuickSettings();
         _ended = true;
         DismissReaderThreadInfo();
+        _readerChangesDialog?.Close();
+        ClearBookmarkHighlight();
+        _readerChangesBaseline = null;
+        _preparedReaderUpdate = null;
         ClearReplyDrafts();
         _pageKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();
