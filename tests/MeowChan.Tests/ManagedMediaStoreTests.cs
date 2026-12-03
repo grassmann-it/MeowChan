@@ -87,6 +87,53 @@ public sealed class ManagedMediaStoreTests
     }
 
     [Fact]
+    public async Task FirstTinyImportRequiresSpaceForTheDatabaseAndJournalBeforeCreatingEither()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = Ready(folder.Path);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNSsAAAAASUVORK5CYII=");
+        const long reserve = 5 * 1024 * 1024;
+        const long offered = 20 * 1024;
+        ManagedMediaStore store = new(lease, () => reserve) { FreeBytesForTests = () => reserve + offered };
+        using MemoryStream first = new(png, writable: false);
+        ProfileCopySpaceException failure = await Assert.ThrowsAsync<ProfileCopySpaceException>(() =>
+            store.ImportAsync(first, "pixel.png", "image/png", png.Length, Sha(png), writer));
+        Assert.Equal(offered, failure.AvailableBytes);
+        Assert.True(failure.RequiredBytes > 7 * ManagedMediaDatabase.NewDatabasePageSize);
+        Assert.Null(ProfileInstanceIdentity.TryRead(folder.Path));
+        Assert.Empty(Directory.GetFiles(folder.Path, "*managed-media.sqlite*"));
+
+        store.FreeBytesForTests = () => long.MaxValue;
+        using MemoryStream retry = new(png, writable: false);
+        ManagedMediaEntry imported = await store.ImportAsync(retry, "pixel.png", "image/png", png.Length, Sha(png), writer);
+        Assert.Equal(png, await Original(store, imported));
+    }
+
+    [Fact]
+    public async Task TrashAndPurgeKeepThePreviousRevisionIfRollbackSpaceIsUnavailable()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = Ready(folder.Path);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        ManagedMediaStore store = new(lease);
+        byte[] bytes = ManagedMediaBmpCodecTests.Bmp();
+        ManagedMediaEntry active = await Add(store, bytes, writer);
+        store.FreeBytesForTests = () => 0;
+        await Assert.ThrowsAsync<ProfileCopySpaceException>(() => store.ParkAsync(active.Id, active.Revision, writer));
+        Assert.Equal(active, Assert.Single(await store.ListAsync(trashed: false)));
+
+        store.FreeBytesForTests = null;
+        ManagedMediaEntry parked = await store.ParkAsync(active.Id, active.Revision, writer);
+        store.FreeBytesForTests = () => 0;
+        await Assert.ThrowsAsync<ProfileCopySpaceException>(() => store.RestoreAsync(parked.Id, parked.Revision, writer));
+        await Assert.ThrowsAsync<ProfileCopySpaceException>(() => store.PurgeAsync(parked.Id, parked.Revision, writer));
+        Assert.Equal(parked, Assert.Single(await store.ListAsync(trashed: true)));
+        Assert.Empty(await store.ListAsync(trashed: false));
+    }
+
+    [Fact]
     public async Task InterruptedWritesAndSpaceRefusalsPreserveThePrecedingCommit()
     {
         using TempDirectory temp = new();

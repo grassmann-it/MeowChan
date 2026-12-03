@@ -14,6 +14,7 @@ internal enum ManagedMediaLegacyState { None, TrashV1, TrashAndCompressionV2, Un
 internal static class ManagedMediaDatabase
 {
     internal const string FileName = "managed-media.sqlite";
+    internal const int NewDatabasePageSize = 4096;
     internal const string LegacyFileName = "library-lifecycle.db";
     internal const int Version = 1;
     internal const int ApplicationId = 0x4D434D4D;
@@ -91,7 +92,7 @@ internal static class ManagedMediaDatabase
             using (SqliteConnection db = OpenFile(staging, SqliteOpenMode.ReadWrite))
             {
                 using SqliteCommand setup = db.CreateCommand();
-                setup.CommandText = "PRAGMA auto_vacuum=FULL;";
+                setup.CommandText = FormattableString.Invariant($"PRAGMA page_size={NewDatabasePageSize}; PRAGMA auto_vacuum=FULL;");
                 setup.ExecuteNonQuery();
                 using SqliteTransaction tx = db.BeginTransaction();
                 using SqliteCommand command = db.CreateCommand();
@@ -222,7 +223,7 @@ internal static class ManagedMediaDatabase
             db.Open();
             using SqliteCommand options = db.CreateCommand();
             options.CommandText = mode == SqliteOpenMode.ReadOnly ? "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;"
-                : "PRAGMA trusted_schema=OFF; PRAGMA synchronous=EXTRA; PRAGMA secure_delete=ON;";
+                : "PRAGMA trusted_schema=OFF; PRAGMA synchronous=EXTRA; PRAGMA secure_delete=ON; PRAGMA cache_spill=OFF;";
             options.ExecuteNonQuery();
             return db;
         }

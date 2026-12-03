@@ -28,9 +28,29 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
 {
     internal const int MaximumPayloadBytes = 32 * 1024 * 1024;
     private const int PageAllowance = 16 * 1024;
+    // Schema page, pointer map, three table roots and two unique index roots,
+    // with room for schema records and the initial profile row.
+    private const int InitialDatabasePageBudget = 16;
     private const string Columns = "id,display_name,media_type,original_length,length(payload),sha256,revision,trashed,codec,imported_at,source_reference";
     private sealed record Payload(ManagedMediaEntry Entry, byte[] Bytes);
     private sealed record Compression(ManagedMediaCompressionPreview Preview, byte[]? Bytes);
+    private readonly record struct DatabaseAllocation(long PageSize, long ExistingPages)
+    {
+        internal long TemporaryBytes(long newPayloadBytes)
+        {
+            // SQLite journals each old page at most once. A FULL auto-vacuum
+            // may move unrelated pages, so the rollback budget covers the
+            // whole old file. Spilling is disabled on this single-DB writer.
+            const long maximumJournalHeader = 64 * 1024;
+            long rollback = checked(maximumJournalHeader + ExistingPages * (PageSize + 8));
+            // Allow byte-encoded labels/provenance, page splits and pointer-map
+            // growth in addition to the replacement or newly inserted BLOB.
+            long overflowCapacity = PageSize - 260;
+            long overflowPages = (newPayloadBytes + 8192 + overflowCapacity - 1) / overflowCapacity;
+            long databaseGrowth = checked((32 + 2 * overflowPages) * PageSize);
+            return checked(rollback + databaseGrowth);
+        }
+    }
 
     internal Action? BeforeCommitForTests { get; set; }
     internal Func<long>? FreeBytesForTests { get; set; }
@@ -80,12 +100,14 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         return await WriteAsync(admission, () =>
         {
             verifySourceBeforePublish?.Invoke();
-            if (ManagedMediaDatabase.Open(lease.ProfileDirectory, write: true) is { } existing)
+            bool needsDatabase;
+            using (SqliteConnection? existing = ManagedMediaDatabase.Open(lease.ProfileDirectory, write: true))
             {
-                using (existing)
-                using (SqliteCommand receipt = Command(existing, null, "SELECT request_hash FROM managed_imports WHERE id=$id",
-                    ("$id", Id(id))))
+                needsDatabase = existing == null;
+                if (existing != null)
                 {
+                    using SqliteCommand receipt = Command(existing, null, "SELECT request_hash FROM managed_imports WHERE id=$id",
+                        ("$id", Id(id)));
                     if (receipt.ExecuteScalar() is string previous)
                     {
                         if (previous != fingerprint)
@@ -94,10 +116,18 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
                     }
                 }
             }
-            RequireSpace(TransactionBytes(expectedLength, 0));
-            EnsureDatabase(admission);
+            if (needsDatabase)
+            {
+                var initial = new DatabaseAllocation(ManagedMediaDatabase.NewDatabasePageSize, InitialDatabasePageBudget);
+                // The initial main file and identity already occupy space by
+                // the time the first payload starts its separate transaction.
+                RequireSpace(checked(initial.TemporaryBytes(expectedLength) + (InitialDatabasePageBudget + 1L) * initial.PageSize));
+                Guid profile = ProfileInstanceIdentity.ReadOrCreateAdmitted(lease, admission).Id;
+                ManagedMediaDatabase.Create(lease, profile);
+            }
             using SqliteConnection db = OpenForWrite();
             using SqliteTransaction tx = db.BeginTransaction();
+            RequireSpace(ReadAllocation(db, tx).TemporaryBytes(expectedLength));
             using (SqliteCommand receipt = Command(db, tx, "INSERT INTO managed_imports VALUES($id,$request)",
                 ("$id", Id(id)), ("$request", fingerprint)))
                 receipt.ExecuteNonQuery();
@@ -132,6 +162,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         using SqliteConnection db = OpenForWrite();
         using SqliteTransaction tx = db.BeginTransaction();
         ManagedMediaEntry entry = RequireEntry(Find(db, tx, id), revision, trashed: !trashed);
+        RequireSpace(ReadAllocation(db, tx).TemporaryBytes(entry.StoredLength));
         long next = checked(entry.Revision + 1);
         using SqliteCommand update = Command(db, tx,
             "UPDATE managed_media SET trashed=$next,revision=$nextRevision WHERE id=$id AND revision=$revision AND trashed=$current",
@@ -149,7 +180,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         using (SqliteTransaction tx = db.BeginTransaction())
         {
             ManagedMediaEntry entry = RequireEntry(Find(db, tx, id), revision, trashed: true);
-            RequireSpace(TransactionBytes(entry.StoredLength, 0));
+            RequireSpace(ReadAllocation(db, tx).TemporaryBytes(newPayloadBytes: 0));
             using SqliteCommand remove = Command(db, tx, "DELETE FROM managed_media WHERE id=$id AND revision=$revision AND trashed=1",
                 ("$id", Id(id)), ("$revision", revision));
             RequireOneRow(remove);
@@ -160,14 +191,14 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
 
     internal async Task<ManagedMediaCompressionPreview> PreviewCompressionAsync(Guid id, long revision, CancellationToken token = default)
     {
-        Payload payload = await ReadPayloadAsync(id, revision, token).ConfigureAwait(false);
-        return (await Task.Run(() => PrepareCompression(payload, token), token).ConfigureAwait(false)).Preview;
+        var (payload, allocation) = await ReadCompressionInputAsync(id, revision, token).ConfigureAwait(false);
+        return (await Task.Run(() => PrepareCompression(payload, allocation, token), token).ConfigureAwait(false)).Preview;
     }
 
     internal async Task<ManagedMediaChange> CompressAsync(Guid id, long revision, ProfileAdmissionToken admission, CancellationToken token = default)
     {
-        Payload source = await ReadPayloadAsync(id, revision, token).ConfigureAwait(false);
-        Compression prepared = await Task.Run(() => PrepareCompression(source, token), token).ConfigureAwait(false);
+        var (source, allocation) = await ReadCompressionInputAsync(id, revision, token).ConfigureAwait(false);
+        Compression prepared = await Task.Run(() => PrepareCompression(source, allocation, token), token).ConfigureAwait(false);
         if (!prepared.Preview.CanCompress || prepared.Bytes is not { } compressed)
             throw new InvalidOperationException("This original cannot be compressed with sufficient lossless savings.");
         return await WriteAsync(admission, () =>
@@ -182,7 +213,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
                 Payload current = ReadPayload(db, tx, id, revision);
                 if (current.Entry != source.Entry || !current.Bytes.AsSpan().SequenceEqual(source.Bytes))
                     throw new ManagedMediaRevisionException();
-                RequireSpace(prepared.Preview.TemporaryBytes);
+                RequireSpace(ReadAllocation(db, tx).TemporaryBytes(compressed.LongLength));
                 changed = current.Entry with { IsCompressed = true, StoredLength = compressed.LongLength, Revision = checked(revision + 1) };
                 using SqliteCommand update = Command(db, tx, """
                     UPDATE managed_media SET payload=$payload,codec=1,revision=$next
@@ -195,7 +226,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         }, token).ConfigureAwait(false);
     }
 
-    private static Compression PrepareCompression(Payload payload, CancellationToken token)
+    private static Compression PrepareCompression(Payload payload, DatabaseAllocation allocation, CancellationToken token)
     {
         long originalLength = payload.Entry.OriginalLength;
         if (payload.Entry.IsCompressed) return new(new(originalLength, payload.Entry.StoredLength, 0, 0, false), null);
@@ -205,7 +236,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         bool worthwhile = ManagedMediaBmpCodec.MeetsSavings(originalLength, compressed.LongLength, PageAllowance);
         long saving = Math.Max(0, originalLength - compressed.LongLength - PageAllowance);
         var preview = new ManagedMediaCompressionPreview(originalLength, compressed.LongLength, saving,
-            TransactionBytes(originalLength, compressed.LongLength), worthwhile);
+            allocation.TemporaryBytes(compressed.LongLength), worthwhile);
         if (worthwhile)
         {
             byte[] restored = ManagedMediaBmpCodec.Decode(compressed, (int)originalLength, token);
@@ -216,6 +247,23 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
 
     private Task<Payload> ReadPayloadAsync(Guid id, long revision, CancellationToken token) =>
         ReadAsync(db => ReadPayload(db ?? throw new ManagedMediaRevisionException(), null, id, revision), token);
+
+    private Task<(Payload, DatabaseAllocation)> ReadCompressionInputAsync(Guid id, long revision, CancellationToken token) =>
+        ReadAsync(database =>
+        {
+            SqliteConnection db = database ?? throw new ManagedMediaRevisionException();
+            return (ReadPayload(db, null, id, revision), ReadAllocation(db, null));
+        }, token);
+
+    private static DatabaseAllocation ReadAllocation(SqliteConnection db, SqliteTransaction? transaction)
+    {
+        using SqliteCommand size = Command(db, transaction, "PRAGMA page_size");
+        using SqliteCommand count = Command(db, transaction, "PRAGMA page_count");
+        if (size.ExecuteScalar() is not long pageSize || pageSize is < 512 or > 65_536
+            || count.ExecuteScalar() is not long existingPages || existingPages < 1)
+            throw new InvalidDataException("The managed media database uses an invalid page allocation.");
+        return new(pageSize, existingPages);
+    }
 
     private static Payload ReadPayload(SqliteConnection db, SqliteTransaction? tx, Guid id, long revision)
     {
@@ -284,14 +332,6 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
             return write();
         }), token);
 
-    private void EnsureDatabase(ProfileAdmissionToken admission)
-    {
-        using SqliteConnection? existing = ManagedMediaDatabase.Open(lease.ProfileDirectory, write: false);
-        if (existing != null) return;
-        Guid profile = ProfileInstanceIdentity.ReadOrCreateAdmitted(lease, admission).Id;
-        ManagedMediaDatabase.Create(lease, profile);
-    }
-
     private SqliteConnection OpenForWrite() => ManagedMediaDatabase.Open(lease.ProfileDirectory, write: true)
         ?? throw new ManagedMediaRevisionException();
 
@@ -307,8 +347,9 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
     {
         long available = FreeBytesForTests?.Invoke() ?? ProfileSnapshot.FreeSpace(lease.ProfileDirectory);
         long reserve = Math.Max(0, reserveBytes?.Invoke() ?? 0);
-        if (available - reserve < temporaryBytes)
-            throw new ProfileCopySpaceException("There is insufficient profile space for this managed media transaction.", temporaryBytes, Math.Max(0, available - reserve));
+        long usable = available > reserve ? available - reserve : 0;
+        if (usable < temporaryBytes)
+            throw new ProfileCopySpaceException("There is insufficient profile space for this managed media transaction.", temporaryBytes, usable);
     }
 
     private long? MeasureBytes()
@@ -322,7 +363,6 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
     }
 
-    private static long TransactionBytes(long before, long after) => 2 * (before + after) + PageAllowance;
     private static string Id(Guid id) => id.ToString("N");
     private static string Digest(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static bool IsDigest(string? hash) => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
