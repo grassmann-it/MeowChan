@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Booru;
+using MeowChan.Persistence;
 
 /// <summary>Why a destination is waiting and when its next availability check is due.</summary>
 public sealed class DownloadTargetWaitState
@@ -52,76 +53,138 @@ internal sealed class DownloadTargetGate
     {
         get { lock (_sync) return _targets.Values.Where(e => e.Reason != null).Select(e => (DateTimeOffset?)e.NextCheckAt).Min(); }
     }
-    public bool IsBlocked(string path, string? volume = null)
-    { lock (_sync) return _targets.TryGetValue(Key(path, volume), out Entry? entry) && entry.Reason != null; }
+    public bool IsBlocked(string path, long? expectedSize, string? volume = null)
+    { lock (_sync) return _targets.TryGetValue(Key(path, volume), out Entry? entry) && entry.Blocks(expectedSize); }
+
+    // Called while publishing the accepted replacement under the queue lock.
+    // Keep the block/volume until an authorized probe of the new demand succeeds.
+    // The caller wakes the poller without invoking Changed under its lock.
+    internal bool ReviseBlockedDemand(string path, string? volume, long? expectedSize)
+    {
+        lock (_sync)
+        {
+            if (!_targets.TryGetValue(Key(path, volume), out Entry? entry) || entry.Reason == null) return false;
+            entry.Revision++;
+            entry.ExpectedSize = expectedSize;
+            entry.RevisedDemand = true;
+            entry.NextCheckAt = _clock.GetUtcNow();
+            PulseLocked();
+            return true;
+        }
+    }
+
     public void UpdateReserve(long bytes)
     {
         if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
         lock (_sync)
         {
             _reserve = bytes;
-            foreach (Entry entry in _targets.Values.Where(e => e.Reason != null)) entry.NextCheckAt = _clock.GetUtcNow();
+            foreach (Entry entry in _targets.Values)
+            {
+                entry.ReadyThrough = null;
+                entry.Revision++;
+                if (entry.Reason != null) entry.NextCheckAt = _clock.GetUtcNow();
+            }
             PulseLocked();
         }
         Changed?.Invoke();
     }
 
     public async Task<bool> CheckAsync(string path, long? expectedSize, CancellationToken cancellationToken, bool force = false,
-        string? volume = null) =>
-        (await ProbeTargetAsync(path, expectedSize, cancellationToken, force, volume).ConfigureAwait(false)).Ready;
+        string? volume = null, ProfileLease? profile = null) =>
+        (await ProbeTargetAsync(path, expectedSize, cancellationToken, force, volume, profile: profile).ConfigureAwait(false)).Ready;
 
     internal async Task<ProbeResult> ProbeTargetAsync(string path, long? expectedSize, CancellationToken cancellationToken,
-        bool force = false, string? volume = null, bool captureVolume = false, bool observeOnly = false)
+        bool force = false, string? volume = null, bool captureVolume = false, ProfileLease? profile = null,
+        bool allowSmallerReserveProbe = false)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        Task<ProbeResult> check;
-        Entry entry;
-        lock (_sync)
+        while (true)
         {
-            if (_shutdown != null || _lifetime.IsCancellationRequested) return default;
-            entry = GetEntryLocked(path, volume, captureVolume);
-            entry.ExpectedSize = entry.Probe == null ? expectedSize : Math.Max(entry.ExpectedSize ?? 0, expectedSize ?? 0);
-            if (entry.Probe != null) check = entry.Probe;
-            else
-            {
-                if (!force && entry.Reason != null && entry.NextCheckAt > _clock.GetUtcNow()) return default;
-                // Run outside every queue/UI lock, with a fixed upper bound on physical probes.
-                _activeProbes++;
-                check = entry.Probe = Task.Run(() => ProbeAsync(entry));
-            }
-        }
-        ProbeResult result = await check.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (captureVolume && !observeOnly && result.Ready)
-        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Task<ProbeResult> check;
+            Entry entry;
+            bool matches;
             lock (_sync)
-                if (entry.Probe == null && entry.Reason == null && entry.ObservedVolume == result.Volume)
-                    entry.ObservedVolume = null;
+            {
+                if (_shutdown != null || _lifetime.IsCancellationRequested) return default;
+                entry = GetEntryLocked(path, volume, captureVolume);
+                // A failed size does not rule out a smaller new admission. It must
+                // prove its own demand without bypassing a volume or revision wait.
+                if (!force && entry.Blocks(expectedSize) && !(allowSmallerReserveProbe
+                    && entry.Reason == "free-space-reserve" && !entry.RevisedDemand
+                    && ReferenceEquals(entry.BlockedProfile, profile) && (expectedSize ?? 0) < (entry.ExpectedSize ?? 0)))
+                    return default;
+                check = entry.Probe ?? StartProbeLocked(entry, expectedSize, profile, recheck: force);
+                matches = entry.ProbingSize == expectedSize && ReferenceEquals(entry.ProbingProfile, profile)
+                    && entry.ProbingRevision == entry.Revision;
+            }
+            ProbeResult result = await check.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // A successful probe for a different demand is not a transfer permit.
+            if (!matches) continue;
+            if (captureVolume && result.Ready)
+            {
+                lock (_sync)
+                    if (entry.Probe == null && entry.Reason == null && entry.ObservedVolume == result.Volume)
+                        entry.ObservedVolume = null;
+            }
+            return result;
         }
-        return result;
     }
 
-    public async Task CheckBlockedAsync(bool force, CancellationToken cancellationToken)
+    public async Task CheckBlockedAsync(bool force, CancellationToken cancellationToken, Func<ProfileLease?, bool>? authorized = null)
     {
         Entry[] entries;
         lock (_sync) entries = _targets.Values.Where(e => e.Reason != null && (force || e.NextCheckAt <= _clock.GetUtcNow())).ToArray();
         // Never materialize one task per target; four physical probes are the shared upper limit.
         foreach (Entry entry in entries)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await ProbeTargetAsync(entry.Path, entry.ExpectedSize, cancellationToken, force, entry.ExpectedVolume,
-                entry.CaptureVolume, observeOnly: true).ConfigureAwait(false);
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                long revision;
+                ProfileLease? profile;
+                lock (_sync) { revision = entry.Revision; profile = entry.BlockedProfile; }
+                // Profile validation may take queue/kernel locks. Do not hold the target lock.
+                bool permitted = authorized?.Invoke(profile) ?? true;
+                Task<ProbeResult> check;
+                bool matches;
+                lock (_sync)
+                {
+                    if (_shutdown != null || _lifetime.IsCancellationRequested) return;
+                    if (entry.Reason == null || (!force && entry.NextCheckAt > _clock.GetUtcNow())) break;
+                    if (entry.Revision != revision || !ReferenceEquals(entry.BlockedProfile, profile)) continue;
+                    if (!permitted)
+                    {
+                        if (!force) entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
+                        break;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    check = entry.Probe ?? StartProbeLocked(entry, entry.ExpectedSize, profile, recheck: true);
+                    matches = entry.ProbingRevision == revision && entry.ProbingSize == entry.ExpectedSize
+                        && ReferenceEquals(entry.ProbingProfile, profile);
+                }
+                // Keep the caller's producer Use until the physical check has finished.
+                await check.ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                // A forced check may have met a superseded probe. Retry with its
+                // current demand (the automatic loop already revisits due entries).
+                lock (_sync) if (!force || matches && entry.Revision == revision) break;
+            }
         }
     }
 
-    public void Block(string path, Exception failure, string? volume = null)
+    public void Block(string path, Exception failure, string? volume = null, long? expectedSize = null, ProfileLease? profile = null)
     {
         lock (_sync)
         {
             if (_shutdown != null) return;
             Entry entry = GetEntryLocked(path, volume);
             entry.Revision++;
+            if (entry.Reason == null) entry.ExpectedSize = expectedSize;
+            entry.BlockedProfile = profile;
+            entry.ReadyThrough = null;
             entry.Reason = IsDiskFull(failure) ? "disk-full" : "target-unavailable";
-            entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
+            if (!entry.RevisedDemand) entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
             PulseLocked();
         }
         Changed?.Invoke();
@@ -146,33 +209,52 @@ internal sealed class DownloadTargetGate
         }
     }
 
-    private async Task<ProbeResult> ProbeAsync(Entry entry)
+    private Task<ProbeResult> StartProbeLocked(Entry entry, long? expectedSize, ProfileLease? profile, bool recheck)
+    {
+        long revision = entry.ProbingRevision = entry.Revision;
+        long reserve = _reserve;
+        entry.ProbingSize = expectedSize;
+        entry.ProbingProfile = profile;
+        // Run outside every queue/UI lock, with a fixed upper bound on physical probes.
+        _activeProbes++;
+        return entry.Probe = Task.Run(() => ProbeAsync(entry, revision, reserve, expectedSize, profile, recheck));
+    }
+
+    private async Task<ProbeResult> ProbeAsync(Entry entry, long revision, long reserve, long? expectedSize, ProfileLease? profile,
+        bool recheck)
     {
         bool entered = false;
-        long revision;
-        long reserve;
-        lock (_sync) { revision = entry.Revision; reserve = _reserve; }
         try
         {
             await _probes.WaitAsync(_lifetime).ConfigureAwait(false);
             entered = true;
-            string? expectedVolume = entry.ExpectedVolume ?? entry.ObservedVolume;
-            string? volume = entry.RequiresIdentity ? ReadVolume(entry.Path) : null;
-            // Once a waiting request sees its volume, a retry must not silently adopt the
-            // parent filesystem exposed by an unmount (or another volume at the same path).
-            if (entry.CaptureVolume) entry.ObservedVolume ??= volume;
-            string? reason = entry.RequiresIdentity && (volume == null || (expectedVolume != null && volume != expectedVolume))
-                ? "target-unavailable"
-                : ProbeOverride != null
-                ? await ProbeOverride(entry.Path, reserve, entry.ExpectedSize, _lifetime).ConfigureAwait(false)
-                : ProbeFileSystem(entry, reserve);
+            string? expectedVolume;
             lock (_sync)
             {
                 if (entry.Revision != revision) return default;
-                entry.Reason = reason;
-                entry.LastUsed = _clock.GetUtcNow();
-                entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
-                PulseLocked();
+                expectedVolume = entry.ExpectedVolume ?? entry.ObservedVolume;
+            }
+            string? volume = entry.RequiresIdentity ? ReadVolume(entry.Path) : null;
+            string? reason = entry.RequiresIdentity && (volume == null || (expectedVolume != null && volume != expectedVolume))
+                ? "target-unavailable"
+                : ProbeOverride != null
+                ? await ProbeOverride(entry.Path, reserve, expectedSize, _lifetime).ConfigureAwait(false)
+                : ProbeFileSystem(entry, reserve, expectedSize);
+            lock (_sync)
+            {
+                // Keep the initial volume binding even if a reserve change invalidated the result.
+                if (entry.CaptureVolume) entry.ObservedVolume ??= volume;
+                if (entry.Revision != revision) return default;
+                long reserveDemand = expectedSize ?? 0;
+                if (reason != null || recheck || entry.Reason == null)
+                    ApplyProbeLocked(entry, reason, expectedSize, profile, recheck);
+                else if (entry.ReadyThrough == null || reserveDemand > entry.ReadyThrough)
+                {
+                    // Let the proven size reach admission and its own pre-transfer
+                    // check without releasing the larger reservation.
+                    entry.ReadyThrough = reserveDemand;
+                    PulseLocked();
+                }
                 return new ProbeResult(reason == null, volume);
             }
         }
@@ -180,16 +262,14 @@ internal sealed class DownloadTargetGate
         {
             lock (_sync)
             {
-                entry.Reason = "target-unavailable";
-                entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
-                PulseLocked();
+                if (entry.Revision == revision) ApplyProbeLocked(entry, "target-unavailable", expectedSize, profile, recheck);
             }
             return default;
         }
         finally
         {
             if (entered) _probes.Release();
-            lock (_sync) { entry.Probe = null; }
+            lock (_sync) { entry.Probe = null; entry.ProbingProfile = null; }
             try { Changed?.Invoke(); }
             finally
             {
@@ -199,7 +279,25 @@ internal sealed class DownloadTargetGate
         }
     }
 
-    private static string? ProbeFileSystem(Entry entry, long reserve)
+    private void ApplyProbeLocked(Entry entry, string? reason, long? expectedSize, ProfileLease? profile, bool recheck)
+    {
+        entry.Reason = reason;
+        entry.ExpectedSize = expectedSize;
+        entry.RevisedDemand = false;
+        entry.BlockedProfile = reason == null ? null : profile;
+        long size = expectedSize ?? 0;
+        if (reason == null)
+        {
+            if (recheck) entry.ReadyThrough = Math.Max(entry.ReadyThrough ?? 0, size);
+        }
+        else if (reason != "free-space-reserve" || size == 0) entry.ReadyThrough = null;
+        else if (entry.ReadyThrough >= size) entry.ReadyThrough = size - 1;
+        entry.LastUsed = _clock.GetUtcNow();
+        entry.NextCheckAt = entry.LastUsed + RecheckInterval;
+        PulseLocked();
+    }
+
+    private static string? ProbeFileSystem(Entry entry, long reserve, long? expectedSize)
     {
         string? existing = DownloadVolumeIdentity.FindExistingDirectory(entry.Path, stopAtInvalidComponent: entry.RequiresIdentity);
         if (existing == null) return "target-unavailable";
@@ -226,7 +324,7 @@ internal sealed class DownloadTargetGate
             }
             available = drive.AvailableFreeSpace;
         }
-        long size = entry.ExpectedSize ?? 0;
+        long size = expectedSize ?? 0;
         return available < reserve || size > available - reserve ? "free-space-reserve" : null;
     }
     internal static bool IsInside(string path, string root, StringComparison comparison)
@@ -265,7 +363,17 @@ internal sealed class DownloadTargetGate
         public DateTimeOffset NextCheckAt;
         public DateTimeOffset LastUsed;
         public long? ExpectedSize;
+        public bool RevisedDemand;
+        public ProfileLease? BlockedProfile;
+        public long? ReadyThrough;
+        // A larger job can re-block a shared target before a smaller job gets
+        // its worker. Let the smaller one reach its own fresh physical check.
+        public bool Blocks(long? size) => Reason != null
+            && (RevisedDemand || Reason != "free-space-reserve" || !(ReadyThrough >= (size ?? 0)));
         public Task<ProbeResult>? Probe;
         public long Revision;
+        public long ProbingRevision;
+        public long? ProbingSize;
+        public ProfileLease? ProbingProfile;
     }
 }

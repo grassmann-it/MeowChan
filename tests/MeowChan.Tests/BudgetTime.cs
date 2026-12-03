@@ -34,10 +34,15 @@ namespace MeowChan.Tests;
             foreach (ManualTimer timer in due) timer.Callback(timer.State);
         }
 
-        public Task WaitForTimerAtAsync(TimeSpan elapsed) => TestWait.UntilAsync(() =>
+        public int TimerCount { get { lock (_sync) return _timers.Count; } }
+
+        public bool HasTimerAt(TimeSpan elapsed, int after = 0)
         {
-            lock (_sync) { return _timers.Any(timer => !timer.Disposed && timer.Due == elapsed.Ticks); }
-        }, $"No policy timer was scheduled for {elapsed}.");
+            lock (_sync) return _timers.Skip(after).Any(timer => !timer.Disposed && timer.Due == elapsed.Ticks);
+        }
+
+        public Task WaitForTimerAtAsync(TimeSpan elapsed, int after = 0) => TestWait.UntilAsync(() => HasTimerAt(elapsed, after),
+            $"No policy timer was scheduled for {elapsed}.");
 
         private sealed class ManualTimer(BudgetTime owner, TimerCallback callback, object? state) : ITimer
         {

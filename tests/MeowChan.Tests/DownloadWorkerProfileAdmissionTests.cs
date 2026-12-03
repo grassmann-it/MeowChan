@@ -487,6 +487,344 @@ public sealed class DownloadWorkerProfileAdmissionTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task BlockedRevisionRechecksAcceptedDemandWithoutMoreSpace(bool manual, bool inFlight)
+    {
+        const long MiB = 1L << 20;
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup();
+        byte[] body = new byte[(int)MiB];
+        ConcurrentQueue<Uri> requests = new();
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
+        {
+            requests.Enqueue(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
+        });
+        DownloadItem first = Item(board, root.Path, lease);
+        DownloadItem Revision(string revision, string mediaId, string path, long size)
+        {
+            string url = $"https://stub.test/media/{revision}.bin";
+            MediaProviderMetadata metadata = new(mediaId, "original", url, null, size, null, null);
+            return new(new Uri(url), path, board, first.Thread, mediaId, size)
+            {
+                ContentProfileLease = lease,
+                AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(new("stub", "g", "123"), metadata)
+            };
+        }
+        DownloadItem r1 = Revision("r1", first.MediaIdentifier, first.DestinationPath, 200 * MiB);
+        DownloadItem r2 = Revision("r2", first.MediaIdentifier, first.DestinationPath, MiB);
+        DownloadItem companion = Revision("companion", "companion",
+            Path.Combine(Path.GetDirectoryName(r1.DestinationPath)!, "companion.bin"), 150 * MiB);
+        WorkResource owner = BindableOwner(work, r1, root.Path);
+        using ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
+        BudgetTime clock = new();
+        DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
+        long reserve = queue.MinimumFreeSpaceBytes;
+        const long freeAboveReserve = 100 * MiB;
+        string volume = DownloadVolumeIdentity.Read(root.Path) ?? throw new InvalidOperationException("Test volume unavailable.");
+        string path = Path.GetDirectoryName(r1.DestinationPath)!;
+        ConcurrentQueue<long?> sizes = new();
+        TaskCompletionSource initial = Signal(), allowInitial = Signal(), oldRecheck = Signal(), allowOld = Signal();
+        TaskCompletionSource revised = Signal(), allowRevised = Signal();
+        int originalProbes = 0, revisedProbes = 0;
+        queue.TargetGate.VolumeOverride = target =>
+        {
+            Assert.Equal(path, target);
+            return volume;
+        };
+        queue.TargetGate.ProbeOverride = async (target, observedReserve, size, _) =>
+        {
+            Assert.Equal(path, target);
+            Assert.Equal(reserve, observedReserve);
+            sizes.Enqueue(size);
+            if (size == r1.ExpectedSize)
+            {
+                if (Interlocked.Increment(ref originalProbes) == 1)
+                {
+                    initial.TrySetResult();
+                    await allowInitial.Task;
+                }
+                else
+                {
+                    oldRecheck.TrySetResult();
+                    await allowOld.Task;
+                    // Neither a stale success nor a stale I/O failure owns R2's
+                    // status or its next-check deadline.
+                    if (manual) return null;
+                    throw new IOException("superseded probe");
+                }
+            }
+            if (size == r2.ExpectedSize && Interlocked.Increment(ref revisedProbes) == 1)
+            {
+                revised.TrySetResult();
+                await allowRevised.Task;
+            }
+            return size > freeAboveReserve ? "free-space-reserve" : null;
+        };
+        MediaWork Row(DownloadItem item) => work.LoadMedia(owner.Url, owner.Generation).Single(row => row.MediaIdentifier == item.MediaIdentifier);
+        Task manualCheck = Task.CompletedTask;
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            queue.InstallProfileEpoch(epoch);
+            queue.BindWork(r1.Thread, owner);
+            Assert.True(queue.TryEnqueue(r1));
+            await initial.Task.WaitAsync(Deadline);
+            Assert.True(queue.TryEnqueue(companion)); // Already pending when the shared target blocks.
+            allowInitial.TrySetResult();
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Count == 1 && queue.GetCapacitySnapshot().Active == 0);
+            MediaWork before = Row(r1);
+            Assert.Equal(MediaWorkStatus.Ready, before.Status);
+            Assert.Equal(r1.AcquisitionRevisionKey, before.AcquisitionRevisionKey);
+            Assert.Equal(200 * MiB, before.ExpectedSize);
+            Assert.Equal(volume, before.TargetVolume);
+            Assert.Equal("free-space-reserve", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.Empty(requests);
+
+            var interval = DownloadTargetGate.RecheckInterval;
+            TimeSpan elapsed = TimeSpan.Zero;
+            if (!manual) await clock.WaitForTimerAtAsync(interval);
+            if (manual)
+            {
+                await queue.SetPausedAsync(true);
+                manualCheck = queue.CheckTargetsAsync();
+            }
+            else if (inFlight)
+            {
+                clock.Advance(interval);
+                elapsed = interval;
+            }
+            if (inFlight) await oldRecheck.Task.WaitAsync(Deadline);
+            Assert.True(queue.TryEnqueue(r2));
+            MediaWork accepted = Row(r2);
+            Assert.Equal(MediaWorkStatus.Ready, accepted.Status);
+            Assert.NotEqual(before.AcquisitionRevisionKey, accepted.AcquisitionRevisionKey);
+            Assert.Equal(r2.AcquisitionRevisionKey, accepted.AcquisitionRevisionKey);
+            Assert.Equal(MiB, accepted.ExpectedSize);
+            Assert.Equal(before.TargetVolume, accepted.TargetVolume);
+            Assert.False(queue.IsInQueue(r1.DownloadUri.AbsoluteUri));
+            Assert.True(queue.IsInQueue(r2.DownloadUri.AbsoluteUri));
+            allowOld.TrySetResult();
+            await revised.Task.WaitAsync(Deadline); // No extra clock tick, observation, or reserve update.
+            Assert.Equal("free-space-reserve", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.Equal(0, queue.GetCapacitySnapshot().Active);
+            Assert.Empty(requests);
+            allowRevised.TrySetResult();
+            await manualCheck.WaitAsync(Deadline);
+            if (manual) await queue.SetPausedAsync(false);
+
+            await PayTransferBudgetAsync(clock, elapsed, () => r2.Thread.IsMediaDownloaded(r2.MediaIdentifier));
+            await TestWait.UntilAsync(() => queue.GetCapacitySnapshot().Active == 0);
+            Assert.Equal(r2.DownloadUri, Assert.Single(requests));
+            long?[] expectedSizes = inFlight ? [200 * MiB, 200 * MiB, MiB, 150 * MiB, MiB] : [200 * MiB, MiB, 150 * MiB, MiB];
+            Assert.Equal(expectedSizes, sizes.ToArray());
+            MediaWork completed = Row(r2);
+            Assert.Equal(MediaWorkStatus.Succeeded, completed.Status);
+            Assert.Equal(accepted.AcquisitionRevisionKey, completed.AcquisitionRevisionKey);
+            Assert.Equal(volume, completed.TargetVolume);
+            Assert.Equal(MiB, new FileInfo(r2.DestinationPath).Length);
+            Assert.Equal(reserve, queue.MinimumFreeSpaceBytes);
+            Assert.Equal(MediaWorkStatus.Ready, Row(companion).Status);
+            Assert.False(queue.IsInQueue(r1.DownloadUri.AbsoluteUri));
+            Assert.False(queue.IsInQueue(r2.DownloadUri.AbsoluteUri));
+            Assert.True(queue.IsInQueue(companion.DownloadUri.AbsoluteUri));
+            Assert.Equal("free-space-reserve", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.False(File.Exists(companion.DestinationPath));
+            Assert.Empty(r2.Thread.MediaFailures);
+        }
+        finally
+        {
+            allowInitial.TrySetResult();
+            allowOld.TrySetResult();
+            allowRevised.TrySetResult();
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await epoch.Close().WaitAsync(Deadline);
+        }
+    }
+
+    [Fact]
+    public async Task BlockedTargetRechecksDoNotTouchVolumeUnderForeignEpoch()
+    {
+        using TempDirectory root = new();
+        using TempDirectory other = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        using ProfileLease foreign = ProfileLease.Acquire(other.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup();
+        foreign.Admission.CompleteStartup();
+        using ProfileProducerEpoch original = new(lease.Admission.EnterOrdinaryWriter());
+        using ProfileProducerEpoch wrong = new(foreign.Admission.EnterOrdinaryWriter());
+        using ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
+        int requests = 0, volumes = 0, probes = 0, available = 0;
+        using StubImageBoard board = Board(() => Interlocked.Increment(ref requests));
+        DownloadItem item = Item(board, root.Path, lease);
+        WorkResource owner = BindableOwner(work, item, root.Path);
+        string directory = Path.GetDirectoryName(item.DestinationPath)!;
+        string volume = DownloadVolumeIdentity.Read(root.Path) ?? throw new InvalidOperationException("Test volume unavailable.");
+        BudgetTime clock = new();
+        var interval = DownloadTargetGate.RecheckInterval;
+        DateTimeOffset start = clock.GetUtcNow();
+        DownloadQueue queue = new(1, long.MaxValue, timeProvider: clock);
+        queue.TargetGate.VolumeOverride = target =>
+        {
+            Assert.Equal(directory, target);
+            Interlocked.Increment(ref volumes);
+            return volume;
+        };
+        queue.TargetGate.ProbeOverride = (target, _, _, _) =>
+        {
+            Assert.Equal(directory, target);
+            Interlocked.Increment(ref probes);
+            return Task.FromResult<string?>(Volatile.Read(ref available) == 0 ? "target-unavailable" : null);
+        };
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            queue.InstallProfileEpoch(original);
+            queue.BindWork(item.Thread, owner);
+            Assert.True(queue.TryEnqueue(item));
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Count == 1 && queue.GetCapacitySnapshot().Active == 0);
+            DownloadTargetWaitState blocked = Assert.Single(queue.TargetWaitStates);
+            Assert.Equal(directory, blocked.Path);
+            Assert.Equal("target-unavailable", blocked.Reason);
+            Assert.Equal(start + interval, blocked.NextCheckAt);
+            MediaWork ready = Assert.Single(work.LoadMedia(owner.Url, owner.Generation));
+            Assert.Equal(MediaWorkStatus.Ready, ready.Status);
+            Assert.Equal(volume, ready.TargetVolume);
+            Assert.Equal((2, 1), (Volatile.Read(ref volumes), Volatile.Read(ref probes))); // Capture + worker identity.
+
+            await queue.SuspendProfileProducersAsync().WaitAsync(Deadline);
+            await original.Close().WaitAsync(Deadline);
+            queue.DetachProfileEpoch(original);
+            queue.InstallProfileEpoch(wrong);
+            int beforeResume = clock.TimerCount;
+            queue.ResumeProfileProducers();
+            Volatile.Write(ref available, 1); // Any incorrectly authorized probe could now unblock this job.
+            await queue.CheckTargetsAsync().WaitAsync(Deadline);
+            Assert.Equal((2, 1), (Volatile.Read(ref volumes), Volatile.Read(ref probes)));
+            Assert.Equal(blocked.NextCheckAt, Assert.Single(queue.TargetWaitStates).NextCheckAt);
+
+            await clock.WaitForTimerAtAsync(interval, after: beforeResume);
+            clock.Advance(interval);
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.SingleOrDefault()?.NextCheckAt == start + interval + interval);
+            await clock.WaitForTimerAtAsync(interval + interval); // The real poller declined and backed off.
+            Assert.Equal((2, 1), (Volatile.Read(ref volumes), Volatile.Read(ref probes)));
+            Assert.Equal(0, Volatile.Read(ref requests));
+            Assert.Equal(blocked.Reason, Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.False(Directory.Exists(directory));
+            Assert.True(queue.IsInQueue(item.DownloadUri.AbsoluteUri));
+            Assert.Empty(item.Thread.MediaFailures);
+            Assert.Equal(ready, Assert.Single(work.LoadMedia(owner.Url, owner.Generation)));
+
+            await ReplaceEpochAsync(queue, wrong, recovered);
+            await queue.CheckTargetsAsync().WaitAsync(Deadline);
+            await PayTransferBudgetAsync(clock, interval, () => item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+            Assert.Equal((4, 3), (Volatile.Read(ref volumes), Volatile.Read(ref probes)));
+            Assert.Equal(1, Volatile.Read(ref requests));
+            Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(owner.Url, owner.Generation)).Status);
+            Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+            Assert.Empty(queue.TargetWaitStates);
+            Assert.Empty(item.Thread.MediaFailures);
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await original.Close().WaitAsync(Deadline);
+            await wrong.Close().WaitAsync(Deadline);
+            await recovered.Close().WaitAsync(Deadline);
+        }
+    }
+
+    [Theory]
+    [InlineData(1L << 20)]
+    [InlineData(null)]
+    public async Task SmallerAsyncAdmissionPassesSharedReserveWaitWithoutReleasingLargerJob(long? expectedSize)
+    {
+        const long MiB = 1L << 20;
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup();
+        byte[] body = new byte[(int)MiB];
+        ConcurrentQueue<Uri> requests = new();
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
+        {
+            requests.Enqueue(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) });
+        });
+        DownloadItem template = Item(board, root.Path, lease);
+        string directory = Path.GetDirectoryName(template.DestinationPath)!;
+        DownloadItem Candidate(string id, long? size) => new(new Uri($"https://stub.test/media/{id}.bin"),
+            Path.Combine(directory, $"{id}.bin"), board, template.Thread, id, size) { ContentProfileLease = lease };
+        DownloadItem large = Candidate("large", 200 * MiB);
+        DownloadItem small = Candidate("small", expectedSize);
+        WorkResource owner = BindableOwner(work, large, root.Path);
+        using ProfileProducerEpoch epoch = new(lease.Admission.EnterOrdinaryWriter());
+        BudgetTime clock = new();
+        DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 1, timeProvider: clock);
+        long reserve = queue.MinimumFreeSpaceBytes;
+        string volume = DownloadVolumeIdentity.Read(root.Path) ?? throw new InvalidOperationException("Test volume unavailable.");
+        ConcurrentQueue<long?> sizes = new();
+        queue.TargetGate.ProbeOverride = (path, observedReserve, size, _) =>
+        {
+            Assert.Equal(directory, path);
+            Assert.Equal(reserve, observedReserve);
+            sizes.Enqueue(size);
+            return Task.FromResult<string?>((size ?? 0) > 100 * MiB ? "free-space-reserve" : null);
+        };
+        MediaWork Row(DownloadItem item) => work.LoadMedia(owner.Url, owner.Generation).Single(row => row.MediaIdentifier == item.MediaIdentifier);
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            queue.InstallProfileEpoch(epoch);
+            queue.BindWork(large.Thread, owner);
+            Assert.True(queue.TryEnqueue(large));
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Count == 1 && queue.GetCapacitySnapshot().Active == 0);
+            DownloadTargetWaitState blocked = Assert.Single(queue.TargetWaitStates);
+            Assert.Equal("free-space-reserve", blocked.Reason);
+            Assert.True(queue.IsInQueue(large.DownloadUri.AbsoluteUri));
+            MediaWork parked = Assert.Single(work.LoadMedia(owner.Url, owner.Generation));
+            Assert.Equal(MediaWorkStatus.Ready, parked.Status);
+            Assert.Equal(volume, parked.TargetVolume);
+            Assert.Empty(requests);
+
+            // The poll clock has not advanced; only this independent async admission
+            // can drive a probe of the smaller size.
+            Assert.True(await queue.EnqueueAsync(small).WaitAsync(Deadline));
+            await PayTransferBudgetAsync(clock, TimeSpan.Zero, () => small.Thread.IsMediaDownloaded(small.MediaIdentifier));
+            await TestWait.UntilAsync(() => queue.GetCapacitySnapshot().Active == 0);
+
+            Assert.Equal(small.DownloadUri, Assert.Single(requests));
+            Assert.Equal(new long?[] { 200 * MiB, expectedSize, expectedSize }, sizes.ToArray());
+            MediaWork completed = Row(small);
+            Assert.Equal(MediaWorkStatus.Succeeded, completed.Status);
+            Assert.Equal(expectedSize, completed.ExpectedSize);
+            Assert.Equal(volume, completed.TargetVolume);
+            Assert.Equal(MiB, new FileInfo(small.DestinationPath).Length);
+            Assert.Equal(reserve, queue.MinimumFreeSpaceBytes);
+            Assert.Equal(parked, Row(large));
+            DownloadTargetWaitState stillBlocked = Assert.Single(queue.TargetWaitStates);
+            Assert.Equal((blocked.Reason, blocked.NextCheckAt), (stillBlocked.Reason, stillBlocked.NextCheckAt));
+            Assert.True(queue.IsInQueue(large.DownloadUri.AbsoluteUri));
+            Assert.False(File.Exists(large.DestinationPath));
+            Assert.Empty(small.Thread.MediaFailures);
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await epoch.Close().WaitAsync(Deadline);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SchedulerLosingItsAuthorityDoesNotQuarantineAnyRevision(bool replace)
@@ -844,6 +1182,20 @@ public sealed class DownloadWorkerProfileAdmissionTests
     });
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private static async Task PayTransferBudgetAsync(BudgetTime clock, TimeSpan elapsed, Func<bool> completed)
+    {
+        var tick = TimeSpan.FromMilliseconds(1);
+        while (!completed())
+        {
+            TimeSpan next = elapsed + tick;
+            await TestWait.UntilAsync(() => completed() || clock.HasTimerAt(next));
+            if (completed()) return;
+            clock.Advance(tick);
+            elapsed = next;
+        }
+    }
+
     private static async Task ObserveAsync(Task task)
     {
         try { await task; }
