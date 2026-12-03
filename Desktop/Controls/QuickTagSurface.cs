@@ -1028,14 +1028,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     }
 
     // Fits again with the chips already built (grows or trims the strip); the ranking is not asked again.
-    private void RefitStrip()
+    internal void RefitStrip()
     {
         if (_disposed) return;
         int before = _stripItems.Count;
         (QuickTagFocus zone, TagId? tag, string? key, int index) = CurrentFocus();
         ApplyFit();
         if (_stripItems.Count != before) RefreshTexts();
-        RestoreFocus(zone, tag, key, index);
+        // Only suggestions can disappear during a refit. Moving focus from a held
+        // assigned-tag remove button to its sibling cancels the pending click.
+        if (zone == QuickTagFocus.Suggestions) RestoreFocus(zone, tag, key, index);
     }
 
     private sealed class StripItem(SuggestionChip chip, Control zone)

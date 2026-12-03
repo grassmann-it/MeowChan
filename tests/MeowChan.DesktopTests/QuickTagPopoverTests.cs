@@ -228,6 +228,11 @@ public sealed class QuickTagPopoverTests : IDisposable
                     Assert.Contains(chip, Assert.IsAssignableFrom<Visual>(root.InputHitTest(hit)).GetSelfAndVisualAncestors());
                     root.MouseDown(hit, MouseButton.Left);
                     Pump();
+                    Assert.True(chip.IsPressed);
+                    // A pending viewport-width refit can run while the button is held.
+                    // Exercise that ordering at both widths without waiting on the debounce timer.
+                    popover.Surface!.RefitStrip();
+                    Assert.True(chip.IsPressed);
                     Assert.Contains(chip, Assert.IsAssignableFrom<Visual>(root.InputHitTest(hit)).GetSelfAndVisualAncestors());
                     root.MouseUp(hit, MouseButton.Left);
                     Pump();
