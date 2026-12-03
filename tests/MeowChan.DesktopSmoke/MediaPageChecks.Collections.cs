@@ -76,19 +76,18 @@ internal static partial class MediaPageChecks
 
         async Task WithPageAsync(double width, Func<MainWindow, MediaPage, DesktopSessionHost, Task> journey)
         {
+            new Config { WorkspaceMode = "Simple", DownloadsPaused = true, CloseToTray = false, MinimizeToTray = false,
+                WindowWidth = width, WindowHeight = 820, MediaLayout = (MediaPageLayout.Standard with { Panel = false }).Format() }.SaveConfig(profile);
             await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
-            await using MainWindow shell = new(session) { Width = width, Height = 820 };
-            try
-            {
-                shell.Show(owner);
-                await UntilAsync(() => session.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
-                Button navigation = shell.FindControl<Button>("MediaNavigationButton")!;
-                await UntilAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled);
-                SmokeActionClick.Execute(navigation);
-                await UntilAsync(() => shell.MediaPageForTests is { IsEffectivelyVisible: true, Snapshot.Complete: true });
-                await journey(shell, shell.MediaPageForTests!, session);
-            }
-            finally { if (shell.IsVisible) shell.Close(); }
+            await using MainWindow shell = new(session);
+            shell.Show(owner);
+            await UntilAsync(() => session.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
+            await UntilAsync(() => Math.Abs(shell.ClientSize.Width - width) <= 1);
+            Button navigation = shell.FindControl<Button>("MediaNavigationButton")!;
+            await UntilAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled);
+            SmokeActionClick.Execute(navigation);
+            await UntilAsync(() => shell.MediaPageForTests is { IsEffectivelyVisible: true, Snapshot.Complete: true });
+            await journey(shell, shell.MediaPageForTests!, session);
         }
 
         static async Task<MediaCollectionsDialog> OpenAsync(MainWindow shell, MediaPage page, bool compact)
