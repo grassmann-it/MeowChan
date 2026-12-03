@@ -79,7 +79,11 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         PosixStatus before = RequirePrivateStage(stage);
         // Open a separate stream by the held directory object. Do not enumerate a re-resolved path.
         using SafeFileHandle listing = CheckedHandle(OpenAt(stage, ".", DirectoryFlags, 0));
-        IntPtr stream = OpenDirectoryStream(listing.DangerousGetHandle().ToInt32());
+        int descriptor = listing.DangerousGetHandle().ToInt32();
+        // Intel Darwin's fdopendir must preload records in the inode64 layout used by .NET's readdir.
+        IntPtr stream = OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+            ? OpenDirectoryStreamInode64(descriptor)
+            : OpenDirectoryStream(descriptor);
         if (stream == IntPtr.Zero)
             throw NativeFailure("The legacy trash stage could not be enumerated.", Marshal.GetLastPInvokeError());
         listing.SetHandleAsInvalid(); // fdopendir owns the descriptor on success.
@@ -481,6 +485,9 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     [DllImport("libc", EntryPoint = "fdopendir", SetLastError = true)]
     private static extern IntPtr OpenDirectoryStream(int descriptor);
+
+    [DllImport("libc", EntryPoint = "fdopendir$INODE64", ExactSpelling = true, SetLastError = true)]
+    private static extern IntPtr OpenDirectoryStreamInode64(int descriptor);
 
     [DllImport("System.Native", EntryPoint = "SystemNative_ReadDir")]
     private static extern int ReadDirectoryStream(IntPtr directory, out DirectoryEntry entry);
