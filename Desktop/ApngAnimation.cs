@@ -113,9 +113,10 @@ internal sealed class ApngAnimation : IDisposable
             }
             else if (type.SequenceEqual("fcTL"u8))
             {
-                if (declared == 0 || payload.Length != 26 || U32(payload) != sequence++) throw Invalid();
+                if (payload.Length != 26 || U32(payload) != sequence++) throw Invalid();
                 FinishFrame();
-                if (frames.Count >= declared) throw Invalid();
+                // PNG's chunk ordering permits the first fcTL and acTL in either order before IDAT.
+                if (declared != 0 && frames.Count >= declared) throw Invalid();
                 current = ReadFrame(payload, width, height, usesDefault: !sawDefault, first: frames.Count == 0);
             }
             else if (type.SequenceEqual("fdAT"u8))

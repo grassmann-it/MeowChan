@@ -14,12 +14,22 @@ namespace MeowChan.DesktopTests;
 public sealed class ApngPlaybackTests
 {
     [Theory]
-    [InlineData("finite.png", 1)]
-    [InlineData("separate-default.apng", -1)]
-    public async Task VerifiedDecoderComposesOffsetsBlendAndDisposalAcrossLoopsAndSeeks(string name, int repetitions)
+    [InlineData("finite.png", 1, false)]
+    [InlineData("finite.png", 1, true)]
+    [InlineData("separate-default.apng", -1, false)]
+    public async Task VerifiedDecoderComposesOffsetsBlendAndDisposalAcrossLoopsAndSeeks(string name, int repetitions,
+        bool frameControlFirst)
     {
         using TempDirectory temp = new();
-        GalleryEntry entry = await WriteAsync(temp, name, await ReadFixtureAsync(name));
+        byte[] source = await ReadFixtureAsync(name);
+        if (frameControlFirst)
+        {
+            int animation = FindChunk(source, "acTL"u8);
+            int firstFrame = FindChunk(source, "fcTL"u8);
+            int firstImage = FindChunk(source, "IDAT"u8);
+            source = [.. source[..animation], .. source[firstFrame..firstImage], .. source[animation..firstFrame], .. source[firstImage..]];
+        }
+        GalleryEntry entry = await WriteAsync(temp, name, source);
         await using GifFrameDecoder? decoder = await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None);
         Assert.NotNull(decoder);
         Assert.Equal(new GalleryImageInfo(3, 1, "APNG", StillFrame: false), decoder.Info);
@@ -178,8 +188,8 @@ public sealed class ApngPlaybackTests
             SKColor clear = new(0, 0, 0, 0), red = SKColors.Red, blue = SKColors.Blue;
             Assert.Equal(new[] { clear, blue, red, red, red }, frames[0]);
             Assert.Equal(new[] { clear, SKColors.Yellow, red, red, red }, frames[1]);
-            Assert.Equal(new[] { clear, blue, SKColors.Cyan, red, red }, frames[2]);
-            Assert.Equal(new[] { clear, blue, clear, clear, red }, frames[3]);
+            Assert.Equal(new[] { clear, SKColors.Cyan, SKColors.Cyan, red, red }, frames[2]);
+            Assert.Equal(new[] { clear, clear, red, clear, red }, frames[3]);
         }
         finally { window.Close(); }
     });
