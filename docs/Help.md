@@ -3175,16 +3175,20 @@ reading interface too.
 
 On **Media**, select one tile. Beside its stars in the preview sidebar, use
 **Color label** to choose red, yellow, green or blue, or **Remove label** to
-clear it. The label belongs to that saved media revision. Open **Filters →
-Color label** to find matching media. **All color labels** includes unlabeled
-media. You can combine a color with a minimum star rating.
+clear it. In a narrow window, open the tile’s context menu and choose **Rate
+and tag…** to reach the same control beside the stars. The label belongs to
+that saved media revision. Open **Filters → Color label** to find matching
+media. **All media** includes unlabeled media. You can combine a color with a
+minimum star rating.
 
 **Deutsch:** Wähle in **Medien** eine Kachel. Neben den Sternen in der
 Vorschau-Seitenleiste kannst du unter **Farblabel** Rot, Gelb, Grün oder Blau
-vergeben oder **Farblabel entfernen** wählen. Das Label gehört zur gewählten
+vergeben oder **Farblabel entfernen** wählen. Im schmalen Fenster öffnest du
+das Kontextmenü der Kachel und wählst **Bewerten und taggen…**. Auch dort
+findest du das Farblabel neben den Sternen. Das Label gehört zur gewählten
 Medienrevision. Unter **Filter → Farblabel** findest du die passenden Medien.
-**Alle Farblabel** schließt Medien ohne Label ein. Du kannst die Farbe mit
-einer Mindestbewertung kombinieren.
+**Alle Medien** schließt Medien ohne Label ein. Du kannst die Farbe mit einer
+Mindestbewertung kombinieren.
 
 In 1.0, choose **Edit rating…** on a saved reader attachment, selected Archive
 medium or the gallery. Choose a whole value from 1 to 5: clicking saves it;
