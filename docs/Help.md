@@ -2512,6 +2512,21 @@ Alt+click or Shift+Enter to exclude it, and click it again to remove that filter
 
 ### Media filters and focus mode
 
+To reuse a filter combination, choose **Collections → Save current filters…**
+in the Media toolbar. In a narrow window or Barebones view, find **Collections**
+under **More**. Name the collection, for example “Red, four stars and up”.
+**Open collection** applies those filters to your current library, including
+newly matching media. Remove a temporary **these threads** filter before saving.
+Deleting a collection removes its saved filters and keeps the files.
+
+Möchtest du eine Filterkombination wiederverwenden, wähle in der Medienleiste
+**Sammlungen → Aktuelle Filter speichern…**. In schmalen Fenstern und in der
+Barebones-Ansicht findest du **Sammlungen** unter **Mehr**. Vergib einen
+Namen, etwa „Rot, ab vier Sternen“. **Sammlung öffnen** wendet die Filter
+auf den aktuellen Bestand an, einschließlich neuer passender Medien. Entferne
+den temporären Filter **diese Threads** vor dem Speichern. Beim Löschen einer
+Sammlung bleiben die Mediendateien erhalten.
+
 Active filters appear as chips. For tag, type, source and board chips, clicking
 the body or its small toggle, or pressing Enter, switches include/exclude;
 Delete or × removes the chip. The context menu offers include, exclude, remove
