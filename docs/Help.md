@@ -1640,6 +1640,20 @@ file-size limit or a disk-space quota. It does not limit watched threads or coun
 queued files. The pending queue remains bounded; it is not a count of all media
 still available in watched threads.
 
+With **Adaptive thread checks** enabled, a 4chan board watch can report that a
+watched thread was on the last page of its most recent catalog. In Downloads,
+**Endgame** shows the observation time. The tooltip and thread details show the
+page and date. MeowChan uses the configured minimum interval for successful
+checks and gives pending media priority. Server cooldowns and manually chosen
+priorities still apply.
+
+Ist die **Adaptive Thread-Prüfung** aktiv, kann eine 4chan-Boardbeobachtung
+melden, dass ein beobachteter Thread auf der letzten Seite ihres letzten
+Katalogs stand. **Endspurt** zeigt unter Downloads die Beobachtungszeit. Im
+Tooltip und in den Threaddetails stehen Seite und Datum. Für erfolgreiche
+Prüfungen gilt dann das eingestellte Mindestintervall. Fällige Medien erhalten
+Vorrang. Wartezeiten des Servers und manuell gewählte Prioritäten gelten weiter.
+
 Select one or more thread watches and use **High priority** in the context menu to
 favor their next runnable files. Multiple High watches share turns; ready Normal
 work still gets a turn after at most three contended High reservations. This is
