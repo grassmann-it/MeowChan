@@ -471,7 +471,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _next.Click += async (_, _) => await ChangePageAsync(1, fromPagerButton: true);
         _createWatcher.Click += async (_, _) => await _model.CreateWatcherAsync();
 
-        SearchToolbar searchToolbar = BuildSearchToolbar();
+        _searchToolbar = BuildSearchToolbar();
         StackPanel status = new() { Spacing = 8 };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
@@ -495,7 +495,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // Keep the live region in the search surface so its automation peer survives popup dismissal.
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);
-        tab.Children.Add(new Panel { Children = { searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
+        tab.Children.Add(new Panel { Children = { _searchToolbar, _localTagStatus, BuildLocalTagPopup() } });
         AutomationProperties.SetLiveSetting(_inputIssue, AutomationLiveSetting.Polite);
         tab.Children.Add(_inputIssue);
         tab.Children.Add(_noticeHost);

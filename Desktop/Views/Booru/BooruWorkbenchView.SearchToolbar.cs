@@ -123,6 +123,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
     private SearchAction _bulkDownloadAction = null!;
+    private SearchToolbar _searchToolbar = null!;
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
     private SearchToolbar BuildSearchToolbar()

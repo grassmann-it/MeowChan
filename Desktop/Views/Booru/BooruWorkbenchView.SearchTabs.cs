@@ -765,7 +765,12 @@ internal sealed partial class BooruWorkbenchView
         bool belongsToTab = bulk.TabId == tabs.ActiveId && bulk.Scope == (view.ProviderId, view.InstanceId);
         bool running = bulk.IsRunning && belongsToTab;
         // The download button becomes the owning tab's stop control while the collection is running.
-        _bulkDownloadAction.KeepInline = running;
+        if (_bulkDownloadAction.KeepInline != running)
+        {
+            _bulkDownloadAction.KeepInline = running;
+            // Width and text changes on a hidden action do not remeasure the toolbar.
+            _searchToolbar.InvalidateMeasure();
+        }
         _downloadAll.MaxWidth = running ? SearchToolbar.MinimumInputWidth : double.PositiveInfinity;
         _downloadAll.ClipToBounds = running;
         string downloadIcon = running ? "square" : "download";

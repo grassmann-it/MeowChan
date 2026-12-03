@@ -355,10 +355,14 @@ public sealed class BooruSearchOverflowTests
         Border frame = Find<Border>(page, "BooruPreviewFrame:101");
         Control card = frame.GetVisualAncestors().OfType<Border>().First(item => item.Name == "BooruResult:101");
         Assert.IsType<TextBlock>(frame.Child);
-        Assert.True(card.Focus());
+        BooruComponentDispatcher.WaitUntil(() => harness.Previews.Requests == 1, "the pending preview request");
+        Assert.True(card.Focus(NavigationMethod.Tab));
+        Assert.Same(card, window.FocusManager?.GetFocusedElement());
 
         preview.SetResult(BooruUiFixtures.Png(1));
-        BooruComponentDispatcher.WaitUntil(() => frame.Child is Image { Source: Bitmap }, "the decoded preview in the existing frame");
+        BooruComponentDispatcher.WaitUntil(() => frame.Child is BooruPreviewPresentation presentation
+            && presentation.GetVisualDescendants().OfType<Image>().Any(image => image.IsEffectivelyVisible && image.Source is Bitmap),
+            "the decoded preview in the existing frame");
         Assert.Same(frame, Find<Border>(page, "BooruPreviewFrame:101"));
         Assert.Same(card, window.FocusManager?.GetFocusedElement());
     });
@@ -670,6 +674,7 @@ public sealed class BooruSearchOverflowTests
             PressSearchAction(window, PhysicalKey.F8);
             Assert.True(page.Model.Search.Bulk.IsRunning);
             Assert.True(bulk.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("booru.bulk.stop"), AutomationProperties.GetName(bulk));
             Control toolbar = Find<Control>(page, "BooruSearchToolbar");
             Assert.True(new Rect(toolbar.Bounds.Size).Contains(new Rect(bulk.TranslatePoint(default, toolbar)!.Value, bulk.Bounds.Size)));
             Assert.Equal(new[] { ("cat", 1), ("cat", 1) }, harness.Search.Searches);
