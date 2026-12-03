@@ -1,5 +1,6 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 
@@ -87,6 +88,24 @@ public sealed class MediaCollectionTests
         Assert.Equal(stars, filter.ExactRating);
         Assert.Equal(stars is null, filter.UnratedOnly);
         Assert.Equal("blue", filter.Label);
+    }
+
+    [Fact]
+    public void ReplacementPreviewDistinguishesStoredTextScopesWithoutSearchText()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            MediaPage page = new(_ => throw new InvalidOperationException("The preview only describes local filters."));
+            try
+            {
+                string Describe(MediaTextFields scope) => page.DescribeCollection(
+                    MediaCollectionDefinition.Capture([MediaFilterTerm.In(scope)], ArchiveTagMatch.All));
+
+                Assert.Equal(Texts.T("search.scope.name", Texts.T("media.scope.title")), Describe(MediaTextFields.Title));
+                Assert.Equal(Texts.T("search.scope.name", Texts.T("media.scope.name")), Describe(MediaTextFields.Name));
+            }
+            finally { page.EndLifetime(); }
+        });
     }
 
     [Fact]

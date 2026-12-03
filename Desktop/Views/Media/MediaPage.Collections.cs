@@ -86,13 +86,14 @@ public sealed partial class MediaPage
             _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
     }
 
-    private string DescribeCollection(MediaCollectionDefinition collection)
+    internal string DescribeCollection(MediaCollectionDefinition collection)
     {
         MediaFilterTerm[] terms = collection.FilterTerms();
         if (terms.Length == 0) return Texts.T("media.collections.noFilters");
         string? scopeValue = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
         MediaTextFields scope = MediaFilterTerm.TextFieldsOf(scopeValue) ?? MediaTextFields.All;
         List<string> lines = [];
+        bool hasSearch = terms.Any(term => term.Field == MediaFilterField.Name);
         foreach (MediaFilterTerm term in MediaFilterTermSet.Ordered(terms))
         {
             string? label = term.Field switch
@@ -100,6 +101,8 @@ public sealed partial class MediaPage
                 MediaFilterField.Name when scope != MediaTextFields.All =>
                     Texts.T("media.filter.nameChipScoped", term.Value.Trim(), TextScopeNames(scope)),
                 MediaFilterField.Name => Texts.T("media.filter.nameChip", term.Value.Trim()),
+                MediaFilterField.In when !hasSearch => Texts.T("search.scope.name",
+                    scope == MediaTextFields.All ? Texts.T("search.scope.media") : TextScopeNames(scope)),
                 MediaFilterField.Thread when !BooruMediaIdentity.TryGetPostKey(term.Resource, out _) =>
                     Texts.T("media.filter.threadChip", $"{term.Resource?.Source} /{term.Resource?.Board}/ #{term.Value}"),
                 _ => TermLabel(term)?.Label
