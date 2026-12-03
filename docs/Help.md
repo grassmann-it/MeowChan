@@ -583,6 +583,11 @@ of the snapshot and its media. A thread you already watch keeps its regular
 schedule. You can start a regular watch after the one-time archive completes
 or you stop the request.
 
+MeowChan 1.1.3 may treat a pending one-time archive request in the 1.2 working
+profile as a regular watch. To return to 1.1.3, restore the pre-upgrade backup
+to a separate location and open that copy with 1.1.3.
+[Upgrading and backups](#upgrading-and-backups)
+
 Um den aktuellen Stand eines einzelnen Threads zu archivieren, gib seine
 Adresse unter **Downloads** ein. Öffne **⋯** neben dem URL-Feld und wähle
 **Thread einmal archivieren**. Ist das Feld leer, verwendet MeowChan die
@@ -590,6 +595,11 @@ Adresse aus der Zwischenablage. Unter Downloads siehst du den Fortschritt der
 Erfassung und der Medien. Ein bereits beobachteter Thread behält seinen
 regulären Prüftakt. Nach Abschluss oder Abbruch des einmaligen Auftrags kannst
 du den Thread zur Beobachtung hinzufügen.
+
+MeowChan 1.1.3 kann einen noch laufenden Einmalauftrag im 1.2-Arbeitsprofil
+als regelmäßige Beobachtung behandeln. Wenn du zu 1.1.3 zurückkehrst, stelle
+die Sicherung von vor dem Upgrade an einem separaten Ort wieder her und öffne
+diese Kopie mit 1.1.3. [Upgrade und Sicherungen](#upgrading-and-backups)
 
 #### Import a public video link
 
