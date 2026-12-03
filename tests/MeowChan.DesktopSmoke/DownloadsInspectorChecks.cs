@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -133,15 +134,27 @@ internal static class DownloadsInspectorChecks
             Require(Part<StackPanel>(emptyReply, "RecentPostDetails").IsVisible && !reader.IsVisible && !HasBitmap(emptyReply),
                 "A reply with no text or media could not be expanded.");
 
-            Control imageReply = await RealizeRecentAsync(2);
-            await Program.WaitUntilAsync(() => HasBitmap(imageReply), Details);
-            Require(((InspectorRecentPost)recent.Items[2]!).Excerpt.Length == 0, "The image-only reply unexpectedly contained text.");
+            ListBoxItem imageReply = await RealizeRecentAsync(2);
+            Require(imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply, Excerpt.Length: 0, ExpandedText.Length: 0 },
+                "The image-only fixture row had the wrong post or contained text.");
+            // A real click focuses the row before Tapped. Pin that same virtualized row while its bitmap and layout settle.
+            Require(imageReply.Focus(), "The image-only reply could not take focus before its tap.");
             Grid imageSummary = Part<Grid>(imageReply, "RecentPostSummary");
-            Image recentImage = imageSummary.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
-            double collapsedWidth = recentImage.Width;
+            Image recentImage = imageSummary.GetVisualDescendants().OfType<Image>().Single();
+            StackPanel imageDetails = Part<StackPanel>(imageReply, "RecentPostDetails");
+            Require(!imageDetails.IsVisible, "The image reply was already expanded before its tap.");
+            await Program.WaitUntilAsync(() => ReadyImageRow() && recentImage.Source is Bitmap && recentImage.Bounds.Width > 0, Details);
+            double collapsedWidth = recentImage.Bounds.Width;
             Tap(imageSummary);
-            Require(!reader.IsVisible && Part<StackPanel>(imageReply, "RecentPostDetails").IsVisible
-                && recentImage.Width > collapsedWidth, "The image-only reply did not expand its local preview.");
+            Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
+                "Tapping the image reply did not select that reply without leaving the inspector.");
+            await Program.WaitUntilAsync(() => ReadyImageRow() && imageDetails.IsEffectivelyVisible && recentImage.IsEffectivelyVisible
+                && recentImage.Source is Bitmap && recentImage.Bounds.Width > collapsedWidth,
+                () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, expanded={imageDetails.IsVisible}, "
+                    + $"configured={recentImage.Width}, arranged={recentImage.Bounds.Width}, collapsed={collapsedWidth}; {Details()}");
+
+            bool ReadyImageRow() => imageReply.IsFocused && ReferenceEquals(recent.ContainerFromIndex(2), imageReply)
+                && imageReply.DataContext is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply };
             Button readImage = Part<Button>(imageReply, "RecentPostRead");
             Press(imageReply, Key.Tab);
             Require(readImage.IsFocused, "The image-only reply added a text scroll stop before Open in reader.");
@@ -288,12 +301,15 @@ internal static class DownloadsInspectorChecks
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
 
-            async Task<Control> RealizeRecentAsync(int index)
+            async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
+                var expected = (InspectorRecentPost)recent.Items[index]!;
                 recent.ScrollIntoView(index);
-                await Program.WaitUntilAsync(() => recent.ContainerFromIndex(index) is Control row
-                    && row.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "RecentPostSummary"), Details);
-                return recent.ContainerFromIndex(index)!;
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                await Program.WaitUntilAsync(() => recent.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } row
+                    && ReferenceEquals(row.DataContext, expected) && recent.IsVisualAncestorOf(row)
+                    && row.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "RecentPostSummary" && grid.Bounds.Height > 0), Details);
+                return (ListBoxItem)recent.ContainerFromIndex(index)!;
             }
 
             async Task HideReaderPostAsync(string id)
