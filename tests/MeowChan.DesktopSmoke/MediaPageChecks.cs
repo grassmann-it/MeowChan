@@ -58,6 +58,11 @@ internal static partial class MediaPageChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         string language = Texts.Language;
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY") == "1")
+        {
+            await SizeOverviewAsync(owner);
+            return;
+        }
         if (HeaderCaptureDirectory is { } captures)
         {
             // Evidence run of the header and grid stability check only (MediaPageChecks.HeaderStability.cs).
@@ -77,6 +82,7 @@ internal static partial class MediaPageChecks
             await FilterJourneyAsync(owner, profile);
             await BackgroundPresentRacesAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-present-races-"));
             await FilterSurfaceAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-filter-surface-"));
+            await SizeOverviewAsync(owner);
             await SortToolbarAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-sort-toolbar-"));
             await Cx03MediaFilterClosureAsync(owner);
             await OwnStateJourneyAsync(owner, profile);
@@ -1283,7 +1289,11 @@ internal static partial class MediaPageChecks
     }
 
     /// <summary>Writes real PNG files and a manifest that binds them like a capture does; returns the first bound attachment.</summary>
-    private static async Task<CapturedAttachment> WriteAsync(string directory, ResourceId resource, params (string Name, string MediaId, string? Post)[] files)
+    private static Task<CapturedAttachment> WriteAsync(string directory, ResourceId resource, params (string Name, string MediaId, string? Post)[] files) =>
+        WriteVariantAsync(directory, resource, "original", files);
+
+    private static async Task<CapturedAttachment> WriteVariantAsync(string directory, ResourceId resource, string variant,
+        params (string Name, string MediaId, string? Post)[] files)
     {
         Directory.CreateDirectory(directory);
         static string Md5Of(string name) => Convert.ToBase64String(MD5.HashData(BytesOf(name)));
@@ -1293,7 +1303,7 @@ internal static partial class MediaPageChecks
         {
             byte[] bytes = BytesOf(file.Name);
             await File.WriteAllBytesAsync(Path.Combine(directory, file.Name), bytes);
-            entries[file.Name] = new { MediaIdentifier = file.MediaId, Variant = "original", SourceUrl = "https://offline.invalid/" + file.Name,
+            entries[file.Name] = new { MediaIdentifier = file.MediaId, Variant = variant, SourceUrl = "https://offline.invalid/" + file.Name,
                 FileName = file.Name, OriginalFileName = file.Name, Length = bytes.Length, Md5 = Md5Of(file.Name), Sha256 = ShaOf(file.Name) };
         }
         string path = Path.Combine(directory, ".meowchan-manifest.json");
@@ -1308,9 +1318,9 @@ internal static partial class MediaPageChecks
             if (file.Post == null) continue;
             string md5 = Md5Of(file.Name), sha = ShaOf(file.Name);
             int length = BytesOf(file.Name).Length;
-            CapturedAttachment attachment = new CapturedAttachment(0, file.MediaId, "original", "https://offline.invalid/" + file.Name, file.Name,
+            CapturedAttachment attachment = new CapturedAttachment(0, file.MediaId, variant, "https://offline.invalid/" + file.Name, file.Name,
                 ExpectedSize: length, ExpectedMd5: md5) { ExpectedSha256 = sha };
-            MediaProviderMetadata provider = new(file.MediaId, "original", attachment.Url!, file.Name, length, md5, sha);
+            MediaProviderMetadata provider = new(file.MediaId, variant, attachment.Url!, file.Name, length, md5, sha);
             string key = MediaRevisionKeys.CreateAttachmentKey(resource, file.Post, 0, provider);
             bindings[key] = new(new(resource, file.Post, 0, key), MediaRevisionKeys.CreateAcquisitionKey(resource, provider),
                 asset.AssetId, provider, new(asset.Length, asset.Md5, asset.Sha256), new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UnixEpoch));

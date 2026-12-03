@@ -278,7 +278,11 @@ public sealed partial class MediaPage : UserControl
         {
             _available = value;
             _managedImages.IsEnabled = value;
-            if (!value) DismissStampAsk();
+            if (!value)
+            {
+                DismissStampAsk();
+                CloseSizeOverview();
+            }
             UpdateStatus();
         }
     }
@@ -456,7 +460,7 @@ public sealed partial class MediaPage : UserControl
     private sealed record PresentResult(IReadOnlyList<MediaLibraryTile> Tiles, MediaLibraryEntry[] Shown, int[] PresentPositions,
         MediaLibraryTileRow[] Rows, int ShownMissing, int Unfiltered, bool FilterActive, string? ErrorKey, int AudioUnknown,
         int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden, int StampOmittedTiles,
-        IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, MediaTextCounts? Breakdown = null);
+        IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, IReadOnlyList<MediaLibraryEntry> MatchingOccurrences, MediaTextCounts? Breakdown = null);
 
     /// <param name="keepView">
     /// True when the data changed and not the query (a rebuilt index, own state, the queue, sound results, the language): the grid keeps its scroll
@@ -490,6 +494,7 @@ public sealed partial class MediaPage : UserControl
         _presenting = presenting;
         _presentPending = true;
         _presentPendingKeepsView = keepView;
+        UpdateSizeOverview();
         UpdateSelectionBar();
         if (boundaryChanged && _tiles.Count != 0)
         {
@@ -669,7 +674,7 @@ public sealed partial class MediaPage : UserControl
             ? passing.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance) : null;
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
             audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
-            stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, breakdown);
+            stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, passing, breakdown);
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -725,6 +730,8 @@ public sealed partial class MediaPage : UserControl
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
         _passingTagOccurrences = result.PassingTagOccurrences;
+        _sizeMatches = result.MatchingOccurrences;
+        _sizeIncludesMissing = input.IncludeMissing;
         _presentedQueryVersion = _queryVersion;
         _shown = result.Shown;
         _mediaViewRanks = null;
@@ -755,6 +762,7 @@ public sealed partial class MediaPage : UserControl
 
     private void UpdateStatus()
     {
+        UpdateSizeOverview();
         UpdateStatusText();
         bool boundaryEmpty = !_filterActive && _boundaryHidden > 0;
         _empty.Text = boundaryEmpty ? MediaLibraryCatalog.ContentBoundaryCount(_boundaryHidden)
@@ -771,6 +779,7 @@ public sealed partial class MediaPage : UserControl
         _emptyHelp.IsVisible = showEmpty && !_filterActive && !boundaryEmpty && (ImportFilesRequested != null || LinkFolderRequested != null);
         // An empty library shows the sentence and its action only; with a filter the filters stay, since they are the way out.
         _headerBody.IsVisible = !(showEmpty && !_filterActive);
+        PlaceHeaderMore(emptyLibrary: !_headerBody.IsVisible);
         _emptyReset.IsVisible = _filterActive;
         // AP2/A6: a file name that matches nothing here can be tried in Archive in one step.
         string name = _nameFilter.Text ?? string.Empty;
@@ -1661,6 +1670,7 @@ public sealed partial class MediaPage : UserControl
         LocalizeFilters();
         LocalizeFilterSurface();
         LocalizeSelection();
+        _sizeOverviewTool.Content = Texts.T("media.sizes.title");
         if (_grid.ItemsSource != null) Present(keepView: true); else UpdateStatus();
     }
 
@@ -1680,6 +1690,7 @@ public sealed partial class MediaPage : UserControl
         EndBooruModeLifetime();
         Texts.Changed -= OnLanguageChanged;
         _occurrences?.Close();
+        CloseSizeOverview();
         _selectionTag?.CloseForLifetime();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();

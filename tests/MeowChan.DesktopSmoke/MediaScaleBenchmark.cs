@@ -142,6 +142,24 @@ internal static class MediaScaleBenchmark
         await recorder.UiStepAsync("4 filter", "tag include (first of " + addable.Length + ")", () => page.AddTagFilterByName(addable[0], include: true), Shown);
         await recorder.UiStepAsync("4 filter", "reset", () => page.ResetFilters(), Shown);
 
+        // Read the complete current index with the overview open on each opt-in fixture tier.
+        await recorder.StepAsync("4 filter", "formats and sizes for all matches", async () =>
+        {
+            double sync = Sync(page.ShowSizeOverview);
+            try
+            {
+                await UntilAsync(() => page.SizeOverviewWindow?.Overview != null, Short, "media size overview");
+                MediaLibrarySizeOverview overview = page.SizeOverviewWindow!.Overview!;
+                return (sync, new
+                {
+                    tiles = page.Tiles.Count, overview.Totals.Occurrences, overview.Totals.KnownContents,
+                    overview.Totals.LogicalBytes, formats = overview.Formats.Count,
+                    ranked = Find<ListBox>(page.SizeOverviewWindow!, "MediaSizeLargest").ItemCount
+                });
+            }
+            finally { page.SizeOverviewWindow?.Close(); }
+        });
+
         // 5. Search typing, one keystroke at a time, then clearing the field.
         TextBox name = Find<TextBox>(page, "MediaNameFilter");
         string query = MediaScaleFixture.NamePrefix + "00";

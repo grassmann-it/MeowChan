@@ -201,7 +201,7 @@ public sealed class MediaSortToolbarContractTests
     {
         string[] header = ["media.toolbar.tag-list", "media.toolbar.layout", "media.toolbar.panel", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle",
             "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.folders",
-            "media.toolbar.export-all", "media.toolbar.manage-ratings"];
+            "media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"];
         string[] Under(MediaToolbarLayout.Level level, WorkView view) => header
             .Where(id => MediaToolbarLayout.IsUnderMore(level, id, WorkViewPolicy.Resolve(id, view))).ToArray();
         foreach (WorkView view in WorkViewSetting.All)

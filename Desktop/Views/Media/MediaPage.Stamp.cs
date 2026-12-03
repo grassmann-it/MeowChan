@@ -58,6 +58,7 @@ public sealed partial class MediaPage
         previous.Cancel();
         previous.Dispose();
         DismissMatchAsks();
+        InvalidateSizeOverview();
     }
 
     private Control BuildMediaStampFeedback()

@@ -42,6 +42,7 @@ public static partial class WorkViewPolicy
         // Since S3 the header holds search, filter toggle, order and refresh; exporting every match is under More in every view
         // (showing missing files moved to the filter fields below: it is a filter, and its chip shows while it is on).
         new("media.toolbar.export-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 40),
+        new("media.toolbar.size-overview", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 42),
         // After AP6 the saved-ratings manager lives under the media page's More in every view; its shortcut is routed by the shell.
         new("media.toolbar.manage-ratings", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "media.rating.manage", OverflowOrder: 50),

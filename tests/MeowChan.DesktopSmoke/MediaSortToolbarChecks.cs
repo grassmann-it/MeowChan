@@ -70,7 +70,7 @@ internal static partial class MediaPageChecks
             Require(new Control[] { sort, direction, refresh, more }.All(control => Math.Abs(control.Bounds.Height - 32) < 0.6),
                 "The tools of the row are 32 dip high.");
             Require(!C<Button>(page, "MediaExportAll").IsVisible && !C<Button>(page, "MediaManageRatings").IsVisible
-                && page.HeaderMoreIds.SequenceEqual(["media.toolbar.export-all", "media.toolbar.manage-ratings"]),
+                && page.HeaderMoreIds.SequenceEqual(["media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"]),
                 "Export all and the ratings manager belong under More in every view: " + string.Join(",", page.HeaderMoreIds));
             // Tom 15.11.: More is shown exactly while something sits under it, and its menu is filled from that same list.
             Require(more.IsVisible == page.HeaderMoreIds.Count > 0 && more.IsVisible, "More must be shown while Export all and the ratings manager sit under it.");
@@ -132,7 +132,7 @@ internal static partial class MediaPageChecks
             window.Width = 640;
             await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Compact);
             Require(sort.IsEffectivelyVisible && direction.IsEffectivelyVisible && search.IsEffectivelyVisible && filters.IsEffectivelyVisible && more.IsEffectivelyVisible
-                && !refresh.IsVisible && page.HeaderMoreIds.SequenceEqual(["media.toolbar.layout", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.export-all", "media.toolbar.manage-ratings"]),
+                && !refresh.IsVisible && page.HeaderMoreIds.SequenceEqual(["media.toolbar.layout", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"]),
                 "At 640 the order must stay and Refresh and Layout must be under More: " + string.Join(",", page.HeaderMoreIds));
             Require(sort.MinWidth == MediaToolbarLayout.NarrowSortMinWidth && search is { MinWidth: MediaToolbarLayout.SearchMinWidth }
                 && X(sort) + sort.Bounds.Width <= page.ToolbarRow.Bounds.Width + 0.5, "The compact row must fit and keep the search at its minimum and shrink the order to its narrow minimum.");
@@ -142,7 +142,7 @@ internal static partial class MediaPageChecks
             RequireToolbarFits("compact (640)");
             sort.SelectedIndex = (int)MediaLibrarySort.Random;
             // The page presents in the background here (BackgroundPresentEntries = 0); the view re-applies the tools after that.
-            await Program.WaitUntilAsync(() => page.HeaderMoreIds.SequenceEqual(["media.toolbar.layout", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle", "media.toolbar.export-all", "media.toolbar.manage-ratings"]),
+            await Program.WaitUntilAsync(() => page.HeaderMoreIds.SequenceEqual(["media.toolbar.layout", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle", "media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"]),
                 () => "While the order is random the narrow row must also hold Shuffle again under More: " + string.Join(",", page.HeaderMoreIds));
             window.Width = 760;
             await UntilAsync(() => Math.Abs(page.Bounds.Width - 760) < 0.5);
@@ -175,7 +175,7 @@ internal static partial class MediaPageChecks
             RequireToolbarFits("wide (" + window.Width + ")");
             window.Width = 1100;
             await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.Level.Wide);
-            Require(refresh.IsVisible && page.HeaderMoreIds.SequenceEqual(["media.toolbar.export-all", "media.toolbar.manage-ratings"]), "A wide page must show Refresh again: " + string.Join(",", page.HeaderMoreIds));
+            Require(refresh.IsVisible && page.HeaderMoreIds.SequenceEqual(["media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"]), "A wide page must show Refresh again: " + string.Join(",", page.HeaderMoreIds));
             Require(more.IsVisible == page.HeaderMoreIds.Count > 0, "More must follow its entries when the page is wide again: visible=" + more.IsVisible + ", entries=" + page.HeaderMoreIds.Count);
 
             // The stage constants are row widths, not window widths. Resize the real page until its measured toolbar row is just above/below

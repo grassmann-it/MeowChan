@@ -429,6 +429,31 @@ public sealed class MediaPageContentBoundaryTests
                     Assert.Equal(4, state.UserRating);
                     Assert.Equal("keep", Assert.Single(state.MediaTags));
                     await BooruTestSupport.WaitAsync(() => Volatile.Read(ref decodes) > 0, "the visible tile to request its thumbnail");
+                    page.ShowSizeOverview();
+                    MediaSizeOverviewWindow overview = Assert.IsType<MediaSizeOverviewWindow>(page.SizeOverviewWindow);
+                    await BooruTestSupport.WaitAsync(() => overview.Overview?.Totals.Occurrences == 1, "the admitted medium in the overview");
+                    Assert.Equal((decimal)bytes.Length, overview.Overview!.Totals.LogicalBytes);
+                    ListBox largest = ById<ListBox>(overview, "MediaSizeLargest");
+                    Assert.Contains("poster.png", Assert.IsType<string>(Assert.Single(largest.Items)));
+                    largest.SelectedIndex = 0;
+                    TextBlock details = ById<TextBlock>(overview, "MediaSizeDetails");
+                    TextBlock totals = ById<TextBlock>(overview, "MediaSizeTotals");
+                    Assert.Contains("poster.png", details.Text);
+
+                    SetCeiling(profile, lease, BooruPostClaimRating.Sensitive);
+                    page.RefreshContentBoundary();
+                    Assert.Null(overview.Overview);
+                    Assert.Empty(largest.Items);
+                    Assert.Null(details.Text);
+                    Assert.Null(totals.Text);
+                    await page.PresentTask;
+                    await BooruTestSupport.WaitAsync(() => overview.Overview?.Totals.Occurrences == 0, "the restricted overview");
+                    Assert.Equal(0m, overview.Overview!.Totals.LogicalBytes);
+                    Assert.Empty(largest.Items);
+                    page.EndLifetime();
+                    Assert.False(overview.IsVisible);
+                    Assert.Null(page.SizeOverviewWindow);
+
                 }
                 Assert.Equal(bytes, File.ReadAllBytes(path));
                 Assert.Equal(favorite, Assert.Single(favorites.List()));

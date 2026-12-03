@@ -40,6 +40,16 @@ public sealed partial class MediaPage
     /// <summary>The toolbar row (smokes).</summary>
     internal Grid ToolbarRow => _toolbar!;
 
+    private Panel? _moreToolbarParent;
+
+    private void PlaceHeaderMore(bool emptyLibrary)
+    {
+        Panel? destination = emptyLibrary ? _emptyActions : _moreToolbarParent;
+        if (destination == null || _more.Parent is not Panel current || ReferenceEquals(current, destination)) return;
+        current.Children.Remove(_more);
+        destination.Children.Add(_more);
+    }
+
     /// <summary>Attaches the optional action to the ordinary registered work-view overflow surface.</summary>
     internal void AttachBooruOverflow(Func<bool> canOpen, Action open)
     {
@@ -87,10 +97,11 @@ public sealed partial class MediaPage
         StackPanel order = new() { Name = "MediaToolbarSort", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center };
         // Right-aligned in its column: the column can be wider than the tools (it keeps the room of the media panel below, MediaPage.ToolbarAlignment.cs).
         StackPanel right = new() { Name = "MediaToolbarEnd", Orientation = Orientation.Horizontal, Spacing = ToolbarGap, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(ToolbarGap, 0, 0, 0) };
+        _moreToolbarParent = right;
         _sidebarToggles.Children.Add(_booruMode);
         _sidebarToggles.Children.Add(_panelToggle);
         // Keep the independent switches together, after the focus-mode button.
-        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _booruOpen,
+        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen,
             _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _more })
         {
             control.VerticalAlignment = VerticalAlignment.Center;

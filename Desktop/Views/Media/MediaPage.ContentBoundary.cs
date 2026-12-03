@@ -36,7 +36,10 @@ namespace MeowChan
             _selectionTag?.CloseForLifetime();
             _presentIndex = null;
             if (_providerEntries > 0)
+            {
+                InvalidateSizeOverview();
                 Present(keepView: true, boundaryChanged: active);
+            }
         }
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>

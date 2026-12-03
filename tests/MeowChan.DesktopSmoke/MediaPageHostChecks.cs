@@ -178,6 +178,17 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => ToolTip.GetTip(after) is string tip && tip.Contains(Texts.T("media.state.rating", Texts.T("media.state.ratingValue", 3))));
             await UntilAsync(FocusInGrid);
             Require(page.Grid.SelectedItem is MediaLibraryTileRow { Entry.PostId: "100" }, "The tile selection was lost by closing the gallery.");
+            // The overview belongs to the Media route even though its page and session survive navigation.
+            page.ShowSizeOverview();
+            await UntilAsync(() => page.SizeOverviewWindow is { IsVisible: true, Overview: not null });
+            MediaSizeOverviewWindow overview = page.SizeOverviewWindow!;
+            SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Settings);
+            Require(shell.SelectedPage == MainWindow.WorkspacePage.Settings && !host.IsVisible
+                && page.SizeOverviewWindow == null && !overview.IsVisible,
+                "Leaving Media for Settings must synchronously close the open size overview.");
+            Require(ReferenceEquals(shell.MediaPageForTests, page) && session.State == DesktopSessionState.Ready,
+                "The route change must retain the Media page and its ready session.");
+
             Console.WriteLine("SMOKE media page host [en]: real main window -> Medien page -> tile -> Edit media tags (real dialog, two tags, tile shows them after refresh, focus on grid); changed and unbound file refused with a notice and nothing written; gallery from the page -> favorite and rating changed there -> close -> tile shows both, focus on grid.");
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }

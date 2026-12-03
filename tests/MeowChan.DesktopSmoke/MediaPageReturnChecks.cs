@@ -312,7 +312,8 @@ internal static partial class MediaPageChecks
     }
 
     // Thirty threads with one bound file each (r-600 ... r-629), a loose file in 600, and the same bytes in 700 and 701.
-    private static async Task SeedReturnAsync(string profile)
+    // The size journey gives the shared bytes two filename extensions and adds one saved preview variant.
+    private static async Task SeedReturnAsync(string profile, bool sizeOverview = false)
     {
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
@@ -320,7 +321,7 @@ internal static partial class MediaPageChecks
         {
             string directory = Path.Combine(profile, "media", id);
             ResourceId resource = new("media-fixture", "g", id);
-            CapturedAttachment bound = await WriteAsync(directory, resource, files);
+            CapturedAttachment bound = await WriteVariantAsync(directory, resource, id == "702" ? "preview" : "original", files);
             await catalog.CaptureAsync(new CapturedThreadSnapshot(resource, "https://offline.invalid/" + id, "Return " + id,
                 ThreadSourceState.Archived, new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero).AddHours(hour), directory,
                 [new CapturedPost(id, 0, PostFieldPresence.All, Html: "op " + id, Attachments: [bound]),
@@ -333,6 +334,8 @@ internal static partial class MediaPageChecks
             else await ThreadAsync(id, index, ("r-" + id + ".png", "r" + id, id));
         }
         await ThreadAsync("700", ReturnThreads, ("dup-700.png", "d700", "700"));
-        await ThreadAsync("701", ReturnThreads + 1, ("dup-701.png", "d701", "701"));
+        await ThreadAsync("701", ReturnThreads + 1, (sizeOverview ? "dup-701.jpg" : "dup-701.png", "d701", "701"));
+        if (sizeOverview)
+            await ThreadAsync("702", ReturnThreads + 2, ("preview-702.png", "p702", "702"));
     }
 }
