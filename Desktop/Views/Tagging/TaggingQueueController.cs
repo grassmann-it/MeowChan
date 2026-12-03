@@ -265,6 +265,9 @@ internal sealed class TaggingQueueController
         return RunAsync(() => _host.SetTagQueueStampAsync(names), _ => Texts.T("tags.quick.stamp.removed", name));
     }
 
+    internal Task<bool> SetChecklistAsync(string? groupId, IReadOnlyList<string> names) =>
+        RunAsync(() => _host.SetTagQueueChecklistAsync(groupId, names), _ => Texts.T("tagging.checklist.saved"));
+
     internal Task<bool> CreateGroupAsync(string name, IReadOnlyCollection<TagQueueKey> keys) =>
         RunAsync(() => _host.CreateTagQueueGroupAsync(name, keys), queue => Texts.T("tagging.page.group.created", queue.Groups[^1].Name));
 

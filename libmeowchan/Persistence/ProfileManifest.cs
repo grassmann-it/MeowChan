@@ -10,6 +10,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.FolderSources;
 using MeowChan.Import;
+using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
@@ -42,7 +43,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["work-state.before-prune.sqlite"] = (0, 1, 1),
             ["saved_urls.json"] = (1, 1, 1),
             ["private-tags.json"] = (1, 4, 3),
-            ["tag-queue.json"] = (1, 3, 3),
+            ["tag-queue.json"] = (1, TagQueueStore.MaximumReadableVersion, 3),
             ["tag-suggestions.json"] = (1, 2, 2),
             ["post-bookmarks.json"] = (1, 2, 2),
             ["post-filters.json"] = (1, 1, 1),

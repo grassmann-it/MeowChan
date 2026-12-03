@@ -175,6 +175,13 @@ internal sealed class TaggingWalk : IDisposable
         return position < 0 ? null : _snapshot.Items[position].State;
     }
 
+    internal IReadOnlyList<string> ChecklistOf(int index)
+    {
+        if (index < 0 || index >= _items.Count) return Array.Empty<string>();
+        int position = _snapshot.IndexOf(_items[index].Key);
+        return position < 0 ? Array.Empty<string>() : _snapshot.ChecklistFor(_snapshot.Items[position].GroupId);
+    }
+
     /// <summary>The next open medium after <paramref name="index"/>, else the first open one before it; null when none is open.</summary>
     internal int? NextOpen(int index)
     {

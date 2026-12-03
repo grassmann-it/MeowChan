@@ -147,6 +147,8 @@ internal sealed record TagQueueGroup(string Id, string Name, int Order, IReadOnl
 {
     internal TagQueueGroup(string id, string name, IReadOnlyList<string> stamp) : this(id, name, 0, stamp) { }
 
+    internal IReadOnlyList<string> Checklist { get; init; } = Array.Empty<string>();
+
     internal const int MaximumIdCharacters = 64;
     internal const int MaximumNameCharacters = 256;
 
@@ -169,13 +171,14 @@ internal sealed class TagQueueSnapshot
     internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state)
         : this(revision, cursor, stamp, items, state, Array.Empty<TagQueueGroup>()) { }
 
-    internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state, IReadOnlyList<TagQueueGroup>? groups)
+    internal TagQueueSnapshot(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, TagQueueLoadState state, IReadOnlyList<TagQueueGroup>? groups, IReadOnlyList<string>? checklist = null)
     {
         Revision = revision;
         Items = items;
         Cursor = Math.Clamp(cursor, 0, items.Count);
         Stamp = stamp;
         Groups = groups ?? Array.Empty<TagQueueGroup>();
+        Checklist = checklist ?? Array.Empty<string>();
         State = state;
         int open = 0, done = 0, skipped = 0;
         foreach (TagQueueItem item in items)
@@ -188,6 +191,9 @@ internal sealed class TagQueueSnapshot
     internal int Cursor { get; }
     internal IReadOnlyList<string> Stamp { get; }
     internal IReadOnlyList<TagQueueGroup> Groups { get; }
+    internal IReadOnlyList<string> Checklist { get; }
+    internal IReadOnlyList<string> ChecklistFor(string? groupId) =>
+        groupId == null ? Checklist : Group(groupId)?.Checklist ?? Array.Empty<string>();
     internal IReadOnlyList<TagQueueItem> Items { get; }
     internal TagQueueGroup? Group(string id) => Groups.FirstOrDefault(group => string.Equals(group.Id, id, StringComparison.Ordinal));
     internal int CountFor(string? groupId) => Items.Count(item => item.GroupId == groupId);
