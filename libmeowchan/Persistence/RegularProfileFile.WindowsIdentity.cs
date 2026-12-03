@@ -19,6 +19,20 @@ internal static partial class RegularProfileFile
     private const FileAttributes WindowsNonRegularAttributes =
         FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device;
 
+    // FILE_READ_ATTRIBUTES can be granted even where reading data is denied. Creation
+    // remains exclusive. If this optional access is refused, the caller uses its normal
+    // CreateNew + FileAccess.Write without touching a name that this call did not create.
+    [SupportedOSPlatform("windows")]
+    internal static SafeFileHandle? TryCreateWindowsWriteWithIdentity(string path)
+    {
+        SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x40000080 /* GENERIC_WRITE | FILE_READ_ATTRIBUTES */,
+            0 /* no sharing */, IntPtr.Zero, 1 /* CREATE_NEW */,
+            0x48100000 /* OVERLAPPED | SEQUENTIAL_SCAN | SECURITY_SQOS_PRESENT (anonymous) */, IntPtr.Zero);
+        if (!handle.IsInvalid) return handle;
+        handle.Dispose();
+        return null;
+    }
+
     [SupportedOSPlatform("windows")]
     private static RegularProfileFileIdentity? TryGetWindowsIdentity(string path)
     {

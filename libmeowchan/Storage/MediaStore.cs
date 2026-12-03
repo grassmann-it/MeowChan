@@ -285,9 +285,7 @@ public sealed partial class MediaStore
             RegularProfileFileIdentity? localOriginalWritten = null;
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
-            await using (FileStream temporaryStream = new(temporaryPath, FileMode.CreateNew,
-                recordLocalOriginal ? FileAccess.ReadWrite : FileAccess.Write,
-                FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (FileStream temporaryStream = OpenDownloadTemporary(temporaryPath, recordLocalOriginal, ref ownsTemporary))
             {
                 ownsTemporary = true;
                 digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync, item.MaximumActualBytes, counters).ConfigureAwait(false);
@@ -433,6 +431,19 @@ public sealed partial class MediaStore
         {
             if (ownsTemporary && MatchesTargetVolume(directory, item)) DeleteOwnTemporaryFile(temporaryPath);
         }
+    }
+
+    private static FileStream OpenDownloadTemporary(string path, bool recordLocalOriginal, ref bool ownsTemporary)
+    {
+        if (recordLocalOriginal && OperatingSystem.IsWindows()
+            && RegularProfileFile.TryCreateWindowsWriteWithIdentity(path) is { } handle)
+        {
+            ownsTemporary = true;
+            try { return new FileStream(handle, FileAccess.Write, 81920, isAsync: true); }
+            catch { handle.Dispose(); throw; }
+        }
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
     private bool MatchesTargetVolume(string directory, DownloadItem? item)
