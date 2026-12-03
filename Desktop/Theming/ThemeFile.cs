@@ -20,6 +20,7 @@ internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reas
 internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
 {
     internal ThemeImportOrigin? Origin { get; init; }
+    internal bool AdjustedForContrast { get; init; }
 }
 
 internal static class ThemeFile

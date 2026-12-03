@@ -26,7 +26,7 @@ internal sealed class ThemeColorsDialog : Window
 {
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
     internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
-        ThemeImportOrigin? ImportOrigin = null);
+        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false);
 
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides, Task> _commit;
@@ -274,6 +274,8 @@ internal sealed class ThemeColorsDialog : Window
             _ => null
         };
         if (importNotice != null) _intro.Text += " " + Texts.T(importNotice);
+        if (_namedTheme?.AdjustedForContrast == true)
+            _intro.Text += " " + Texts.T("settings.userThemes.importAdjustedContrast");
         _nameLabel.Text = Texts.T("settings.userThemes.name");
         AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");

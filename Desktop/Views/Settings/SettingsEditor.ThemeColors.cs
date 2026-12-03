@@ -128,7 +128,11 @@ public partial class SettingsEditor
             ThemeFileData? file = await PickThemeFileAsync(cancellation => ThemeFilePicker.ImportAsync(owner.StorageProvider,
                 Texts.T(UserThemeText + "importTitle"), Texts.T(UserThemeText + "importFileType"), cancellation));
             if (file != null && !_isClosed && IsEditable)
-                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin);
+            {
+                if (file.Origin != null)
+                    file = ExternalThemeContrast.Fit(file, BuiltInPalette(file.BaseTheme));
+                await ShowNewThemeAsync(owner, file.BaseTheme, file.Overrides, "importTitle", file.Name, file.Origin, file.AdjustedForContrast);
+            }
         }
         catch (OperationCanceledException) { }
         catch (ThemeFileException error)
@@ -214,9 +218,9 @@ public partial class SettingsEditor
         ?? throw new InvalidOperationException("The runtime theme palette is unavailable.");
 
     private Task ShowNewThemeAsync(Window owner, ThemeTokenTheme baseTheme, ThemeColorOverrides colors, string title,
-        string? name = null, ThemeImportOrigin? importOrigin = null)
+        string? name = null, ThemeImportOrigin? importOrigin = null, bool adjustedForContrast = false)
     {
-        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin);
+        var entry = new ThemeColorsDialog.NamedTheme(UserThemeText + title, name, NameError, importOrigin, adjustedForContrast);
         return ShowNamedThemeDialogAsync(owner, baseTheme, colors, entry, (draftName, draft) => SaveNewThemeAsync(draftName, baseTheme, draft));
     }
 

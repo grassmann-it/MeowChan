@@ -1977,8 +1977,9 @@ In the **Theme library** you can keep several named themes in the same profile.
    accent) and builds the remaining colors from its Light or Dark base.
    For Tinted Base16, MeowChan uses the `variant` field when present.
    For KDE and Base16 files without a variant, it infers the base from
-   the background and text. Check the base, preview and contrast messages
-   before applying. Exports from the library use MeowChan's `.theme.json`.
+   the background and text. MeowChan can adapt link and muted text colors and
+   derived surfaces for readable text, with a note in the preview. Check the
+   base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -2024,8 +2025,9 @@ Profil speichern.
    gedämpfter Text und Akzent) und erzeugt die übrigen Farben aus der
    hellen oder dunklen Basis. Bei Tinted Base16 gilt das Feld `variant`,
    sofern es angegeben ist. Bei KDE und Base16 ohne Variante leitet
-   MeowChan die Basis aus Hintergrund und Text ab. Prüfe Basis, Vorschau und
-   Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
+   MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
+   MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
+   Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute

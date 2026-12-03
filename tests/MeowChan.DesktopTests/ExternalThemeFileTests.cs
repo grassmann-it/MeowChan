@@ -143,11 +143,103 @@ public sealed class ExternalThemeFileTests
     public async Task Base16RejectsMalformedOrUnsupportedSchemes(string before, string after) =>
         await Assert.ThrowsAsync<ThemeFileException>(() => ReadAsync(Base16.Replace(before, after, StringComparison.Ordinal), "test.yaml"));
 
+    [Theory]
+    [InlineData("41,128,185", "#2980B9")]
+    [InlineData("0,87,174", "#0057AE")]
+    public async Task LightKdeUsesItsLinkInkForMeowChansTextAccent(string link, string expected)
+    {
+        string light = $$"""
+            [Colors:Window]
+            BackgroundNormal=239,240,241
+            [Colors:View]
+            BackgroundNormal=255,255,255
+            ForegroundNormal=35,38,41
+            ForegroundInactive=112,125,138
+            ForegroundLink={{link}}
+            [Colors:Selection]
+            BackgroundNormal=61,174,233
+            [General]
+            Name=Example KDE Light
+            """;
+        ThemeFileData imported = await ReadAsync(light, "test.colors");
+        Assert.Equal(expected, imported.Overrides.Light["Workspace.Accent"]);
+        Assert.True(imported.AdjustedForContrast);
+
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        Assert.DoesNotContain(Preview(fitted).Contrast.Errors, issue => issue.Foreground is "Workspace.Accent" or "Workspace.Muted");
+        Assert.Equal("#FFFFFF", fitted.Overrides.Light["Workspace.Background"]);
+        Assert.Equal("#EFF0F1", fitted.Overrides.Light["Workspace.Panel"]);
+        Assert.Equal("#232629", fitted.Overrides.Light["Workspace.Text"]);
+    }
+
+    [Fact]
+    public async Task ATruncatedKdeGroupHeaderCannotOverwriteValuesInThePreviousGroup()
+    {
+        const string malformedGroup = "[Colors:Window\nBackgroundNormal=0,0,0\n[Colors:Selection]";
+        ThemeFileData imported = await ReadAsync(Kde.Replace("[Colors:Selection]", malformedGroup, StringComparison.Ordinal), "test.colors");
+        Assert.Equal("#202326", imported.Overrides.Dark["Workspace.Panel"]);
+        Assert.Equal("#3DAEE9", imported.Overrides.Dark["Workspace.Accent"]);
+    }
+
+    [Theory]
+    [InlineData("dark", "#1f2430", "#242936", "#707a8c", "#cccac2", "#73d0ff")]
+    [InlineData("light", "#f8f9fa", "#edeff1", "#8A9199", "#5c6166", "#399ee6")]
+    public async Task AyuMirageAndLightAdaptTheirBlockingImportedAndDerivedRoles(string variant,
+        string background, string panel, string muted, string text, string accent)
+    {
+        // Mapped values from the Tinted Theming snapshots of ayu-mirage.yaml and ayu-light.yaml.
+        string source = Base16.Replace("\"dark\"", "\"" + variant + "\"", StringComparison.Ordinal)
+            .Replace("#0b0e14", background, StringComparison.Ordinal)
+            .Replace("#131721", panel, StringComparison.Ordinal)
+            .Replace("#bfbdb6", muted, StringComparison.Ordinal)
+            .Replace("#e6e1cf", text, StringComparison.Ordinal)
+            .Replace("#59c2ff", accent, StringComparison.Ordinal);
+        ThemeFileData imported = await ReadAsync(source, "test.yaml");
+        ThemePreview raw = Preview(imported);
+        Assert.Contains(raw.Contrast.Errors, issue => issue.Foreground == "Workspace.Muted");
+
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        ThemePreview preview = Preview(fitted);
+        Assert.True(fitted.AdjustedForContrast);
+        Assert.True(preview.Contrast.Errors.Count < raw.Contrast.Errors.Count);
+        Assert.DoesNotContain(preview.Contrast.Errors, issue => issue.Foreground == "Workspace.Muted"
+            || issue.Foreground == "Workspace.Accent"
+            || (issue.Foreground == "Workspace.Text" && (issue.Background is "Workspace.Hover" or "Workspace.ReaderSpoiler")));
+        Assert.Equal(background.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Background"]);
+        Assert.Equal(panel.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Panel"]);
+        Assert.Equal(text.ToUpperInvariant(), fitted.Overrides.For(fitted.BaseTheme)["Workspace.Text"]);
+    }
+
+    [Fact]
+    public async Task ContrastFittingKeepsGoodForeignColorsAndLeavesNativeJsonUntouched()
+    {
+        ThemeFileData accepted = await ReadAsync(Base16, "test.yaml");
+        Assert.Same(accepted, ExternalThemeContrast.Fit(accepted, ThemePaletteTests.Base(accepted.BaseTheme)));
+
+        using var native = new MemoryStream("""
+            {"format":"meowchan-theme","version":1,"name":"Native","base":"Light","seeds":{"Workspace.Accent":"#399EE6"}}
+            """u8.ToArray());
+        ThemeFileData data = await ThemeFile.ReadAsync(native);
+        Assert.Same(data, ExternalThemeContrast.Fit(data, ThemePaletteTests.Base(data.BaseTheme)));
+    }
+
+    [Fact]
+    public void LightProgressBelowItsReviewedTargetIsAWarningRatherThanATextError()
+    {
+        ThemePaletteBase basis = ThemePaletteTests.Base(ThemeTokenTheme.Light);
+        ThemePreview preview = ThemeCustomization.Preview(basis,
+            new Dictionary<string, Avalonia.Media.Color> { ["Workspace.Progress"] = ThemeCustomization.ParseHex("#ABCDEF") });
+        Assert.Contains(preview.Contrast.Warnings, warning => warning.Foreground == "Workspace.Progress"
+            && warning.Ratio < ContrastGate.TextMinimum && warning.Required == 8.4);
+        Assert.DoesNotContain(preview.Contrast.Errors, error => error.Foreground == "Workspace.Progress");
+    }
+
     [Fact]
     public async Task LowTextContrastStillBlocksApplyAfterImport()
     {
         ThemeFileData imported = await ReadAsync(Base16.Replace("#e6e1cf", "#0b0e14", StringComparison.Ordinal), "test.yaml");
-        Assert.False(Preview(imported).Accepted);
+        ThemeFileData fitted = ExternalThemeContrast.Fit(imported, ThemePaletteTests.Base(imported.BaseTheme));
+        Assert.False(Preview(fitted).Accepted);
     }
 
     private static string[] MappedColors(ThemeFileData data) =>

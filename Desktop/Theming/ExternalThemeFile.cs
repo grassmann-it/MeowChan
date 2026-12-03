@@ -31,16 +31,16 @@ internal static class ExternalThemeFile
         {
             string line = raw.Trim();
             if (line.Length == 0 || line[0] is '#' or ';') continue;
-            if (line[0] == '[' && line[^1] == ']')
+            if (line[0] == '[')
             {
-                section = line[1..^1];
+                section = line[^1] == ']' ? line[1..^1] : string.Empty;
                 continue;
             }
 
             int separator = line.IndexOf('=');
             if (separator <= 0) continue;
             string key = section + "/" + line[..separator].TrimEnd();
-            if ((key == "General/Name" || Roles.Any(role => role.KdeKey == key))
+            if (((key is "General/Name" or "Colors:View/ForegroundLink") || Roles.Any(role => role.KdeKey == key))
                 && !entries.TryAdd(key, line[(separator + 1)..].Trim()))
                 throw Invalid();
         }
@@ -48,17 +48,37 @@ internal static class ExternalThemeFile
         var values = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var (role, key, _) in Roles)
         {
-            if (!entries.TryGetValue(key, out string? value)) throw Invalid();
-            string[] parts = value.Split(',', StringSplitOptions.TrimEntries);
-            if (parts.Length != 3 || !TryByte(parts[0], out byte red) || !TryByte(parts[1], out byte green)
-                || !TryByte(parts[2], out byte blue)) throw Invalid();
-            values.Add(role, string.Create(CultureInfo.InvariantCulture, $"#{red:X2}{green:X2}{blue:X2}"));
+            if (!entries.TryGetValue(key, out string? value) || !TryKdeColor(value, out string color)) throw Invalid();
+            values.Add(role, color);
+        }
+
+        // KDE selection fill and link ink are separate roles. MeowChan also uses Accent as link ink.
+        bool adapted = false;
+        string accent = values["Workspace.Accent"]!;
+        if (entries.TryGetValue("Colors:View/ForegroundLink", out string? link) && TryKdeColor(link, out string linkColor)
+            && BaseContrast(accent) < ContrastGate.TextMinimum && BaseContrast(linkColor) > BaseContrast(accent))
+        {
+            values["Workspace.Accent"] = linkColor;
+            adapted = true;
         }
 
         string? name = entries.GetValueOrDefault("General/Name");
         if (!UserThemeLibrary.TryNormalizeName(name, out _))
             name = Path.GetFileNameWithoutExtension(fileName);
-        return Create(name, values, InferBase(values), ThemeImportOrigin.Kde);
+        return Create(name, values, InferBase(values), ThemeImportOrigin.Kde) with { AdjustedForContrast = adapted };
+
+        double BaseContrast(string color) => Math.Min(ContrastRules.Contrast(color, values["Workspace.Background"]!),
+            ContrastRules.Contrast(color, values["Workspace.Panel"]!));
+    }
+
+    private static bool TryKdeColor(string value, out string color)
+    {
+        color = string.Empty;
+        string[] parts = value.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length != 3 || !TryByte(parts[0], out byte red) || !TryByte(parts[1], out byte green)
+            || !TryByte(parts[2], out byte blue)) return false;
+        color = string.Create(CultureInfo.InvariantCulture, $"#{red:X2}{green:X2}{blue:X2}");
+        return true;
     }
 
     private static bool TryByte(string value, out byte component) =>
