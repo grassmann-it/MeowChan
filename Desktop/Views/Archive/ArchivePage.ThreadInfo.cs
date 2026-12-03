@@ -85,17 +85,7 @@ public partial class ArchivePage
         };
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = panel };
         close.Click += (_, _) => flyout.Hide();
-        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        CancellationToken token = cancellation.Token;
         bool jumping = false;
-        _readerThreadInfo = flyout;
-        flyout.Closed += (_, _) =>
-        {
-            _readerThreadInfo = null;
-            cancellation.Cancel();
-            cancellation.Dispose();
-            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
-        };
         bool hideMedia = _readerView.HideMedia;
         ReaderSpoilerMode spoilerMode = ReaderSpoilerModePreference;
         HashSet<string> revealedSpoilers = CaptureReaderRevealedSpoilers();
@@ -120,10 +110,24 @@ public partial class ArchivePage
             flyout.Hide();
         }, RoutingStrategies.Tunnel);
         results.SelectionChanged += (_, _) => jump.IsEnabled = results.SelectedItem != null;
-        flyout.ShowAt(anchor);
 
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = cancellation.Token;
+        void CancelRead(object? sender, EventArgs args) => cancellation.Cancel();
+        flyout.Closed += CancelRead;
+        flyout.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_readerThreadInfo, flyout)) _readerThreadInfo = null;
+            if (!jumping) ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
+        };
+        bool opened = false;
         try
         {
+            _readerThreadInfo = flyout;
+            flyout.ShowAt(anchor);
+            opened = flyout.IsOpen;
+            if (!opened) return;
+
             ReaderThreadInfo info = await Task.Run(
                 () => ReaderThreadInfo.Create(projection, hideMedia, spoilerMode, revealedSpoilers, token,
                     includeContent: !datesOnly), token);
@@ -162,7 +166,17 @@ public partial class ArchivePage
         catch (Exception error)
         {
             Serilog.Log.Warning(error, "Could not read thread info for {Thread}", projection.Thread.Summary.Id);
-            if (ReferenceEquals(_readerThreadInfo, flyout)) status.Text = Texts.T("readerThreadInfo.failed");
+            if (opened && ReferenceEquals(_readerThreadInfo, flyout)) status.Text = Texts.T("readerThreadInfo.failed");
+        }
+        finally
+        {
+            // The read can finish before the user closes the popup.
+            flyout.Closed -= CancelRead;
+            if (!opened || !flyout.IsOpen)
+            {
+                if (ReferenceEquals(_readerThreadInfo, flyout)) _readerThreadInfo = null;
+                if (flyout.IsOpen) flyout.Hide();
+            }
         }
     }
 
