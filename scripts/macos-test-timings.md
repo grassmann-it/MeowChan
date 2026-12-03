@@ -131,6 +131,66 @@ coverage against the existing gates.
 [intel07]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011331222
 [arm06]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011330940
 
+## Intel native-12 follow-up (2026-12-03)
+
+Intel native-12 in the same run reached the Desktop watchdog with work still
+in progress. Discovery took 18.14 s of the 600 s suite budget. VSTest started
+with 579.377 s remaining. The suite took 613.49 s including diagnostic sampling
+and cleanup, and produced no Desktop TRX. The final collector start was another
+ordinary case in `TaggingPagePanelTests`. ARM64 native-12 finished Desktop in
+345.37 s with two assertion failures. The separate Intel Core failure is also
+independent of Desktop scheduling. [Intel job 12][intel12] · [ARM64 job 12][arm12]
+
+The Intel trace from artifact **15696953527** on hosted source
+`0b7ac86dbcb147ad2075c98bd33b33d0db2abaff` matched 1,011 of 1,113 assigned IDs
+and records 1,007 passes, 2 failures and 2 skips. The 62 completely observed
+classes account for 579.541 s. The trace hash is recorded in the profile. The
+update adds 4 timings and raises 40, using complete classes whose measured
+cost exceeds the previous effective weight. Five classes had incomplete
+observations. `TaggingPagePanelTests` had 11 of 36 results (31.679 s), while
+`ApphostPlaybackDiagnosticsTests`, `TaggingPageShellTests`,
+`TrayStatsPresenterTests`, and `WorkViewOverviewDifferenceTests` had no results.
+
+Replay used the complete Intel native-12 discovery inventory and the separate
+ARM64 native-05 inventory from artifact **15696185808**. The Intel assignment
+reproduced the historical filter (621 methods, 1,113 IDs), and the ARM64
+assignment reproduced its historical filter (514 methods, 1,060 IDs). Across
+both inventories, each plan assigns all 8,298 methods and 16,450 local discovery
+IDs once. Worker 16 remains dedicated to `StabilityRunnerHostTests`.
+Under the updated weights, the original hosted worker 12 projects to 712.083 s.
+The following table reweights the public `6518b2ea1` assignment and the new
+assignment using the same measurements.
+
+| Worker | Public assignment (s) | New assignment (s) | New with observed partial floors (s) |
+|---|---:|---:|---:|
+| 01 | 500.549 | 515.720 | 515.720 |
+| 02 | 504.715 | 515.719 | 515.719 |
+| 03 | 513.514 | 515.719 | 515.719 |
+| 04 | 506.726 | 515.719 | 530.037 |
+| 05 | 513.020 | 515.720 | 515.720 |
+| 06 | 510.797 | 515.719 | 515.719 |
+| 07 | 521.876 | 515.720 | 515.720 |
+| 08 | 551.560 | 515.719 | 515.719 |
+| 09 | 511.887 | 515.719 | 515.719 |
+| 10 | 502.601 | 515.719 | 515.719 |
+| 11 | 526.844 | 515.719 | 515.719 |
+| 12 | 568.916 | 515.719 | 515.719 |
+| 13 | 499.975 | 515.718 | 515.718 |
+| 14 | 499.975 | 515.718 | 515.718 |
+| 15 | 502.831 | 515.719 | 515.719 |
+| 16 | 357.000 | 357.000 | 357.000 |
+
+The public assignment leaves 10.461 s of modeled room on worker 12 against
+Intel 12's observed VSTest budget. The new assignment leaves at least
+49.340 s across the projected workers even when incomplete observations
+from all three Intel jobs are counted as lower bounds. These sums omit
+unobserved cases' actual runtimes and do not predict host throughput.
+The existing native gates remain responsible for measuring runtime and
+verifying exact coverage.
+
+[intel12]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011331249
+[arm12]: https://github.com/grassmann-it/MeowChan/actions/runs/47035681974/job/144011331087
+
 ## Refresh
 
 Save completed native TRX artifacts and refresh with the offline generator:
