@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.FolderSources;
 using MeowChan.Import;
 using Microsoft.Data.Sqlite;
@@ -34,7 +35,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             [ProfileInstanceIdentity.FileName] = (1, 1, 1),
             [BooruTabDocument.FileName] = (1, BooruTabDocument.Version, 1),
             [BooruCatalogStore.FileName] = (1, 2, 1),
-            ["booru-content.json"] = (1, 1, 0),
+            [BooruContentProfileStore.FileName] = (1, BooruContentProfileStore.SchemaVersion, 0),
             ["archive.db"] = (1, ArchiveSql.SchemaVersion, 13),
             [FolderSourceCatalog.FileName] = (1, 1, 1),
             ["work-state.sqlite"] = (0, 1, 1),

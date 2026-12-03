@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -19,7 +20,19 @@ internal sealed record BooruContentProfileSnapshot(
     BooruContentFilter Filter)
 {
     internal long Revision => Filter.Revision;
+    internal Guid ActiveProfileId { get; init; }
+    internal IReadOnlyList<BooruNamedContentProfile> Profiles { get; init; } = [];
+    internal bool UsesNamedProfiles { get; init; }
 }
+
+// A null name is the single localized default name carried forward from version 1.
+internal sealed record BooruNamedContentProfile(
+    [property: JsonRequired] Guid Id,
+    [property: JsonRequired] string? Name,
+    [property: JsonRequired] BooruContentSettings Settings);
+
+internal sealed record BooruContentProfilesEdit(BooruContentProfileSnapshot Base, Guid ActiveProfileId,
+    IReadOnlyList<BooruNamedContentProfile> Profiles);
 
 internal sealed class BooruContentRevisionException(long expectedRevision, BooruContentProfileSnapshot current)
     : InvalidOperationException("The Booru content rules changed since they were read.")
@@ -38,17 +51,22 @@ internal sealed record BooruContentEdit(BooruContentProfileSnapshot Base, BooruP
     internal long Revision => Base.Revision;
 }
 
-internal sealed class BooruContentRuleException(BooruContentRuleLocation rule)
+internal sealed class BooruContentRuleException(BooruContentRuleLocation rule, Guid? profileId = null)
     : ArgumentException("The Booru blacklist contains a rule this version cannot interpret.")
 {
     internal BooruContentRuleLocation Rule { get; } = rule;
+    internal Guid? ProfileId { get; } = profileId;
 }
 
 /// <summary>Reads the profile's Booru content rules and saves a confirmed choice under writer admission.</summary>
 internal sealed class BooruContentProfileStore
 {
     internal const string FileName = "booru-content.json";
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = 2;
+    private const int LegacySchemaVersion = 1;
+    internal const int MaximumProfiles = 24;
+    internal const int MaximumProfileNameLength = 48;
+    internal static readonly Guid DefaultProfileId = new("6878a071-90bf-46fb-b93d-683464d75727");
     // Bounds file parsing even if the profile has been modified outside MeowChan.
     private const int MaximumFileBytes = 1024 * 1024;
 
@@ -56,15 +74,25 @@ internal sealed class BooruContentProfileStore
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        Converters = { new JsonStringEnumConverter<BooruPostClaimRating>(JsonNamingPolicy.CamelCase, allowIntegerValues: false) }
+        Converters =
+        {
+            new JsonStringEnumConverter<BooruPostClaimRating>(JsonNamingPolicy.CamelCase, allowIntegerValues: false),
+            new JsonStringEnumConverter<BooruPreviewTreatment>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
+        }
     };
 
     private static readonly BooruContentSettings EmptySettings = new(null, "", Array.Empty<BooruContentSourceBlacklist>());
 
-    private sealed record Document(
+    private sealed record LegacyDocument(
         [property: JsonRequired] int SchemaVersion,
         [property: JsonRequired] long Revision,
         [property: JsonRequired] BooruContentSettings Settings);
+
+    private sealed record Document(
+        [property: JsonRequired] int SchemaVersion,
+        [property: JsonRequired] long Revision,
+        [property: JsonRequired] Guid ActiveProfileId,
+        [property: JsonRequired] IReadOnlyList<BooruNamedContentProfile> Profiles);
 
     private readonly ProfileLease _lease;
     private readonly string _path;
@@ -150,22 +178,63 @@ internal sealed class BooruContentProfileStore
     {
         BooruContentProfileSnapshot shown = edit.Base;
         bool confirmingShownValues = edit.MaximumRating is null && edit.GlobalBlacklist is null;
-        return current.State != shown.State
+        return current.State != shown.State || current.ActiveProfileId != shown.ActiveProfileId
             || (confirmingShownValues || edit.MaximumRating is not null) && current.Settings.MaximumRating != shown.Settings.MaximumRating
             || (confirmingShownValues || edit.GlobalBlacklist is not null)
                 && !string.Equals(current.Settings.GlobalBlacklist, shown.Settings.GlobalBlacklist, StringComparison.Ordinal);
     }
 
-    private BooruContentProfileSnapshot WriteNext(BooruContentProfileSnapshot current, BooruContentSettings settings,
-        CancellationToken cancellationToken)
+    internal BooruContentProfileSnapshot SaveProfilesAdmitted(BooruContentProfilesEdit edit, ProfileAdmissionToken admission,
+        CancellationToken token = default) => _lease.RunStoreWrite(admission, () =>
     {
-        // Copy the collection before validation and compilation so the saved and published rules agree.
-        BooruContentSettings confirmed = CopyAndValidate(settings);
-        BooruContentProfileSnapshot next = Snapshot(BooruContentProfileState.Ready, checked(current.Revision + 1), confirmed);
-        if (next.Filter.FirstInvalidRule is BooruContentRuleLocation invalidRule)
-            throw new BooruContentRuleException(invalidRule);
+        token.ThrowIfCancellationRequested();
+        BooruContentProfileSnapshot current = ReadNamedEditBase(edit.Base.Revision);
+        return WriteNext(current, edit.ActiveProfileId, edit.Profiles, useNamedProfiles: true, token);
+    });
 
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Document(SchemaVersion, next.Revision, confirmed), JsonOptions);
+    internal BooruContentProfileSnapshot SwitchProfileAdmitted(Guid id, long revision, ProfileAdmissionToken admission,
+        CancellationToken token = default) => _lease.RunStoreWrite(admission, () =>
+    {
+        token.ThrowIfCancellationRequested();
+        BooruContentProfileSnapshot current = ReadNamedEditBase(revision);
+        return current.ActiveProfileId == id ? current
+            : WriteNext(current, id, current.Profiles, useNamedProfiles: true, token);
+    });
+
+    private BooruContentProfileSnapshot ReadNamedEditBase(long revision)
+    {
+        BooruContentProfileSnapshot current = LoadCore();
+        if (current.State != BooruContentProfileState.Ready || current.Revision != revision)
+            throw new BooruContentRevisionException(revision, current);
+        return current;
+    }
+
+    private BooruContentProfileSnapshot WriteNext(BooruContentProfileSnapshot current, BooruContentSettings settings,
+        CancellationToken token)
+    {
+        Guid active = current.ActiveProfileId == Guid.Empty ? DefaultProfileId : current.ActiveProfileId;
+        IReadOnlyList<BooruNamedContentProfile> profiles = current.Profiles.Count == 0
+            ? [new(active, null, settings)]
+            : current.Profiles.Select(profile => profile.Id == active ? profile with { Settings = settings } : profile).ToArray();
+        return WriteNext(current, active, profiles,
+            current.UsesNamedProfiles || settings.SensitivePreviewTreatment != BooruPreviewTreatment.Show, token);
+    }
+
+    private BooruContentProfileSnapshot WriteNext(BooruContentProfileSnapshot current, Guid active,
+        IReadOnlyList<BooruNamedContentProfile> profiles, bool useNamedProfiles, CancellationToken cancellationToken)
+    {
+        long revision = checked(current.Revision + 1);
+        IReadOnlyList<BooruNamedContentProfile> confirmed = CopyProfiles(profiles, active);
+        foreach (BooruNamedContentProfile profile in confirmed)
+        {
+            BooruContentFilter filter = new(revision, profile.Settings);
+            if (filter.FirstInvalidRule is BooruContentRuleLocation invalidRule)
+                throw new BooruContentRuleException(invalidRule, profile.Id);
+        }
+        BooruContentProfileSnapshot next = NamedSnapshot(revision, active, confirmed, useNamedProfiles);
+        byte[] data = useNamedProfiles
+            ? JsonSerializer.SerializeToUtf8Bytes(new Document(SchemaVersion, revision, active, confirmed), JsonOptions)
+            : JsonSerializer.SerializeToUtf8Bytes(new LegacyDocument(LegacySchemaVersion, revision, next.Settings), JsonOptions);
         if (data.Length > MaximumFileBytes)
             throw new InvalidDataException("The Booru content document is too large.");
 
@@ -203,12 +272,23 @@ internal sealed class BooruContentProfileStore
                 || !json.RootElement.TryGetProperty("schemaVersion", out JsonElement schema)
                 || schema.ValueKind != JsonValueKind.Number)
                 return Snapshot(BooruContentProfileState.Unreadable);
-            if (!schema.TryGetInt32(out int version) || version != SchemaVersion)
+            if (!schema.TryGetInt32(out int version) || version is not (LegacySchemaVersion or SchemaVersion))
                 return Snapshot(BooruContentProfileState.Unsupported);
-
+            if (version == LegacySchemaVersion)
+            {
+                LegacyDocument? legacy = json.Deserialize<LegacyDocument>(JsonOptions);
+                if (legacy is null || legacy.Revision <= 0 || legacy.Settings?.SensitivePreviewTreatment != BooruPreviewTreatment.Show)
+                    return Snapshot(BooruContentProfileState.Unreadable);
+                return NamedSnapshot(legacy.Revision, DefaultProfileId,
+                    Array.AsReadOnly(new BooruNamedContentProfile[] { new(DefaultProfileId, null, CopyAndValidate(legacy.Settings)) }), false);
+            }
             Document? document = json.Deserialize<Document>(JsonOptions);
             if (document is null || document.Revision <= 0) return Snapshot(BooruContentProfileState.Unreadable);
-            return Snapshot(BooruContentProfileState.Ready, document.Revision, CopyAndValidate(document.Settings));
+            IReadOnlyList<BooruNamedContentProfile> profiles = CopyProfiles(document.Profiles, document.ActiveProfileId);
+            foreach (BooruNamedContentProfile profile in profiles)
+                if (new BooruContentFilter(document.Revision, profile.Settings).FirstInvalidRule is not null)
+                    return Snapshot(BooruContentProfileState.Unreadable);
+            return NamedSnapshot(document.Revision, document.ActiveProfileId, profiles, true);
         }
         catch (FileNotFoundException)
         {
@@ -219,6 +299,38 @@ internal sealed class BooruContentProfileStore
         {
             return Snapshot(BooruContentProfileState.Unreadable);
         }
+    }
+
+    private static BooruContentProfileSnapshot NamedSnapshot(long revision, Guid active,
+        IReadOnlyList<BooruNamedContentProfile> profiles, bool useNamedProfiles)
+    {
+        BooruContentSettings settings = profiles.Single(profile => profile.Id == active).Settings;
+        return Snapshot(BooruContentProfileState.Ready, revision, settings) with
+        { ActiveProfileId = active, Profiles = profiles, UsesNamedProfiles = useNamedProfiles };
+    }
+
+    internal static bool IsValidName(string? name) => name is { Length: > 0 and <= MaximumProfileNameLength }
+        && name == name.Trim() && !name.Any(char.IsControl) && !name.EnumerateRunes().Any(rune => rune == Rune.ReplacementChar);
+
+    private static IReadOnlyList<BooruNamedContentProfile> CopyProfiles(IReadOnlyList<BooruNamedContentProfile> profiles, Guid active)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+        if (active == Guid.Empty || profiles.Count is 0 or > MaximumProfiles)
+            throw new ArgumentException("The Booru document needs an active profile and a bounded profile list.", nameof(profiles));
+        HashSet<Guid> identities = new();
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        BooruNamedContentProfile[] copies = new BooruNamedContentProfile[profiles.Count];
+        for (int i = 0; i < profiles.Count; i++)
+        {
+            BooruNamedContentProfile profile = profiles[i];
+            if (profile is null || profile.Id == Guid.Empty || !identities.Add(profile.Id)
+                || (profile.Name is null ? profile.Id != DefaultProfileId
+                    : !IsValidName(profile.Name) || !names.Add(profile.Name.Normalize())))
+                throw new ArgumentException("The Booru document contains an invalid or duplicate profile.", nameof(profiles));
+            copies[i] = profile with { Settings = CopyAndValidate(profile.Settings) };
+        }
+        if (!identities.Contains(active)) throw new ArgumentException("The active Booru profile is missing.", nameof(active));
+        return Array.AsReadOnly(copies);
     }
 
     private static BooruContentProfileSnapshot Snapshot(BooruContentProfileState state, long revision = 0,
@@ -232,7 +344,8 @@ internal sealed class BooruContentProfileStore
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (settings.MaximumRating is not BooruPostClaimRating maximum || !BooruContentFilter.IsKnownRating(maximum)
-            || settings.GlobalBlacklist is null || settings.SourceBlacklists is null)
+            || settings.GlobalBlacklist is null || settings.SourceBlacklists is null
+            || !Enum.IsDefined(settings.SensitivePreviewTreatment))
             throw new ArgumentException("The Booru content settings need an explicit rating choice and blacklist collections.",
                 nameof(settings));
 

@@ -370,7 +370,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
         _contentSettings.Click += (_, _) => EditContent?.Invoke();
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _contentSettings, _more, _searchHelp } };
+        InitializeContentProfiles();
+        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _contentProfiles, _contentSettings, _more, _searchHelp } };
         PageHeader.SetRole(actions, PageHeaderRole.Actions);
         PageHeader.SetRole(_openWatchers, PageHeaderRole.Help);
         PageHeader heading = new() { Children = { details, actions, _openWatchers } };
@@ -792,6 +793,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             ? source.ProviderName : _model.Search.View.ProviderName;
         _contentSettings.Content = Texts.T("booru.content.title");
         _contentSettings.IsVisible = _model.Services.Content is not null;
+        RenderContentProfiles();
         if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
             _linkNoteScope = null;

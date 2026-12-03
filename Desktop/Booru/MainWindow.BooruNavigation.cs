@@ -34,9 +34,18 @@ public partial class MainWindow
         _booruContentDialogOpen = true;
         try
         {
-            BooruContentProfileSnapshot snapshot = await _session.ReadBooruContentForEditAsync();
-            if (!owner.IsVisible || !CanOpenBooru || !ReferenceEquals(_session.BooruContent, content)) return false;
-            BooruContentDialog dialog = new(snapshot, _session.SaveBooruContentAsync);
+            DesktopSessionHost session = _session;
+            bool Current(Window window) => window.IsVisible && !_isClosing && CanOpenBooru
+                && ReferenceEquals(session, _session) && ReferenceEquals(session.BooruContent, content);
+            BooruContentProfileSnapshot snapshot = await session.ReadBooruContentForEditAsync();
+            if (!Current(owner)) return false;
+            BooruContentDialog dialog = new(snapshot, session.SaveBooruContentAsync, async contentDialog =>
+            {
+                BooruContentProfileSnapshot latest = await session.ReadBooruContentForEditAsync();
+                if (!Current(contentDialog) || latest.State != BooruContentProfileState.Ready) return false;
+                var profiles = new BooruNamedContentProfileDialog(latest, session.SaveBooruContentProfilesAsync);
+                return await profiles.ShowDialog<bool>(contentDialog);
+            });
             return await dialog.ShowDialog<bool>(owner) && owner.IsVisible && !_isClosing && CanOpenBooru;
         }
         catch (ObjectDisposedException) when (_isClosing)
@@ -75,6 +84,10 @@ public partial class MainWindow
         page.View.EditContent = () => RequestBooruContentChoice();
         page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
         DesktopSessionHost session = _session;
+        page.View.SwitchContentProfile = (id, revision) =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && _selectedPage == WorkspacePage.Booru
+                && CanOpenBooru && _profileDialog is null && !_booruContentDialogOpen
+                ? session.SwitchBooruContentProfileAsync(id, revision) : Task.CompletedTask;
         page.View.CanNavigateWatcher = source => ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page)
             && CanOpenBooru && _profileDialog is null && _selectedPage == WorkspacePage.Booru
             && _session.ActiveBooruServices.Any(active => ReferenceEquals(active.Search, source));

@@ -11,10 +11,16 @@ internal sealed record BooruContentSourceBlacklist(
     [property: JsonRequired] string InstanceId,
     [property: JsonRequired] string Blacklist);
 
+internal enum BooruPreviewTreatment { Show, Blur, Hide }
+
 internal sealed record BooruContentSettings(
     [property: JsonRequired] BooruPostClaimRating? MaximumRating,
     [property: JsonRequired] string GlobalBlacklist,
-    [property: JsonRequired] IReadOnlyList<BooruContentSourceBlacklist> SourceBlacklists);
+    [property: JsonRequired] IReadOnlyList<BooruContentSourceBlacklist> SourceBlacklists)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public BooruPreviewTreatment SensitivePreviewTreatment { get; init; }
+}
 
 internal enum BooruContentReason
 {

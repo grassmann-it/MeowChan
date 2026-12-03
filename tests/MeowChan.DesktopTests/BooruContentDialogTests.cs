@@ -75,6 +75,48 @@ public sealed class BooruContentDialogTests
     }
 
     [Fact]
+    public void NamedEditorDuplicatesAndQuickPickerSwitchesTheLiveRules() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = CreateSession(profile.Path,
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"cat","sourceBlacklists":[]}}""");
+        BooruUiHarness harness = new();
+        BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(host.ProfileLeaseForTests);
+        host.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+        await using MainWindow window = new(host) { Width = 1440, Height = 920, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+        BooruPage page = await OpenWorkbenchAsync(window);
+        BooruContentDialog contentDialog = await EditContentAsync(window, page);
+        Click(ById<Button>(contentDialog, "BooruContentProfilesManage"));
+        await BooruTestSupport.WaitAsync(() => contentDialog.OwnedWindows.OfType<BooruNamedContentProfileDialog>().Any(item => item.IsVisible),
+            "the named-content-profile editor");
+        BooruNamedContentProfileDialog editor = Assert.Single(contentDialog.OwnedWindows.OfType<BooruNamedContentProfileDialog>());
+        Click(ById<Button>(editor, "BooruContentProfilesDuplicate"));
+        ById<TextBox>(editor, "BooruContentProfilesName").Text = "Shared screen";
+        ById<ComboBox>(editor, "BooruContentProfilesMaximum").SelectedIndex = 1;
+        ById<ComboBox>(editor, "BooruContentProfilesPreview").SelectedIndex = (int)BooruPreviewTreatment.Blur;
+        Click(ById<Button>(editor, "BooruContentProfilesSave"));
+        await BooruTestSupport.WaitAsync(() => !contentDialog.IsVisible && content.Snapshot.Profiles.Count == 2,
+            "the stored profile was published to the open workbench");
+        Assert.Equal(BooruPostClaimRating.Sensitive, content.Snapshot.Settings.MaximumRating);
+        Assert.Equal(BooruPreviewTreatment.Blur, content.Snapshot.Settings.SensitivePreviewTreatment);
+        Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);
+        ComboBox quick = ById<ComboBox>(page.View.Header, "BooruContentProfileQuickSelect");
+        await BooruTestSupport.WaitAsync(() => quick.IsEffectivelyEnabled && quick.IsEffectivelyVisible && quick.SelectedIndex == 1,
+            "the new preset is selected in the quick picker");
+        window.PlatformImpl!.Activated?.Invoke();
+        quick.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == BooruContentProfileStore.DefaultProfileId,
+            "the quick picker restored the original live content ceiling");
+        Assert.Equal(BooruPostClaimRating.General, content.Snapshot.Settings.MaximumRating);
+        Assert.Equal(BooruPreviewTreatment.Show, content.Snapshot.Settings.SensitivePreviewTreatment);
+        Assert.Equal("cat", content.Snapshot.Settings.GlobalBlacklist);
+    });
+
+    [Fact]
     public void DialogUsesTheSharedDialogLanguageAndHasNoImplicitDefaultAction() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

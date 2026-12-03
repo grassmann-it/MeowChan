@@ -16,7 +16,8 @@ internal sealed class BooruContentDialog : Window
     private bool _busy;
 
     /// <summary>Edits the shown document. <paramref name="save"/> receives only the changed fields; the store merges them.</summary>
-    internal BooruContentDialog(BooruContentProfileSnapshot snapshot, Func<BooruContentEdit, Task> save)
+    internal BooruContentDialog(BooruContentProfileSnapshot snapshot, Func<BooruContentEdit, Task> save,
+        Func<Window, Task<bool>>? manageProfiles = null)
     {
         Title = Texts.T("booru.content.title");
         DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
@@ -123,6 +124,32 @@ internal sealed class BooruContentDialog : Window
             Margin = new Thickness(16, 0, 16, 16),
             Children = { maximum, new TextBlock { Text = Texts.T("booru.content.blacklist") }, blacklist }
         };
+        if (snapshot.State == BooruContentProfileState.Ready && manageProfiles is not null)
+        {
+            Button profiles = new() { Content = Texts.T("booru.content.profiles.title") };
+            AutomationProperties.SetAutomationId(profiles, "BooruContentProfilesManage");
+            void RefreshProfileButton()
+            {
+                profiles.IsEnabled = !_busy && maximum.SelectedIndex == MaximumIndex(snapshot)
+                    && string.Equals(blacklist.Text ?? "", snapshot.Settings.GlobalBlacklist, StringComparison.Ordinal);
+                ToolTip.SetTip(profiles, profiles.IsEnabled ? null : Texts.T("booru.content.profiles.editHint"));
+            }
+            maximum.SelectionChanged += (_, _) => RefreshProfileButton();
+            blacklist.TextChanged += (_, _) => RefreshProfileButton();
+            ToolTip.SetShowOnDisabled(profiles, true);
+            RefreshProfileButton();
+            profiles.Click += (_, _) => OpenActions.Start(async () =>
+            {
+                if (!profiles.IsEnabled) return;
+                bool selected;
+                _busy = true;
+                RefreshProfileButton();
+                try { selected = await manageProfiles(this); }
+                finally { _busy = false; RefreshProfileButton(); }
+                if (selected && IsVisible) Close(true);
+            }, "booru.content.profiles.manage");
+            body.Children.Add(profiles);
+        }
         DialogWindow.Frame(this, DialogFrame.Build(header,
             body, DialogFooter.Build(confirm, new Control[] { cancel }), DialogFrame.ErrorStrip(status)), modal: true);
     }
