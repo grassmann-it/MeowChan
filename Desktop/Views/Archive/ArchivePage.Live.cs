@@ -1,6 +1,5 @@
 using MeowChan.Desktop.WorkViews;
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -25,6 +24,9 @@ public partial class ArchivePage
     internal long ReaderSummaryStaleResults { get; private set; }
     private bool _followReader;
     private ResourceId? _liveReaderId;
+    private ArchivedThreadView? _readerChangesBaseline;
+    private ArchivedThreadView? _preparedReaderUpdate;
+    private long _inspectedReaderRevision;
     private ArchiveThreadSummary? _pendingReaderUpdate;
     private ArchiveThreadSummary? _latestReaderSummary;
     internal Func<ResourceId, bool>? CanFollowLive { get; set; }
@@ -54,13 +56,19 @@ public partial class ArchivePage
 
     private void ReaderSnapshotLoaded()
     {
+        ClearBookmarkHighlight();
+        _readerChangesDialog?.Close();
         ResourceId? id = _thread?.Summary.Id;
         if (_liveReaderId != id)
         {
             _followReader = false;
             _liveReaderId = id;
         }
+        if (_thread?.Summary.Id != _readerChangesBaseline?.Summary.Id || _readerChangesBaseline is null)
+            _readerChangesBaseline = _thread;
         _pendingReaderUpdate = null;
+        _preparedReaderUpdate = null;
+        _inspectedReaderRevision = _thread?.Summary.Revision ?? 0;
         _latestReaderSummary = _thread?.Summary;
         UpdateReaderUpdateControls();
     }
@@ -156,13 +164,14 @@ public partial class ArchivePage
             do
             {
                 _readerUpdateCatchUp = false;
-                ResourceId id = _thread!.Summary.Id;
+                ArchivedThreadView displayed = _thread!;
+                ResourceId id = displayed.Summary.Id;
                 int request = _contentRequest;
                 int interaction = _readerInteractionRevision;
                 long coverage = _readerCoverageRevision;
                 long diagnostic = PerformanceDiagnostics.NextId();
                 bool Current() => !_ended && !IsFilenameSearchOpen && !_obscuredByGallery && coverage == _readerCoverageRevision
-                    && request == _contentRequest && _thread?.Summary.Id == id;
+                    && request == _contentRequest && ReferenceEquals(_thread, displayed) && _showReader;
                 using var measurement = PerformanceDiagnostics.Measure("archive.reader.summary", diagnostic,
                     revision: coverage);
                 try
@@ -170,6 +179,16 @@ public partial class ArchivePage
                     ReaderSummaryChecks++;
                     await using ArchiveReader reader = await _openReader!(_lifetime.Token);
                     ArchiveThreadSummary? summary = await reader.ReadThreadSummaryAsync(id, _lifetime.Token);
+                    ArchivedThreadView? prepared = null;
+                    bool scanned = Current() && summary is { } saved && saved.Revision > _inspectedReaderRevision;
+                    bool hasChanges = false;
+                    if (scanned)
+                    {
+                        prepared = await reader.ReadThreadAsync(id, _lifetime.Token);
+                        if (Current() && prepared is { } candidate)
+                            hasChanges = await Task.Run(() => MeowChan.Desktop.ReaderThreadChanges.Compare(displayed, candidate,
+                                _lifetime.Token).Count > 0, _lifetime.Token);
+                    }
                     if (!Current())
                     {
                         ReaderSummaryStaleResults++;
@@ -180,10 +199,16 @@ public partial class ArchivePage
                         _latestReaderSummary = summary;
                         if (summary == null)
                         {
-                            _pendingReaderUpdate = null; _followReader = false;
+                            _pendingReaderUpdate = null;
+                            _preparedReaderUpdate = null;
+                            _followReader = false;
                         }
-                        else if (summary.Revision > _thread!.Summary.Revision && summary.PostCount > _thread.PostCount)
-                            _pendingReaderUpdate = summary;
+                        else if (scanned)
+                        {
+                            if (prepared != null) _inspectedReaderRevision = prepared.Summary.Revision;
+                            _preparedReaderUpdate = hasChanges ? prepared : null;
+                            _pendingReaderUpdate = _preparedReaderUpdate?.Summary;
+                        }
                         if (!MayFollow(summary)) _followReader = false;
                         UpdateReaderUpdateControls();
                         if (_followReader && _pendingReaderUpdate != null && interaction == _readerInteractionRevision && MayRefreshReaderNow)
@@ -218,23 +243,21 @@ public partial class ArchivePage
 
     internal async Task ShowReaderUpdatesAsync(bool deliberate = true)
     {
-        if (_ended || _busy || _thread == null || _pendingReaderUpdate == null || !MayRefreshReaderNow) return;
-        ResourceId id = _thread.Summary.Id;
-        int previousCount = _thread.PostCount;
+        if (_ended || _busy || _thread == null || _preparedReaderUpdate is not { } prepared || !MayRefreshReaderNow) return;
+        ArchivedThreadView previous = _thread;
+        ResourceId id = previous.Summary.Id;
         int interactionRevision = _readerInteractionRevision;
-        bool follow = _followReader;
+        string? target = MeowChan.Desktop.ReaderThreadChanges.NewPostForRefresh(previous, prepared, latest: _followReader);
         // Guard the inner anchor restoration as well as the final follow target. Capturing
         // permission after LoadThreadAsync returns would already be too late for its focus write.
         using ReaderFocusIntent? focusIntent = deliberate ? null : new(this, requireRefreshAllowed: true);
-        // A manual refresh marks where the old view ended; following live keeps its position and sets no mark.
-        if (deliberate && previousCount > 0 && _thread.GetPosts(previousCount - 1, 1).FirstOrDefault() is { } lastRead)
-            _unreadMark = (id, lastRead.PostId);
-        await LoadThreadAsync(id, resetPage: false, preparedThread: null, focusIntent: focusIntent);
-        if (_ended || _thread?.Summary.Id != id || _thread.PostCount == 0
+        // A manual refresh with new IDs marks where the old view ended. Edit-only
+        // refreshes begin with the same scroll and focus as the previous view.
+        if (deliberate && target != null && previous.PostCount > 0)
+            _unreadMark = (id, previous.Posts[^1].PostId);
+        await LoadThreadAsync(id, resetPage: false, preparedThread: prepared, focusIntent: focusIntent);
+        if (_ended || !ReferenceEquals(_thread, prepared) || target == null
             || (!deliberate && (interactionRevision != _readerInteractionRevision || !MayRefreshReaderNow))) return;
-        // Manual refresh reveals the first appended post; live following stays at the newest.
-        int index = follow ? _thread.PostCount - 1 : Math.Min(previousCount, _thread.PostCount - 1);
-        await FocusPostAsync(_thread.GetPosts(index, 1).Single().PostId,
-            deliberate ? null : interactionRevision, focusIntent: focusIntent);
+        await FocusPostAsync(target, deliberate ? null : interactionRevision, focusIntent: focusIntent);
     }
 }

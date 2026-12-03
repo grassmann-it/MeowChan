@@ -90,6 +90,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_labelFilter, "media.filter.label");
         // S7: one picker adds a tag as included or excluded, so the two former include/exclude rows are this one.
         WorkViewElement.SetId(_tagAdd, "media.filter.tags");
+        WorkViewElement.SetId(_orientationFilter, "media.filter.orientation");
         WorkViewElement.SetId(_soundFilter, "media.filter.sound");
         WorkViewElement.SetId(_withoutMediaTags, "media.filter.without-media-tags");
         WorkViewElement.SetId(_tagMode, "media.filter.tag-mode");
@@ -104,6 +105,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selAddToAlbum, "media.selection.album-add");
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
+        WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
@@ -165,6 +167,7 @@ public sealed partial class MediaPage
         "media.filter.rating" => HasField(MediaFilterField.Rating),
         "media.filter.label" => HasField(MediaFilterField.Label),
         "media.filter.tags" => HasField(MediaFilterField.Tag),
+        "media.filter.orientation" => HasField(MediaFilterField.Orientation),
         "media.filter.sound" => HasField(MediaFilterField.Sound),
         "media.filter.without-media-tags" => HasField(MediaFilterField.Untagged),
         "media.filter.tag-mode" => TagModeNeeded,
@@ -175,7 +178,7 @@ public sealed partial class MediaPage
     private IEnumerable<Control> FilterFields() => new Control[]
     {
         _kindFilter, _favoritesOnly, _sourceFilter, _boardFilter, _minRating, _labelFilter, _tagAdd,
-        _soundFilter, _withoutMediaTags, _tagMode, _missing
+        _soundFilter, _orientationFilter, _withoutMediaTags, _tagMode, _missing
     };
 
     // M5: the "all | any" switch matters from two included tags on (and while it is set to "any", so it can be set back).
@@ -191,7 +194,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_sort, view);
         WorkViewGate.Apply(_focus, view);
         WorkViewGate.Apply(_refresh, view);
-        WorkViewGate.Apply(_shuffle, view, stateVisible: Sort == MediaLibrarySort.Random);
+        WorkViewGate.Apply(_shuffle, view, stateVisible: _scopedAlbum is null && Sort == MediaLibrarySort.Random);
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_manageRatings, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);
@@ -221,37 +224,33 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
         // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
         WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
-        // Selection bar: the row itself is state (something is selected), so its More needs no state of its own.
-        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        WorkViewGate.Apply(_selTag, view);
-        WorkViewGate.Apply(_selExport, view);
-        WorkViewGate.Apply(_selQueue, view);
-        WorkViewGate.Apply(_selGallery, view);
-        WorkViewGate.Apply(_selStamp, view, stateVisible: TagServices != null);
-        if (!_stampHasTags) _selStamp.IsVisible = false;
-        WorkViewGate.Apply(_selAddToAlbum, view, stateVisible: _albumStore is not null && _grid.Selection.Count > 0);
+        // An available selection command may stay inline in any work view when the whole row fits.
+        SetSelectionAvailability(_selTag, TagServices != null);
+        SetSelectionAvailability(_selExport, ExportOriginals != null);
+        SetSelectionAvailability(_selCopyTable, true);
+        SetSelectionAvailability(_selQueue, AddToTagQueue != null);
+        SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
+        SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
-        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport, _selAddToAlbum); // taken before the width hides more
-        ApplySelectionLevel(); // what the selection line's width moves under its More as well (MediaPage.Selection.cs)
-        UpdateMore(_selMore, SelectionOverflow());
-        if (previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible)
-        {
-            if (!_selMore.IsEffectivelyVisible || !_selMore.Focus()) FocusGrid();
-        }
+        FitSelectionLine();
     }
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
     private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
-        .Where(control => (ReferenceEquals(control, _collections) && CollectionsMovedUnderMore) || MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
+        .Where(IsHeaderOverflow).ToList();
 
-    // The selection line's More: what the view moved there and what the line's width moved there (FitSelectionLine), in policy order.
-    private List<Control> SelectionOverflow() => _selectionViewOverflow.Union(SelectionMovedByWidth(_selectionLevel))
-        .Where(WorkViewElement.GetStateVisible)
+    private bool IsHeaderOverflow(Control control)
+    {
+        string id = WorkViewElement.GetId(control)!;
+        return ReferenceEquals(control, _collections) && CollectionsMovedUnderMore
+            || MediaToolbarLayout.IsUnderMore(HeaderLevelFor(id), id, WorkViewPolicy.Resolve(id, _workView));
+    }
+
+    // The selection line's More contains exactly the actions that did not fit, in policy order.
+    private List<Control> SelectionOverflow() => _selectionOverflow
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
-
-    // What the view itself moved under the selection line's More, as RefreshWorkView found it before the line's width hid more.
-    private List<Control> _selectionViewOverflow = new();
 
     private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
@@ -267,17 +266,41 @@ public sealed partial class MediaPage
         AutomationProperties.SetHelpText(more, name);
     }
 
+    // Keep width-dependent tools first, then group the fixed commands by task.
+    private static int HeaderMoreGroup(Control control) => WorkViewElement.GetId(control) switch
+    {
+        "media.toolbar.collections" or "media.toolbar.albums" => 1,
+        "media.toolbar.queue-walk" or "media.toolbar.tagging-page" => 2,
+        "media.toolbar.queue-all" or "media.toolbar.tag-all" or "media.toolbar.stamp-all" => 3,
+        "media.toolbar.export-all" or "media.toolbar.size-overview" => 4,
+        "media.toolbar.manage-ratings" or "media.toolbar.folders" => 5,
+        "media.toolbar.booru" => 6,
+        _ => 0
+    };
+
     // The entries forward to the moved control itself: label, enabled state and disabled reason are mirrored when the menu opens,
     // there is no second feature logic (the button, the check box or the catalog command stays the executor).
     private void FillMore(MenuFlyout flyout, List<Control> items)
     {
         flyout.Items.Clear();
-        foreach (Control control in items)
+        bool groupHeader = ReferenceEquals(flyout, _more.Flyout);
+        if (groupHeader) _headerMenuSources.Clear();
+        void AddItem(MenuItem item, Control source)
         {
+            if (groupHeader) _headerMenuSources.Add(item, source);
+            flyout.Items.Add(item);
+        }
+        IEnumerable<Control> orderedItems = groupHeader ? items.OrderBy(HeaderMoreGroup) : items;
+        int previousGroup = -1;
+        foreach (Control control in orderedItems)
+        {
+            int group = groupHeader ? HeaderMoreGroup(control) : 0;
+            if (previousGroup >= 0 && group != previousGroup) flyout.Items.Add(new Separator());
+            previousGroup = group;
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
             // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
-            if (ReferenceEquals(control, _layoutButton)) { flyout.Items.Add(LayoutSubmenu()); continue; }
+            if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
             if (control is Button button && entry.CommandId != null)
             {
                 bool stampAction = control == _selStamp || control == _tagAllMatches || control == _stampAllMatches;
@@ -296,7 +319,7 @@ public sealed partial class MediaPage
                 }
                 else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,
                     label: button.Content is string ? () => (string)button.Content! : null);
-                flyout.Items.Add(commandItem);
+                AddItem(commandItem, control);
                 continue;
             }
             MenuItem item = new()
@@ -337,7 +360,7 @@ public sealed partial class MediaPage
             if (control is Button tool && OverflowIconOf(tool) is { } icon)
                 item.Icon = CommandBindings.NamedIcon(icon);
             AutomationProperties.SetName(item, item.Header as string);
-            flyout.Items.Add(item);
+            AddItem(item, control);
         }
     }
 

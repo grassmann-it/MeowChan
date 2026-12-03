@@ -148,7 +148,15 @@ public sealed class MediaBooruModeTests : IDisposable
                 available = true;
                 page.ApplyWorkView(view, viewChanged: true);
                 flyout.ShowAt(more);
+                object?[] entries = flyout.Items.ToArray();
+                Assert.IsType<Separator>(entries[^2]);
+                Assert.All(entries.Select((entry, index) => (entry, index)).Where(pair => pair.entry is Separator), pair =>
+                {
+                    Assert.IsType<MenuItem>(entries[pair.index - 1]);
+                    Assert.IsType<MenuItem>(entries[pair.index + 1]);
+                });
                 MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), entry => entry.Name == "MediaBooruOpen");
+                Assert.Same(item, entries[^1]);
                 flyout.Hide();
                 int before = opens;
                 page.IsEnabled = false;
@@ -164,7 +172,7 @@ public sealed class MediaBooruModeTests : IDisposable
                 page.ApplyWorkView(view, viewChanged: false);
                 Assert.DoesNotContain("media.toolbar.booru", page.HeaderMoreIds);
                 flyout.ShowAt(more);
-                Assert.Equal(page.HeaderMoreIds.Count, flyout.Items.Count);
+                Assert.Equal(page.HeaderMoreIds.Count, flyout.Items.OfType<MenuItem>().Count());
                 Assert.DoesNotContain(flyout.Items.OfType<MenuItem>(), entry => entry.Name == "MediaBooruOpen");
                 flyout.Hide();
                 Assert.False(item.Command.CanExecute(null));

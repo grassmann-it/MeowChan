@@ -9,27 +9,26 @@ namespace MeowChan.Desktop;
 /// <summary>What the picker chose: the quip (null for "show none") and whether it is the release highlight of a new version.</summary>
 internal readonly record struct TaglinePick(TaglineEntry? Entry, bool ReleaseHighlight);
 
-/// <summary>
-/// Chooses the header quip. Pure: the date, the random source and the versions are passed in, so every rule is deterministic in a test.
-/// Rules (Tom, 14.11.2026): Off shows nothing; Fixed shows the stored quip; Daily one per calendar day (a stable hash of the date, never
-/// <c>string.GetHashCode</c>, which differs from process to process); PerStart a random one at every start; Interval picks like PerStart at the start and then every N minutes. In these modes an active season gets two of the three draws. The first start after an
-/// update shows the quip of the new release, once, in Daily, PerStart and Interval; Fixed is the user's explicit choice and Off the explicit
-/// "none", so neither is overridden.
-/// </summary>
+/// <summary>Chooses a tagline from the current pool and the profile's visible history.</summary>
 internal static class TaglinePicker
 {
-    internal const string ModeOff = "Off", ModeFixed = "Fixed", ModeDaily = "Daily", ModePerStart = "PerStart", ModeInterval = "Interval";
+    internal const string ModeOff = "Off", ModeFixed = "Fixed", ModeDaily = "Daily", ModePerStart = "PerStart", ModeInterval = "Interval", ModePerReopen = "PerReopen", ModeMixed = "Mixed";
 
-    internal static IReadOnlyList<string> Modes { get; } = [ModeOff, ModeFixed, ModeDaily, ModePerStart, ModeInterval];
+    internal static IReadOnlyList<string> Modes { get; } = [ModeOff, ModeFixed, ModeDaily, ModePerStart, ModeInterval, ModePerReopen, ModeMixed];
 
-    /// <summary>A stored mode as the setting keeps it (case-insensitive); anything else is the default, a new quip at every start.</summary>
+    /// <summary>A stored mode as the setting keeps it (case-insensitive); anything else is the mixed default.</summary>
     internal static string NormalizeMode(string? value)
     {
         string? trimmed = value?.Trim();
         foreach (string mode in Modes)
             if (string.Equals(mode, trimmed, StringComparison.OrdinalIgnoreCase)) return mode;
-        return ModePerStart;
+        return ModeMixed;
     }
+
+    internal static bool HasInterval(string? mode) => mode is ModeInterval or ModeMixed;
+
+    internal static bool ShouldRotateOnRestore(string mode, TimeSpan elapsedSinceVisible) =>
+        mode == ModePerReopen || mode == ModeMixed && elapsedSinceVisible >= TimeSpan.FromMinutes(2);
 
     /// <summary>FNV-1a (32 bit) over the UTF-8 bytes of <c>yyyy-MM-dd</c>: the same value in every process on every machine.</summary>
     internal static uint DayHash(DateOnly day)
@@ -40,16 +39,8 @@ internal static class TaglinePicker
         return hash;
     }
 
-    /// <param name="mode">A <c>Config.HeaderTagline</c> value.</param>
-    /// <param name="fixedId">The stored id for the Fixed mode.</param>
-    /// <param name="pool">The quips available in the active language (<see cref="TaglineCatalog.Available"/>).</param>
-    /// <param name="today">The local calendar day for Daily and for seasonal eligibility.</param>
-    /// <param name="current">This version of MeowChan; null (unreadable) never produces a release highlight.</param>
-    /// <param name="lastSeen">The version whose release quip the profile has already had its chance to see; null when none.</param>
-    /// <param name="atStart">True only for the pick made at application start; the release highlight belongs to the start.</param>
-    /// <param name="random">The random source of PerStart.</param>
     internal static TaglinePick Pick(string mode, string fixedId, IReadOnlyList<TaglineEntry> pool, DateOnly today,
-        Version? current, Version? lastSeen, bool atStart, Random random)
+        Version? current, Version? lastSeen, bool atStart, Random random, TaglineHistory? history = null)
     {
         mode = NormalizeMode(mode);
         if (mode == ModeOff || pool.Count == 0) return default;
@@ -58,9 +49,13 @@ internal static class TaglinePicker
             return new TaglinePick(ordered.FirstOrDefault(entry => entry.Id == fixedId)
                 ?? ordered.FirstOrDefault(entry => entry.Id == TaglineCatalog.DefaultId) ?? ordered[0], false);
 
+        uint? dailyHash = mode == ModeDaily ? DayHash(today) : null;
         if (atStart && ReleaseCandidates(ordered, current, lastSeen) is { Length: > 0 } release)
-            return new TaglinePick(Choose(release, mode == ModeDaily ? DayHash(today) : null, random), true);
-        return new TaglinePick(ChooseRotating(ordered, today, mode == ModeDaily ? DayHash(today) : null, random), false);
+            return new TaglinePick(ChooseLeastRecent(release, history, dailyHash, random), true);
+        if (mode == ModeDaily && history?.DailyId(today) is { } dailyId
+            && ordered.FirstOrDefault(entry => entry.Id == dailyId && IsEligible(entry, today)) is { } daily)
+            return new TaglinePick(daily, false);
+        return new TaglinePick(ChooseRotating(ordered, today, history, dailyHash, random), false);
     }
 
     /// <summary>
@@ -77,42 +72,44 @@ internal static class TaglinePicker
         return newer.Where(entry => entry.Since == latest).ToArray();
     }
 
-    /// <summary>Interval draws the group first, then changes the quip when that group has another choice.</summary>
-    internal static TaglineEntry? Rotate(IReadOnlyList<TaglineEntry> pool, string? currentId, DateOnly today, Random random) =>
-        ChooseRotating(pool.OrderBy(entry => entry.Id, StringComparer.Ordinal).ToArray(), today, null, random, currentId);
+    internal static TaglineEntry? Rotate(IReadOnlyList<TaglineEntry> pool, string? currentId, DateOnly today, Random random,
+        TaglineHistory? history = null) =>
+        ChooseRotating(pool.OrderBy(entry => entry.Id, StringComparer.Ordinal).ToArray(), today, history, null, random, currentId);
 
-    /// <summary>"Another tagline": a random eligible quip other than <paramref name="currentId"/> when possible.</summary>
-    internal static TaglineEntry? PickAnother(IReadOnlyList<TaglineEntry> pool, string? currentId, DateOnly today, Random random)
+    internal static bool CanRotate(IReadOnlyList<TaglineEntry> pool, string? currentId, DateOnly today) =>
+        pool.Any(entry => entry.Id != currentId && IsEligible(entry, today));
+
+    private static TaglineEntry? ChooseRotating(TaglineEntry[] ordered, DateOnly today, TaglineHistory? history,
+        uint? dailyHash, Random random, string? currentId = null)
     {
-        TaglineEntry[] eligible = pool.Where(entry => entry.Category != TaglineCategory.Seasonal || IsInSeason(entry, today))
-            .OrderBy(entry => entry.Id, StringComparer.Ordinal).ToArray();
-        return Choose(ExcludeCurrent(eligible, currentId), null, random);
+        TaglineEntry[] eligible = ordered.Where(entry => IsEligible(entry, today)).ToArray();
+        currentId ??= history?.Recent.FirstOrDefault();
+        if (eligible.Length > 1) eligible = eligible.Where(entry => entry.Id != currentId).ToArray();
+
+        TaglineEntry[] regular = eligible.Where(entry => entry.Category != TaglineCategory.Seasonal).ToArray();
+        TaglineEntry[] seasonal = eligible.Where(entry => entry.Category == TaglineCategory.Seasonal).ToArray();
+        // One seasonal choice can come forward after three other visible choices. With a tiny pool,
+        // keeping a different tagline takes priority when the usual group has no alternative.
+        bool seasonDue = history == null || !history.Recent.Take(3)
+            .Any(id => ordered.Any(entry => entry.Id == id && IsInSeason(entry, today)));
+        TaglineEntry[] candidates = regular.Length == 0 || (seasonal.Length > 0 && seasonDue) ? seasonal : regular;
+        return ChooseLeastRecent(candidates, history, dailyHash, random);
     }
 
-    private static TaglineEntry? ChooseRotating(TaglineEntry[] ordered, DateOnly today, uint? dailyHash, Random random, string? currentId = null)
-    {
-        TaglineEntry[] regular = ordered.Where(entry => entry.Category != TaglineCategory.Seasonal).ToArray();
-        TaglineEntry[] seasonal = ordered.Where(entry => IsInSeason(entry, today)).ToArray();
-        TaglineEntry[] candidates = regular;
-        if (seasonal.Length > 0)
-        {
-            if (regular.Length == 0) candidates = seasonal;
-            else
-            {
-                uint group = dailyHash is uint hash ? hash % 3 : (uint)random.Next(3);
-                if (group != 0) candidates = seasonal;
-                dailyHash /= 3; // Use the rest of the hash to choose within the group.
-            }
-        }
-        return Choose(ExcludeCurrent(candidates, currentId), dailyHash, random);
-    }
+    private static bool IsEligible(TaglineEntry entry, DateOnly today) =>
+        entry.Category != TaglineCategory.Seasonal || IsInSeason(entry, today);
 
     private static bool IsInSeason(TaglineEntry entry, DateOnly today) =>
         entry.Category == TaglineCategory.Seasonal && entry.Season is { } season && season.Includes(today);
 
-    private static TaglineEntry[] ExcludeCurrent(TaglineEntry[] candidates, string? currentId) =>
-        currentId != null && candidates.Length > 1 ? candidates.Where(entry => entry.Id != currentId).ToArray() : candidates;
-
-    private static TaglineEntry? Choose(TaglineEntry[] ordered, uint? dailyHash, Random random) =>
-        ordered.Length == 0 ? null : ordered[dailyHash is uint hash ? (int)(hash % (uint)ordered.Length) : random.Next(ordered.Length)];
+    private static TaglineEntry? ChooseLeastRecent(TaglineEntry[] candidates, TaglineHistory? history, uint? dailyHash, Random random)
+    {
+        if (candidates.Length == 0) return null;
+        var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (history != null)
+            for (int i = 0; i < history.Recent.Count; i++) ranks.Add(history.Recent[i], i);
+        int oldest = candidates.Max(entry => ranks.GetValueOrDefault(entry.Id, int.MaxValue));
+        TaglineEntry[] choices = candidates.Where(entry => ranks.GetValueOrDefault(entry.Id, int.MaxValue) == oldest).ToArray();
+        return choices[dailyHash is uint hash ? (int)(hash % (uint)choices.Length) : random.Next(choices.Length)];
+    }
 }

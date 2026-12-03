@@ -22,7 +22,10 @@ internal sealed record PostBookmarkKey(ResourceId Thread, string Post)
     }
     public override string ToString() => Thread.Source + " /" + Thread.Board + "/ " + Thread.Thread + " >>" + Post;
 }
-internal sealed record PostBookmark(PostBookmarkKey Key, string Note);
+internal sealed record PostBookmark(PostBookmarkKey Key, string Note)
+{
+    internal PostBookmarkTextAnchor? TextAnchor { get; init; }
+}
 internal sealed record PostBookmarkSnapshot(long Revision, IReadOnlyList<PostBookmark> Bookmarks);
 
 /// <summary>A read-only, owner-bound projection for private bookmark transfer.</summary>
@@ -53,7 +56,7 @@ internal sealed class PostBookmarkConflictException : IOException
     internal PostBookmarkConflictException() : base("Post bookmarks changed. Reload before saving; your draft has been retained.") { }
 }
 
-/// <summary>Explicit local references and user notes. No content copies, history or backup files.</summary>
+/// <summary>Explicit local references, optional text fingerprints and user notes. No content copies, history or backup files.</summary>
 internal sealed partial class PostBookmarkStore
 {
     /// <summary>Default bookmark limit. The limit is a setting; reads accept up to <see cref="ProfileStoreLimits.BookmarkCeiling"/>.</summary>
@@ -138,7 +141,8 @@ internal sealed partial class PostBookmarkStore
         return lease.RunExclusive(() =>
         {
             ParsedFile parsed = ReadParsedFile(System.IO.Path.Combine(lease.ProfileDirectory, "post-bookmarks.json"));
-            return new PostBookmarkTransferSnapshot(parsed.Snapshot.Bookmarks, parsed.Snapshot.Revision, parsed.Fingerprint, lease);
+            return new PostBookmarkTransferSnapshot(parsed.Snapshot.Bookmarks.Select(entry => entry with { TextAnchor = null }).ToArray(),
+                parsed.Snapshot.Revision, parsed.Fingerprint, lease);
         });
     }
 
@@ -200,9 +204,22 @@ internal sealed partial class PostBookmarkStore
         {
             int index = entries.FindIndex(entry => entry.Key == key);
             if ((index >= 0) != expectedExists) throw new PostBookmarkConflictException();
-            var entry = new PostBookmark(key, normalized);
+            var entry = new PostBookmark(key, normalized) { TextAnchor = index < 0 ? null : entries[index].TextAnchor };
             if (index >= 0) entries[index] = entry;
             else entries.Add(entry);
+        }, token));
+    }
+
+    internal PostBookmarkSnapshot SaveTextAnchorAdmitted(PostBookmarkKey key, PostBookmarkTextAnchor anchor,
+        ProfileAdmissionToken admission, CancellationToken token = default)
+    {
+        key.Validate();
+        anchor.Validate();
+        return _lease.RunStoreWrite(admission, () => MutateCore(expectedRevision: null, entries =>
+        {
+            int index = entries.FindIndex(entry => entry.Key == key);
+            if (index >= 0) entries[index] = entries[index] with { TextAnchor = anchor };
+            else entries.Add(new PostBookmark(key, string.Empty) { TextAnchor = anchor });
         }, token));
     }
 
@@ -225,7 +242,7 @@ internal sealed partial class PostBookmarkStore
         }, token));
     }
 
-    private PostBookmarkSnapshot MutateCore(long expectedRevision, Action<List<PostBookmark>> change, CancellationToken token)
+    private PostBookmarkSnapshot MutateCore(long? expectedRevision, Action<List<PostBookmark>> change, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         // Preserve the existing mutation failure contract for an unusable
@@ -236,7 +253,7 @@ internal sealed partial class PostBookmarkStore
         ParsedFile parsed = ReadParsedFile(Path);
         PrivateStoreBatchFiles.EnsureUnmarked(parsed.OperationMarker);
         PostBookmarkSnapshot current = parsed.Snapshot;
-        if (current.Revision != expectedRevision) throw new PostBookmarkConflictException();
+        if (expectedRevision.HasValue && current.Revision != expectedRevision.Value) throw new PostBookmarkConflictException();
         List<PostBookmark> entries = current.Bookmarks.ToList();
         change(entries);
         // Only growth is refused: with the limit lowered below the saved count, notes and removals still work.
@@ -287,6 +304,14 @@ internal sealed partial class PostBookmarkStore
 
     private static PostBookmarkSnapshot ReadFile(string path) => ReadParsedFile(path).Snapshot;
 
+    internal static IEnumerable<ResourceId> ReadProtectedThreadIds(byte[] document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.Length > MaximumDocumentBytes)
+            throw new InvalidDataException("Post bookmarks exceed the size limit.");
+        return ParseBookmarkBytes(document).Snapshot.Bookmarks.Select(bookmark => bookmark.Key.Thread);
+    }
+
     private static ParsedFile ReadParsedFile(string path) => ParseBookmarkBytes(ReadBoundedBytes(path));
 
     private static ParsedFile ParseBookmarkBytes(byte[]? bytes, bool exactNotes = false)
@@ -308,18 +333,20 @@ internal sealed partial class PostBookmarkStore
             if (root.ValueKind != JsonValueKind.Object)
                 throw new InvalidDataException("Invalid post-bookmark document.");
             int schema = root.GetProperty("schemaVersion").GetInt32();
-            RequireFields(root, schema == 1
+            if (schema is not (1 or 2 or 3 or 4))
+                throw new InvalidDataException("Unsupported post-bookmark schema; the file is read-only.");
+            bool markedFormat = schema is 2 or 4;
+            bool anchorFormat = schema is 3 or 4;
+            RequireFields(root, !markedFormat
                 ? new[] { "schemaVersion", "revision", "bookmarks" }
                 : new[] { "schemaVersion", "revision", "bookmarks", "instanceId", "operationMarker" });
-            if (schema is not (1 or 2))
-                throw new InvalidDataException("Unsupported post-bookmark schema; the file is read-only.");
             long revision = root.GetProperty("revision").GetInt64();
-            if (revision < 0 || schema == 2 && revision == 0)
+            if (revision < 0 || markedFormat && revision == 0)
                 throw new InvalidDataException("Invalid post-bookmark revision.");
-            Guid? instance = schema == 2 ? root.GetProperty("instanceId").GetGuid() : null;
-            if (schema == 2 && instance == Guid.Empty)
+            Guid? instance = markedFormat ? root.GetProperty("instanceId").GetGuid() : null;
+            if (markedFormat && instance == Guid.Empty)
                 throw new InvalidDataException("Invalid post-bookmark instance.");
-            PrivateStoreOperationMarker? marker = schema == 2
+            PrivateStoreOperationMarker? marker = markedFormat
                 ? PrivateStoreOperationMarker.Parse(root.GetProperty("operationMarker"),
                     NativePrivateApplyStoreKind.PostBookmarksAndNotes) : null;
             JsonElement items = root.GetProperty("bookmarks");
@@ -329,17 +356,20 @@ internal sealed partial class PostBookmarkStore
             HashSet<PostBookmarkKey> seen = new();
             foreach (JsonElement item in items.EnumerateArray())
             {
-                RequireFields(item, "source", "board", "thread", "post", "note");
+                RequireFields(item, anchorFormat
+                    ? new[] { "source", "board", "thread", "post", "note", "textAnchor" }
+                    : new[] { "source", "board", "thread", "post", "note" });
                 string S(string name) => item.GetProperty(name).GetString() ?? throw new InvalidDataException("Bookmark text is missing.");
                 PostBookmarkKey key = new(new ResourceId(S("source"), S("board"), S("thread")), S("post"));
                 key.Validate();
                 if (!seen.Add(key)) throw new InvalidDataException("Duplicate post-bookmark identity.");
                 string note = S("note");
                 string normalized = NormalizeNote(note);
-                if ((exactNotes || schema == 2) && !string.Equals(note, normalized, StringComparison.Ordinal))
+                if ((exactNotes || markedFormat) && !string.Equals(note, normalized, StringComparison.Ordinal))
                     throw new InvalidDataException("Invalid post-bookmark document.");
-                if (exactNotes || schema == 2) ValidateBatchKey(key);
-                entries.Add(new PostBookmark(key, normalized));
+                if (exactNotes || markedFormat) ValidateBatchKey(key);
+                PostBookmarkTextAnchor? anchor = anchorFormat ? ReadTextAnchor(item.GetProperty("textAnchor")) : null;
+                entries.Add(new PostBookmark(key, normalized) { TextAnchor = anchor });
             }
             return new ParsedFile(
                 new PostBookmarkSnapshot(revision, Array.AsReadOnly(entries.ToArray())),
@@ -415,19 +445,48 @@ internal sealed partial class PostBookmarkStore
         return normalized;
     }
 
+    private static PostBookmarkTextAnchor? ReadTextAnchor(JsonElement item)
+    {
+        if (item.ValueKind == JsonValueKind.Null) return null;
+        string[] fields =
+        [
+            nameof(PostBookmarkTextAnchor.Start), nameof(PostBookmarkTextAnchor.Length),
+            nameof(PostBookmarkTextAnchor.BodySha256), nameof(PostBookmarkTextAnchor.QuoteSha256),
+            nameof(PostBookmarkTextAnchor.QuoteFingerprint), nameof(PostBookmarkTextAnchor.Before),
+            nameof(PostBookmarkTextAnchor.After), nameof(PostBookmarkTextAnchor.ContextSha256),
+            nameof(PostBookmarkTextAnchor.Repeated)
+        ];
+        string contextProof = nameof(PostBookmarkTextAnchor.ContextWasUnique);
+        RequireFields(item, item.TryGetProperty(contextProof, out _) ? [.. fields, contextProof] : fields);
+        PostBookmarkTextAnchor anchor = item.Deserialize<PostBookmarkTextAnchor>()
+            ?? throw new InvalidDataException("Invalid bookmark text anchor.");
+        anchor.Validate();
+        return anchor;
+    }
+
+    private static int BookmarkSchema(IReadOnlyList<PostBookmark> entries, bool marker)
+        => (entries.Any(entry => entry.TextAnchor != null) ? 3 : 1) + (marker ? 1 : 0);
+
     private static byte[] Serialize(PostBookmarkSnapshot snapshot)
     {
+        int schema = BookmarkSchema(snapshot.Bookmarks, marker: false);
         using MemoryStream memory = new();
         using (Utf8JsonWriter json = new(memory))
         {
-            json.WriteStartObject(); json.WriteNumber("schemaVersion", 1); json.WriteNumber("revision", snapshot.Revision);
+            json.WriteStartObject(); json.WriteNumber("schemaVersion", schema); json.WriteNumber("revision", snapshot.Revision);
             json.WriteStartArray("bookmarks");
             foreach (PostBookmark entry in snapshot.Bookmarks)
             {
                 json.WriteStartObject();
                 json.WriteString("source", entry.Key.Thread.Source); json.WriteString("board", entry.Key.Thread.Board);
                 json.WriteString("thread", entry.Key.Thread.Thread); json.WriteString("post", entry.Key.Post);
-                json.WriteString("note", entry.Note); json.WriteEndObject();
+                json.WriteString("note", entry.Note);
+                if (schema == 3)
+                {
+                    json.WritePropertyName("textAnchor");
+                    JsonSerializer.Serialize(json, entry.TextAnchor);
+                }
+                json.WriteEndObject();
             }
             json.WriteEndArray(); json.WriteEndObject();
         }

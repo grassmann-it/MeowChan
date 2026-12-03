@@ -151,6 +151,22 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Equal(MediaMenuReasons.Unavailable, Assert.Single(said));
     });
 
+    [Fact]
+    public void TheGalleryMoreMenuExposesSidecarImportAndBlocksLooseMedia() => WithViewer(viewer =>
+    {
+        Set(viewer, "_entry", LooseImage());
+        int requests = 0;
+        viewer.ImportSidecarRequested += _ => requests++;
+        typeof(GalleryViewer).GetMethod("RefreshOverflowItems", Fields)!.Invoke(viewer, null);
+
+        Button row = Assert.Single(viewer.OverflowMenuContent.GetLogicalDescendants().OfType<Button>(),
+            button => AutomationProperties.GetAutomationId(button) == "media.sidecar.import");
+        Assert.False(string.IsNullOrWhiteSpace(GalleryViewer.LabelOf(row)));
+        Assert.False(row.IsEnabled);
+        row.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, requests);
+    });
+
     // Enabled row whose click returns early: "Save frame as image" while no video frame is ready.
     [Fact]
     public void TheSaveFrameRowIsEnabledOnlyWhileAFrameCanBeSaved() => WithViewer(viewer =>

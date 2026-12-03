@@ -8,6 +8,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -17,11 +18,43 @@ namespace MeowChan;
 
 public sealed partial class TaggingPage
 {
+    private TagSuggestionAvailability? _suggestionAvailability;
+
+    private async Task AttachSuggestionAvailabilityAsync()
+    {
+        if (_suggestionAvailability != null || _queueWork.Ended) return;
+        try
+        {
+            TagSuggestionAvailability index = await _host.LoadTagSuggestionAvailabilityAsync(_lifetime.Token);
+            if (_queueWork.Ended || _suggestionAvailability != null) return;
+            _suggestionAvailability = index;
+            index.Changed += OnSuggestionAvailabilityChanged;
+            UpdateSuggestionButton();
+        }
+        catch (OperationCanceledException) when (_queueWork.Ended) { }
+        catch (InvalidOperationException) { } // Session not ready or busy; retry on the next activation.
+    }
+
+    private void OnSuggestionAvailabilityChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_queueWork.Ended) UpdateSuggestionButton();
+    });
+
+    private void UpdateSuggestionButton()
+    {
+        bool visible = SelectedCount == 1 && Lead?.Item is { } item && HasSuggestions(item);
+        if (!visible && _selSuggestions.IsFocused) ActiveList.Focus();
+        _selSuggestions.IsVisible = visible;
+    }
+
+    private bool HasSuggestions(TagQueueItem item) =>
+        _suggestionAvailability?.Contains(item.Sha256, item.Length, _host.Config.TagSuggestionConfidencePercent) == true;
+
     private async Task ShowTagSuggestionsAsync(TagQueueItem item)
     {
-        if (!IsSuggestionTargetCurrent(item) || TopLevel.GetTopLevel(this) is not Window owner) return;
-        IReadOnlyList<StoredTagSuggestion> suggestions;
-        try { suggestions = await _host.LoadTagSuggestionsAsync(item.Sha256, item.Length, _lifetime.Token); }
+        if (!IsSuggestionTargetCurrent(item) || !HasSuggestions(item) || TopLevel.GetTopLevel(this) is not Window owner) return;
+        (long Revision, int ThresholdPercent, IReadOnlyList<StoredTagSuggestion> Rows) review;
+        try { review = await _host.LoadTagSuggestionsAsync(item.Sha256, item.Length, _lifetime.Token); }
         catch (OperationCanceledException) when (_queueWork.Ended) { return; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or TagSuggestionStoreException)
@@ -29,9 +62,11 @@ public sealed partial class TaggingPage
             if (IsSuggestionTargetCurrent(item)) ShowStatus(Texts.T("tagging.page.suggestions.unavailable"));
             return;
         }
-        if (!IsSuggestionTargetCurrent(item)) return;
+        if (!IsSuggestionTargetCurrent(item) || _suggestionAvailability?.Revision != review.Revision
+            || _host.Config.TagSuggestionConfidencePercent != review.ThresholdPercent
+            || CreateSuggestionsDialog(item.Name, review.Rows) is not { } dialog) return;
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
-        await CreateSuggestionsDialog(item.Name, suggestions).ShowDialog(owner);
+        await dialog.ShowDialog(owner);
         if (IsSuggestionTargetCurrent(item) && (origin is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
             || !origin.Focus())) ActiveList.Focus();
     }
@@ -39,34 +74,28 @@ public sealed partial class TaggingPage
     private bool IsSuggestionTargetCurrent(TagQueueItem item) => !_queueWork.Ended && IsEffectivelyVisible && SelectedCount == 1
         && Lead?.Item is { } current && current.Key == item.Key && current.Sha256 == item.Sha256 && current.Length == item.Length;
 
-    internal static Window CreateSuggestionsDialog(string mediaName, IReadOnlyList<StoredTagSuggestion> suggestions)
+    internal static Window? CreateSuggestionsDialog(string mediaName, IReadOnlyList<StoredTagSuggestion> suggestions)
     {
+        if (suggestions.Count == 0) return null;
         string title = Texts.T("tagging.page.suggestions.title");
-        Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true, heightToContent: suggestions.Count == 0);
+        Window dialog = DialogWindow.Create(title, DialogSize.M, modal: true);
         TextBlock medium = new() { Text = mediaName, TextWrapping = TextWrapping.Wrap };
-        Control body;
-        if (suggestions.Count == 0)
-            body = new TextBlock { Text = Texts.T("tagging.page.suggestions.empty"), TextWrapping = TextWrapping.Wrap };
-        else
+        SuggestionPresentation[] rows = suggestions.Select(PresentSuggestion).ToArray();
+        ListBox body = new()
         {
-            SuggestionPresentation[] rows = suggestions.Select(PresentSuggestion).ToArray();
-            ListBox list = new()
-            {
-                Name = "TaggingModelSuggestions",
-                ItemsSource = rows,
-                ItemTemplate = new FuncDataTemplate<SuggestionPresentation>((row, _) => row is null ? null : SuggestionRow(row))
-            };
-            list.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
-            ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
-            AutomationProperties.SetName(list, title);
-            body = list;
-        }
+            Name = "TaggingModelSuggestions",
+            ItemsSource = rows,
+            ItemTemplate = new FuncDataTemplate<SuggestionPresentation>((row, _) => row is null ? null : SuggestionRow(row))
+        };
+        body.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
+        ScrollViewer.SetHorizontalScrollBarVisibility(body, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        AutomationProperties.SetName(body, title);
         body.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset);
         Button close = new() { Content = Texts.T("action.close") };
         close.Click += (_, _) => dialog.Close();
-        DialogWindow.Frame(dialog, DialogFrame.Build(medium, body, DialogFooter.Build(close), fillBody: suggestions.Count > 0), modal: true);
+        DialogWindow.Frame(dialog, DialogFrame.Build(medium, body, DialogFooter.Build(close), fillBody: true), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close());
-        dialog.Opened += (_, _) => (body is ListBox list ? list : (Control)close).Focus();
+        dialog.Opened += (_, _) => body.Focus();
         return dialog;
     }
 

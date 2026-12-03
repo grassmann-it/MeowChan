@@ -265,7 +265,8 @@ public partial class MainWindow
             Task windowPreferences = SaveWindowPreferencesAsync(booruViewerBounds);
             Task galleryPreferences = FlushGalleryPreferencesAsync();
             Task readingPosition = _readingPositionSave;
-            Task finalPreferences = FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings);
+            Task taglineHistory = FlushTaglineHistoryAsync();
+            Task finalPreferences = FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings, taglineHistory);
             Log.Debug("Shutdown: engine cancellation requested; waiting independently for final writes, players and gallery cleanup.");
             await Task.WhenAll(
                 budget.RunAsync("engine-drain", engineDrain),

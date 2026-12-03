@@ -51,11 +51,25 @@ internal sealed class VideoTimelineInteraction
         lock (_gate)
         {
             if (generation != _generation || !seekable || length <= 0 || !double.IsFinite(normalizedPosition)) return null;
-            _requested = (long)(Math.Clamp(normalizedPosition, 0, 1000) / 1000 * length);
-            _pending = true;
-            return new VideoSeekRequest(generation, ++_revision, _requested, length);
+            return RequestLocked((long)(Math.Clamp(normalizedPosition, 0, 1000) / 1000 * length), length);
         }
     }
+    internal VideoSeekRequest? RequestPosition(long generation, long position, long length, bool seekable)
+    {
+        lock (_gate)
+        {
+            if (generation != _generation || !seekable || length <= 0 || position < 0 || position > length) return null;
+            return RequestLocked(position, length);
+        }
+    }
+
+    private VideoSeekRequest RequestLocked(long position, long length)
+    {
+        _requested = position;
+        _pending = true;
+        return new VideoSeekRequest(_generation, ++_revision, position, length);
+    }
+
     internal bool IsLatest(VideoSeekRequest request)
     { lock (_gate) return request.Generation == _generation && request.Revision == _revision && _pending; }
     internal bool Complete(VideoSeekRequest request, long actualPosition)

@@ -12,7 +12,7 @@ internal enum ArchiveCleanupReason
     ActiveWatch, PendingWork, SharedDirectory, MediaUnknown, ProtectionUnknown, WorkUnknown,
     MoreThanTwoAssets, EvidenceChanged, CatalogChanged, RecycleReservation,
     // Appended so existing numeric values and their ordering stay unchanged.
-    PrivateTag
+    PrivateTag, GalleryMetadata, MediaLabel, OpenTagQueue
 }
 
 internal sealed record ArchiveCleanupStorageAnchor(ResourceId Thread, string Directory,
@@ -46,5 +46,6 @@ internal sealed record ArchiveCleanupPreview(string ProfileBinding, int PolicyVe
     string EvidenceToken, string ProtectionToken, string WorkToken, bool Complete, bool IsStale,
     IReadOnlyList<string> Errors)
 {
+    internal string MediaAnnotationsProof { get; init; } = string.Empty;
     public const int MaximumSavedAssets = 2;
 }

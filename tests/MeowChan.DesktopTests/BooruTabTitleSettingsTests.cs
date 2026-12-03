@@ -56,7 +56,10 @@ public sealed class BooruTabTitleSettingsTests
             TextBox format = Assert.Single(editor.GetLogicalDescendants().OfType<TextBox>(), control => control.Name == "BooruTabTitleFormatInput");
             TextBox prefix = Assert.Single(editor.GetLogicalDescendants().OfType<TextBox>(), control => control.Name == "BooruTabSourcePrefixInput");
             format.Text = "{query} · {source} [{count}]";
-            editor.BooruTabSourceSelection = editor.BooruTabSourceChoices.Single(choice => choice.InstanceId == "one");
+            Assert.True(editor.RevealSetting(SettingsFieldId.BooruTabTitleFormat));
+            editor.SelectBooruTabSource(BooruTabTitles.SourceKey("art", "one"));
+            Assert.True(editor.RevealSetting(SettingsFieldId.BooruTabSourcePrefix));
+            Assert.Equal("one", editor.BooruTabSourceSelection.InstanceId);
             prefix.Text = "A1";
             Assert.Equal(Texts.T("settings.booru.tabTitlePreview", "wolf · A1 [24]"), editor.BooruTabTitlePreview);
             editor.BooruTabSourceSelection = editor.BooruTabSourceChoices.Single(choice => choice.InstanceId == "two");

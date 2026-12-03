@@ -164,7 +164,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
         // The order a narrow window moves things under More, from the end (owner 14.11., the gear in View's place).
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-            "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"], WorkViewPolicy.ReaderToolbarKeepVisibleOrder);
+            "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+            "reader.toolbar.thread-info", "reader.toolbar.thread-day"], WorkViewPolicy.ReaderToolbarKeepVisibleOrder);
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).
         string[] ids = ToolbarItems().Where(item => item.Name.LocalName != "SidebarToggleGroup").Select(item => item.Attributes().Single(attribute => attribute.Name.LocalName == "WorkViewElement.Id").Value).ToArray();
         Assert.Contains("reader.toolbar.settings", ids);
@@ -211,7 +212,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
             (SettingsFieldId.MediaSidebarInfo, SettingsFieldId.ReaderMediaSidebar),
             (SettingsFieldId.ReaderMediaSidebarSide, SettingsFieldId.ReaderMediaSidebar),
             (SettingsFieldId.ReaderTextlessMediaWidth, SettingsFieldId.ReaderTextlessLargeImages),
-            (SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderFocusedMediaEnlarge)],
+            (SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderFocusedMediaEnlarge),
+            (SettingsFieldId.ReaderHoverEnlargeDelayMs, SettingsFieldId.ReaderHoverEnlarge)],
             conditional.Select(entry => (entry.Field.Id, entry.WhenFieldId!)));
         Assert.All(conditional, entry => Assert.Equal(QuickSettingKind.Toggle, ReaderQuickSettings.Fields.Single(field => field.Id == entry.WhenFieldId).Kind));
         // The first row of the media section is "Clicking a medium" (bound to the temporary field until the inline video package is merged).

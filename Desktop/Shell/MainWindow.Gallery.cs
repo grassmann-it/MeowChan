@@ -233,6 +233,7 @@ public partial class MainWindow
         _gallery = new GalleryViewer
         {
             ReturnTarget = GalleryReturnTargetFor(origin, readerOrigin, originPage),
+            FileMetadata = _session.GalleryFileMetadata,
             ProviderContext = BooruGalleryContext,
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),

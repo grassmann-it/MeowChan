@@ -28,7 +28,7 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruMediaSidebarTests
 {
     [Fact]
-    public void TheGearReadsAndWritesTheSameFactsChoiceAsTheReader() => InWindow((harness, model, view, window) =>
+    public void TheInfoToggleAndShortcutShareTheFactsChoiceWithTheReader() => InWindow((harness, model, view, window) =>
     {
         Config config = new() { MediaSidebarInfo = "Off", MediaSidebarFacts = true };
         view.MediaSidebarSettings = new QuickSettingsHost
@@ -39,17 +39,27 @@ public sealed class BooruMediaSidebarTests
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Button gear = ById<Button>(sidebar, "BooruMediaSettings");
+        ToggleButton info = ById<ToggleButton>(sidebar, "BooruMediaInfo");
         Control facts = ById<Control>(sidebar, "BooruMediaFacts");
+        Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Button>(), button => button.Name == "BooruMediaSettings");
         Assert.False(facts.IsEffectivelyVisible);
-        MenuFlyout menu = Assert.IsType<MenuFlyout>(gear.Flyout);
-        ContextGestures.Click(gear);
-        Assert.True(menu.IsOpen);
-        MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(),
-            entry => AutomationProperties.GetAutomationId(entry) == "BooruMediaSettingsFacts");
-        Assert.False(item.IsChecked);
-        ContextGestures.Click(item);
+        Assert.False(info.IsChecked);
+        Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(info)));
+        Assert.Contains(CommandCatalog.ShortcutTooltipDisplay("media.sidebar.info", "booru")!,
+            Assert.IsType<string>(ToolTip.GetTip(info)));
+        ContextGestures.Click(info);
         Assert.True(facts.IsEffectivelyVisible);
+        Assert.True(config.SidebarFactsVisible);
+
+        Border hit = Hit(view, "101");
+        Focus(hit);
+        KeyEventArgs shortcut = KeyPress(Key.I, hit, KeyModifiers.Shift);
+        hit.RaiseEvent(shortcut);
+        Assert.True(shortcut.Handled);
+        Assert.True(hit.IsFocused);
+        Assert.False(info.IsChecked);
+        Assert.False(config.SidebarFactsVisible);
+        ContextGestures.Click(info);
         Assert.True(config.SidebarFactsVisible);
 
         ReaderMediaSidebar reader = new() { SaveSidebarSetting = change => change(config) };
@@ -62,7 +72,7 @@ public sealed class BooruMediaSidebarTests
         view.IsVisible = true;
         Settle(window);
         Assert.False(facts.IsEffectivelyVisible);
-        Assert.False(ById<ToggleButton>(sidebar, "BooruMediaInfo").IsChecked);
+        Assert.False(info.IsChecked);
     });
 
     [Theory]

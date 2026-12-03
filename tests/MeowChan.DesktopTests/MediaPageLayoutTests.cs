@@ -487,7 +487,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Contains("OpenSharedMediaMenu(row, origin);", page);
         Assert.Contains("blankItems.AddRange(LayoutMenuItems());", page);
         // Under More (Barebones or a narrow page) the button is a submenu with the same entries.
-        Assert.Contains("if (ReferenceEquals(control, _layoutButton)) { flyout.Items.Add(LayoutSubmenu()); continue; }", view);
+        Assert.Contains("AddItem(LayoutSubmenu(), control);", view);
         Assert.Contains("WorkViewElement.SetId(_layoutButton, \"media.toolbar.layout\");", view);
         Assert.Contains("WorkViewGate.Apply(_layoutButton, view);", view);
         // The focus mode leaves the subtitle (and the other rows) to the plan.
@@ -496,10 +496,9 @@ public sealed class MediaPageLayoutTests : IDisposable
     }
 
     [Fact]
-    public void TheWorkViewsPutTheLayoutButtonUnderMoreInBarebonesAndKeepBothSidebarSegments()
+    public void EveryViewAllowsTheLayoutButtonAndKeepsBothSidebarSegments()
     {
-        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct],
-            new[] { WorkView.Barebones, WorkView.Simple, WorkView.Advanced }.Select(view => WorkViewPolicy.Resolve("media.toolbar.layout", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.layout", view)));
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.toolbar.tag-list", view)));
         Assert.True(WorkViewPolicy.Get("media.toolbar.layout").OverflowOrder < WorkViewPolicy.Get("media.toolbar.focus").OverflowOrder);
         Assert.Equal(WorkViewPage.Media, WorkViewPolicy.Get("media.toolbar.layout").Page);

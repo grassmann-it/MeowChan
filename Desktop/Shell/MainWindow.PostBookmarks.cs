@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -28,6 +29,7 @@ public partial class MainWindow
         // else at the start of the menu (MenuToolsAnchor).
         WorkspaceMenuItem.Items.Insert(InsertIndexBehind(WorkspaceMenuItem.Items, MenuToolsAnchor, _readingHistoryMenu, _resumeReadingMenu), _postBookmarksMenu);
         ArchivePage.EditPostBookmark = EditPostBookmarkAsync;
+        ArchivePage.SavePostBookmarkText = _session.SavePostBookmarkTextAsync;
         ArchivePage.OpenPostBookmarks = async () => await ShowPostBookmarksAsync();
         Closed += (_, _) =>
         {
@@ -107,12 +109,16 @@ public partial class MainWindow
     private async Task<bool> OpenBookmarkedPostAsync(PostBookmarkKey key, CancellationToken token)
     {
         if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _largeReaderOpen || _gallery != null) return false;
+        PostBookmarkSnapshot snapshot = await _session.ReadPostBookmarksAsync(token);
+        if (_isClosing || _largeReaderOpen || _gallery != null || _archivePage?.IsFilenameSearchOpen == true)
+            return false;
+        PostBookmarkTextAnchor? anchor = snapshot.Bookmarks.FirstOrDefault(entry => entry.Key == key)?.TextAnchor;
         bool opened = await ArchivePage.OpenPostBookmarkAsync(key, () =>
         {
             OpenLargeReader();
             // No bookmark-specific thread scope. Existing reader/quote/gallery navigation remains authoritative.
             if (_largeReaderOpen) _postBookmarkReaderReturn = () => _postBookmarksDialog?.ReturnFromReader();
-        }, token);
+        }, token, anchor);
         return opened && _largeReaderOpen;
     }
 

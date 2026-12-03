@@ -200,6 +200,7 @@ internal sealed partial class GalleryViewer
         GalleryViewGeometry after = before with { Rotation = next };
         GalleryViewPlacement placement = GalleryViewMath.Rotated(Placement, after, _flipped ? -steps : steps);
         _rotation = next;
+        RefreshSavedRotationMenu();
         _fitScrollPosition = 0;
         Adopt(placement);
         if (!IsVideoView && !_manualZoom) Fit(retry: false); // The decode target follows the new orientation.
@@ -231,11 +232,14 @@ internal sealed partial class GalleryViewer
         _flipHorizontal.IsChecked = flipped;
     }
 
-    // A new medium starts upright; the same medium shown again (a video back from the reader) keeps its rotation.
+    private bool IsSameViewMedium(GalleryEntry entry) =>
+        _entry != null && _entry.EntryKey == entry.EntryKey
+        && _entry.Asset.Sha256 == entry.Asset.Sha256 && _entry.Asset.Length == entry.Asset.Length;
+
+    // A different medium starts from its default view, while a Reader round trip retains its current view.
     private void ResetViewForMedium(GalleryEntry entry)
     {
-        bool same = _entry != null && _entry.Key == entry.Key && _entry.Post?.PostId == entry.Post?.PostId
-            && _entry.Attachment?.Position == entry.Attachment?.Position;
+        bool same = IsSameViewMedium(entry);
         _rotation = GalleryViewMath.RotationForMedium(same, _rotation);
         SetFlipped(same && _flipped);
         _imageRotation.Angle = _rotation;

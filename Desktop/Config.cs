@@ -629,14 +629,14 @@ namespace MeowChan
         /// <summary>Use coloured network/disk direction icons instead of words in the header. Off by default; the accessible description is unchanged.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool StatsHeaderIcons { get; set; }
-        /// <summary>What the header tagline does: "Off", "Fixed" (the quip of <see cref="HeaderTaglineFixedId"/>), "Daily" (one per day) or "PerStart" (a new one at every start, the default), "Interval" (a new one every <see cref="HeaderTaglineIntervalMinutes"/> minutes while the app runs); see TaglinePicker.</summary>
+        /// <summary>Header tagline mode. The default combines a timed rotation with a two-minute minimum age on window restore.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTagline
         {
             get => _headerTagline;
             set => _headerTagline = Desktop.TaglinePicker.NormalizeMode(value);
         }
-        private string _headerTagline = Desktop.TaglinePicker.ModePerStart;
+        private string _headerTagline = Desktop.TaglinePicker.ModeMixed;
         /// <summary>The quip the "Fixed" mode shows (a TaglineCatalog id; an id that no longer exists falls back to the classic one).</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string HeaderTaglineFixedId
@@ -645,10 +645,10 @@ namespace MeowChan
             set => _headerTaglineFixedId = Desktop.TaglineCatalog.NormalizeId(value);
         }
         private string _headerTaglineFixedId = Desktop.TaglineCatalog.DefaultId;
-        /// <summary>Minutes between two quips in the "Interval" mode of the header tagline (default 5, from 1 to 1440, one day).</summary>
+        /// <summary>Minutes between two quips in the timed modes of the header tagline (default 15, from 1 to 1440, one day).</summary>
         [JsonConverter(typeof(DesktopPreferenceHeaderTaglineIntervalMinutesConverter))]
         public int HeaderTaglineIntervalMinutes { get; set; } = HeaderTaglineIntervalMinutesDefault;
-        internal const int HeaderTaglineIntervalMinutesDefault = 5, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
+        internal const int HeaderTaglineIntervalMinutesDefault = 15, HeaderTaglineIntervalMinutesMinimum = 1, HeaderTaglineIntervalMinutesMaximum = 1440;
         /// <summary>The version (major.minor.build) whose release quip this profile has had its chance to see; empty until the first start with a tagline.</summary>
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string LastTaglineVersion
@@ -657,6 +657,13 @@ namespace MeowChan
             set => _lastTaglineVersion = Desktop.TaglineCatalog.NormalizeVersion(value);
         }
         private string _lastTaglineVersion = string.Empty;
+        [JsonInclude, JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        internal string HeaderTaglineHistory
+        {
+            get => _headerTaglineHistory;
+            set => _headerTaglineHistory = Desktop.TaglineHistory.Bound(value);
+        }
+        private string _headerTaglineHistory = string.Empty;
         /// <summary>Memory in MiB for the decoded images of the gallery (decoded at display size), so stepping back and forth shows them at once; 0 keeps nothing.</summary>
         public int GalleryImageCacheMiB { get; set; } = GalleryImageCacheMiBDefault;
         internal const int GalleryImageCacheMiBDefault = (int)(Desktop.GalleryImageCache.DefaultBudgetBytes / (1024 * 1024));
@@ -2390,6 +2397,7 @@ namespace MeowChan
                 HeaderTaglineFixedId = HeaderTaglineFixedId,
                 HeaderTaglineIntervalMinutes = HeaderTaglineIntervalMinutes,
                 LastTaglineVersion = LastTaglineVersion,
+                HeaderTaglineHistory = HeaderTaglineHistory,
                 GalleryImageCacheMiB = GalleryImageCacheMiB,
                 GalleryPreloadAhead = GalleryPreloadAhead,
                 GalleryPreloadBehind = GalleryPreloadBehind,
@@ -2539,6 +2547,7 @@ namespace MeowChan
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
+                DownloadsInspectorDockWidth = DownloadsInspectorDockWidth,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
                 WindowPositionX = WindowPositionX,
@@ -2725,6 +2734,7 @@ namespace MeowChan
             HeaderTaglineFixedId = source.HeaderTaglineFixedId;
             HeaderTaglineIntervalMinutes = source.HeaderTaglineIntervalMinutes;
             LastTaglineVersion = source.LastTaglineVersion;
+            HeaderTaglineHistory = source.HeaderTaglineHistory;
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;
@@ -2842,6 +2852,7 @@ namespace MeowChan
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
+            DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;
             WindowPositionX = source.WindowPositionX;
@@ -3029,7 +3040,7 @@ namespace MeowChan
             HeaderTagline = source.HeaderTagline;
             HeaderTaglineFixedId = source.HeaderTaglineFixedId;
             HeaderTaglineIntervalMinutes = source.HeaderTaglineIntervalMinutes;
-            // LastTaglineVersion is a direct view preference (the window writes it), not edited in Settings.
+            // The window owns the tagline history and release notice state.
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;

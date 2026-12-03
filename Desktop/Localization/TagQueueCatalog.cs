@@ -8,6 +8,19 @@ internal static class TagQueueCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("tagging.checklist.edit", "Tag checklist · {0}", "Tag-Checkliste · {0}"),
+        ("tagging.checklist.input", "Use one own tag per line (up to {0}). At least one should be present when finishing in the gallery. Leave empty to turn off.", "Ein eigener Tag pro Zeile (bis zu {0}). Beim Fertigstellen in der Galerie sollte mindestens einer vorhanden sein. Zum Ausschalten leer lassen."),
+        ("tagging.checklist.invalid", "Enter valid, distinct tag names within the limit.", "Gültige, unterschiedliche Tag-Namen innerhalb des Limits eingeben."),
+        ("tagging.checklist.save", "Save checklist", "Checkliste speichern"),
+        ("tagging.checklist.saved", "Tag checklist saved.", "Tag-Checkliste gespeichert."),
+        ("tagging.checklist.delete", "The group's checklist will also be removed.", "Die Checkliste der Gruppe wird ebenfalls entfernt."),
+        ("tagging.checklist.title", "Tag checklist", "Tag-Checkliste"),
+        ("tagging.checklist.missing", "The current medium has none of the checklist tags. Choose a suggestion or finish without adding one.", "Am aktuellen Medium fehlt ein Tag aus der Checkliste. Wähle einen Vorschlag oder stelle ohne Ergänzung fertig."),
+        ("tagging.checklist.unavailable", "The checklist could not be verified or tags cannot be added to this item right now. You can finish without adding a tag.", "Die Checkliste lässt sich gerade nicht prüfen oder dieser Eintrag lässt sich gerade nicht taggen. Du kannst ohne Ergänzung fertigstellen."),
+        ("tagging.checklist.suggested", "Suggested tags", "Vorgeschlagene Tags"),
+        ("tagging.checklist.apply", "Add tag and finish", "Tag ergänzen und fertigstellen"),
+        ("tagging.checklist.batch", "Checklist tags are missing or could not be verified for {0} selected items. Finish the selection without adding tags?", "Bei {0} ausgewählten Einträgen fehlen Checklisten-Tags oder lassen sich nicht prüfen. Auswahl ohne Ergänzung fertigstellen?"),
+        ("tagging.checklist.bypass", "Finish without adding", "Ohne Ergänzung fertigstellen"),
         ("media.selection.queue", "Add to tagging queue", "Zur Tagging-Warteschlange"),
         ("media.selection.queue.hint", "Adds the selected media files to the tagging queue. Nothing is tagged by adding.", "Fügt die ausgewählten Mediendateien der Tagging-Warteschlange hinzu. Beim Hinzufügen wird nichts getaggt."),
         ("media.queue.all", "Add all matches to the tagging queue…", "Alle Treffer zur Tagging-Warteschlange hinzufügen…"),

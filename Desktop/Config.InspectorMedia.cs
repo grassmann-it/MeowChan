@@ -1,4 +1,6 @@
 using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MeowChan;
 
@@ -7,9 +9,21 @@ public partial class Config
     internal const int InspectorTileCountDefault = 48, InspectorTileCountMinimum = 6, InspectorTileCountMaximum = 240;
     internal const int InspectorTileSizeDefault = 72, InspectorTileSizeMinimum = 56, InspectorTileSizeMaximum = 120;
     internal const int InspectorPostLimitDefault = 24, InspectorPostLimitMinimum = 5, InspectorPostLimitMaximum = 100;
+    internal const double DownloadsInspectorDockWidthDefault = 320, DownloadsInspectorDockWidthMinimum = 288,
+        DownloadsInspectorDockWidthMaximum = 520;
+    private double _downloadsInspectorDockWidth = DownloadsInspectorDockWidthDefault;
     private int _inspectorPostLimit = InspectorPostLimitDefault;
     private int _inspectorTileCount = InspectorTileCountDefault;
     private int _inspectorTileSize = InspectorTileSizeDefault;
+
+    [JsonConverter(typeof(DownloadsInspectorDockWidthConverter))]
+    public double DownloadsInspectorDockWidth
+    {
+        get => _downloadsInspectorDockWidth;
+        set => _downloadsInspectorDockWidth = double.IsFinite(value)
+            ? Math.Clamp(value, DownloadsInspectorDockWidthMinimum, DownloadsInspectorDockWidthMaximum)
+            : DownloadsInspectorDockWidthDefault;
+    }
 
     public int InspectorPostLimit
     {
@@ -28,4 +42,20 @@ public partial class Config
         get => _inspectorTileSize;
         set => _inspectorTileSize = Math.Clamp(value, InspectorTileSizeMinimum, InspectorTileSizeMaximum);
     }
+}
+
+internal sealed class DownloadsInspectorDockWidthConverter : JsonConverter<double>
+{
+    public override bool HandleNull => true;
+
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out double value))
+            return value;
+        reader.Skip();
+        return Config.DownloadsInspectorDockWidthDefault;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(value);
 }

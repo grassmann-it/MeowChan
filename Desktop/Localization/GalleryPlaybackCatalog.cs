@@ -21,6 +21,18 @@ internal static class GalleryPlaybackCatalog
     // Data-only entries integrated into the normal global EN/DE catalog and language packs.
     internal static readonly (string Key, string English, string German)[] Entries =
     {
+        ("gallery.video.timeMarks.open", "Time marks…", "Zeitmarken…"),
+        ("gallery.video.timeMarks.title", "Video time marks", "Video-Zeitmarken"),
+        ("gallery.video.timeMarks.list", "Saved time marks", "Gespeicherte Zeitmarken"),
+        ("gallery.video.timeMarks.empty", "No time marks yet", "Noch keine Zeitmarken"),
+        ("gallery.video.timeMarks.name", "Name", "Name"),
+        ("gallery.video.timeMarks.fraction", ".{0}", ",{0}"),
+        ("gallery.video.timeMarks.addAt", "Add mark at {0}", "Marke bei {0} setzen"),
+        ("gallery.video.timeMarks.pause", "Pause the video at the point you want to mark.", "Pausiere das Video an der Stelle, die du markieren möchtest."),
+        ("gallery.video.timeMarks.jump", "Jump to mark", "Zur Marke springen"),
+        ("gallery.video.timeMarks.remove", "Remove mark", "Marke entfernen"),
+        ("gallery.video.timeMarks.readError", "Could not load time marks.", "Zeitmarken konnten nicht geladen werden."),
+        ("gallery.video.timeMarks.writeError", "Could not save the change.", "Die Änderung konnte nicht gespeichert werden."),
         ("viewer.playback.status.ready", "Ready — start slideshow explicitly", "Bereit — Diashow bewusst starten"),
         ("viewer.playback.status.running", "Slideshow running", "Diashow läuft"),
         ("viewer.playback.status.loading", "Waiting for the medium to load", "Wartet auf das Laden des Mediums"),

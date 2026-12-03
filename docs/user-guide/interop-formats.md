@@ -406,42 +406,63 @@ JSONL, ungefilterte Dumpobjekte, `info.json`, Config, ID-Archive, Joblisten oder
 Offline-Rückimport in gallery-dl sind ausgeschlossen. Es wird keine Website, Danbooru-
 Instanz oder Originalgarantie aus der ID abgeleitet.
 
-### Hydrus JSON-Tags-Sidecar
+### Hydrus-JSON und digiKam-XMP für einzelne Medien
 
-**Status: optionaler Sidecar beim Originalexport. Der Paar-Import bleibt ein Zielprofil.**
+Wähle unter **Originale exportieren** optional **Hydrus-Sidecar mitschreiben** oder
+**digiKam-XMP-Begleitdateien mitschreiben**. Beide sind zunächst aus. Wähle die
+Tagquellen einzeln. Für XMP stehen außerdem Sterne und Farblabel einzeln zur Auswahl.
+Ohne Begleitdatei wird nur das verifizierte Original kopiert.
 
-Im Exportdialog ist **Hydrus-Sidecar mitschreiben** zunächst ausgeschaltet. Nach dem
-Einschalten können eigene Tags und Booru-Quelltags unabhängig voneinander gewählt werden.
-Eigene Tags stammen vom zugehörigen Thread und der exakten Medienversion. Booru-Tags
-stammen vom lokal verknüpften Original und erhalten die Quellkategorie als Namespace,
-beispielsweise `artist:tag_name`. Sind beide Tagoptionen aus, wird eine leere Tagliste
-geschrieben. Ohne Sidecar-Option wird nur das Original kopiert.
+Hydrus erhält `medium.ext.json` mit exakt `{"metadata":{"tags":[...]}}`. digiKam
+erhält `medium.ext.xmp` mit flachen Stichwörtern in `dc:subject`, ganzzahligen
+Sternen von 1 bis 5 in `xmp:Rating` und dem Farblabel in `digiKam:ColorLabel`
+(Rot 1, Gelb 3, Grün 4, Blau 5). Ungewählte Felder sowie lokal unbewertete oder farblose Werte fehlen im XMP. Ein
+späterer Import löscht mit einem fehlenden Feld keinen bestehenden Wert. Eigene Tags
+stammen vom Thread und von passenden Anhängen derselben gespeicherten Medienversion.
+Booru-Quelltags verwenden Namespaces wie `artist:`. Beide Fremdformate geben diese
+Herkunft nicht weiter. Bei zwei Anhängen, die dasselbe Original verwenden, kann
+die exportierte Liste eigene Tags beider Anhänge enthalten.
 
-Das Paar besteht aus `medium.ext` und `medium.ext.json` mit
-`{"metadata":{"tags":[...]}}`. Unicode bleibt beim Lesen erhalten. Bestehende Dateien
-werden nicht überschrieben. Ist ein Name belegt, versucht der Export den nächsten
-Kollisionsnamen, solange die Begleitdatei noch aussteht. Ab ihrer Veröffentlichung
-stellt der Export das laufende Paar auch bei einem Abbruch fertig, sofern das Original
-geschrieben werden kann oder bereits vorliegt. Schlägt die Fertigstellung fehl,
-lässt der Export die Begleitdatei unangetastet und zeigt ihren Pfad im Dialog an.
-Die im Dialog einstellbare Höchstzahl gilt für die ausgewählten Originale in ihrer
-Exportreihenfolge (Standard 1.000, Minimum 1, Maximum 1.000). Weitere Originale,
-gesperrte Dateien und Tags oberhalb der Codecgrenzen werden in diesem Modus übersprungen.
+Der Export legt ausschließlich neue Dateien an. Ein belegter Name erhält für die
+neue Kopie einen Kollisionsnamen. Schlägt die Fertigstellung nach Veröffentlichung
+der Begleitdatei fehl, zeigt der Dialog ihren erhaltenen Pfad an. Pro Export stehen
+1 bis 1.000 Paare zur Wahl. Die Dateinamenvorlage kann `{md5}` aus dem Manifest
+verwenden. Kopien werden anhand von SHA-256 und Länge geprüft.
 
-Der Platzhalter `{md5}` in der Dateinamenvorlage verwendet die im Medienmanifest
-aufgezeichnete MD5 als 32 kleine Hexziffern. Fehlt die MD5, gilt die bisherige
-Ersatzbenennung. Die Datei wird weiterhin mit SHA-256 geprüft.
+Für den Eingang öffne die betreffende Datei in der **Galerie → Mehr →
+Medien-Begleitdatei importieren…** und wähle genau eine lokale JSON- oder XMP-Datei.
+Das Original muss bereits als verifizierte Datei an einer erfassten Anhangsversion
+vorliegen. Die Vorschau zeigt beide Dateinamen und das genaue Ziel. Die Zuordnung
+bestätigst du selbst. Übereinstimmende Namen oder Tags belegen sie nicht.
 
-Zielprofil für den Import:
+- **Eigene Medien-Tags hinzufügen** ergänzt die gezeigten normalisierten Tags an
+  diesem Anhang. Der Dialog nennt bereits vorhandene, doppelte und ungültige Tags
+  sowie Zuordnungen über vorhandene Aliase. Thread- und Provider-Tags werden durch
+  die Übernahme nicht bearbeitet. Die Vorschau unterscheidet ein fehlendes XMP-Tagfeld
+  von einer leeren Tagliste. Vorhandene Tags bleiben in beiden Fällen erhalten.
+- **Gewählte Bewertungsfelder übernehmen** übernimmt nur angekreuzte Änderungen.
+  Sterne und Farblabel gehören zur Medienversion im Thread. Zwei Post-Anhänge
+  mit demselben Bewertungsschlüssel zeigen deshalb dieselbe Bewertung. Fehlende
+  oder nicht abbildbare Felder lassen die bestehenden Werte bestehen. Nur ein
+  ausdrücklicher XMP-Wert 0 kann nach Auswahl das jeweilige Feld leeren.
+- Hierarchische Stichwörter, Auswahlmarkierungen, freie Labeltexte, Ablehnung
+  und andere Farblabel haben keine Zuordnung in diesem Profil. Die Vorschau weist
+  auf übersprungene Felder hin. Die digiKam-Auswahlmarkierung „Abgelehnt“ wird
+  separat ausgewiesen und verändert den vorgeschlagenen Sternwert nicht. Beide
+  Bestätigungen sind unabhängig und melden
+  ihren Erfolg einzeln. Original und gewählte Begleitdatei werden nur gelesen.
 
-- explizit gewähltes Paar aus `medium.ext` und `medium.ext.json`,
-- exakt `{"metadata":{"tags":[...]}}`,
-- Tags werden originalgetreu einschließlich Namespace, Unterstrichen, Unicode,
-  Reihenfolge und Duplikaten gelesen,
-- Medien und Sidecar werden lokal gemessen; Hashclaims im Fremdjson sind kein Ersatz.
+In Hydrus vor dem Import einen JSON-Router vom vollständigen Dateinamen einschließlich
+Erweiterung über `metadata → tags → Listenelemente` zum lokalen Tagdienst einstellen.
+Für die Gegenrichtung unter **share → export → files** von genau einem Tagdienst an
+die JSON-Zielschlüssel `metadata → tags` leiten. Dafür einen frischen Ausgabeordner
+verwenden. In digiKam unter **Einstellungen → digiKam einrichten → Metadaten**
+Tags, Bewertung und Farblabel für XMP aktivieren und das Lesen bzw. Schreiben von
+Sidecars einschalten. Das Profil verwendet den vollständigen Namen `medium.ext.xmp`.
 
-Hydrus-Client-API, Notizen, URLs, Ratings, Tagbeziehungen, Dienstzustände, Router-
-Konfigurationen oder TXT-Formate sind nicht Teil des Profils.
+Hydrus-TXT, Tag Archive, URLs, Notizen und ganze Bibliotheken gehören nicht zum
+unterstützten Bereich. [Hydrus-Router](https://hydrusnetwork.github.io/hydrus/advanced_sidecars.html)
+· [digiKam-Metadaten](https://docs.digikam.org/en/setup_application/metadata_settings.html)
 
 ### Imgbrd-Grabber
 

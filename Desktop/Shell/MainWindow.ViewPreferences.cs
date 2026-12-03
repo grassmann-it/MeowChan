@@ -16,6 +16,7 @@ public partial class MainWindow
 {
     private DispatcherTimer? _windowPreferenceTimer;
     private bool _windowPreferencesReady;
+    private double? _pendingInspectorDockWidth;
     private readonly Dictionary<string, Dictionary<string, double>> _pendingColumnWidths = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, int>> _pendingColumnOrder = new(StringComparer.Ordinal);
     private bool _applyingColumnProfile;
@@ -38,6 +39,7 @@ public partial class MainWindow
                 column.PropertyChanged += OnDownloadColumnWidthChanged;
             }
         }
+        WorkspaceContentGrid.ColumnDefinitions[2].PropertyChanged += OnInspectorDockWidthChanged;
         PropertyChanged += OnWindowPreferenceChanged;
     }
 
@@ -67,6 +69,19 @@ public partial class MainWindow
             _windowPreferencesReady = true;
             CompleteStartupWindowFit();
         }, DispatcherPriority.Loaded);
+    }
+
+    private void OnInspectorDockWidthChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // The splitter changes Width for pointer drags and keyboard resizing. Layout can also
+        // change it when hiding the dock, so ignore changes made by UpdateWorkspaceLayout.
+        if (e.Property != ColumnDefinition.WidthProperty || _updatingWorkspaceLayout || _workspaceNarrowLayout
+            || !WorkspaceInspectorSplitter.IsEffectivelyVisible || sender is not ColumnDefinition column
+            || !column.Width.IsAbsolute || !double.IsFinite(column.Width.Value) || column.Width.Value <= 0) return;
+        _workspaceInspectorWidth = Math.Clamp(column.Width.Value, Config.DownloadsInspectorDockWidthMinimum,
+            Config.DownloadsInspectorDockWidthMaximum);
+        _pendingInspectorDockWidth = _workspaceInspectorWidth;
+        QueueWindowPreferences();
     }
 
     private void OnDownloadColumnWidthChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -126,6 +141,8 @@ public partial class MainWindow
             pair => new Dictionary<string, double>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
         var order = _pendingColumnOrder.ToDictionary(pair => pair.Key,
             pair => new Dictionary<string, int>(pair.Value, StringComparer.Ordinal), StringComparer.Ordinal);
+        double? inspectorDockWidth = _pendingInspectorDockWidth;
+        _pendingInspectorDockWidth = null;
         _pendingColumnWidths.Clear();
         _pendingColumnOrder.Clear();
         Task write;
@@ -138,6 +155,7 @@ public partial class MainWindow
                 current.WindowWidth = client.Width; current.WindowHeight = client.Height;
                 current.WindowPositionX = position.X; current.WindowPositionY = position.Y;
                 current.WindowMaximized = maximized;
+                if (inspectorDockWidth is double dockWidth) current.DownloadsInspectorDockWidth = dockWidth;
                 if (booruViewerBounds is { } bounds) current.WriteBooruViewerBounds(bounds);
                 foreach (var mode in columns)
                     foreach (var pair in mode.Value) current.GetLayoutProfile(mode.Key).ColumnWidths[pair.Key] = pair.Value;
@@ -149,6 +167,7 @@ public partial class MainWindow
         {
             // A synchronous rejection never entered the host's retained draft. Keep these deltas
             // locally as well, so a later corrected preference can retry every independent field.
+            _pendingInspectorDockWidth ??= inspectorDockWidth;
             foreach (var mode in columns)
             {
                 if (!_pendingColumnWidths.TryGetValue(mode.Key, out var pending))
@@ -190,6 +209,7 @@ public partial class MainWindow
     {
         _windowPreferenceTimer?.Stop();
         PropertyChanged -= OnWindowPreferenceChanged;
+        WorkspaceContentGrid.ColumnDefinitions[2].PropertyChanged -= OnInspectorDockWidthChanged;
         foreach (string name in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
             foreach (DataGridColumn column in WorkspaceControl<DataGrid>(name).Columns)
                 column.PropertyChanged -= OnDownloadColumnWidthChanged;

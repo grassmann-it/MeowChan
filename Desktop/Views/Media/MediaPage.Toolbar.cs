@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Automation;
+using Avalonia.Threading;
 using MeowChan.Gallery;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -26,8 +30,13 @@ public sealed partial class MediaPage
     // The one item gap of every toolbar row (design language, UX-LEDGER-01): the ActionToolBar's own 8 dip, not a local literal.
     private const double ToolbarGap = ActionToolBarPanel.ItemGap;
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
+    private MediaToolbarLayout.Level _headerActionLevel = MediaToolbarLayout.Level.Wide;
+    private double _headerRowWidth;
+    private bool _headerFitPosted;
     private Grid? _toolbar;
     private bool _collectionsFit = true;
+    private Control? _headerResizeFocus;
+    private readonly Dictionary<MenuItem, Control> _headerMenuSources = new();
     private readonly SidebarToggleGroup _sidebarToggles = new() { Name = "MediaSidebarToggles" };
     private Func<bool>? _canOpenBooru;
     private Action? _openBooru;
@@ -90,6 +99,8 @@ public sealed partial class MediaPage
         tools.ColumnDefinitions[0].MaxWidth = MediaToolbarLayout.SearchMaxWidth;
         tools.ColumnDefinitions[2].MinWidth = MediaToolbarLayout.GroupGap;
         _toolbar = tools;
+        // A later Tab or click on More is a new choice. Only a resize that actually sends focus there records a return action.
+        _more.GotFocus += (_, e) => { if (ReferenceEquals(e.Source, _more)) _headerResizeFocus = null; };
         _nameFilter.HorizontalAlignment = HorizontalAlignment.Stretch;
         tools.Children.Add(_nameFilter);
         // The tools under More stay in the tree (hidden): their handlers, names and shortcuts keep working, the menu entries forward to them.
@@ -126,16 +137,47 @@ public sealed partial class MediaPage
         return tools;
     }
 
-    /// <summary>Lays the row out for a page width: moves the less important tools under More and narrows the fields (when it changed the class).</summary>
+    /// <summary>Fits the tools beside the search and sorting controls at this row's width.</summary>
     internal void ApplyToolbarWidth(double width)
     {
-        MediaToolbarLayout.Level level = MediaToolbarLayout.For(width);
-        bool collectionsFit = MediaToolbarLayout.ShowsCollections(width);
-        if (_lifetime.IsCancellationRequested || (level == _toolbarLevel && collectionsFit == _collectionsFit)) return;
-        _toolbarLevel = level;
-        _collectionsFit = collectionsFit;
+        if (_lifetime.IsCancellationRequested || width == _headerRowWidth) return;
+        _headerRowWidth = width;
+        _toolbarLevel = MediaToolbarLayout.For(width);
+        _collectionsFit = MediaToolbarLayout.ShowsCollections(width);
         ApplyToolbarMinWidths();
+        // The size notification precedes layout of the new filter labels and sort minimum.
+        // Coalesce adjacent resizes and use their settled control widths before moving keyboard focus.
+        if (_headerFitPosted) return;
+        _headerFitPosted = true;
+        Dispatcher.UIThread.Post(FitResizedHeader, DispatcherPriority.Loaded);
+    }
+
+    private void FitResizedHeader()
+    {
+        _headerFitPosted = false;
+        if (_lifetime.IsCancellationRequested) return;
+        MenuFlyout menu = (MenuFlyout)_more.Flyout!;
+        var oldItems = menu.IsOpen ? _headerMenuSources.Values.ToHashSet() : null;
+        Control? menuAction = menu.IsOpen ? _headerMenuSources.FirstOrDefault(pair => pair.Key.IsKeyboardFocusWithin).Value : null;
+        bool moreHadFocus = _more.IsKeyboardFocusWithin;
+        Control? action = menuAction ?? (moreHadFocus ? _headerResizeFocus
+            : _layoutFlyout.IsOpen ? _layoutButton
+            : new Control[] { _focus, _refresh, _layoutButton, _shuffle, _collections }.FirstOrDefault(tool => tool.IsKeyboardFocusWithin));
         RefreshWorkView();
+        var items = HeaderOverflow();
+        bool menuChanged = oldItems != null && !oldItems.SetEquals(items);
+        if (menuChanged) menu.Hide();
+        if (_layoutFlyout.IsOpen && !_layoutButton.IsEffectivelyVisible) _layoutFlyout.Hide();
+        if (action == null || (menu.IsOpen && !menuChanged)) return;
+        if (action.IsEffectivelyVisible)
+        {
+            if (moreHadFocus || menuAction != null) action.Focus(NavigationMethod.Tab);
+            _headerResizeFocus = null;
+        }
+        else if (items.Contains(action))
+        {
+            if (_more.Focus(NavigationMethod.Tab)) _headerResizeFocus = action;
+        }
     }
 
     private void ApplyToolbarMinWidths()
@@ -164,7 +206,45 @@ public sealed partial class MediaPage
     private void ApplyToolbarLevel()
     {
         if (CollectionsMovedUnderMore) _collections.IsVisible = false;
-        foreach (Control tool in new Control[] { _focus, _refresh, _shuffle, _layoutButton })
-            if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, Desktop.WorkViews.WorkViewElement.GetId(tool))) tool.IsVisible = false;
+        if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, "media.toolbar.shuffle")) _shuffle.IsVisible = false;
+        _headerActionLevel = FitHeaderActions();
+        foreach (Control tool in new Control[] { _focus, _refresh, _layoutButton })
+            if (MediaToolbarLayout.IsMovedUnderMore(_headerActionLevel, Desktop.WorkViews.WorkViewElement.GetId(tool))) tool.IsVisible = false;
+    }
+
+    internal MediaToolbarLayout.Level HeaderLevelFor(string? id) =>
+        id is "media.toolbar.focus" or "media.toolbar.refresh" or "media.toolbar.layout" ? _headerActionLevel : _toolbarLevel;
+
+    private MediaToolbarLayout.Level FitHeaderActions()
+    {
+        if (!double.IsFinite(_headerRowWidth) || _headerRowWidth <= 0 || _toolbarQuery is not { } query || _toolbarOrder is not { } order || _toolbarEnd is not { } end)
+            return _toolbarLevel;
+        // The work-view gate has just made every applicable candidate visible. Measure the original controls at their
+        // inline size, independent of the last result. The optional Sort prefix can yield before any action does.
+        query.Measure(Size.Infinity);
+        order.Measure(Size.Infinity);
+        double used = _nameFilter.MinWidth + MediaToolbarLayout.GroupGap + query.DesiredSize.Width
+            + order.DesiredSize.Width - (_sort.IsVisible && _sort.ShowsPrefix ? _sort.PrefixRoom : 0)
+            + end.Margin.Left + end.Margin.Right;
+        bool fixedMenu = HeaderOverflow().Count > 0;
+        int shown = 0;
+        foreach (Control child in end.Children)
+        {
+            if (ReferenceEquals(child, _more) || !child.IsVisible) continue;
+            child.Measure(Size.Infinity);
+            used += child.DesiredSize.Width + (shown++ > 0 ? end.Spacing : 0);
+        }
+        double moreWidth = _more.Width;
+        if (_more.IsVisible)
+        {
+            _more.Measure(Size.Infinity);
+            moreWidth = _more.DesiredSize.Width;
+        }
+        if (!double.IsFinite(moreWidth)) moreWidth = Math.Max(_more.MinWidth, WorkspaceMetrics.InputHeight);
+        double menuSlot = ReferenceEquals(_more.Parent, end) ? moreWidth + (shown > 0 ? end.Spacing : 0) : 0;
+        if (used + (fixedMenu ? menuSlot : 0) <= _headerRowWidth) return MediaToolbarLayout.Level.Wide;
+        foreach (Control tool in new Control[] { _focus, _refresh })
+            if (tool.IsVisible) used -= tool.DesiredSize.Width + end.Spacing;
+        return used + menuSlot <= _headerRowWidth ? MediaToolbarLayout.Level.Reduced : MediaToolbarLayout.Level.Compact;
     }
 }

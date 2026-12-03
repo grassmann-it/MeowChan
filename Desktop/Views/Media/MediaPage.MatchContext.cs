@@ -34,7 +34,7 @@ public sealed partial class MediaPage
         (_matchScopeSlot.Parent as Panel)?.InvalidateMeasure();
     }
 
-    // Measure the status or actions at their full available width. The trailing count only uses the space they leave.
+    // The match count only uses the space left by the status or the index-building message.
     private sealed class MatchContextLine : Panel
     {
         private readonly Control _leading;

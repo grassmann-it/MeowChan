@@ -100,7 +100,7 @@ internal static class ArchiveCleanupExecutionFiles
     }
 
     internal static async Task DeleteAsync(IReadOnlyList<ArchiveCleanupDirectoryFiles> directories,
-        string profile, Func<Task> revalidate, Action<long> committed, CancellationToken token)
+        string profile, Func<Task> revalidate, Action<long> committed, CancellationToken token, Action<Action>? commitFile = null)
     {
         var reservations = LegacyTrashStore.ReadDirectoryReservations(profile);
         foreach (ArchiveCleanupDirectoryFiles directory in directories)
@@ -128,7 +128,8 @@ internal static class ArchiveCleanupExecutionFiles
                 }
                 await VerifyAsync(file, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                File.Delete(file.Path);
+                if (commitFile is null) File.Delete(file.Path);
+                else commitFile(() => File.Delete(file.Path));
                 committed(file.Length);
                 remaining.Remove(file);
             }

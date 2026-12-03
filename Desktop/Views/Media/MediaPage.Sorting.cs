@@ -44,6 +44,7 @@ public sealed partial class MediaPage
         MediaLibrarySort.Newest => Texts.T("media.sort.newest"),
         MediaLibrarySort.Random => Texts.T("media.sort.random"),
         MediaLibrarySort.Captured => Texts.T("media.sort.captured"),
+        MediaLibrarySort.NaturalName => Texts.T("media.sort.naturalName"),
         MediaLibrarySort.Name => Texts.T("media.sort.name"),
         MediaLibrarySort.Size => Texts.T("media.sort.size"),
         MediaLibrarySort.References => Texts.T("media.sort.references"),
@@ -88,7 +89,7 @@ public sealed partial class MediaPage
 
     private void ToggleSortDirection()
     {
-        if (!MediaLibraryView.HasDirection(Sort)) return;
+        if (_scopedAlbum is not null || !MediaLibraryView.HasDirection(Sort)) return;
         _sortDirectionValue = _sortDirectionValue == MediaLibrarySortDirection.Default
             ? MediaLibrarySortDirection.Reversed : MediaLibrarySortDirection.Default;
         UpdateSortDirection();
@@ -108,7 +109,7 @@ public sealed partial class MediaPage
     private void UpdateSortDirection()
     {
         MediaLibrarySort sort = Sort;
-        bool available = MediaLibraryView.HasDirection(sort);
+        bool available = _scopedAlbum is null && MediaLibraryView.HasDirection(sort);
         _sortDirection.IsEnabled = available;
         if (!available)
         {

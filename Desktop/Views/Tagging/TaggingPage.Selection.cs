@@ -21,7 +21,7 @@ public sealed partial class TaggingPage
     private readonly TextBlock _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };
-    private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", Classes = { "bar-button" } };
+    private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
     private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
@@ -122,7 +122,7 @@ public sealed partial class TaggingPage
         TaggingCommandContext context = CommandContext();
         SetSelectionAction(_selTag, SelectionTagCommand, context);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context);
-        _selSuggestions.IsVisible = count == 1;
+        UpdateSuggestionButton();
         if (count == 0) _selectionMenuHost?.Close();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: count > 0);
         _selClear.IsEnabled = count > 0;

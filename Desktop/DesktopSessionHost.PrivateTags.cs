@@ -213,12 +213,14 @@ internal sealed partial class DesktopSessionHost
     /// independent of the number of tags). A rejection (tag limit, failed verification, stale registration) writes nothing.
     /// </summary>
     internal Task<PrivateTagCommit> DefineAndSetMediaSubjectTagBatchAsync(IReadOnlyList<string> names,
-        IReadOnlyList<MediaTagSubject> subjects, long? expectedRevision = null, CancellationToken token = default)
+        IReadOnlyList<MediaTagSubject> subjects, long? expectedRevision = null, CancellationToken token = default,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
     {
         string[] tags = (names ?? throw new ArgumentNullException(nameof(names))).ToArray();
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(DefineAndSetMediaSubjectTagBatchAsync), tags.Length + " tags " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.DefineAndSetMediaSubjectsBatchAdmitted(tags, frozen, admission, expectedRevision, token),
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.DefineAndSetMediaSubjectsBatchAdmitted(tags, frozen, admission, expectedRevision, token)),
                 token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
     }
 

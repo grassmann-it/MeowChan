@@ -80,6 +80,20 @@ public sealed class TaggingDecisionLogTests : IDisposable
         Assert.False(TaggingWalk.Matches(queued[0], Entry(1, "/media/other")));
     }
 
+    [Fact]
+    public void TheAllWalkResolvesChecklistsByQueuedIdentityAfterReordering()
+    {
+        TagQueueItem grouped = Item(1) with { GroupId = "review" };
+        TagQueueItem ungrouped = Item(2);
+        TagQueueGroup group = new("review", "Review", []) { Checklist = ["portrait"] };
+        TagQueueSnapshot snapshot = new(0, 0, [], [ungrouped, grouped], TagQueueLoadState.Ready, [group], ["location"]);
+        var (items, unavailable) = TaggingWalk.Pair([grouped, ungrouped], [Entry(1), Entry(2)]);
+        using TaggingWalk walk = new(items, unavailable, snapshot, new FakeWriter());
+
+        Assert.Equal("portrait", Assert.Single(walk.ChecklistOf(0)));
+        Assert.Equal("location", Assert.Single(walk.ChecklistOf(1)));
+    }
+
     // ---- decisions ----------------------------------------------------------------------------------------------------
 
     [Theory]

@@ -40,6 +40,7 @@ public sealed partial class MediaPage
         AddFieldCell("media.filter.board", _boardFilter);
         AddFieldCell("media.filter.rating", _minRating);
         AddFieldCell("media.filter.label", _labelFilter);
+        AddFieldCell("media.filter.orientation", _orientationFilter);
         foreach (CheckBox flag in new[] { _favoritesOnly, _withoutMediaTags, _missing }) AddFlagCell(flag);
         _tagAdd.HorizontalAlignment = HorizontalAlignment.Stretch;
         _tagAdd.VerticalAlignment = _tagMode.VerticalAlignment = VerticalAlignment.Center;

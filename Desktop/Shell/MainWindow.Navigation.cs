@@ -167,6 +167,8 @@ public partial class MainWindow
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = _session.GetFavorites;
         _archivePage.GetMediaRating = _session.GetMediaRating;
+        _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
+        _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
         _archivePage.SetMediaRatingAsync = SetMediaRatingAsync;
         _archivePage.CanChangeMediaRating = key => !_isClosing && !_ratingChanges.Contains(key);
         _archivePage.EditArchiveMediaTagsAsync = entry => EditGalleryMediaTagsAsync(entry);
@@ -410,7 +412,11 @@ public partial class MainWindow
         if (page != WorkspacePage.Archive && !preserveReader && _readerSettingsVisit == null) ForgetMediaReturn();
         if (page != _selectedPage)
         {
-            if (_selectedPage == WorkspacePage.Media) _mediaPage?.DismissTileHoverPreview();
+            if (_selectedPage == WorkspacePage.Media)
+            {
+                _mediaPage?.RememberWorkspaceTileFocus();
+                _mediaPage?.DismissTileHoverPreview();
+            }
             if (_selectedPage == WorkspacePage.Booru) _booruPage?.View.DismissTileHoverPreview();
             ++_mediaPageNavigationRevision;
             _mediaPage?.InvalidateSharedMediaMenu();

@@ -12,6 +12,7 @@ internal sealed partial class GalleryViewer
             || preview is not null && !ReferenceEquals(_entry, preview)) return false;
 
         CancelLoads();
+        ResetSavedRotation();
         if (preview is null)
         {
             ResetViewForMedium(entry);

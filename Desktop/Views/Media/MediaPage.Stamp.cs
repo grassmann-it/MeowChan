@@ -146,7 +146,7 @@ public sealed partial class MediaPage
         if (undoFocused && !_stampUndo.IsVisible) FocusStampOrigin();
         _stampStatus.Text = _mediaStampRun?.StatusText;
         _stampStatus.IsVisible = !string.IsNullOrEmpty(_stampStatus.Text);
-        if (fitChanged) { ResetSelectionFit(); RefreshWorkView(); }
+        if (fitChanged) RefreshWorkView();
         if (_stampRequest is { } pending)
         {
             if (allReason != null || !SameStamp(pending, _mediaStamp, loaded?.Snapshot)) DismissStampAsk();

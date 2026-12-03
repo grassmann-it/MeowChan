@@ -25,6 +25,8 @@ internal static class ReaderThreadFindChecks
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private const string Needle = "w17needle";
     private const string Body = "before w17needle between w17needle after";
+    private const string SpoilerNeedle = "w17spoiler";
+    private const string BeyondDisplay = "w17beyond-display";
     private const string Emoji = "\U0001F63A";
     private static readonly string MixedBoundary = new string('a', 510) + Emoji;
     private static readonly string EmojiBoundary = string.Concat(Enumerable.Repeat(Emoji, 256));
@@ -47,7 +49,9 @@ internal static class ReaderThreadFindChecks
             {
                 CapturedPost[] posts = Enumerable.Range(0, 651).Select(i => new CapturedPost(
                     (int.Parse(id.Thread!) + i).ToString(), i, PostFieldPresence.All,
-                    Html: i switch { 647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
+                    Html: i switch { 644 => new string('x', ReaderBodyFormatting.DisplayTextLimit) + " " + BeyondDisplay,
+                        645 or 646 => "<s>" + SpoilerNeedle + "</s>",
+                        647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
                         650 => Body, _ => "offline plain post " + i })).ToArray();
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id,
                     "https://boards.4chan.org/g/thread/" + id.Thread, "Offline find fixture",
@@ -98,7 +102,7 @@ internal static class ReaderThreadFindChecks
             TextBox query = C<TextBox>("ReaderFindQuery");
             Require(query.IsFocused && C<StackPanel>("ReaderFindBar").IsVisible, "Open did not focus own bar.");
             Task previous = page.ThreadFindTask;
-            query.Text = Needle; // actual TextChanged subscription, not private method invocation
+            query.Text = Needle; // actual editor property change, not private method invocation
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
             await page.ThreadFindTask.WaitAsync(Deadline);
             Require(query.IsFocused && Rows().SequenceEqual(initial), "Search finish stole focus or navigated.");
@@ -118,6 +122,20 @@ internal static class ReaderThreadFindChecks
             Click("ReaderFindPrevious");
             CheckHit(2, 26); // wrap, two occurrences in one post remain distinct
             Require(query.IsFocused && query.Text == Needle, "Hit navigation moved focus or changed the query.");
+            var hitList = C<ListBox>("ReaderFindResults");
+            var listToggle = C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindListToggle");
+            SmokeActionClick.Execute(listToggle);
+            Require(hitList.IsEffectivelyVisible && hitList.ItemCount == 2 && hitList.IsKeyboardFocusWithin,
+                "The hit list did not expose both occurrences or take focus on explicit open.");
+            hitList.SelectedIndex = 0;
+            hitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            CheckHit(1, 8);
+            hitList.SelectedIndex = 1;
+            Click("ReaderFindShowHit");
+            CheckHit(2, 26);
+            SmokeActionClick.Execute(listToggle);
+            Require(!hitList.IsVisible && hitList.ItemCount == 0, "Closing the hit list retained displayed rows.");
+            query.Focus();
             // Toggle audit, Reader Find: Escape collapses even with text. Only Clear discards the draft.
             Dispatch(Key.Escape);
             Require(query.Text == Needle && !C<StackPanel>("ReaderFindBar").IsVisible && posts.IsKeyboardFocusWithin,
@@ -146,6 +164,32 @@ internal static class ReaderThreadFindChecks
             Require(!C<Button>("ReaderFindPrevious").IsEnabled && !C<Button>("ReaderFindNext").IsEnabled
                 && !C<TextBlock>("ReaderFindStatus").IsEffectivelyVisible
                 && C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0, "No-hit query retained hits.");
+            query.Text = SpoilerNeedle;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
+            ArchivePostRow spoiler = ((ReaderPostRows)posts.ItemsSource!)[646];
+            spoiler.SpoilersRevealed = true;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            Click("ReaderFindNext");
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1646" }, "Find did not jump to the revealed spoiler.");
+            spoiler.SpoilersRevealed = false;
+            Require(C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0,
+                "Concealing a spoiler left its search excerpt visible.");
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
+            query.Text = BeyondDisplay;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            SmokeActionClick.Execute(listToggle);
+            string limitation = Texts.T("readerFind.beyondDisplay");
+            await UntilAsync(() => hitList.GetVisualDescendants().OfType<TextBlock>()
+                .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
+                    && row.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true));
+            Click("ReaderFindShowHit");
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
+                "The display-limited hit did not fall back to its exact post.");
+            SmokeActionClick.Execute(listToggle);
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));

@@ -14,16 +14,16 @@ public static partial class WorkViewPolicy
         // The page heading: the selected footer destination names the page where the heading is off.
         new("downloads.header.heading", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "shell.footer.downloads"),
-        // List toolbar (plan §1.3). Hidden tools sit under "More" of the same bar; their shortcuts keep working (R2).
+        // Search and Details stay longest on a tight header. Copy session URLs follows the measured space.
         // The bar itself appears only once the list has rows or a search runs (state, not view).
         new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "input.focus-download-search", OverflowOrder: 5),
         new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "table.choose-columns", OverflowOrder: 10),
-        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
+        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "watch.copy-all-links", OverflowOrder: 20),
         new("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
-            "thread.details", OverflowOrder: 30),
+            "thread.details", OverflowOrder: 10),
         // A standing inline warning exposes rejections in every view. Its flyout carries the repair text and full report.
         Same("downloads.results.panel", WorkViewPage.Downloads, WorkViewKind.Section, Collapsed),
         Same("downloads.results.repair", WorkViewPage.Downloads, WorkViewKind.Element, Required, safety: true),

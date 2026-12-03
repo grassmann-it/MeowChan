@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -7,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Testing;
 using Ursa.Controls;
@@ -27,7 +29,7 @@ internal static class ArchivePaginationFocusChecks
         {
             using ProfileLease lease = ProfileLease.Acquire(directory);
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory, lease);
-            for (int i = 0; i < 60; i++)
+            for (int i = 0; i < 559; i++)
                 await catalog.RegisterThreadAsync(new ArchiveThreadRegistration(new ResourceId("focus", "x", i.ToString()),
                     "https://pagination.fixture.invalid/" + i, i.ToString("D3"), directory, true));
             page = new ArchivePage(async token =>
@@ -117,6 +119,73 @@ internal static class ArchivePaginationFocusChecks
             await Case("space-respect-search", Pagination.PART_PreviousButton, 1, moveFocus: true, activationKey: Key.Space);
             await Case("pointer-hold-retain-origin", Pagination.PART_NextButton, 2, moveFocus: false, holdPointer: true);
             await Case("programmatic-no-focus-request", Pagination.PART_PreviousButton, 1, moveFocus: false, programmatic: true);
+
+            var rows = page.FindControl<ListBox>("ArchiveThreads")!;
+            var footer = page.FindControl<StackPanel>("ArchiveResultsFooter")!;
+            var markerLabel = page.FindControl<TextBlock>("ArchiveSelectionSummary")!;
+            ArchivePagerPanel.ArchivePagerButton[] VisibleButtons() => navigation.GetVisualDescendants()
+                .OfType<ArchivePagerPanel.ArchivePagerButton>().Where(button => button.IsEffectivelyVisible).ToArray();
+            ArchivePagerPanel.ArchivePagerButton Button(ArchivePagerPanel.ButtonKind kind, int target = 0) => VisibleButtons()
+                .Single(button => button.Slot.Kind == kind && (target == 0 || button.Slot.Target == target));
+            void CheckGeometry(string phase)
+            {
+                var buttons = VisibleButtons();
+                Rect first = new(buttons[0].TranslatePoint(default, navigation)!.Value, buttons[0].Bounds.Size);
+                Rect last = new(buttons[^1].TranslatePoint(default, navigation)!.Value, buttons[^1].Bounds.Size);
+                check(Math.Abs(footer.Bounds.Width - navigation.Bounds.Width) < 1
+                    && Math.Abs(first.Left) < 1 && Math.Abs(last.Right - navigation.Bounds.Width) < 1
+                    && buttons.All(button => Math.Abs(button.Bounds.Width - first.Width) < 1.5
+                        && button.Bounds.Width <= ArchivePagerPanel.MaximumButtonWidth + 1)
+                    && page.FindControl<TextBlock>("ArchiveThreadPage") == null,
+                    "archive-pager-geometry-" + phase, new { navigation.Bounds.Width, count = buttons.Length, first, last });
+            }
+            async Task Activate(ArchivePagerPanel.ArchivePagerButton button)
+            {
+                if (!button.Focus()) throw new InvalidOperationException("Archive pager target refused focus.");
+                int target = button.Slot.Target;
+                await PointerClick(host, button, null, "archive-pager-" + target);
+                await Program.WaitUntilAsync(() => !page.IsBusy && navigation.CurrentPage == target);
+                await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                check(Button(ArchivePagerPanel.ButtonKind.Page, target).IsFocused, "archive-pager-focus-page-" + target);
+            }
+
+            host.Width = 1280;
+            page.ArchiveSplitPreference = 560;
+            ArchiveThreadRow anchor = (ArchiveThreadRow)rows.Items[0]!;
+            rows.SelectedItem = anchor;
+            await Program.WaitUntilAsync(() => !page.IsBusy && markerLabel.IsVisible && navigation.Bounds.Width >= 392);
+            string markedAnchor = Texts.T("archive.selectionPage", 1, anchor.Summary.Id.Thread);
+            check(markerLabel.Text == markedAnchor && VisibleButtons().Count(button => button.Page > 0) == 12
+                && !Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled,
+                "archive-pager-wide-first-all-pages-with-marker", State("wide", 1));
+            CheckGeometry("wide");
+            Program.CaptureWindow(host, "smoke-archive-pager-wide-first.png");
+
+            Button(ArchivePagerPanel.ButtonKind.Page, 1).Focus();
+            host.Width = 376;
+            await Program.WaitUntilAsync(() => navigation.Bounds.Width < 392 && VisibleButtons().Count(button => button.Page > 0) < 12);
+            await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+            check(markerLabel.IsVisible && markerLabel.Text == markedAnchor && ReferenceEquals(rows.SelectedItem, anchor)
+                && Button(ArchivePagerPanel.ButtonKind.Page, 1).IsFocused,
+                "archive-pager-narrow-first-preserves-anchor-and-focus", State("narrow", 1));
+            CheckGeometry("narrow");
+            Program.CaptureWindow(host, "smoke-archive-pager-narrow-first.png");
+
+            var gap = Button(ArchivePagerPanel.ButtonKind.ForwardGap);
+            int middle = gap.Slot.Target;
+            check(middle is > 1 and < 12 && AutomationProperties.GetName(gap) == Texts.T("archive.jumpForward"),
+                "archive-pager-gap-is-labelled-and-targets-omitted-page", State("gap", middle));
+            await Activate(gap);
+            check(!markerLabel.IsVisible && rows.ItemCount == 50 && Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled
+                && AutomationProperties.GetName(Button(ArchivePagerPanel.ButtonKind.Page, middle))?.Contains(Texts.T("archive.currentPage")) == true,
+                "archive-pager-middle-clears-prior-page-marker", State("middle", middle));
+            Program.CaptureWindow(host, "smoke-archive-pager-narrow-middle.png");
+
+            await Activate(Button(ArchivePagerPanel.ButtonKind.Page, 12));
+            check(rows.ItemCount == 9 && !Button(ArchivePagerPanel.ButtonKind.Next).IsEffectivelyEnabled,
+                "archive-pager-last-page-size-and-boundary", State("last", 12));
+            CheckGeometry("last");
+            Program.CaptureWindow(host, "smoke-archive-pager-narrow-last.png");
         }
         catch (Exception thrown) { failureBeforeCleanup = thrown; throw; }
         finally

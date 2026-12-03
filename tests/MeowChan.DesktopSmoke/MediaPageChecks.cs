@@ -708,7 +708,7 @@ internal static partial class MediaPageChecks
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
             Require(selectionRow.IsVisible && bar.IsEffectivelyVisible && tag.IsEffectivelyVisible && clear.IsEffectivelyVisible, "The action row must appear with a selection.");
             Button selectionMore = C<Button>(page, "MediaSelectionMore");
-            Require(!export.IsEffectivelyVisible && selectionMore.IsEffectivelyVisible, "Selection export belongs in selection More.");
+            Require(export.IsEffectivelyVisible && !selectionMore.IsEffectivelyVisible, "When all applicable selection actions fit, keep export inline and omit More.");
             Require((string?)tag.Content == Texts.T("media.tags.edit") && (string?)gallery.Content == Texts.T("media.selection.openGallery"),
                 "The single-item selection must use single-item labels.");
             Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
@@ -829,13 +829,7 @@ internal static partial class MediaPageChecks
             Require(Selected().SequenceEqual(chosen), "Closing the tag dialog must keep the selection.");
 
             // Originale exportieren: the three originals, once each, from the shown occurrence of the pair only.
-            MenuFlyout selectionFlyout = (MenuFlyout)selectionMore.Flyout!;
-            selectionFlyout.ShowAt(selectionMore);
-            Require(selectionFlyout.IsOpen, "Selection More did not open.");
-            MenuItem exportItem = selectionFlyout.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
-            Require(exportItem.IsEnabled && exportItem.Command?.CanExecute(null) == true, "Selection export is not available in More.");
-            selectionFlyout.Hide();
-            exportItem.Command!.Execute(null);
+            ClickRaise(export);
             await UntilAsync(() => exported.Count == 1);
             (FavoriteExportAsset[] assets, int unavailable, FavoriteExportResult result) = exported[0];
             Require(assets.Length == 3 && unavailable == 0 && result.Copied == 3, "Export must offer and copy exactly three originals.");
@@ -868,15 +862,15 @@ internal static partial class MediaPageChecks
             holding = true;
             ClickRaise(C<Button>(page, "MediaRefresh"));
             await UntilAsync(() => !tag.IsEnabled && !gallery.IsEnabled && !export.IsEnabled);
-            // UX review 17.11.2026: the reason stands after the last action (muted, cut with its full text as tooltip), the counter alone before them.
+            // The reason uses the middle space beside the actions while the right end still holds the count and Clear.
             TextBlock reason = C<TextBlock>(page, "MediaSelectionReason");
             page.UpdateLayout(); // the reason was just shown: lay it out before reading where it stands
             Require(ToolTip.GetTip(export) as string == Texts.T("media.selection.reason.building") && reason.IsEffectivelyVisible
                 && reason.Text == Texts.T("media.selection.reason.building") && ToolTip.GetTip(reason) as string == reason.Text
-                && reason.TranslatePoint(default, page)!.Value.X >= clear.TranslatePoint(default, page)!.Value.X + clear.Bounds.Width
+                && reason.TranslatePoint(default, page)!.Value.X + reason.Bounds.Width <= bar.TranslatePoint(default, page)!.Value.X
                 && bar.Text == Texts.T("media.selection.count", 2) && Selected().Length == 2, "Actions must be disabled with a reason while the index is rebuilt: tip '"
                 + ToolTip.GetTip(export) + "', reason '" + reason.Text + "' shown " + reason.IsEffectivelyVisible + " at " + reason.TranslatePoint(default, page)
-                + " (clear ends at " + (clear.TranslatePoint(default, page)!.Value.X + clear.Bounds.Width) + "), counter '" + bar.Text + "', selected " + Selected().Length);
+                + ", counter '" + bar.Text + "' at " + bar.TranslatePoint(default, page) + ", selected " + Selected().Length);
             holding = false;
             hold.SetResult();
             await page.BuildTask.WaitAsync(Deadline);

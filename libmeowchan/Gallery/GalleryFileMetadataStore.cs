@@ -1,0 +1,251 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.FolderSources;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.Gallery;
+
+internal sealed record GalleryVideoMark(Guid Id, long PositionMs, string Name);
+
+/// <summary>Private viewer settings for a particular verified original in its manifest directory.</summary>
+internal sealed class GalleryFileMetadataStore(ProfileLease lease)
+{
+    internal const int MaximumMarkNameLength = 100;
+    private const int Version = 1;
+    private const string FolderItemDirectory = "folder-source-item";
+    private const int MaximumMarksPerFile = 200;
+    private readonly string _path = Path.Combine(lease.ProfileDirectory, ProfileSnapshot.GalleryFileMetadataName);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    private sealed record FileKey(ResourceId Thread, string Directory, string AssetId, string PublishedName, long Length, string Sha256)
+    {
+        internal FileKey ComparisonKey => OperatingSystem.IsWindows() ? this with { Directory = Directory.ToUpperInvariant() } : this;
+    }
+
+    private sealed record FileMetadata(FileKey File, int Rotation, GalleryVideoMark[] Marks);
+    private sealed record Document(int SchemaVersion, FileMetadata[] Entries);
+
+    internal bool CanUse(GalleryEntry entry) => KeyFor(entry) is not null;
+
+    internal async Task<int> ReadRotationAsync(GalleryEntry entry, CancellationToken token) =>
+        (await ReadAsync(RequireKey(entry, SavedMediaKind.Image), token).ConfigureAwait(false)).Rotation;
+
+    internal Task SetRotationAsync(GalleryEntry entry, int degrees, CancellationToken token)
+    {
+        if (!IsRotation(degrees)) throw new ArgumentOutOfRangeException(nameof(degrees));
+        return ChangeAsync(RequireKey(entry, SavedMediaKind.Image), metadata => metadata with { Rotation = degrees }, token);
+    }
+
+    internal async Task<IReadOnlyList<GalleryVideoMark>> ReadVideoMarksAsync(GalleryEntry entry, CancellationToken token) =>
+        Array.AsReadOnly((await ReadAsync(RequireKey(entry, SavedMediaKind.Video), token).ConfigureAwait(false)).Marks);
+
+    internal async Task<IReadOnlyList<GalleryVideoMark>> AddVideoMarkAsync(
+        GalleryEntry entry, long positionMs, string name, CancellationToken token)
+    {
+        name = name.Trim();
+        if (!ValidName(name)) throw new ArgumentException("Invalid video mark name.", nameof(name));
+        if (positionMs < 0) throw new ArgumentOutOfRangeException(nameof(positionMs));
+        GalleryVideoMark mark = new(Guid.NewGuid(), positionMs, name);
+        FileMetadata next = await ChangeAsync(RequireKey(entry, SavedMediaKind.Video), metadata =>
+        {
+            if (metadata.Marks.Length >= MaximumMarksPerFile) throw new InvalidOperationException("The video mark limit is reached.");
+            return metadata with { Marks = metadata.Marks.Append(mark).OrderBy(item => item.PositionMs).ToArray() };
+        }, token).ConfigureAwait(false);
+        return Array.AsReadOnly(next.Marks);
+    }
+
+    internal async Task<IReadOnlyList<GalleryVideoMark>> RemoveVideoMarkAsync(GalleryEntry entry, Guid id, CancellationToken token)
+    {
+        FileMetadata next = await ChangeAsync(RequireKey(entry, SavedMediaKind.Video), metadata =>
+        {
+            GalleryVideoMark[] marks = metadata.Marks.Where(mark => mark.Id != id).ToArray();
+            return marks.Length == metadata.Marks.Length ? metadata : metadata with { Marks = marks };
+        }, token).ConfigureAwait(false);
+        return Array.AsReadOnly(next.Marks);
+    }
+
+    private FileKey? KeyFor(GalleryEntry entry)
+    {
+        if (entry.Kind is not (SavedMediaKind.Image or SavedMediaKind.Video)
+            || entry.Manifest.Status != MediaManifestStatus.Available
+            || !ProfileSnapshot.PathComparer.Equals(entry.Manifest.ProfileDirectory, lease.ProfileDirectory)
+            || !ProfileSnapshot.PathComparer.Equals(entry.Key.Directory, entry.Manifest.Directory)
+            || entry.Key.AssetId != entry.Asset.AssetId || entry.Manifest.FindById(entry.Key.AssetId) != entry.Asset
+            || entry.Asset.Variant != "original" || entry.Asset.Length <= 0 || !IsSha256(entry.Asset.Sha256))
+            return null;
+        // The folder catalog already gives each file a stable occurrence ID. Its virtual manifest directory changes with the profile root.
+        string directory = FolderSourceIdentity.TryParseVirtualDirectory(FolderSourceIdentity.VirtualRoot(lease.ProfileDirectory),
+                entry.Manifest.Directory, out Guid folderRoot, out Guid folderItem)
+            && FolderSourceIdentity.TryGetRootId(entry.Key.Thread, out Guid root) && root == folderRoot
+            && entry.Asset.AssetId == FolderSourceIdentity.AssetId(folderItem)
+            ? FolderItemDirectory
+            : ProfileLease.NormalizeDirectory(entry.Manifest.Directory);
+        return new(entry.Key.Thread, directory, entry.Asset.AssetId, Path.GetFileName(entry.Asset.Path),
+            entry.Asset.Length, entry.Asset.Sha256.ToLowerInvariant());
+    }
+
+    private FileKey RequireKey(GalleryEntry entry, SavedMediaKind kind) =>
+        entry.Kind == kind && KeyFor(entry) is { } key ? key : throw new InvalidOperationException("A verified gallery original is required.");
+
+    private Task<FileMetadata> ReadAsync(FileKey key, CancellationToken token) => Task.Run(() => lease.RunExclusive(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        return Read().Find(metadata => metadata.File.ComparisonKey == key.ComparisonKey) ?? new(key, 0, []);
+    }), token);
+
+    private async Task<FileMetadata> ChangeAsync(FileKey key, Func<FileMetadata, FileMetadata> change, CancellationToken token)
+    {
+        // Do not cancel scheduling after accepting admission. The worker must always release it.
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter(token);
+        return await Task.Run(() => lease.RunStoreWrite(admission, () =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (key.Directory != FolderItemDirectory)
+                LegacyTrashStore.RequireDirectoryAvailable(lease, key.Directory);
+            List<FileMetadata> entries = Read();
+            int index = entries.FindIndex(metadata => metadata.File.ComparisonKey == key.ComparisonKey);
+            FileMetadata current = index < 0 ? new(key, 0, []) : entries[index];
+            FileMetadata next = change(current);
+            if (next == current) return current;
+
+            if (next.Rotation == 0 && next.Marks.Length == 0)
+            {
+                if (index < 0) return next;
+                entries.RemoveAt(index);
+            }
+            else if (index < 0) entries.Add(next);
+            else entries[index] = next;
+
+            Write(entries, token);
+            return next;
+        })).ConfigureAwait(false);
+    }
+
+    // The catalog already committed these deletions. A canceled caller must not skip cleanup.
+    internal void RemoveDeletedThreadsAdmitted(IReadOnlyCollection<ResourceId> deletedThreads, ProfileAdmissionToken admission)
+    {
+        if (deletedThreads.Count == 0) return;
+        HashSet<ResourceId> deleted = deletedThreads.ToHashSet();
+        lease.RunStoreWrite(admission, () =>
+        {
+            List<FileMetadata> entries = Read();
+            if (entries.RemoveAll(entry => deleted.Contains(entry.File.Thread)) > 0)
+                Write(entries, CancellationToken.None);
+            return true;
+        });
+    }
+
+    // Called under the profile write lease after the relocation service has verified the staged files.
+    internal void SwitchStorageDirectory(string source, string destination, IReadOnlySet<ResourceId> threads,
+        IReadOnlyList<RelocationFile> verifiedFiles)
+    {
+        if (threads.Count == 0 || !File.Exists(_path)) return;
+        List<FileMetadata> entries;
+        try { entries = Read(); }
+        catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
+        {
+            // Keep the user's malformed metadata intact. It does not own the original files.
+            return;
+        }
+
+        Dictionary<string, RelocationFile> files = verifiedFiles.ToDictionary(file => file.Name, ProfileSnapshot.PathComparer);
+        var existing = entries.ToDictionary(entry => entry.File.ComparisonKey);
+        bool changed = false;
+        foreach (FileMetadata entry in entries.ToArray())
+        {
+            FileKey key = entry.File;
+            if (!threads.Contains(key.Thread) || !ProfileSnapshot.PathComparer.Equals(source, key.Directory)
+                || !files.TryGetValue(key.PublishedName, out RelocationFile? file) || file.Length != key.Length
+                || !string.Equals(file.Sha256, key.Sha256, StringComparison.OrdinalIgnoreCase))
+                continue;
+            FileKey relocated = key with { Directory = destination };
+            if (relocated.ComparisonKey == key.ComparisonKey) continue;
+
+            entries.Remove(entry);
+            if (!existing.ContainsKey(relocated.ComparisonKey))
+            {
+                FileMetadata moved = entry with { File = relocated };
+                entries.Add(moved);
+                existing.Add(relocated.ComparisonKey, moved);
+            }
+            changed = true;
+        }
+        if (changed) Write(entries, CancellationToken.None);
+    }
+
+    private void Write(List<FileMetadata> entries, CancellationToken token)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
+        if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
+            throw new InvalidDataException("The gallery metadata store is full.");
+        AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
+    }
+
+    private List<FileMetadata> Read()
+    {
+        lease.EnsureDirectoryIdentity();
+        string? text = RegularProfileFile.ReadBoundedText(_path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+        return text is null ? [] : Validate(JsonSerializer.Deserialize<Document>(text, Json));
+    }
+
+    internal static IReadOnlyCollection<ResourceId> ReadProtectedThreadIds(byte[] bytes)
+    {
+        ReadOnlySpan<byte> content = bytes;
+        if (content.StartsWith(Encoding.UTF8.Preamble)) content = content[Encoding.UTF8.Preamble.Length..];
+        List<FileMetadata> entries = Validate(JsonSerializer.Deserialize<Document>(content, Json));
+        ResourceId[] protectedThreads = entries.Where(entry => entry.Rotation != 0 || entry.Marks.Length != 0)
+            .Select(entry => entry.File.Thread).Distinct().ToArray();
+        foreach (ResourceId id in protectedThreads) ArchiveValidation.ValidateId(id);
+        return protectedThreads;
+    }
+
+    private static List<FileMetadata> Validate(Document? data)
+    {
+        if (data is not { SchemaVersion: Version, Entries: not null })
+            throw new InvalidDataException("Unsupported gallery metadata.");
+
+        HashSet<FileKey> keys = [];
+        foreach (FileMetadata entry in data.Entries)
+        {
+            if (entry is not { File: { Thread: { Source.Length: > 0, Board.Length: > 0 },
+                    Directory.Length: > 0, AssetId.Length: > 0, PublishedName.Length: > 0, Length: > 0 } key,
+                    Marks: { Length: <= MaximumMarksPerFile } }
+                || !ValidDirectory(key) || Path.GetFileName(key.PublishedName) != key.PublishedName
+                || !IsSha256(key.Sha256) || !keys.Add(key.ComparisonKey) || !IsRotation(entry.Rotation))
+                throw new InvalidDataException("Invalid gallery metadata.");
+
+            HashSet<Guid> ids = [];
+            long previous = -1;
+            foreach (GalleryVideoMark mark in entry.Marks)
+            {
+                if (mark is null || mark.Id == Guid.Empty || !ids.Add(mark.Id)
+                    || mark.PositionMs < 0 || mark.PositionMs < previous || !ValidName(mark.Name))
+                    throw new InvalidDataException("Invalid video mark.");
+                previous = mark.PositionMs;
+            }
+        }
+        return data.Entries.ToList();
+    }
+
+    private static bool ValidDirectory(FileKey key) => Path.IsPathFullyQualified(key.Directory)
+        || key.Directory == FolderItemDirectory && FolderSourceIdentity.IsFolderThread(key.Thread);
+
+    private static bool IsRotation(int degrees) => degrees is 0 or 90 or 180 or 270;
+    private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+    private static bool ValidName(string? name) =>
+        name is { Length: > 0 and <= MaximumMarkNameLength } && name == name.Trim() && !name.Any(char.IsControl);
+}

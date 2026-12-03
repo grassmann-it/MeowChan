@@ -594,13 +594,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         {
             if (args.Property != Slider.ValueProperty || _updatingSeek || !_seek.IsEnabled) return;
             if (_timeline.Request(_generation, _seek.Value, _length, _canSeek) is not { } request) return;
-            // Seeking supersedes an already queued terminal callback/repeat, without changing
-            // whether the user wanted playback or pause.
-            _intent.Set(_generation, _intent.Current.Mode);
-            SeekInteractionStarted?.Invoke(); // Also protect track clicks/programmatic slider requests.
-            _ended = false;
-            RenderTime();
-            _ = _seeks.Enqueue(request);
+            QueueUserSeek(request);
         };
         // Timeline capture/latest-seek state remains independent of keyboard commands.
         _seek.AddHandler(PointerPressedEvent, (_, e) =>
@@ -749,6 +743,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         long generation = request.Generation;
         CancellationToken token = request.Token;
+        _videoMarkEntry = _videoMarkStore?.CanUse(entry) == true ? entry : null;
         PerformanceDiagnostics.Record("video.show", "begin", request.Id, asset: entry.Asset.AssetId, revision: generation);
         _loopRestarts = 0;
         ResetViewTransform();
@@ -1051,6 +1046,16 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _updatingSeek = true;
         try { _seek.Value = _length > 0 ? Math.Clamp(position * 1000d / _length, 0, 1000) : 0; }
         finally { _updatingSeek = false; }
+    }
+
+    private void QueueUserSeek(VideoSeekRequest request)
+    {
+        // Supersede queued terminal callbacks and repeats while preserving play/pause intent.
+        _intent.Set(request.Generation, _intent.Current.Mode);
+        SeekInteractionStarted?.Invoke();
+        _ended = false;
+        RenderTime();
+        _ = _seeks.Enqueue(request);
     }
 
     private async Task SeekAsync(VideoSeekRequest request)

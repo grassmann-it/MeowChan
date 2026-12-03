@@ -31,6 +31,7 @@ internal sealed record GalleryViewerState(GalleryAssetKey? Key, string? PostId, 
     bool ManualZoom, double PhysicalZoom, double PanX, double PanY, bool ContextOpen, bool ActualZoom, int Rotation = 0)
 {
     internal bool Flipped { get; init; }
+    internal string? AssetSha256 { get; init; }
 }
 
 // A frozen mapping revision owns only data, never controls. Navigation uses an O(1) asset lookup;
@@ -96,6 +97,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private readonly Button _zoomOut;
     private readonly Button _rotate;
     private readonly Button _exportOriginal;
+    private readonly Button _importSidecar = new() { Name = "GalleryImportSidecar", IsEnabled = false };
     // "Save frame as image" (⋯ and Shift+S): the shown video frame as a PNG; only while a video is shown.
     private readonly Button _saveFrame;
     private readonly ToggleButton _favorite;
@@ -257,6 +259,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     internal event Action<GalleryEntry>? ExportOriginalRequested;
+    internal event Action<GalleryEntry>? ImportSidecarRequested;
     internal event Action<GalleryEntry>? ShowInFolderRequested;
     /// <summary>"Add to tagging queue" for the shown medium (menu and shortcut); the owner writes the queue and tells the person what happened.</summary>
     internal event Action<GalleryEntry>? QueueRequested;
@@ -448,6 +451,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _actualRow = Command(_overflowPanel, "GalleryActualMenu", "1:1", ActualPixels, overflow: true, keepOpen: true);
         _actualRow.IsVisible = false;
         _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
+        InitializeSavedRotationMenu();
         InitializeAppearanceMenu();
         AddOverflowSeparator();
         CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
@@ -456,6 +460,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CreateTagsButton(_overflowPanel);
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
         { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }, overflow: true);
+        AddOverflowItem(_importSidecar, "media.sidecar.import", label: () => Texts.T("media.sidecar.import"));
+        _importSidecar.Click += (_, _) =>
+        {
+            if (_entry is not { } entry || !CanImportSidecar) return;
+            PauseSlideshow();
+            ImportSidecarRequested?.Invoke(entry);
+        };
         _saveFrame = Command(_overflowPanel, "GallerySaveFrame", CommandCatalog.Label("video.snapshot"), RequestSaveFrame, overflow: true);
         _saveFrame.IsEnabled = false; // Only a shown video has a frame to save.
         _secondaryTools.AddRange(new Control[] { zoom, media, view });
@@ -621,7 +632,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InitializeFilmstrip();
         InitializeWheelMode();
         UpdateFavorite();
-        _exportOriginal.IsEnabled = false;
+        _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
         UpdateContextButton();
         UpdateHelp();
         UpdateHelpButtonTooltip();
@@ -708,6 +719,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         "GalleryReadPost" => "gallery.show-in-thread",
         _ => null
     };
+
+    private bool CanImportSidecar => CanRequestFavorite && ImportSidecarRequested != null
+        && _entry is { Asset.Variant: "original", Post: not null, Attachment: not null } entry
+        && MeowChan.Tags.MediaTagSubjects.Of(entry) is MeowChan.Tags.MediaTagSubject.Bound;
 
     private static bool IsIconOnly(string name) => name is "GalleryPrevious" or "GalleryNext" or "GalleryFit" or
         "GalleryMinus" or "GalleryPlus" or "GalleryHelp" or
@@ -975,7 +990,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_viewerInteractionStopped || _sessionCancellation.IsCancellationRequested) return Task.CompletedTask;
         Task cleanup = SetMediaUnavailable(message);
-        _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = false;
+        _readPosts.IsVisible = canReadPosts; _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false;
         SetPosition(string.Empty, false, false);
         return cleanup;
     }
@@ -995,10 +1010,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CancelFilmstripContextRequest();
         int failureRequest = ++_request;
         CancelLoads(); UnbindVideoPlaybackSignals();
+        ResetSavedRotation();
         _mediaFailed = true; _navigationPending = false; _browseQueue.Clear();
         UpdatePictureBackground();
         _imageReadyRequest = _videoReadyRequest = -1;
-        SetImageCommands(false); _exportOriginal.IsEnabled = false; _saveFrame.IsEnabled = false;
+        SetImageCommands(false); _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
         _info = null; ClearBitmaps();
         StopSlideshow();
         HideFileOnlyPlate();
@@ -1033,6 +1049,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         _fit.IsEnabled = _actual.IsEnabled = _actualRow.IsEnabled = _zoomIn.IsEnabled = _zoomOut.IsEnabled = _rotate.IsEnabled = enabled;
         _flipHorizontal.IsEnabled = enabled && CanFlipView;
+        RefreshSavedRotationMenu();
         RefreshFitModeRows();
     }
 
@@ -1227,7 +1244,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     internal GalleryViewerState CaptureState() => new(_entry?.Key, _entry?.Post?.PostId, _entry?.Attachment?.Position,
-        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation) { Flipped = _flipped };
+        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation)
+        { Flipped = _flipped, AssetSha256 = _entry?.Asset.Sha256 };
     internal void RestoreState(GalleryViewerState state)
     {
         _restore = state;
@@ -1237,6 +1255,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_restore is not { } state || _entry == null || state.Key != _entry.Key || state.PostId != _entry.Post?.PostId
             || state.AttachmentPosition != _entry.Attachment?.Position) return;
+        if (state.AssetSha256 != _entry.Asset.Sha256) { _restore = null; return; }
         _restore = null; _contextOpen = state.ContextOpen;
         if (_contextOpen) HoldSlideshowAdvance();
         EnsureContextCurrent(); LayoutContext(); UpdateContextButton();
@@ -1244,6 +1263,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _manualZoom = state.ManualZoom; _actualZoom = state.ActualZoom;
         _rotation = GalleryRotation.Normalize(state.Rotation);
         SetFlipped(state.Flipped);
+        RefreshSavedRotationMenu();
         double fit = CurrentFit, maxZoom = CurrentGeometry?.MaxZoom ?? Math.Max(16, fit);
         _zoom = _actualZoom && state.PhysicalZoom < fit
             ? Math.Clamp(state.PhysicalZoom, 1, maxZoom)
@@ -1322,6 +1342,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _navigationId = PerformanceDiagnostics.NextId();
         PerformanceDiagnostics.Record("gallery.navigation", "accepted", _navigationId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
         // Invalidate old image input before an asynchronous video stop can yield.
+        bool keepCurrentRotation = _rotationImageVerified && IsSameViewMedium(entry);
+        ResetSavedRotation();
         _info = null; SetImageCommands(false); ClearBitmaps();
         _sessionCancellation = cancellationToken; _videoSuspended = false;
         if (_entry?.Key != entry.Key) SetFavoriteError(null);
@@ -1335,6 +1357,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         UpdatePictureBackground();
         RefreshPanelCounter();
         _exportOriginal.IsEnabled = true;
+        _importSidecar.IsEnabled = CanImportSidecar;
         _saveFrame.IsEnabled = false; // a frame can be saved once the video is ready (RefreshFrameCommands)
         RefreshTaggingStrip(); // the decisions follow the shown medium (PT3)
         ResetMediaTags(); // A new medium's tags are unknown until the owner reports them.
@@ -1364,6 +1387,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (_video == null)
             {
                 _video = new GalleryVideoPlayer();
+                _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
                 _video.CleanupDiagnostic += message =>
@@ -1420,7 +1444,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
-        await RequestDecodeAsync(CurrentFitRequest(), debounce: false);
+        await LoadSavedRotationAsync(entry, request, keepCurrentRotation, cancellationToken);
+        if (!IsSavedRotationCurrent(request, entry, cancellationToken)) return;
+        await RequestDecodeAsync(CurrentFitRequest(_rotationToRestore), debounce: false);
         CompleteFilmstripContextRequest(entry, filmstripContextRequest);
     }
 
@@ -1517,6 +1543,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
+                AdoptVerifiedImageRotation();
                 SetImageCommands(true);
                 FitIfAutomatic();
                 ApplyRestoredState();
@@ -2118,7 +2145,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         InvalidateMediaMenu();
         ClearBitmaps(); _entry = null; _info = null; _restore = null;
         _provenance.Text = string.Empty; _provenance.IsVisible = false;
-        _exportOriginal.IsEnabled = false; _saveFrame.IsEnabled = false;
+        _exportOriginal.IsEnabled = _importSidecar.IsEnabled = false; _saveFrame.IsEnabled = false;
         _associationIndex = null; ClearPostSections(); _contextDirty = false; ++_contextGeneration;
         ReleaseTagPanel(); _contextOpen = false; _videoSuspended = false; SetHelp(false); LayoutContext(); UpdateContextButton();
         if (_video != null) await _video.DisposeAsync();

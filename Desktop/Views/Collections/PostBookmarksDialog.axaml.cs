@@ -23,7 +23,7 @@ using MeowChan.Persistence;
 
 namespace MeowChan;
 
-internal partial class PostBookmarksDialog : Window
+internal sealed partial class PostBookmarksDialog : Window, IDisposable
 {
     private readonly DesktopSessionHost _owner;
     private readonly Func<PostBookmarkKey, CancellationToken, Task<bool>> _open;
@@ -36,6 +36,9 @@ internal partial class PostBookmarksDialog : Window
     private bool _targetAvailable;
     private Vector? _overviewOffset;
     private readonly SemaphoreSlim _rowResolves = new(4);
+    private int _activeRowResolves;
+    private bool _closed;
+    private bool _rowResolvesRetired;
     private event Action? AvailabilityChanged;
     private event Action? RowLanguageChanged;
     private string? _statusKey;
@@ -106,11 +109,13 @@ internal partial class PostBookmarksDialog : Window
         _router = new CommandRouter(this);
         Closed += (_, _) =>
         {
+            _closed = true;
             _lifetime.Cancel();
             Texts.Changed -= OnLanguageChanged;
             AvailabilityChanged = null; RowLanguageChanged = null;
             foreach (IDisposable registration in _registrations) registration.Dispose();
             _router.Dispose(); _rowMenu?.Dispose(); _lifetime.Dispose();
+            RetireRowResolvesIfDrained();
         };
         void Register(string id, Func<bool> allowed, Func<Task> execute) => _registrations.Add(_router.Register(
             new CommandRegistration(id, this, () => IsVisible && IsActive && !_confirming,
@@ -148,26 +153,34 @@ internal partial class PostBookmarksDialog : Window
     {
         TextBlock availability = new() { Text = Texts.T("bookmarks.loading"), TextWrapping = TextWrapping.Wrap };
         availability.Classes.Add("muted");
+        TextBlock anchorStatus = new() { TextWrapping = TextWrapping.Wrap, IsVisible = entry.TextAnchor != null };
         StackPanel row = new() { Spacing = 4, Margin = new Thickness(4, 8), Children =
         {
             new TextBlock { Text = entry.Key.ToString(), TextWrapping = TextWrapping.Wrap }, availability,
+            anchorStatus,
             new TextBlock { Text = Preview(entry.Note), TextWrapping = TextWrapping.Wrap, IsVisible = entry.Note.Length > 0 }
         } };
         string rowStatusKey = "bookmarks.loading";
         object?[] rowStatusArguments = [];
-        void RenderRowStatus() => availability.Text = Texts.T(rowStatusKey, rowStatusArguments);
+        void RenderRowStatus()
+        {
+            availability.Text = Texts.T(rowStatusKey, rowStatusArguments);
+            if (anchorStatus.IsVisible) anchorStatus.Text = Texts.T("bookmarks.textAttached");
+        }
         void SetRowStatus(string key, params object?[] arguments)
         { rowStatusKey = key; rowStatusArguments = arguments; RenderRowStatus(); }
         CancellationTokenSource? current = null;
         int generation = 0;
         async void ResolveRow()
         {
-            if (_lifetime.IsCancellationRequested) return;
+            if (_closed || _lifetime.IsCancellationRequested) return;
             current?.Cancel();
+            if (_closed || _lifetime.IsCancellationRequested) return;
             var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             current = request;
             int ownGeneration = ++generation;
             bool entered = false;
+            ++_activeRowResolves;
             try
             {
                 await _rowResolves.WaitAsync(request.Token); entered = true;
@@ -193,11 +206,21 @@ internal partial class PostBookmarksDialog : Window
                 if (entered) _rowResolves.Release();
                 if (ReferenceEquals(current, request)) current = null;
                 request.Dispose();
+                // Rows and close run on the UI thread. Count waiters as well
+                // as admitted reads until their final semaphore use ends.
+                if (--_activeRowResolves == 0) RetireRowResolvesIfDrained();
             }
         }
         row.AttachedToVisualTree += (_, _) => { AvailabilityChanged += ResolveRow; RowLanguageChanged += RenderRowStatus; RenderRowStatus(); ResolveRow(); };
         row.DetachedFromVisualTree += (_, _) => { AvailabilityChanged -= ResolveRow; RowLanguageChanged -= RenderRowStatus; ++generation; current?.Cancel(); };
         return row;
+    }
+
+    private void RetireRowResolvesIfDrained()
+    {
+        if (!_closed || _activeRowResolves != 0 || _rowResolvesRetired) return;
+        _rowResolvesRetired = true;
+        _rowResolves.Dispose();
     }
 
     private static string Preview(string text)
@@ -424,6 +447,12 @@ internal partial class PostBookmarksDialog : Window
         List.Focus();
     }
     internal async Task<bool> PrepareToCloseAsync() => !_busy && !_confirming && await CanDiscardAsync();
+
+    public void Dispose()
+    {
+        CloseForProfileEnd();
+        GC.SuppressFinalize(this);
+    }
 
     internal void CloseForProfileEnd()
     {

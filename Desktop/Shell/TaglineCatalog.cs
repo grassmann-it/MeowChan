@@ -51,6 +51,7 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
 
     private static readonly Version TaglinePackVersion = new(1, 1, 2);
     private static readonly Version TaglinePackVersion113 = new(1, 1, 3);
+    private static readonly Version TaglinePackVersion120 = new(1, 2, 0);
 
     // Ids are persisted in Config.HeaderTaglineFixedId. Release eligibility is explicit and independent of Since and Tone.
     private static readonly Definition[] Definitions =
@@ -154,6 +155,30 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
         new("gyozalater", TaglinePackVersion113, TaglineTone.Playful),
         new("morebooru", new Version(1, 2, 0), TaglineTone.Playful),
         new("darkerdarkmode", new Version(1, 2, 0), TaglineTone.Playful),
+        new("filterminus", TaglinePackVersion120, TaglineTone.Playful),
+        new("latenightthread", TaglinePackVersion120, TaglineTone.Playful),
+        new("numericfilename", TaglinePackVersion120, TaglineTone.Playful),
+        new("pixelwitness", TaglinePackVersion120, TaglineTone.Playful),
+        new("newattachment", TaglinePackVersion120, TaglineTone.Playful),
+        new("temporaryfolder", TaglinePackVersion120, TaglineTone.Playful),
+        new("jpegfamilytree", TaglinePackVersion120, TaglineTone.Playful),
+        new("previousowner", TaglinePackVersion120, TaglineTone.Playful),
+        new("pastbumplimit", TaglinePackVersion120, TaglineTone.Playful),
+        new("whichdate", TaglinePackVersion120, TaglineTone.Playful),
+        new("heavyscrolling", TaglinePackVersion120, TaglineTone.Playful),
+        new("originalrepost", TaglinePackVersion120, TaglineTone.Playful),
+        new("threestars", TaglinePackVersion120, TaglineTone.Playful),
+        new("namelessjpeg", TaglinePackVersion120, TaglineTone.Playful),
+        new("offlineexcavation", TaglinePackVersion120, TaglineTone.Playful),
+        new("ambitiousstar", TaglinePackVersion120, TaglineTone.Playful),
+        new("adventthreads", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 1), (12, 24))),
+        new("fairylightfolders", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 1), (12, 31))),
+        new("shortdays", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 1), (2, 29))),
+        new("opentabhorror", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((10, 24), (11, 1))),
+        new("springcleaning", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((3, 1), (5, 31))),
+        new("localsnow", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 1), (2, 29))),
+        new("yearinreview", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 30), (1, 2))),
+        new("thumbnailcostume", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((10, 24), (11, 1))),
     ];
 
     private readonly Func<string, string?> _lookup;

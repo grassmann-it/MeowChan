@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -72,7 +73,13 @@ internal static class DownloadsInspectorChecks
             ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
             openingMedia.SelectedIndex = 0;
             ListBoxItem openingTile = (ListBoxItem)openingMedia.ContainerFromIndex(0)!;
+            window.Activate();
+            await Program.WaitUntilAsync(() => window.IsActive, Details);
             openingTile.Focus();
+            ShowBorrowedPreview(openingTile);
+            Press(openingTile, Key.Escape);
+            Require(Overlay(openingTile) == null && window.FindControl<Border>("WorkspaceInspector")!.IsVisible
+                && openingTile.IsFocused, "Escape closed the inspector or moved focus instead of dismissing the preview.");
             Press(openingTile, Key.Enter);
             await Program.WaitUntilAsync(() => gallery.IsVisible
                 && gallery.Content is GalleryViewer { CurrentEntry.Post.PostId: "900000001" }, Details);
@@ -212,6 +219,10 @@ internal static class DownloadsInspectorChecks
                 && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
             ColumnDefinition detailsColumn = workspace.ColumnDefinitions[2];
+            string profile = window.SessionHost.Config.ProfileDirectory!;
+            double initialDockWidth = window.SessionHost.Config.DownloadsInspectorDockWidth;
+            Require(Math.Abs(detailsColumn.ActualWidth - initialDockWidth) < 1,
+                "The inspector did not apply the dock width from the profile.");
             GridLength originalWidth = detailsColumn.Width;
             double originalIncrement = splitter.KeyboardIncrement;
             splitter.Focus();
@@ -224,6 +235,7 @@ internal static class DownloadsInspectorChecks
                 Press(splitter, Key.Right);
                 window.UpdateLayout();
                 Require(Math.Abs(detailsColumn.ActualWidth - 288) < 1, "Right arrow did not narrow details to the dock minimum.");
+                await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == 288, Details);
             }
             finally
             {
@@ -231,6 +243,7 @@ internal static class DownloadsInspectorChecks
                 detailsColumn.Width = originalWidth;
                 window.UpdateLayout();
             }
+            await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == initialDockWidth, Details);
             await CaptureThemesAsync(window, "media");
 
             Image initial = tiles.GetVisualDescendants().OfType<Image>().First(image => image.Source is Bitmap);
@@ -265,13 +278,26 @@ internal static class DownloadsInspectorChecks
                 "The tile lacked a file-specific accessible name.");
             Require(Math.Abs(tile.Bounds.Width - tile.Bounds.Height) < 1, "The preview cells were not square.");
             tile.Focus();
+            await Program.WaitUntilAsync(() => HasBitmap(tile), Details);
+            ShowBorrowedPreview(tile);
+            window.ArchivePage.ReaderView.HideMedia = true;
+            Require(Overlay(tile) == null, "Hiding Reader media left a full inspector preview open.");
+            Press(tile, Key.P);
+            Require(Overlay(tile) == null, "Keyboard preview bypassed Hide Media.");
+            window.ArchivePage.ReaderView.HideMedia = false;
+            ShowBorrowedPreview(tile);
+            Press(tile, Key.Left);
+            Require(Overlay(tile) == null && tiles.SelectedIndex == 0, "Arrow navigation left a stale image preview.");
+            Press((ListBoxItem)tiles.ContainerFromIndex(0)!, Key.Right);
+            Require(tile.IsFocused, "Keyboard navigation did not restore the second tile as the current target.");
+            ShowBorrowedPreview(tile);
             Press(tile, Key.Enter);
             await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer
                 && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage" && image.Source is Bitmap));
             var viewer = (GalleryViewer)gallery.Content!;
             Require(viewer.CurrentEntry?.EntryKey == entry.EntryKey, "Enter opened the gallery at the wrong occurrence.");
             Require(viewer.Filmstrip.Count == 8, "The preview tile limit truncated the gallery sequence.");
-            Require(!Loaded(tiles), "Covered inspector tiles continued holding bitmaps.");
+            Require(!Loaded(tiles) && Overlay(tiles) == null, "Covered inspector retained a bitmap or large preview.");
             CloseGallery(viewer);
             await Program.WaitUntilAsync(() => !gallery.IsVisible && tile.IsFocused && Loaded(tiles), Details);
 
@@ -292,14 +318,30 @@ internal static class DownloadsInspectorChecks
             previews.SelectedIndex = 1;
             await Program.WaitUntilAsync(() => tiles.ItemCount == Config.InspectorTileCountMinimum && Loaded(tiles), Details);
 
+            splitter.Focus();
+            Press(splitter, initialDockWidth <= 404 ? Key.Left : Key.Right);
+            window.UpdateLayout();
+            double dockWidth = detailsColumn.Width.Value;
+            Require(Math.Abs(dockWidth - initialDockWidth) > 1, "The dock width did not change before opening the overlay.");
             await WorkViewCaptures.ResizeAsync(window, 960, 710);
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             await Program.WaitUntilAsync(() => inspector.IsVisible && !tiles.IsEffectivelyVisible);
             Require(!splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
-                && workspace.ColumnDefinitions[2].ActualWidth == 0, "Compact inspector did not overlay the list.");
+                && workspace.ColumnDefinitions[2].ActualWidth == 0 && Math.Abs(inspector.Bounds.Width - 320) < 1,
+                "Compact inspector did not overlay the list at its own width.");
             Program.CaptureWindow(window, "smoke-downloads-inspector-compact.png");
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
+            await Program.WaitUntilAsync(() =>
+            {
+                Config saved = Config.LoadConfig(profile);
+                return saved.WindowWidth < 1120 && saved.DownloadsInspectorDockWidth == dockWidth;
+            }, Details);
+            await WorkViewCaptures.ResizeAsync(window, 1440, 920);
+            await Program.WaitUntilAsync(() => splitter.IsEffectivelyVisible && Math.Abs(detailsColumn.ActualWidth - dockWidth) < 1,
+                Details);
+            detailsColumn.Width = originalWidth;
+            await Program.WaitUntilAsync(() => Config.LoadConfig(profile).DownloadsInspectorDockWidth == initialDockWidth, Details);
 
             async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
@@ -338,7 +380,7 @@ internal static class DownloadsInspectorChecks
         }
 
         await MediaRetryChecks.RunAsync(window);
-        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews and compact layout.");
+        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews, persisted dock width and compact layout.");
     }
 
     private static async Task CaptureThemesAsync(MainWindow window, string tab)
@@ -371,6 +413,19 @@ internal static class DownloadsInspectorChecks
 
     private static void CloseGallery(GalleryViewer gallery) =>
         SmokeActionClick.Execute(gallery.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
+
+    private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
+        .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+    private static void ShowBorrowedPreview(ListBoxItem tile)
+    {
+        Image source = tile.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
+        Press(tile, Key.P);
+        Canvas? overlay = Overlay(tile);
+        Require(overlay is { IsHitTestVisible: false } && tile.IsFocused
+            && ReferenceEquals(source.Source, overlay.GetVisualDescendants().OfType<Image>().Single().Source),
+            "P did not show a passive enlarged preview borrowing the focused tile's existing bitmap.");
+    }
 
     private static bool Loaded(InspectorMediaGrid grid) => HasBitmap(grid);
 

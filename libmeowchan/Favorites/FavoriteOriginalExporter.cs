@@ -46,21 +46,38 @@ internal sealed class OriginalExportSidecarOptions
     internal const int DefaultPairLimit = MaxPairLimit;
 
     internal OriginalExportSidecarOptions(int pairLimit = DefaultPairLimit, PrivateTagStoreSnapshot? privateTags = null,
-        BooruCatalogSnapshot? sourceTags = null)
+        BooruCatalogSnapshot? sourceTags = null, bool xmp = false,
+        IReadOnlyDictionary<FavoriteAssetKey, int>? ratings = null, IReadOnlyDictionary<FavoriteAssetKey, string>? labels = null,
+        Func<FavoriteExportAsset, bool>? allowsExport = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pairLimit, MinPairLimit);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pairLimit, MaxPairLimit);
         PairLimit = pairLimit;
         PrivateTags = privateTags;
         SourceTags = sourceTags;
+        IsXmp = xmp;
+        Ratings = ratings;
+        Labels = labels;
+        AllowsExport = allowsExport;
     }
 
     internal int PairLimit { get; }
     private PrivateTagStoreSnapshot? PrivateTags { get; }
     private BooruCatalogSnapshot? SourceTags { get; }
+    private bool IsXmp { get; }
+    private IReadOnlyDictionary<FavoriteAssetKey, int>? Ratings { get; }
+    private IReadOnlyDictionary<FavoriteAssetKey, string>? Labels { get; }
+    internal Func<FavoriteExportAsset, bool>? AllowsExport { get; }
+    internal string Extension => IsXmp ? ".xmp" : ".json";
 
-    internal SidecarExportResult Serialize(FavoriteExportAsset item) =>
-        PassiveSidecarCodec.SerializeChosenTags(ChosenTags(item).Take(PassiveSidecarCodec.MaxTags + 1).ToArray());
+    internal SidecarExportResult Serialize(FavoriteExportAsset item)
+    {
+        string[] tags = ChosenTags(item).Take(PassiveSidecarCodec.MaxTags + 1).ToArray();
+        if (!IsXmp) return PassiveSidecarCodec.SerializeChosenTags(tags);
+        int? rating = Ratings?.TryGetValue(item.Key, out int value) == true ? value : null;
+        return DigiKamXmpCodec.Serialize(PrivateTags != null || SourceTags != null ? tags : null,
+            rating, Labels?.GetValueOrDefault(item.Key));
+    }
 
     private IEnumerable<string> ChosenTags(FavoriteExportAsset item)
     {
@@ -111,7 +128,6 @@ public static class FavoriteOriginalExporter
         internal Action<FavoriteExportItem>? AfterItem { get; init; }
     }
 
-    private const string SidecarExtension = ".json";
     private const int MaxFileNameBytes = 255;
 
     public static Task<FavoriteExportResult> ExportAsync(IReadOnlyList<FavoriteExportAsset> assets,
@@ -157,7 +173,7 @@ public static class FavoriteOriginalExporter
             try
             {
                 SidecarExportResult? sidecarData = PrepareSidecar(item, sidecar, results.Count);
-                results.Add(await CopyOneAsync(item, root, hooks, filenameTemplate, sidecarData, cancellationToken).ConfigureAwait(false));
+                results.Add(await CopyOneAsync(item, root, hooks, filenameTemplate, sidecarData, sidecar, cancellationToken).ConfigureAwait(false));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             { results.Add(new FavoriteExportItem(item.Key, FavoriteExportStatus.Cancelled, null, null)); }
@@ -174,9 +190,11 @@ public static class FavoriteOriginalExporter
     {
         if (sidecar == null) return null;
         if (index >= sidecar.PairLimit) throw new InvalidDataException("The original is beyond the sidecar pair limit.");
+        if (sidecar.AllowsExport?.Invoke(item) == false)
+            throw new InvalidDataException("This medium is outside the current content boundary.");
         SidecarExportResult data = sidecar.Serialize(item);
         if (data.Error != SidecarError.None)
-            throw new InvalidDataException("The selected tags cannot be written as a Hydrus sidecar: " + data.Error);
+            throw new InvalidDataException("The selected metadata cannot be written as a sidecar: " + data.Error);
         return data;
     }
 
@@ -196,12 +214,12 @@ public static class FavoriteOriginalExporter
     }
 
     private static async Task<FavoriteExportItem> CopyOneAsync(FavoriteExportAsset item, string root, Hooks? hooks, string? filenameTemplate,
-        SidecarExportResult? sidecar, CancellationToken token)
+        SidecarExportResult? sidecar, OriginalExportSidecarOptions? options, CancellationToken token)
     {
         string directory = EnsureSafeDirectory(root, item.Key.Thread.Source, item.Key.Thread.Board,
             item.Key.Thread.Thread!);
         string name = TemplatedFileName(item, filenameTemplate) ?? SafeFileName(item.OriginalFileName);
-        if (sidecar != null && !FitsSidecar(ExportFilenameTemplate.WithContentSuffix(name, item.Key.Sha256)))
+        if (sidecar != null && !FitsSidecar(ExportFilenameTemplate.WithContentSuffix(name, item.Key.Sha256), options!.Extension))
             name = SafeFileName(item.OriginalFileName);
         string temporary = Path.Combine(directory, ".favorite-pending-" + Guid.NewGuid().ToString("N"));
         try
@@ -234,8 +252,10 @@ public static class FavoriteOriginalExporter
                 string candidate = Path.Combine(directory, ExportFilenameTemplate.WithContentSuffix(name, suffix));
                 if (sidecar != null)
                 {
-                    if (!FitsSidecar(candidate)) break;
-                    FavoriteExportItem? pair = await TryPublishPairAsync(item, temporary, candidate, sidecar, hooks, token).ConfigureAwait(false);
+                    if (!FitsSidecar(candidate, options!.Extension)) break;
+                    if (options?.AllowsExport?.Invoke(item) == false)
+                        throw new InvalidDataException("This medium is outside the current content boundary.");
+                    FavoriteExportItem? pair = await TryPublishPairAsync(item, temporary, candidate, sidecar, options!.Extension, hooks, token).ConfigureAwait(false);
                     if (pair != null) return pair;
                     if (extraLength == 64) break;
                     continue;
@@ -260,13 +280,13 @@ public static class FavoriteOriginalExporter
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private static bool FitsSidecar(string original) =>
-        Encoding.UTF8.GetByteCount(Path.GetFileName(original)) <= MaxFileNameBytes - SidecarExtension.Length;
+    private static bool FitsSidecar(string original, string extension) =>
+        Encoding.UTF8.GetByteCount(Path.GetFileName(original)) <= MaxFileNameBytes - extension.Length;
 
     private static async Task<FavoriteExportItem?> TryPublishPairAsync(FavoriteExportAsset item, string temporary, string original,
-        SidecarExportResult data, Hooks? hooks, CancellationToken token)
+        SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token)
     {
-        string sidecar = original + SidecarExtension;
+        string sidecar = original + extension;
         bool originalExists = Path.Exists(original);
         if (originalExists && !await SameBytesAsync(original, item.Length, item.Key.Sha256, token).ConfigureAwait(false))
             return null;
@@ -278,7 +298,7 @@ public static class FavoriteOriginalExporter
             return null;
         }
 
-        string staged = temporary + SidecarExtension;
+        string staged = temporary + extension;
         bool published = false;
         try
         {

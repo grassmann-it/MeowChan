@@ -9,7 +9,7 @@ namespace MeowChan.DesktopTests;
 public sealed class TaglineIntervalSaveTests
 {
     [Fact]
-    public void EmptyMinutesBlockIntervalModeAndPreserveSavedMinutesWhenSwitchedOff() => BooruComponentDispatcher.Run(() =>
+    public void EmptyMinutesBlockIntervalModeAndPreserveSavedMinutesWhenSwitchedToReopen() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -28,8 +28,8 @@ public sealed class TaglineIntervalSaveTests
             Assert.True(minutes.Bounds.Width > 0 && minutes.Bounds.Height > 0);
             Assert.Equal((1m, 1440m, 17m), (minutes.Minimum, minutes.Maximum, minutes.Value!.Value));
             editor.ResetDraft(SettingsEditor.SettingsResetScope.Interface);
-            Assert.Equal(5m, minutes.Value);
-            Assert.Equal(TaglinePicker.ModePerStart, editor.SelectedHeaderTagline!.Value);
+            Assert.Equal(15m, minutes.Value);
+            Assert.Equal(TaglinePicker.ModeMixed, editor.SelectedHeaderTagline!.Value);
             editor.SelectedHeaderTagline = editor.HeaderTaglineChoices.Single(choice => choice.Value == TaglinePicker.ModeInterval);
 
             Button save = editor.FindControl<Button>("SaveSettingsButton")!;
@@ -39,10 +39,13 @@ public sealed class TaglineIntervalSaveTests
             Assert.Null(saved);
             Assert.True(editor.FindControl<TextBlock>("HeaderTaglineIntervalMinutesInputError")!.IsVisible);
 
-            editor.SelectedHeaderTagline = editor.HeaderTaglineChoices.Single(choice => choice.Value == TaglinePicker.ModeOff);
+            editor.SelectedHeaderTagline = editor.HeaderTaglineChoices.Single(choice => choice.Value == TaglinePicker.ModePerReopen);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(minutes.IsEffectivelyVisible);
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(saved != null, editor.ErrorMessage);
-            Assert.Equal(TaglinePicker.ModeOff, saved.HeaderTagline);
+            Assert.Equal(TaglinePicker.ModePerReopen, saved.HeaderTagline);
             Assert.Equal(17, saved.HeaderTaglineIntervalMinutes);
         }
         finally { window.Close(); editor.Dispose(); }

@@ -1518,10 +1518,41 @@ arrow keys stay, and so do your own bindings.
 
 ### Header tagline and help notes
 
-Settings → **Interface → Header tagline** can turn the tagline off, keep one quip,
-choose one daily or choose one at each start. When space is short it uses a shorter
-form or disappears rather than clipping. Right-click it to choose another quip,
-hide it or open its settings.
+In Settings → **Interface → Header tagline**, choose a fixed line, one per day,
+one per start, a new line whenever you restore a minimized window or bring it
+back from the tray, timed-only rotation, combined rotation or Off. The default
+combines a 15-minute interval with one change on restore if the last visible
+line is at least two minutes old. While the window stays open, the two-minute
+rule has no effect. A long absence produces a single change and starts a fresh
+interval. Timed-only mode changes on restore only if its interval is already
+due. Switching focus or maximizing a normal window does not count as restoring.
+Rotation favors lines you have seen least
+recently in this profile, with space between seasonal choices whenever
+the pool allows it. **New every day** keeps its choice across restarts on the
+same day. An unseen release highlight can become that day's choice on the first
+start after an update. Right-click a visible tagline to choose another line for
+the current session, hide it or open its settings. In narrow windows MeowChan
+shows a shorter form or hides the line.
+
+Unter Einstellungen → **Oberfläche → Tagline in der Kopfleiste** kannst du
+einen festen Spruch, eine tägliche Wahl, eine Wahl beim Start oder Wiederanzeigen,
+nur ein Zeitintervall, den kombinierten Modus oder **Aus** einstellen. Der
+Standard wechselt bei sichtbarem Fenster alle 15 Minuten und beim
+Wiederanzeigen nach Minimieren oder aus dem Infobereich, wenn der letzte
+sichtbare Spruch mindestens zwei Minuten alt ist. Am offenen Fenster gelten
+weiterhin die vollen 15 Minuten. Nach langer Abwesenheit erscheint beim
+Wiederanzeigen genau ein neuer Spruch und das Intervall beginnt neu. Im
+reinen Intervallmodus gibt es beim Wiederanzeigen nur einen Wechsel, wenn
+das Intervall bereits fällig ist. Fokuswechsel und Maximieren eines normalen
+Fensters zählen nicht als Wiederanzeigen. Die Rotation
+bevorzugt Sprüche, die in diesem Profil
+lange nicht zu sehen waren. Saisonale Sprüche bekommen Abstand, soweit die
+Auswahl das erlaubt. **Täglich neu** behält seine Wahl bei Neustarts am selben
+Tag. Beim ersten Start nach einem Update kann ein neuer Release-Spruch die Wahl
+für diesen Tag übernehmen. Per Rechtsklick kannst du für die laufende Sitzung
+eine **Andere Tagline** wählen, die Zeile ausblenden oder ihre Einstellungen
+öffnen. In schmalen Fenstern erscheint eine kürzere Fassung oder die Zeile
+wird ausgeblendet.
 
 A round **?** beside a section opens a short explanation with paragraphs and
 bullet points. Text and the further-help link wrap within the popup; help popups
@@ -1957,6 +1988,14 @@ In the **Theme library** you can keep several named themes in the same profile.
    the name and colors in the editor. If the name is already in use, enter a
    different one. Choose **Apply** to save and activate the imported theme or
    **Cancel** to leave the profile as it was.
+5. The same picker opens KDE Plasma `.colors` and Base16 `.yaml` or `.yml`.
+   MeowChan imports five roles (background, panel, text, muted text and
+   accent) and builds the remaining colors from its Light or Dark base.
+   For Tinted Base16, MeowChan uses the `variant` field when present.
+   For KDE and Base16 files without a variant, it infers the base from
+   the background and text. MeowChan can adapt link and muted text colors and
+   derived surfaces for readable text, with a note in the preview. Check the
+   base, preview and contrast messages before applying. Exports from the library use MeowChan's `.theme.json`.
 
 **Remove theme…** asks before removing the selected named theme from the profile.
 If it was active, MeowChan uses its built-in Light or Dark base afterward.
@@ -1997,6 +2036,14 @@ Profil speichern.
    Namen und die Farben im Editor. Ist der Name bereits vergeben, gib einen
    anderen ein. Mit **Übernehmen** speicherst und aktivierst du das importierte
    Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
+5. Dieselbe Dateiauswahl öffnet KDE-Plasma-`.colors` und Base16-`.yaml` oder
+   `.yml`. MeowChan übernimmt fünf Farbrollen (Hintergrund, Fläche, Text,
+   gedämpfter Text und Akzent) und erzeugt die übrigen Farben aus der
+   hellen oder dunklen Basis. Bei Tinted Base16 gilt das Feld `variant`,
+   sofern es angegeben ist. Bei KDE und Base16 ohne Variante leitet
+   MeowChan die Basis aus Hintergrund und Text ab. Für lesbaren Text kann
+   MeowChan Linkfarben, gedämpfte Schriftfarben und abgeleitete Flächen anpassen.
+   Die Vorschau weist darauf hin. Prüfe Basis und Kontrasthinweise vor dem Übernehmen. Die Bibliothek exportiert MeowChan-`.theme.json`.
 
 **Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
 Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute
@@ -2595,20 +2642,28 @@ close and reopen to take a new result snapshot.
 
 On **Media**, the **Order** selector (German: **Sortierung**) offers **By thread**,
 **Newest first**, **Random**, **Captured**, **File name**, **Size**, **References**,
-**Tag count** and **Rating**. Every order except **Random** has a direction toggle
+**Tag count**, **Rating** and **File name with numbers**. Every order except **Random** has a direction toggle
 between its default and reversed order. **Random** has no direction toggle;
 **Shuffle again** (German: **Neu mischen**) changes its stable shuffle seed.
 The sort criterion and direction are saved for the next start; **Random** is not
 remembered, and the next start returns to your last non-random criterion and
 direction (initially **By thread**).
 
+The **Image orientation** filter matches saved still images by their displayed
+shape, including EXIF orientation. Choose **Unknown image dimensions** to find
+saved still images whose dimensions could not be established.
+
+**Deutsch:** **Bildausrichtung** filtert gespeicherte Standbilder nach ihrer
+angezeigten Form einschließlich EXIF-Drehung. **Unbekannte Bildmaße** zeigt
+gespeicherte Standbilder, deren Maße sich nicht ermitteln ließen.
+
 Search and Filters sit on the left of the Media toolbar, Order on the right.
 Refresh and Shuffle again are icon buttons beside the order, named in tooltips.
 
 The Media page's **Media sidebar** is on by default and shows the selected medium large to
 the right of the grid. It has no Previous/Next arrows and no counter: it follows the grid.
-Click a tile, or move the selection with the arrow keys (Up and Down in the grid
-move the shown medium by one row), to change the medium. The video keys (Space, **Shift+M**,
+Click a tile to select it. **Right** and **Left** follow the current result order across row breaks
+and stop at the last or first tile. **Up** and **Down** move by one row. The video keys (Space, **Shift+M**,
 L, the step and speed keys) act on the sidebar's video. A single click on a
 tile only selects it; a double-click or Enter opens the **gallery** at that tile, and the sidebar's
 **Open in gallery** button (or a double-click on its picture) opens it at the shown medium. Use
@@ -2630,7 +2685,9 @@ the header even when nothing is selected.
 
 The selection has its own count and actions: **Edit tags…** and **Open in
 gallery** for one item; **Tag together…** and **Selection as gallery** for several.
-Use selection **More** for **Export** and for actions that do not fit. An empty
+Use selection **More** for **Export**, **Copy as table…**, and actions that do not fit.
+The table preview lists the row count and columns before copying the displayed
+file name, bytes, stars and color label for each selected tile. An empty
 stamp is disabled there with an explanation. On the Tagging page the same
 selection wording applies; queue and group controls remain separate, and model
 suggestions in the selection bar refer to a single selected item.
@@ -2647,7 +2704,9 @@ Prüfe vor dem Stempeln die Datei- und Tag-Anzahl und bestätige mit
 **Rückgängig** bleiben auch ohne Auswahl erreichbar.
 Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
-**Exportieren** steht unter **Mehr** in der Auswahlzeile, ebenso die Aktionen,
+**Exportieren** und **Als Tabelle kopieren…** stehen unter **Mehr** in der
+Auswahlzeile. Die Tabellenvorschau nennt die Zeilenzahl und die Spalten für
+Dateiname, Bytes, Sterne und Farblabel. Dort stehen auch die Aktionen,
 die bei wenig Platz nicht direkt hineinpassen.
 
 In **Media → More → Formats and sizes**, the overview groups all results of the
@@ -3926,8 +3985,11 @@ automatically.
    locally**. This archive cleanup bypasses the media recycle bins. Closing the
    preview before this confirmation leaves the archive unchanged.
 
-Thread and media favorites, ratings (including older versions), post bookmarks
-or notes, reader groups and saved reading positions protect their threads.
+Thread and media favorites, ratings and color labels (including older versions),
+post bookmarks or notes, saved gallery rotations, named video time marks, open
+tagging tasks, reader groups and saved reading positions protect their threads.
+Finished and skipped tagging entries are history. They do not protect a thread on
+their own. Explicit deletion from the archive remains available.
 Threads open in a reader, gallery or export are protected too, as are unfinished
 download/watch jobs, including paused work or work needing attention. The preview
 explains protected or uncertain entries instead of selecting them. A path reserved
@@ -3956,7 +4018,9 @@ enable them again through board exclusions.
 In 1.0, reader-group memberships and post bookmarks with your notes remain;
 deleted posts become locally unavailable through them. Remove unwanted entries
 under **Reader groups** or **Post bookmarks**. Ratings for deleted media are
-cleaned up; if that fails, the deletion result offers **Retry rating cleanup**.
+cleaned up; if that fails, the deletion result offers **Retry rating cleanup**. Saved
+rotations and named video time marks are also removed for deleted threads. If
+that cleanup fails, use **Retry gallery cleanup** in the deletion result.
 
 Exports and unrelated files remain available. Directories shared with unselected
 archived threads or with unverifiable ownership block deletion. Changed files or

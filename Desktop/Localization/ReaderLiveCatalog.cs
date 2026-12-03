@@ -9,6 +9,14 @@ internal static class ReaderLiveCatalog
         ("reader.live.stateOn", "Showing new posts automatically", "Neue Posts werden automatisch angezeigt"),
         ("reader.newPostsCount", "{0} new saved posts", "{0} neue gespeicherte Posts"),
         ("reader.savedUpdate", "Saved thread updated", "Gespeicherter Thread aktualisiert"),
+        ("reader.changes.title", "Review changes…", "Änderungen ansehen…"),
+        ("reader.changes.dialog", "Changes since opening", "Änderungen seit dem Öffnen"),
+        ("reader.changes.empty", "No new posts or confirmed text changes since you opened this thread.", "Seit dem Öffnen dieses Threads sind keine neuen Posts oder belegten Textänderungen gespeichert."),
+        ("reader.changes.new", "New saved post #{0}", "Neu gespeicherter Post #{0}"),
+        ("reader.changes.subject", "Post #{0} · Subject changed", "Post #{0} · Betreff geändert"),
+        ("reader.changes.body", "Post #{0} · Body changed", "Post #{0} · Beitragstext geändert"),
+        ("reader.changes.subjectAndBody", "Post #{0} · Subject and body changed", "Post #{0} · Betreff und Beitragstext geändert"),
+        ("reader.changes.jump", "Show post", "Post anzeigen"),
         ("reader.updateFailed", "Could not check saved posts: {0}", "Gespeicherte Posts konnten nicht geprüft werden: {0}")
     };
 }

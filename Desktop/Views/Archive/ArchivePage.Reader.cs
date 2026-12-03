@@ -27,7 +27,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     internal Action? FullscreenRequested { get; set; }
-    internal bool IsReaderDialogOpen => IsExternalLinkDialogOpen || IsFilenameSearchOpen || _urlTextExportBusy || ArchiveExportDialog.IsVisible || _cleanupDialog != null;
+    internal bool IsReaderDialogOpen => IsExternalLinkDialogOpen || IsFilenameSearchOpen || _urlTextExportBusy || ArchiveExportDialog.IsVisible || _cleanupDialog != null || _readerChangesDialog != null;
     internal bool TryDismissOverlay(object? source = null)
     {
         if (IsExternalLinkDialogOpen) { CloseExternalLinkDialog(); return true; }
@@ -53,7 +53,7 @@ public partial class ArchivePage
             CloseQuotePreview();
             return true;
         }
-        if (DismissReaderQuickSettings() || DismissReaderThreadMenu()) return true;
+        if (DismissReaderThreadInfo() || DismissReaderQuickSettings() || DismissReaderThreadMenu()) return true;
         if (!_ended && ReaderFindBar.IsVisible && IsThreadFindSource(source))
         {
             DismissThreadFind();

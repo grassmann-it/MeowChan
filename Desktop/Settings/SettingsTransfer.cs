@@ -61,7 +61,8 @@ public static class SettingsTransfer
         nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
-        nameof(Config.LastTaglineVersion), // the release quip already shown: notice state of this profile
+        nameof(Config.LastTaglineVersion),
+        nameof(Config.HeaderTaglineHistory),
     ];
 
     private static JsonObject SerializeSnapshot(Config snapshot)
@@ -99,6 +100,7 @@ public static class SettingsTransfer
             InspectorTileCount = source.InspectorTileCount,
             InspectorTileSize = source.InspectorTileSize,
             InspectorPostLimit = source.InspectorPostLimit,
+            DownloadsInspectorDockWidth = source.DownloadsInspectorDockWidth,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,

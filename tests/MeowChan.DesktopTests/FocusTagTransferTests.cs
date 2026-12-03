@@ -10,6 +10,29 @@ namespace MeowChan.DesktopTests;
 public sealed class FocusTagTransferTests
 {
     [Fact]
+    public void ChecklistAcceptsOnlyAnAppliedTagFromTheDisplayedOccurrence()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        var current = Occurrence("42");
+        var other = Occurrence("43");
+        TagId suggestion = store.Define("portrait").Tag;
+        TagId existing = store.Define("old").Tag;
+        store.SetMediaSubjects(suggestion, [other.Subject], true);
+        store.SetMediaSubjects(existing, [current.Subject], true);
+        string[] checklist = ["portrait", "animal"];
+
+        Assert.False(TagQueueActions.ChecklistSatisfied(null, current.Subject, checklist));
+        Assert.False(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
+        store.SetMediaSubjects(suggestion, [current.Subject], true);
+        Assert.True(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
+        store.SetMediaSubjects(suggestion, [current.Subject], false);
+        Assert.False(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
+        Assert.Equal(existing, Assert.Single(store.ReadSnapshot().TagsOf(current.Subject)).Id);
+    }
+
+    [Fact]
     public void TheOfferTracksOnlyNetOwnTagAdditionsAtTheExactPreviousOccurrence()
     {
         using TempDirectory profile = new();

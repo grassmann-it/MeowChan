@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using MeowChan.Archive;
 
@@ -40,7 +41,9 @@ internal sealed class ReaderThreadFindIndex
     internal bool Matches(ResourceId id, long revision) => Id == id && Revision == revision;
 
     internal static ReaderThreadFindIndex Create(ArchivedThreadView thread, string query,
-        ReaderFindLimits? limits = null, CancellationToken cancellationToken = default)
+        ReaderFindLimits? limits = null, CancellationToken cancellationToken = default,
+        ReaderPostProjection? visiblePosts = null, bool hideSpoilers = false,
+        IReadOnlySet<string>? revealedSpoilers = null)
     {
         ArgumentNullException.ThrowIfNull(thread);
         ArgumentNullException.ThrowIfNull(query);
@@ -49,6 +52,8 @@ internal sealed class ReaderThreadFindIndex
         if (limits.MaxPosts is < 1 or > 100000 || limits.MaxHits is < 1 or > 100000
             || limits.MaxTextBytes is < 1 or > 64 * 1024 * 1024)
             throw new ArgumentOutOfRangeException(nameof(limits));
+        if (visiblePosts != null && !visiblePosts.Matches(thread))
+            throw new ArgumentException("The post projection must match the thread revision.", nameof(visiblePosts));
         cancellationToken.ThrowIfCancellationRequested();
         List<ReaderFindText> texts = new();
         List<ReaderFindHit> hits = new();
@@ -58,26 +63,42 @@ internal sealed class ReaderThreadFindIndex
         // Empty input is an explicit no-search, not a match at every character boundary.
         if (query.Length != 0)
         {
-            int count = Math.Min(thread.PostCount, limits.MaxPosts);
-            if (count < thread.PostCount) truncated |= ReaderFindTruncation.Posts;
-            // ArchivedThreadView already applies the persisted provider ordering contract.
-            for (int page = 0; page < count; page += 500)
+            if (visiblePosts is { IsIdentity: false })
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var posts = thread.GetPosts(page, Math.Min(500, count - page));
-                for (int p = 0; p < posts.Count; p++)
+                if (visiblePosts.Count - visiblePosts.StubCount > limits.MaxPosts)
+                    truncated |= ReaderFindTruncation.Posts;
+                for (int position = 0; position < visiblePosts.Count && examined < limits.MaxPosts; position++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    CapturedPost post = posts[p];
-                    examined++;
-                    if (!Add(post.Subject, ReaderFindField.Subject, post, page + p)
-                        || !Add(post.Html, ReaderFindField.Body, post, page + p)) goto Finished;
+                    ReaderPostEntry entry = visiblePosts[position];
+                    if (entry.Verdict.Visibility != ReaderPostVisibility.Shown) continue;
+                    if (!AddPost(entry.Post, entry.ThreadIndex)) break;
+                }
+            }
+            else
+            {
+                int count = Math.Min(thread.PostCount, limits.MaxPosts);
+                if (count < thread.PostCount) truncated |= ReaderFindTruncation.Posts;
+                // ArchivedThreadView already applies the persisted provider ordering contract.
+                for (int page = 0; page < count; page += 500)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var posts = thread.GetPosts(page, Math.Min(500, count - page));
+                    for (int p = 0; p < posts.Count; p++)
+                        if (!AddPost(posts[p], page + p)) goto Finished;
                 }
             }
         }
     Finished:
         cancellationToken.ThrowIfCancellationRequested();
         return new(thread.Summary.Id, thread.Summary.Revision, query, texts, hits, truncated, examined, bytes);
+
+        bool AddPost(CapturedPost post, int index)
+        {
+            examined++;
+            return Add(post.Subject, ReaderFindField.Subject, post, index)
+                && Add(post.Html, ReaderFindField.Body, post, index);
+        }
 
         bool Add(string? raw, ReaderFindField field, CapturedPost post, int postIndex)
         {
@@ -89,24 +110,51 @@ internal sealed class ReaderThreadFindIndex
             { truncated |= ReaderFindTruncation.TextBytes; return false; }
             bytes += rawBytes;
             // Matches ArchivePage's Subject and Body projection, excluding display-limit notices.
-            string text = field == ReaderFindField.Body ? ArchiveText.PlainText(raw) : raw;
+            string text = raw;
+            ArchiveTextMark[] spoilers = Array.Empty<ArchiveTextMark>();
+            if (field == ReaderFindField.Body)
+            {
+                if (hideSpoilers && revealedSpoilers?.Contains(post.PostId) != true)
+                {
+                    var projection = ArchiveText.PlainTextWithMarks(raw);
+                    text = projection.Text;
+                    spoilers = projection.Marks.Where(mark => mark.Kind == ArchiveTextMarkKind.Spoiler)
+                        .OrderBy(mark => mark.Start).ToArray();
+                }
+                else text = ArchiveText.PlainText(raw);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             long projectedBytes = 2L * text.Length;
             if (projectedBytes > limits.MaxTextBytes - bytes)
             { truncated |= ReaderFindTruncation.TextBytes; return false; }
             bytes += projectedBytes;
             int textIndex = texts.Count;
-            texts.Add(new(post.PostId, postIndex, field, text));
+            string context = text;
+            if (spoilers.Length > 0)
+            {
+                char[] redacted = text.ToCharArray();
+                foreach (ArchiveTextMark spoiler in spoilers)
+                    redacted.AsSpan(spoiler.Start, spoiler.Length).Fill('•');
+                context = new string(redacted);
+            }
+            texts.Add(new(post.PostId, postIndex, field, context));
+            int nextSpoiler = 0, concealedEnd = 0;
             // Overlapping literal occurrences are intentional ("aaa" / "aa" => 0,1).
             for (int start = 0; start <= text.Length - query.Length;)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int offset = text.IndexOf(query, start, StringComparison.OrdinalIgnoreCase);
                 if (offset < 0) break;
+                start = offset + 1;
+                while (nextSpoiler < spoilers.Length && spoilers[nextSpoiler].Start < offset + query.Length)
+                {
+                    ArchiveTextMark spoiler = spoilers[nextSpoiler++];
+                    concealedEnd = Math.Max(concealedEnd, spoiler.Start + spoiler.Length);
+                }
+                if (concealedEnd > offset) continue;
                 if (hits.Count == limits.MaxHits)
                 { truncated |= ReaderFindTruncation.Hits; return false; }
                 hits.Add(new(textIndex, offset, query.Length));
-                start = offset + 1;
             }
             return true;
         }

@@ -23,7 +23,9 @@ internal sealed class TagQueueStore
 {
     internal const int Version = 2;
     internal const int LegacyVersion = 1;
+    internal const int MaximumReadableVersion = 4;
     private const int DogfoodVersion = 3;
+    private const int ChecklistVersion = MaximumReadableVersion;
     internal const string FileName = "tag-queue.json";
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private readonly ProfileLease _lease;
@@ -197,7 +199,7 @@ internal sealed class TagQueueStore
             // The recovery save never rotates damaged bytes into the backup: WriteAllText without a backup preserves them next to the
             // file (one .corrupt-* copy), then the empty queue replaces them.
             RejectLink(_path);
-            string empty = Serialize(1, 0, Array.Empty<string>(), Array.Empty<TagQueueItem>(), Array.Empty<TagQueueGroup>());
+            string empty = Serialize(1, 0, Array.Empty<string>(), Array.Empty<TagQueueItem>(), Array.Empty<TagQueueGroup>(), Array.Empty<string>());
             _primaryBytes = null;
             _primarySnapshot = null;
             AtomicJsonFile.WriteAllText(_path, empty, backupCurrentFile: false, token);
@@ -315,6 +317,25 @@ internal sealed class TagQueueStore
         });
     }
 
+    internal TagQueueSnapshot SetChecklist(string? groupId, IReadOnlyList<string> names, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        IReadOnlyList<string> normalized = Array.AsReadOnly(NormalizeStamp(names));
+        return _lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            TagQueueSnapshot current = ReadWritable();
+            int? index = groupId == null ? null : GroupIndex(current, groupId);
+            if (normalized.SequenceEqual(current.ChecklistFor(groupId), StringComparer.Ordinal)) return current;
+            if (index is not { } groupIndex)
+                return Commit(current, current.Items.ToList(), current.Cursor, current.Stamp, token, checklist: normalized);
+
+            TagQueueGroup[] groups = current.Groups.ToArray();
+            groups[groupIndex] = groups[groupIndex] with { Checklist = normalized };
+            return Commit(current, current.Items.ToList(), current.Cursor, current.Stamp, token, groups);
+        });
+    }
+
     /// <summary>Prepares a verified relocation while the caller holds the profile write lock through publication.</summary>
     internal Func<TagQueueSnapshot>? PrepareStorageDirectorySwitch(IReadOnlySet<ResourceId> threads, string source,
         string destination, IReadOnlySet<string> allowedNames)
@@ -346,9 +367,9 @@ internal sealed class TagQueueStore
         if (current.Revision == long.MaxValue)
             throw new InvalidDataException("The tagging queue revision cannot be incremented.");
         long revision = current.Revision + 1;
-        string json = PrepareCommit(revision, current.Cursor, current.Stamp, items, current.Groups, ignoreConfiguredLimit: true);
+        string json = PrepareCommit(revision, current.Cursor, current.Stamp, items, current.Groups, current.Checklist, ignoreConfiguredLimit: true);
         PrepareBackupForRotation(validateOnly: true);
-        return () => PublishCommit(current, revision, items, current.Cursor, current.Stamp, current.Groups, json, CancellationToken.None);
+        return () => PublishCommit(current, revision, items, current.Cursor, current.Stamp, current.Groups, current.Checklist, json, CancellationToken.None);
     }
 
     private static int GroupIndex(TagQueueSnapshot snapshot, string groupId)
@@ -400,19 +421,20 @@ internal sealed class TagQueueStore
     }
 
     private TagQueueSnapshot Commit(TagQueueSnapshot current, List<TagQueueItem> items, int cursor, IReadOnlyList<string> stamp, CancellationToken token,
-        IReadOnlyList<TagQueueGroup>? groups = null)
+        IReadOnlyList<TagQueueGroup>? groups = null, IReadOnlyList<string>? checklist = null)
     {
         long revision = checked(current.Revision + 1);
         cursor = Math.Clamp(cursor, 0, items.Count);
         IReadOnlyList<TagQueueGroup> savedGroups = groups ?? current.Groups;
-        string json = PrepareCommit(revision, cursor, stamp, items, savedGroups);
-        return PublishCommit(current, revision, items, cursor, stamp, savedGroups, json, token);
+        IReadOnlyList<string> savedChecklist = checklist ?? current.Checklist;
+        string json = PrepareCommit(revision, cursor, stamp, items, savedGroups, savedChecklist);
+        return PublishCommit(current, revision, items, cursor, stamp, savedGroups, savedChecklist, json, token);
     }
 
     private string PrepareCommit(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items,
-        IReadOnlyList<TagQueueGroup> groups, bool ignoreConfiguredLimit = false)
+        IReadOnlyList<TagQueueGroup> groups, IReadOnlyList<string> checklist, bool ignoreConfiguredLimit = false)
     {
-        string json = Serialize(revision, cursor, stamp, items, groups);
+        string json = Serialize(revision, cursor, stamp, items, groups, checklist);
         long written = StrictUtf8.GetByteCount(json);
         // Only growth is refused: a smaller or equal file is always written.
         if (written > ProfileStoreLimits.TagQueueFileCeilingBytes
@@ -423,7 +445,7 @@ internal sealed class TagQueueStore
     }
 
     private TagQueueSnapshot PublishCommit(TagQueueSnapshot current, long revision, IReadOnlyList<TagQueueItem> items, int cursor,
-        IReadOnlyList<string> stamp, IReadOnlyList<TagQueueGroup> savedGroups, string json, CancellationToken token)
+        IReadOnlyList<string> stamp, IReadOnlyList<TagQueueGroup> savedGroups, IReadOnlyList<string> checklist, string json, CancellationToken token)
     {
         PrepareBackupForRotation();
         byte[]? previous = _primaryBytes;
@@ -434,7 +456,7 @@ internal sealed class TagQueueStore
         {
             // A v3 .bak would block the older v2 writer. Save the previous revision in its v2 shape first.
             // If either replacement fails, the primary still holds the original v3 queue and the edit can be retried.
-            string backup = Serialize(current.Revision, current.Cursor, current.Stamp, current.Items, current.Groups);
+            string backup = Serialize(current.Revision, current.Cursor, current.Stamp, current.Items, current.Groups, current.Checklist);
             AtomicJsonFile.ReplaceAllText(_path + ".bak", backup, token);
             AtomicJsonFile.ReplaceAllText(_path, json, token);
         }
@@ -443,8 +465,8 @@ internal sealed class TagQueueStore
             AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
             _backupBytes = previous;
         }
-        _primaryVersion = Version;
-        TagQueueSnapshot committed = new(revision, cursor, stamp.ToArray(), Array.AsReadOnly(items.ToArray()), TagQueueLoadState.Ready, Array.AsReadOnly(savedGroups.ToArray()));
+        _primaryVersion = FormatVersion(savedGroups, checklist);
+        TagQueueSnapshot committed = new(revision, cursor, stamp.ToArray(), Array.AsReadOnly(items.ToArray()), TagQueueLoadState.Ready, Array.AsReadOnly(savedGroups.ToArray()), checklist);
         _primaryBytes = Encoding.UTF8.GetBytes(json);
         _primarySnapshot = committed;
         return committed;
@@ -536,6 +558,14 @@ internal sealed class TagQueueStore
         return bytes;
     }
 
+    internal static IReadOnlyCollection<ResourceId> ReadOpenThreadIds(byte[] bytes)
+    {
+        TagQueueSnapshot snapshot = ParseBytes(bytes, out _);
+        if (snapshot.State != TagQueueLoadState.Ready)
+            throw new InvalidDataException("The tagging queue has an unsupported version.");
+        return snapshot.Items.Where(item => item.State == TagQueueState.Open).Select(item => item.Thread).Distinct().ToArray();
+    }
+
     private static TagQueueSnapshot ParseBytes(byte[] bytes, out int version)
     {
         try
@@ -558,10 +588,12 @@ internal sealed class TagQueueStore
         // A newer file may hold anything: only its version is looked at, nothing else is interpreted.
         if (!root.TryGetProperty("Version", out JsonElement versionValue) || versionValue.ValueKind != JsonValueKind.Number || !versionValue.TryGetInt32(out version))
             throw new InvalidDataException("The tagging queue has no version.");
-        if (version > DogfoodVersion) return new TagQueueSnapshot(0, 0, Array.Empty<string>(), Array.Empty<TagQueueItem>(), TagQueueLoadState.NewerVersion);
-        if (version is not (LegacyVersion or Version or DogfoodVersion)) throw new InvalidDataException("The tagging queue version is invalid.");
+        if (version > ChecklistVersion) return new TagQueueSnapshot(0, 0, Array.Empty<string>(), Array.Empty<TagQueueItem>(), TagQueueLoadState.NewerVersion);
+        if (version is not (LegacyVersion or Version or DogfoodVersion or ChecklistVersion)) throw new InvalidDataException("The tagging queue version is invalid.");
         bool groupsInFile = version >= Version;
-        ExactProperties(root, groupsInFile ? new[] { "Version", "Revision", "Cursor", "Stamp", "Groups", "Items" }
+        bool checklistInFile = version == ChecklistVersion;
+        ExactProperties(root, checklistInFile ? new[] { "Version", "Revision", "Cursor", "Stamp", "Checklist", "Groups", "Items" }
+            : groupsInFile ? new[] { "Version", "Revision", "Cursor", "Stamp", "Groups", "Items" }
             : new[] { "Version", "Revision", "Cursor", "Stamp", "Items" });
         long revision = root.GetProperty("Revision").GetInt64();
         int cursor = root.GetProperty("Cursor").GetInt32();
@@ -570,14 +602,9 @@ internal sealed class TagQueueStore
         if (stampArray.ValueKind != JsonValueKind.Array || itemArray.ValueKind != JsonValueKind.Array
             || stampArray.GetArrayLength() > TagQueueSnapshot.MaximumStamp || itemArray.GetArrayLength() > ProfileStoreLimits.TagQueueEntryCeiling)
             throw new InvalidDataException("The tagging queue lists are invalid.");
-        List<string> names = new();
-        foreach (JsonElement name in stampArray.EnumerateArray())
-            names.Add(name.ValueKind == JsonValueKind.String ? name.GetString()! : throw new InvalidDataException("The stamp set is invalid."));
-        string[] stamp;
-        try { stamp = NormalizeStamp(names); }
-        catch (ArgumentException error) { throw new InvalidDataException("The stamp set is invalid.", error); }
-        if (!stamp.SequenceEqual(names, StringComparer.Ordinal)) throw new InvalidDataException("The stamp set is not normalized.");
-        List<TagQueueGroup> groups = groupsInFile ? ParseGroups(root.GetProperty("Groups")) : new();
+        IReadOnlyList<string> stamp = ParseTagNames(stampArray);
+        IReadOnlyList<string> checklist = checklistInFile ? ParseTagNames(root.GetProperty("Checklist")) : Array.Empty<string>();
+        List<TagQueueGroup> groups = groupsInFile ? ParseGroups(root.GetProperty("Groups"), checklistInFile) : new();
         HashSet<string> groupIds = groups.Select(group => group.Id).ToHashSet(StringComparer.Ordinal);
         List<TagQueueItem> items = new(itemArray.GetArrayLength());
         HashSet<TagQueueKey> keys = new();
@@ -589,10 +616,10 @@ internal sealed class TagQueueStore
             items.Add(item);
         }
         if (cursor > items.Count) throw new InvalidDataException("The tagging queue position is outside the queue.");
-        return new TagQueueSnapshot(revision, cursor, stamp, Array.AsReadOnly(items.ToArray()), TagQueueLoadState.Ready, Array.AsReadOnly(groups.ToArray()));
+        return new TagQueueSnapshot(revision, cursor, stamp, Array.AsReadOnly(items.ToArray()), TagQueueLoadState.Ready, Array.AsReadOnly(groups.ToArray()), checklist);
     }
 
-    private static List<TagQueueGroup> ParseGroups(JsonElement array)
+    private static List<TagQueueGroup> ParseGroups(JsonElement array, bool checklistInFile)
     {
         if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > ProfileStoreLimits.TagQueueGroupCeiling)
             throw new InvalidDataException("The tagging groups list is invalid.");
@@ -601,25 +628,32 @@ internal sealed class TagQueueStore
         HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
         foreach (JsonElement element in array.EnumerateArray())
         {
-            ExactProperties(element, "Id", "Name", "Order", "Stamp");
+            ExactProperties(element, checklistInFile ? ["Id", "Name", "Order", "Stamp", "Checklist"] : ["Id", "Name", "Order", "Stamp"]);
             string id = RequiredString(element, "Id"), name = RequiredString(element, "Name");
             int order = element.GetProperty("Order").GetInt32();
             if (order != groups.Count || !ids.Add(id) || !names.Add(name)) throw new InvalidDataException("The tagging groups are not normalized.");
-            JsonElement stampArray = element.GetProperty("Stamp");
-            if (stampArray.ValueKind != JsonValueKind.Array || stampArray.GetArrayLength() > TagQueueSnapshot.MaximumStamp)
-                throw new InvalidDataException("The group stamp is invalid.");
-            List<string> namesInStamp = new();
-            foreach (JsonElement stampName in stampArray.EnumerateArray())
-                namesInStamp.Add(stampName.ValueKind == JsonValueKind.String ? stampName.GetString()! : throw new InvalidDataException("The group stamp is invalid."));
-            string[] stamp;
-            try { stamp = NormalizeStamp(namesInStamp); }
-            catch (ArgumentException error) { throw new InvalidDataException("The group stamp is invalid.", error); }
-            if (!stamp.SequenceEqual(namesInStamp, StringComparer.Ordinal)) throw new InvalidDataException("The group stamp is not normalized.");
-            TagQueueGroup group = new(id, name, order, stamp);
+            TagQueueGroup group = new(id, name, order, ParseTagNames(element.GetProperty("Stamp")))
+            {
+                Checklist = checklistInFile ? ParseTagNames(element.GetProperty("Checklist")) : Array.Empty<string>()
+            };
             if (!group.IsValid()) throw new InvalidDataException("The tagging group is invalid.");
             groups.Add(group);
         }
         return groups;
+    }
+
+    private static IReadOnlyList<string> ParseTagNames(JsonElement array)
+    {
+        if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() > TagQueueSnapshot.MaximumStamp)
+            throw new InvalidDataException("A queue tag list is invalid.");
+        List<string> names = new(array.GetArrayLength());
+        foreach (JsonElement name in array.EnumerateArray())
+            names.Add(name.ValueKind == JsonValueKind.String ? name.GetString()! : throw new InvalidDataException("A queue tag is invalid."));
+        string[] normalized;
+        try { normalized = NormalizeStamp(names); }
+        catch (ArgumentException error) { throw new InvalidDataException("A queue tag list is invalid.", error); }
+        if (!normalized.SequenceEqual(names, StringComparer.Ordinal)) throw new InvalidDataException("A queue tag list is not normalized.");
+        return Array.AsReadOnly(normalized);
     }
 
     private static void ExactProperties(JsonElement element, params string[] names)
@@ -687,18 +721,31 @@ internal sealed class TagQueueStore
         return false;
     }
 
-    private static string Serialize(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items, IReadOnlyList<TagQueueGroup> groups)
+    private static void WriteChecklist(Utf8JsonWriter writer, IReadOnlyList<string> names)
     {
+        writer.WriteStartArray("Checklist");
+        foreach (string name in names) writer.WriteStringValue(name);
+        writer.WriteEndArray();
+    }
+
+    private static int FormatVersion(IReadOnlyList<TagQueueGroup> groups, IReadOnlyList<string> checklist) =>
+        checklist.Count > 0 || groups.Any(group => group.Checklist.Count > 0) ? ChecklistVersion : Version;
+
+    private static string Serialize(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items,
+        IReadOnlyList<TagQueueGroup> groups, IReadOnlyList<string> checklist)
+    {
+        int version = FormatVersion(groups, checklist);
         using MemoryStream stream = new();
         using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = false, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("Version", Version);
+            writer.WriteNumber("Version", version);
             writer.WriteNumber("Revision", revision);
             writer.WriteNumber("Cursor", cursor);
             writer.WriteStartArray("Stamp");
             foreach (string name in stamp) writer.WriteStringValue(name);
             writer.WriteEndArray();
+            if (version == ChecklistVersion) WriteChecklist(writer, checklist);
             writer.WriteStartArray("Groups");
             foreach (TagQueueGroup group in groups)
             {
@@ -709,6 +756,7 @@ internal sealed class TagQueueStore
                 writer.WriteStartArray("Stamp");
                 foreach (string name in group.Stamp) writer.WriteStringValue(name);
                 writer.WriteEndArray();
+                if (version == ChecklistVersion) WriteChecklist(writer, group.Checklist);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();

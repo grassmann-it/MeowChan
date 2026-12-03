@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -55,12 +56,12 @@ public sealed partial class MediaPage
         catch (Exception error) when (error is InvalidDataException or ArgumentException)
         {
             capture = null;
-            refusal = Texts.T(HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
+            refusal = Texts.T(_scopedAlbum is not null ? "media.albums.collectionScope" : HasField(MediaFilterField.Threads) ? "media.collections.threadSet" : "media.collections.invalidFilter");
         }
         _collectionsDialogOpen = true;
         try
         {
-            var dialog = new MediaCollectionsDialog(store, capture, refusal, _lifetime);
+            var dialog = new MediaCollectionsDialog(store, capture, refusal, _lifetime, DescribeCollection);
             using CancellationTokenRegistration end = _lifetime.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();
@@ -78,13 +79,46 @@ public sealed partial class MediaPage
         finally { _collectionsDialogOpen = false; }
     }
 
-    internal MediaCollectionDefinition CaptureCollection() => MediaCollectionDefinition.Capture(FilterTerms,
-        _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
+    internal MediaCollectionDefinition CaptureCollection()
+    {
+        if (_scopedAlbum is not null) throw new InvalidDataException("A saved media collection cannot include a fixed album.");
+        return MediaCollectionDefinition.Capture(FilterTerms,
+            _tagMode.SelectedIndex == 1 ? ArchiveTagMatch.Any : ArchiveTagMatch.All);
+    }
+
+    internal string DescribeCollection(MediaCollectionDefinition collection)
+    {
+        MediaFilterTerm[] terms = collection.FilterTerms();
+        if (terms.Length == 0) return Texts.T("media.collections.noFilters");
+        string? scopeValue = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
+        MediaTextFields scope = MediaFilterTerm.TextFieldsOf(scopeValue) ?? MediaTextFields.All;
+        List<string> lines = [];
+        bool hasSearch = terms.Any(term => term.Field == MediaFilterField.Name);
+        foreach (MediaFilterTerm term in MediaFilterTermSet.Ordered(terms))
+        {
+            string? label = term.Field switch
+            {
+                MediaFilterField.Name when scope != MediaTextFields.All =>
+                    Texts.T("media.filter.nameChipScoped", term.Value.Trim(), TextScopeNames(scope)),
+                MediaFilterField.Name => Texts.T("media.filter.nameChip", term.Value.Trim()),
+                MediaFilterField.In when !hasSearch => Texts.T("search.scope.name",
+                    scope == MediaTextFields.All ? Texts.T("search.scope.media") : TextScopeNames(scope)),
+                MediaFilterField.Thread when !BooruMediaIdentity.TryGetPostKey(term.Resource, out _) =>
+                    Texts.T("media.filter.threadChip", $"{term.Resource?.Source} /{term.Resource?.Board}/ #{term.Value}"),
+                _ => TermLabel(term)?.Label
+            };
+            if (label is not null) lines.Add(label);
+        }
+        if (terms.Count(term => term.Field == MediaFilterField.Tag && !term.Exclude) > 1)
+            lines.Add(Texts.T(collection.TagMatch == ArchiveTagMatch.Any ? "tags.filter.matchAny" : "tags.filter.matchAll"));
+        return lines.Count == 0 ? Texts.T("media.collections.noFilters") : string.Join(Environment.NewLine, lines);
+    }
 
     internal void ApplyCollection(MediaCollectionDefinition collection)
     {
         if (_lifetime.IsCancellationRequested) return;
         MediaFilterTerm[] terms = collection.FilterTerms();
+        SetAlbumScope(null);
         string text = terms.FirstOrDefault(term => term.Field == MediaFilterField.Name)?.Value ?? string.Empty;
         string? scope = terms.FirstOrDefault(term => term.Field == MediaFilterField.In)?.Value;
         ResourceId? thread = terms.FirstOrDefault(term => term.Field == MediaFilterField.Thread)?.Resource;

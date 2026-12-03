@@ -20,14 +20,13 @@ public static partial class WorkViewPolicy
         new("media.toolbar.albums", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 9),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
         Same("media.toolbar.more", WorkViewPage.Media, WorkViewKind.Element, Required),
-        // M4: the focus mode (⤢) hides the header rows above the grid; Barebones keeps it under More, from Simple it is a button of the
-        // header. The shortcut (Shift+F) is the catalog's in every view, so the entry under More forwards to the same command.
-        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, "media.focus-mode", OverflowOrder: 6),
-        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
+        // These ordinary header tools follow the width of the media row, including in Barebones.
+        new("media.toolbar.focus", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, "media.focus-mode", OverflowOrder: 6),
+        new("media.toolbar.refresh", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 10),
         new("media.toolbar.shuffle", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 20),
-        // Tag list and Media sidebar share a group on the bar in every view. Barebones puts the Layout menu under More.
+        // Tag list and Media sidebar share one group. Layout becomes a submenu when the row runs short.
         new("media.toolbar.tag-list", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, OverflowOrder: 3),
-        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 4),
+        new("media.toolbar.layout", WorkViewPage.Media, WorkViewKind.Action, Direct, Direct, Direct, OverflowOrder: 4),
         new("media.toolbar.panel", WorkViewPage.Media, WorkViewKind.Action, Required, Required, Required, "media.panel.toggle", OverflowOrder: 5),
         // MP3: the two ways from the media page to tagging, side by side under More in every view.
         new("media.toolbar.queue-walk", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 32),
@@ -63,6 +62,7 @@ public static partial class WorkViewPolicy
         // Showing captured but missing files is a maintenance view: under "More filters" until Advanced; switched on it is a state
         // (an active filter with its chip) and stays shown in every view (R6).
         new("media.filter.missing", WorkViewPage.Media, WorkViewKind.Element, Overflow, Overflow, Direct),
+        Same("media.filter.orientation", WorkViewPage.Media, WorkViewKind.Element, Direct),
         // M2: "+ Filter" at the end of the chip row opens the picker over every field. It shows with the row (while a filter is
         // active) in every view: it sits beside the chips, which no view reduces (R4/R5).
         Same("media.filter.add", WorkViewPage.Media, WorkViewKind.Element, Direct),
@@ -71,7 +71,7 @@ public static partial class WorkViewPolicy
         // The "N without media tags" count is derived information; Barebones leaves it out (its filter is under More filters).
         new("media.status.untagged", WorkViewPage.Media, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "media.filter.without-media-tags"),
-        // Selection bar: the count, the gallery and "Clear selection" are the selection itself (state, never reduced).
+        // The selection layout always shows the count and Clear. Action presence guides which commands yield first at a narrow width.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
@@ -82,6 +82,7 @@ public static partial class WorkViewPolicy
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),
         new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
+        new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
     ];
 }

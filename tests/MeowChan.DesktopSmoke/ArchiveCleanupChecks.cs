@@ -11,6 +11,10 @@ using MeowChan.Archive;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Ratings;
+using MeowChan.Tags;
 using MeowChan.Persistence;
 using MeowChan.Interfaces;
 using MeowChan.Storage;
@@ -25,6 +29,10 @@ internal static class ArchiveCleanupChecks
     private static string MediaRoot(string profile) => profile + "-cleanup-media";
     private static string Media(string profile, string thread) => StorageLayout.GetThreadDirectory(MediaRoot(profile), "4chan", "g", thread);
     private static readonly List<object> Evidence = [];
+    private static readonly (string Thread, ArchiveCleanupReason Reason)[] Annotated = [
+        ("106", ArchiveCleanupReason.MediaLabel), ("107", ArchiveCleanupReason.OpenTagQueue)
+    ];
+    private const string AnnotatedOriginal = "asset0.png";
 
     internal static async Task SeedAsync(string profile)
     {
@@ -37,7 +45,7 @@ internal static class ArchiveCleanupChecks
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await new SessionStore(profile, lease).SaveAsync(new SessionSnapshot { SuppressedThreadUrls = ["https://offline.invalid/retain-suppression"] });
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        for (int n = 0; n < 6; n++)
+        for (int n = 0; n < 8; n++)
         {
             string thread = (100 + n).ToString(); string directory = Media(profile, thread);
             int count = n < 4 ? n : 1;
@@ -46,7 +54,7 @@ internal static class ArchiveCleanupChecks
                 Directory.CreateDirectory(directory); Dictionary<string, object> entries = new();
                 for (int i = 0; i < count; i++)
                 {
-                    byte[] bytes = [(byte)n, (byte)i, 41, 59]; string name = $"asset{i}.bin";
+                    byte[] bytes = [(byte)n, (byte)i, 41, 59]; string name = n >= 6 ? AnnotatedOriginal : $"asset{i}.bin";
                     await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
                     entries[name] = new { MediaIdentifier = $"asset{i}", SourceUrl = "https://offline.invalid/" + name,
                         FileName = name, Length = bytes.Length, Sha256 = Convert.ToHexString(SHA256.HashData(bytes)), Md5 = Convert.ToBase64String(MD5.HashData(bytes)) };
@@ -59,7 +67,24 @@ internal static class ArchiveCleanupChecks
                 ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory,
                 [new CapturedPost(thread, 0, PostFieldPresence.All, Html: "<p>Disposable cleanup fixture text</p>", Attachments: [])]));
         }
-        new MeowChan.Favorites.ThreadFavoriteStore(profile, lease).Set(Id("104"), true);
+        new ThreadFavoriteStore(profile, lease).Set(Id("104"), true);
+        foreach (var (thread, reason) in Annotated)
+        {
+            string directory = Media(profile, thread);
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profile, CancellationToken.None);
+            MediaAssetReference asset = manifest.GetPage(0, 1).Single();
+            if (reason == ArchiveCleanupReason.MediaLabel)
+                Require(new MediaRatingStore(profile, lease).SetLabel(FavoriteAssetKey.From(Id(thread), asset), MediaLabelColors.Red).Changed,
+                    "Could not seed the color-only original.");
+            else
+            {
+                GalleryEntry entry = new(new GalleryAssetKey(Id(thread), directory, asset.AssetId),
+                    manifest, asset, null, null, false, true);
+                TagQueueItem item = TagQueueItem.From(entry, DateTimeOffset.UtcNow)
+                    ?? throw new InvalidOperationException("Could not derive the synthetic tagging task.");
+                Require(new TagQueueStore(profile, lease).Add([item]).Added == 1, "Could not seed the open tagging task.");
+            }
+        }
         Directory.CreateDirectory(Path.Combine(root, "export"));
         await File.WriteAllTextAsync(Path.Combine(root, "export", "index.html"), "retained export");
     }
@@ -81,7 +106,7 @@ internal static class ArchiveCleanupChecks
         { Require(height >= 480 && height <= 1000, "Cleanup fixture height must be 480–1000 DIP."); owner.Height = height; }
         owner.UpdateLayout();
         ArchiveCleanupPreview preview = await owner.SessionHost.PrepareArchiveCleanupAsync([]);
-        Require(preview.Complete && !preview.IsStale && preview.Rows.Count == 6, "Real fixture inventory is incomplete.");
+        Require(preview.Complete && !preview.IsStale && preview.Rows.Count == 8, "Real fixture inventory is incomplete.");
         Require(preview.Rows.Count(row => row.Eligibility == ArchiveCleanupEligibility.Candidate) == 3, "Expected only real 0/1/2 candidates.");
         await ControlledChecksAsync(owner, preview);
         await RealDeletionAsync(owner);
@@ -117,7 +142,7 @@ internal static class ArchiveCleanupChecks
             "Returning from selection inspection lost the search.");
         await CheckSelectionSummaryAsync(dialog, 2, 1);
         await SearchAsync(dialog, "103", [Id("103")], selectShownEnabled: false); Require(!C<Button>(dialog, "SelectShown").IsEnabled, "More than two assets became selectable.");
-        C<ComboBox>(dialog, "Filter").SelectedIndex = 2; await SearchAsync(dialog, "", [Id("104")], selectShownEnabled: false);
+        C<ComboBox>(dialog, "Filter").SelectedIndex = 2; await SearchAsync(dialog, "104", [Id("104")], selectShownEnabled: false);
         Require(!C<Button>(dialog, "SelectShown").IsEnabled, "Protected rows became selectable.");
         await CheckSelectionSummaryAsync(dialog, 2, 2);
         await InspectSelectionAsync(dialog, [Id("100"), Id("102")]);
@@ -203,6 +228,9 @@ internal static class ArchiveCleanupChecks
         DesktopSessionHost host = owner.SessionHost; string profile = host.ProfileDirectory;
         var before = host.GetView(); bool paused = host.IsPaused;
         string keep = Path.Combine(Media(profile, "104"), "asset0.bin"); byte[] keepBytes = await File.ReadAllBytesAsync(keep);
+        Dictionary<string, byte[]> annotationOriginals = new();
+        foreach (var (thread, _) in Annotated)
+            annotationOriginals.Add(thread, await File.ReadAllBytesAsync(Path.Combine(Media(profile, thread), AnnotatedOriginal)));
         Click(owner.FindControl<Button>("ArchiveNavigationButton")!);
         await Program.WaitUntilAsync(() => !owner.ArchivePage.IsBusy);
         // Visiting the Archive answers the one-time Archive hint and stores that preference (4b79032e, AP1): it is the visit, not
@@ -235,6 +263,8 @@ internal static class ArchiveCleanupChecks
         await CheckFocusAsync(owner, returnTarget, "entry-return");
         Click(entry); await Program.WaitUntilAsync(() => owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Any());
         dialog = owner.OwnedWindows.OfType<ArchiveCleanupDialog>().Single(); await Ready(dialog);
+        foreach (var (thread, reason) in Annotated)
+            await CheckAnnotatedRowAsync(dialog, thread, reason);
         await SearchAsync(dialog, "100", [Id("100")]); Click(dialog, "SelectShown"); await SearchAsync(dialog, "102", [Id("102")]); Click(dialog, "SelectShown");
         await CheckSelectionSummaryAsync(dialog, 2, 1);
         await InspectSelectionAsync(dialog, [Id("100"), Id("102")]);
@@ -253,6 +283,11 @@ internal static class ArchiveCleanupChecks
         Require(File.Exists(Path.Combine(Media(profile, "101"), "asset0.bin")) && File.Exists(Path.Combine(Media(profile, "103"), "asset2.bin")), "Unselected sibling media was deleted.");
         byte[] retainedBytes = await File.ReadAllBytesAsync(keep);
         Require(keepBytes.SequenceEqual(retainedBytes), "Protected media changed.");
+        foreach (var (thread, _) in Annotated)
+        {
+            byte[] current = await File.ReadAllBytesAsync(Path.Combine(Media(profile, thread), AnnotatedOriginal));
+            Require(annotationOriginals[thread].SequenceEqual(current), "Protected original bytes changed for " + thread);
+        }
         Require(await File.ReadAllTextAsync(Path.Combine(MediaRoot(profile), "export", "index.html")) == "retained export", "Export changed.");
         Require(host.IsPaused == paused && before.Threads.SequenceEqual(host.GetView().Threads) && before.Boards.SequenceEqual(host.GetView().Boards), "Cleanup changed global pause or watches.");
         var after = Durable(profile);
@@ -262,19 +297,53 @@ internal static class ArchiveCleanupChecks
         await using (ArchiveReader reopened = await ArchiveReader.OpenAsync(profile))
         {
             Require(await reopened.ReadThreadAsync(Id("100")) == null && await reopened.ReadThreadAsync(Id("102")) == null, "Fresh reader retained deleted catalog rows.");
-            foreach (string id in new[] { "101", "103", "104", "105" }) Require(await reopened.ReadThreadAsync(Id(id)) != null, "Fresh reader lost retained " + id);
+            foreach (string id in new[] { "101", "103", "104", "105", "106", "107" }) Require(await reopened.ReadThreadAsync(Id(id)) != null, "Fresh reader lost retained " + id);
         }
         await CheckFocusAsync(dialog, "Refresh", "real-complete");
         await CheckOutcomeVisibleAsync(dialog, "real-result", hasError: false);
         Capture(dialog, "real-result");
-        Evidence.Add(new { stage = "real-private-deletion", deleted = new[] { "100", "102" }, retained = new[] { "101", "103", "104", "105" }, globalPause = host.IsPaused,
-            unchangedFiles = after.Keys.Order().ToArray(), freshCatalogReader = true, retainedExport = true, protectedMediaSha256 = Convert.ToHexString(SHA256.HashData(keepBytes)) });
+        Evidence.Add(new { stage = "real-private-deletion", deleted = new[] { "100", "102" }, retained = new[] { "101", "103", "104", "105", "106", "107" }, globalPause = host.IsPaused,
+            unchangedFiles = after.Keys.Order().ToArray(), freshCatalogReader = true, retainedExport = true, protectedMediaSha256 = Convert.ToHexString(SHA256.HashData(keepBytes)),
+            protectedAnnotations = Annotated.Select(item => new { thread = ArchiveCleanupText.Identity(Id(item.Thread)),
+                reason = item.Reason.ToString(), original = AnnotatedOriginal, bytes = annotationOriginals[item.Thread].Length,
+                sha256 = Convert.ToHexString(SHA256.HashData(annotationOriginals[item.Thread])),
+                originalUnchanged = true, catalogRetained = true }).ToArray() });
         Click(dialog, "Close"); await Program.WaitUntilAsync(() => !owner.OwnedWindows.Contains(dialog));
         // The completed cleanup reloads the list; the return target is the same rule as above, read again for the new layout.
         Control resultTarget = owner.ArchivePage.ActionOriginFocusTarget(entry) ?? entry;
         await Program.WaitUntilAsync(() => entry.IsEnabled && ReferenceEquals(owner.FocusManager?.GetFocusedElement(), resultTarget),
             () => "expected " + resultTarget.Name + ", focused " + ((owner.FocusManager?.GetFocusedElement() as Control)?.Name ?? "none"));
         await CheckFocusAsync(owner, resultTarget, "real-result-return");
+    }
+
+    private static async Task CheckAnnotatedRowAsync(Window dialog, string thread, ArchiveCleanupReason reason)
+    {
+        ResourceId id = Id(thread);
+        await SearchAsync(dialog, thread, [id], selectShownEnabled: false);
+        ListBox list = C<ListBox>(dialog, "List");
+        ArchiveCleanupPreviewRow row = list.Items.Cast<ArchiveCleanupPreviewRow>().Single();
+        Require(row.Id == id && row.Eligibility == ArchiveCleanupEligibility.Protected && row.Media.SavedAssetCount == 1
+            && row.Reasons.SequenceEqual([reason]), "The unique protection or original count differs for " + thread);
+        string visibleText = ArchiveCleanupText.State(row.Eligibility) + " · " + ArchiveCleanupText.Reason(reason);
+        TextBlock? reasonLabel = null;
+        CheckBox? checkbox = null;
+        await Program.WaitUntilAsync(() =>
+        {
+            reasonLabel = list.GetVisualDescendants().OfType<TextBlock>().SingleOrDefault(control => control.Text == visibleText);
+            checkbox = list.GetVisualDescendants().OfType<CheckBox>().SingleOrDefault(control => control.Name == "ArchiveCleanupChoose"
+                && AutomationProperties.GetName(control)?.StartsWith(ArchiveCleanupText.Identity(id) + " · ", StringComparison.Ordinal) == true);
+            return reasonLabel is not null && VisibilityOf(reasonLabel, dialog).FullyVisible
+                && checkbox is { IsEffectivelyEnabled: false, IsChecked: false } && VisibilityOf(checkbox, dialog).FullyVisible;
+        }, () => "Protection label or disabled checkbox not visible for " + thread);
+        Require(!C<Button>(dialog, "Review").IsEnabled, "Protected row enabled deletion review for " + thread);
+        await CheckSelectionSummaryAsync(dialog, 0, 0);
+        TextBlock displayedReason = reasonLabel ?? throw new InvalidOperationException("The protection reason disappeared.");
+        CheckBox displayedChoice = checkbox ?? throw new InvalidOperationException("The protected checkbox disappeared.");
+        Evidence.Add(new { stage = "protected-annotation-" + thread, identity = ArchiveCleanupText.Identity(id),
+            reason = reason.ToString(), text = displayedReason.Text, originalCount = row.Media.SavedAssetCount,
+            selectable = displayedChoice.IsEffectivelyEnabled, checkboxChecked = displayedChoice.IsChecked,
+            reasonGeometry = VisibilityOf(displayedReason, dialog), checkboxGeometry = VisibilityOf(displayedChoice, dialog) });
+        Capture(dialog, "protected-annotation-" + thread);
     }
 
     private static Task Show(ArchiveCleanupDialog dialog, Window owner)
@@ -303,7 +372,7 @@ internal static class ArchiveCleanupChecks
     {
         var files = Directory.EnumerateFiles(profile).Where(path =>
         Path.GetFileName(path).Replace(".bak", "", StringComparison.Ordinal) is "settings.json" or "saved_urls.json" or "work-state.json" or "thread-favorites.json" or "media-favorites.json"
-            or "media-ratings.json" or "reader-groups.json" or "reading-position.json" or "post-bookmarks.json")
+            or "media-ratings.json" or "reader-groups.json" or "reading-position.json" or "post-bookmarks.json" or TagQueueStore.FileName)
         .ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
         string journalPath = Path.Combine(profile, "work-state.sqlite");
         if (File.Exists(journalPath))

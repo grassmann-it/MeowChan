@@ -222,9 +222,11 @@ public sealed class TaggingLayoutRhythmTests
         TagQueueSnapshot queue = new(1, 0, [], items, TagQueueLoadState.Ready, [review, finished]);
         RenderSnapshot(page, queue, TaggingQueueFilter.Open, group: review.Id);
         Assert.Equal(Texts.T("tagging.page.empty.reviewSkipped", "3"), page.EmptyReviewSkippedButton.Content);
-        Assert.False(page.EmptyMediaButton.IsVisible);
+        Assert.True(page.EmptyMediaButton.IsVisible);
+        Assert.DoesNotContain("primary", page.EmptyMediaButton.Classes);
+        Assert.Contains("primary", page.EmptyReviewSkippedButton.Classes);
         Assert.True(page.EmptyMoreButton.IsVisible);
-        Assert.Equal(new[] { "tagging.empty.add", "tagging.empty.reopen", "tagging.clear-done" },
+        Assert.Equal(new[] { "tagging.empty.reopen", "tagging.clear-done" },
             page.EmptyMoreMenuModel()!.Entries.Select(entry => entry.Id));
         page.EmptyReviewSkippedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(review.Id, page.SelectedGroupId);

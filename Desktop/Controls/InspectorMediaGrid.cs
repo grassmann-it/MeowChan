@@ -27,6 +27,9 @@ internal sealed class InspectorMediaGrid : ListBox
     private readonly AvaloniaList<GalleryEntry> _entries = new();
     private readonly HashSet<Tile> _realized = new();
     private readonly MediaTilePanel _panel = new() { AppendWithoutReset = true };
+    private readonly TileHoverPreview _largePreview = new();
+    private Func<bool>? _allowsLargePreview;
+    private Func<bool>? _allowsHover;
     private ThumbnailDecodeGate? _gate;
     private bool _paused = true;
     private GalleryEntryKey? _pendingFocus;
@@ -48,10 +51,32 @@ internal sealed class InspectorMediaGrid : ListBox
         };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnTileTapped, RoutingStrategies.Bubble);
+        SelectionChanged += (_, _) => _largePreview.Clear();
+        LostFocus += (_, _) =>
+        {
+            if (_largePreview.IsKeyboardPreview) _largePreview.Clear();
+        };
         GotFocus += (_, e) =>
         {
             if (ReferenceEquals(e.Source, this)) FocusItem(Math.Max(0, SelectedIndex));
         };
+    }
+
+    internal void EnableLargePreview(Func<bool> allowsPreview, Func<bool> allowsHover)
+    {
+        _allowsLargePreview = allowsPreview;
+        _allowsHover = allowsHover;
+        _largePreview.Configure(true);
+    }
+
+    internal void DismissLargePreview() => _largePreview.Clear();
+
+    internal bool TryDismissKeyboardPreview(object? source)
+    {
+        if (!_largePreview.IsKeyboardPreview || source is not ListBoxItem { IsFocused: true } item
+            || !ReferenceEquals(item, ContainerFromIndex(SelectedIndex))) return false;
+        _largePreview.Clear();
+        return true;
     }
 
     internal void UseDecodeGate(ThumbnailDecodeGate gate) => _gate = gate;
@@ -86,6 +111,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void ClearEntries()
     {
+        _largePreview.Clear();
         _pendingFocus = null;
         _entries.Clear();
     }
@@ -94,6 +120,7 @@ internal sealed class InspectorMediaGrid : ListBox
     {
         if (_paused == paused) return;
         _paused = paused;
+        if (paused) _largePreview.Clear();
         foreach (Tile tile in _realized) tile.Refresh();
     }
 
@@ -110,7 +137,10 @@ internal sealed class InspectorMediaGrid : ListBox
         string fileName = entry.Asset.OriginalFileName ?? Path.GetFileName(entry.Asset.Path);
         string label = Texts.T(entry.Kind == SavedMediaKind.Video ? "detail.videoTile" : "detail.imageTile", index + 1, _entries.Count, fileName);
         AutomationProperties.SetName(container, label);
-        ToolTip.SetTip(container, fileName);
+        string? previewHint = _allowsLargePreview != null && entry.Kind == SavedMediaKind.Image
+            ? Texts.T("detail.imagePreviewKeys") : null;
+        AutomationProperties.SetHelpText(container, previewHint);
+        ToolTip.SetTip(container, previewHint == null ? fileName : fileName + Environment.NewLine + previewHint);
     }
 
     private void FocusItem(int index)
@@ -137,7 +167,20 @@ internal sealed class InspectorMediaGrid : ListBox
 
     private void OnTileKey(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.P && e.KeyModifiers == KeyModifiers.None &&
+            e.Source is ListBoxItem { IsFocused: true } focused &&
+            ReferenceEquals(focused, ContainerFromIndex(SelectedIndex)) &&
+            _realized.FirstOrDefault(tile => focused.IsVisualAncestorOf(tile)) is { } previewTile &&
+            previewTile.ShowKeyboardPreview(focused))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissKeyboardPreview(e.Source))
+            e.Handled = true;
+        _largePreview.Clear();
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None) return;
         NavigationDirection? direction = e.Key switch
         {
             Key.Home => NavigationDirection.First,
@@ -187,6 +230,7 @@ internal sealed class InspectorMediaGrid : ListBox
         };
         private CancellationTokenSource? _pending;
         private Bitmap? _lease;
+        private Rect _viewport;
 
         internal Tile(InspectorMediaGrid owner)
         {
@@ -197,6 +241,29 @@ internal sealed class InspectorMediaGrid : ListBox
             _placeholder.HorizontalAlignment = HorizontalAlignment.Center;
             _placeholder.VerticalAlignment = VerticalAlignment.Center;
             AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
+            EffectiveViewportChanged += (_, e) =>
+            {
+                _viewport = e.EffectiveViewport;
+                if (!InViewport) _owner._largePreview.Clear(this);
+            };
+        }
+
+        private bool InViewport => new Rect(Bounds.Size).Intersects(_viewport);
+
+        private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
+            && DataContext is GalleryEntry { Kind: SavedMediaKind.Image }
+            && _owner._allowsLargePreview?.Invoke() == true;
+
+        private bool CanHover() => _owner._allowsHover?.Invoke() == true && CanPreview();
+
+        internal bool ShowKeyboardPreview(ListBoxItem origin) =>
+            _owner._largePreview.ShowKeyboard(this, () => _lease, () => origin.IsFocused && CanPreview());
+
+        protected override void OnPointerMoved(PointerEventArgs e)
+        {
+            base.OnPointerMoved(e);
+            if (e.Pointer.Type == PointerType.Mouse && CanHover())
+                _owner._largePreview.Track(this, e, () => _lease, CanHover);
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -209,6 +276,7 @@ internal sealed class InspectorMediaGrid : ListBox
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             _owner._realized.Remove(this);
+            _viewport = default;
             Release();
             base.OnDetachedFromVisualTree(e);
         }
@@ -255,6 +323,7 @@ internal sealed class InspectorMediaGrid : ListBox
 
         private void Release()
         {
+            _owner._largePreview.Clear(this);
             _pending?.Cancel();
             _pending?.Dispose();
             _pending = null;

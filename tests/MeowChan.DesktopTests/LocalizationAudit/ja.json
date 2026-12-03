@@ -17,6 +17,7 @@
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "gallery.actual": {"text": "1:1", "reason": "Aspect-ratio notation."},
+  "gallery.video.timeMarks.fraction": {"text": ".{0}", "reason": "Time-mark fractional-second separator and placeholder; no translatable words."},
   "help.workviews.item": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "key.backspace": {"text": "Backspace", "reason": "Keyboard key label used by shortcut hints."},
   "key.ctrl": {"text": "Ctrl", "reason": "Keyboard key label used by shortcut hints."},

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -32,6 +33,96 @@ public sealed class PostBookmarkStoreTests
         Assert.DoesNotContain("private old note", File.ReadAllText(store.Path));
         Assert.DoesNotContain("title", File.ReadAllText(store.Path));
         Assert.DoesNotContain("url", File.ReadAllText(store.Path));
+    }
+
+    [Fact]
+    public void FingerprintsDisambiguateRepeatedTextAndFollowUniqueTextAfterAnEdit()
+    {
+        const string sentence = "The selected sentence 🙂.";
+        const string before = "First section which differs significantly: ";
+        const string between = " with first context before the second section which is different: ";
+        const string after = " with the second occurrence's own context.";
+        string body = before + sentence + between + sentence + after;
+        int second = before.Length + sentence.Length + between.Length;
+        PostBookmarkTextAnchor duplicate = PostBookmarkTextAnchor.Create(body, second, second + sentence.Length)!;
+
+        Assert.Equal(second, duplicate.Locate(body));
+        Assert.Equal(second + 7, duplicate.Locate("Prefix " + body));
+        Assert.Null(duplicate.Locate(before + sentence));
+        PostBookmarkTextAnchor unique = PostBookmarkTextAnchor.Create(before + sentence, before.Length, before.Length + sentence.Length)!;
+        Assert.Equal(5, unique.Locate("Edit " + sentence));
+        Assert.Null(unique.Locate(sentence.Replace("selected", "changed")));
+        Assert.Null(PostBookmarkTextAnchor.Create("🙂", 0, 1));
+    }
+
+    [Fact]
+    public void RemovingOneOfTwoIdenticalContextsCannotRedirectItsAnchor()
+    {
+        const string prefix = "A repeated paragraph begins with enough shared text: ";
+        const string quote = "This is the saved sentence.";
+        const string suffix = " An identical ending leaves the same nearby context.";
+        string paragraph = prefix + quote + suffix;
+        string original = paragraph + "\n\n" + paragraph;
+        int chosen = paragraph.Length + 2 + prefix.Length;
+        PostBookmarkTextAnchor anchor = PostBookmarkTextAnchor.Create(original, chosen, chosen + quote.Length)!;
+        Assert.False(anchor.ContextWasUnique);
+        Assert.Equal(chosen, anchor.Locate(original));
+        Assert.Null(anchor.Locate(paragraph));
+    }
+
+    [Fact]
+    public void AFormerLocalAnchorWithoutContextProofOnlyRelocatesAnOriginallyUniqueQuote()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PostBookmarkStore store = new(temp.Path, lease);
+        const string body = "The first sentence. A different section holds the same sentence.";
+        int chosen = body.LastIndexOf("sentence", StringComparison.Ordinal);
+        PostBookmarkTextAnchor original = PostBookmarkTextAnchor.Create(body, chosen, chosen + "sentence".Length)!;
+        Assert.True(original.ContextWasUnique);
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            store.SaveTextAnchorAdmitted(Key(), original, admission);
+
+        JsonNode json = JsonNode.Parse(File.ReadAllText(store.Path))!;
+        json["bookmarks"]![0]!["textAnchor"]!.AsObject().Remove(nameof(PostBookmarkTextAnchor.ContextWasUnique));
+        File.WriteAllText(store.Path, json.ToJsonString());
+        PostBookmarkTextAnchor legacy = Assert.IsType<PostBookmarkTextAnchor>(Assert.Single(store.Read().Bookmarks).TextAnchor);
+        Assert.Equal(chosen, legacy.Locate(body));
+        Assert.Null(legacy.Locate("Edit " + body));
+    }
+
+    [Fact]
+    public void LocalAnchorSurvivesNoteEditsAndPrivateBatchRetirementButIsOmittedFromNativeTransfer()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PostBookmarkStore store = new(temp.Path, lease);
+        PostBookmarkSnapshot initial = store.Upsert(Key(), "existing note", 0, false);
+        const string source = "Only in the captured post.";
+        PostBookmarkTextAnchor anchor = PostBookmarkTextAnchor.Create(source, 0, source.Length)!;
+
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            store.SaveTextAnchorAdmitted(Key(), anchor, admission);
+        PostBookmarkSnapshot anchored = new PostBookmarkStore(temp.Path, lease).Read();
+        Assert.Equal(initial.Revision + 1, anchored.Revision);
+        Assert.Equal(anchor, Assert.Single(anchored.Bookmarks).TextAnchor);
+        Assert.DoesNotContain(source, File.ReadAllText(store.Path));
+
+        store.Upsert(Key(), "updated note", anchored.Revision, true);
+        Assert.Equal(anchor, Assert.Single(store.Read().Bookmarks).TextAnchor);
+        Assert.Null(Assert.Single(PostBookmarkStore.ReadTransferSnapshot(temp.Path, lease).Bookmarks).TextAnchor);
+
+        Guid operation = Guid.NewGuid();
+        string plan = new string('a', 64);
+        var batch = store.PrepareAdditiveBatch(operation, plan, new[] { new PostBookmark(Key(post: "125"), "imported note") });
+        Assert.Equal(4, batch.Fence.ExpectedAfter.Schema);
+        Assert.Equal(PrivateStoreBatchInspection.ExactAfterWithMarker, store.CommitPreparedBatch(batch));
+        Assert.Equal(PrivateStoreMarkerRetirementResult.Retired,
+            store.RetirePreparedBatchMarker(batch, operation, plan, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+        Assert.Equal(PrivateStoreMarkerRetirementResult.AlreadyRetired,
+            store.RetirePreparedBatchMarker(batch, operation, plan, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+        Assert.Equal(anchor, store.Read().Bookmarks[0].TextAnchor);
+        Assert.Null(store.Read().Bookmarks[1].TextAnchor);
     }
 
     [Fact]

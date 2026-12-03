@@ -40,7 +40,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private readonly MediaPositionPill _position = new("BooruMediaPosition");
     // Required by the shared header, but a local favorite has no meaning for a provider hit in 1.1.2 (Tom, 25.11. 14:48).
     private readonly ArchiveFavoriteButton _favorite = new() { Name = "BooruMediaFavorite", IsVisible = false };
-    private readonly Button _settingsButton = new() { Name = "BooruMediaSettings" };
     private readonly MediaCompactHeader _header;
     private readonly TextBlock _ratingStat = StatText("BooruMediaStatRating");
     private readonly TextBlock _scoreStat = StatText("BooruMediaStatScore");
@@ -104,7 +103,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,*,Auto");
         RowSpacing = Inset;
         ClipToBounds = true;
-        _header = new MediaCompactHeader(_title, _position, _favorite, Info, open: null, settings: _settingsButton, close: Close)
+        _header = new MediaCompactHeader(_title, _position, _favorite, Info, open: null, settings: null, close: Close, infoKeyContext: "booru")
         {
             Margin = new Thickness(Inset, 4), FileNameReserve = 40
         };
@@ -112,29 +111,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _tagStat.Children.AddRange([CommandBindings.FollowLabel(CommandBindings.IconFromKey("tag", 16), _tagCount), _tagCount]);
         _stats.Children.AddRange([_ratingStat, _scoreStat, _tagStat]);
         Info.Click += (_, _) => ToggleFacts();
-        MenuItem showFacts = new() { ToggleType = MenuItemToggleType.CheckBox };
-        AutomationProperties.SetAutomationId(showFacts, "BooruMediaSettingsFacts");
-        showFacts.Click += (_, _) => ToggleFacts();
-        MenuFlyout menu = new() { Placement = PlacementMode.BottomEdgeAlignedRight, OverlayInputPassThroughElement = _settingsButton };
-        menu.Items.Add(showFacts);
-        PopupToggle.BindFlyout(_settingsButton, menu);
-        menu.Opening += (_, _) =>
-        {
-            FactsRefreshRequested?.Invoke();
-            const string command = "media.sidebar.info";
-            string label = CommandCatalog.Label(command);
-            EffectiveShortcutBindings bindings = ShortcutService.Current;
-            showFacts.Header = label;
-            showFacts.Icon ??= CommandBindings.Icon(command);
-            showFacts.IsChecked = _facts.IsVisible;
-            CommandBindings.SetMenuGesture(showFacts, bindings.For(command)
-                .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings)), bindings.Platform);
-            AutomationProperties.SetName(showFacts, label);
-            string tip = CommandBindings.Tooltip(command, visibleLabel: label, keyContext: "booru");
-            AutomationProperties.SetHelpText(showFacts, tip);
-            ToolTip.SetTip(showFacts, tip);
-        };
-        _settingsButton.Content = CommandBindings.IconFromKey("settings", 16);
         _kind.Margin = new Thickness(0, 4, 4, 0);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => _target is { } target && AllowsMedia?.Invoke(target.Post) != false
@@ -196,9 +172,6 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         BooruPostView post = row.Post;
         _title.Text = Texts.T("booru.ui.post.title", post.PostId);
         _header.Localize();
-        string settingsLabel = Texts.T("media.sidebar.settings");
-        AutomationProperties.SetName(_settingsButton, settingsLabel);
-        ToolTip.SetTip(_settingsButton, settingsLabel);
         AutomationProperties.SetName(this, Texts.T("media.layout.panel"));
         AutomationProperties.SetName(Tags, Texts.T("booru.tags.sourceLabel"));
         AutomationProperties.SetName(OpenGallery, CommandCatalog.Label("gallery.open") + " · " + _title.Text);

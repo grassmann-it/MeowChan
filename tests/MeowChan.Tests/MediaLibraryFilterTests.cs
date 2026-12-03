@@ -105,6 +105,37 @@ public sealed class MediaLibraryFilterTests
     }
 
     [Fact]
+    public void ExactAndUnratedFiltersCombineWithColourAndUseTheSavedOccurrence()
+    {
+        MediaLibraryEntry three = Entry("a", "1", 'a'), four = Entry("b", "1", 'a'), unrated = Entry("c", "1", 'a'),
+            red = Entry("d", "1", 'a'), missing = Entry("e", "1", 'e', missing: true);
+        MediaLibraryEntry unkeyed = Entry("f", "1", 'f') with { Sha256 = null };
+        MediaLibraryEntry[] all = [three, four, unrated, red, missing, unkeyed];
+        MediaLibraryUserData data = new(null, null,
+            [new(MediaLibraryFilterEngine.AssetKey(three)!, 3), new(MediaLibraryFilterEngine.AssetKey(four)!, 4)],
+            [new(MediaLibraryFilterEngine.AssetKey(three)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(four)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(unrated)!, MediaLabelColors.Blue),
+             new(MediaLibraryFilterEngine.AssetKey(red)!, MediaLabelColors.Red)]);
+
+        MediaLibraryFilter exact = new(exactRating: 3, label: MediaLabelColors.Blue);
+        MediaLibraryFilter noStars = new(unratedOnly: true, label: MediaLabelColors.Blue);
+        Assert.NotEqual(new MediaLibraryFilter(minimumRating: 3, label: MediaLabelColors.Blue), exact);
+        Assert.NotEqual(MediaLibraryFilter.None, new MediaLibraryFilter(unratedOnly: true));
+        Assert.Equal(three, Assert.Single(MediaLibraryFilterEngine.Apply(all, exact, data)));
+        Assert.Equal(unrated, Assert.Single(MediaLibraryFilterEngine.Apply(all, noStars, data)));
+        Assert.Equal([unrated, red], MediaLibraryFilterEngine.Apply(all, new(unratedOnly: true), data));
+    }
+
+    [Fact]
+    public void ExactAndUnratedRequireTheRatingStoreEvenWithoutCandidates()
+    {
+        foreach (MediaLibraryFilter filter in new MediaLibraryFilter[] { new(exactRating: 3), new(unratedOnly: true) })
+            Assert.Equal(MediaLibraryFilterError.RatingsUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+                MediaLibraryFilterEngine.Apply([], filter, MediaLibraryUserData.Unavailable)).Error);
+    }
+
+    [Fact]
     public void ColourLabelMatchesTheSavedOccurrenceBeforeGroupingAndCombinesWithStars()
     {
         MediaLibraryEntry blue = Entry("a", "1", 'a'), red = Entry("b", "1", 'a'),

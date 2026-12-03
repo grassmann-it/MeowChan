@@ -138,6 +138,51 @@ public sealed class TileHoverPreviewTests
     });
 
     [Fact]
+    public void KeyboardPreviewBorrowsTheBitmapAndClearsWhenAuthorizationOrScrollChanges() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using WriteableBitmap bitmap = new(new PixelSize(96, 72), new Vector(96, 96));
+        Button tile = new() { Width = 72, Height = 72 };
+        Window window = new() { Width = 640, Height = 480, Content = tile };
+        TileHoverPreview preview = new();
+        bool admitted = false;
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            Assert.True(tile.Focus());
+            Assert.False(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+
+            admitted = true;
+            Assert.True(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+            Assert.False(preview.Enabled); // Explicit keyboard preview is available with automatic hover turned off.
+            Assert.True(preview.IsKeyboardPreview);
+            OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(tile));
+            Canvas overlay = Assert.Single(layer.Children.OfType<Canvas>(), child => child.Name == "TileHoverPreviewOverlay");
+            Image image = Assert.Single(overlay.GetVisualDescendants().OfType<Image>());
+            Assert.Same(bitmap, image.Source);
+
+            admitted = false;
+            BooruComponentDispatcher.WaitUntil(() => !preview.IsShowing, "revoked local preview authorization");
+            Assert.Null(image.Source);
+
+            admitted = true;
+            Assert.True(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+            Point center = tile.TranslatePoint(new Point(36, 36), window)!.Value;
+            window.MouseWheel(center, new Vector(0, -1), RawInputModifiers.None);
+            Assert.False(preview.IsShowing);
+            Assert.Null(image.Source);
+            Assert.True(tile.IsFocused);
+        }
+        finally
+        {
+            preview.Clear();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void BooruGridDismissesTheOpenOverlayWhenPrivacyChangesAndNeverRequestsMoreMedia() =>
         BooruComponentDispatcher.Run(async () =>
         {

@@ -417,6 +417,35 @@ public sealed class VideoZoomRotateTests : IDisposable
     }
 
     [Fact]
+    public void SavedImageRotationSizesTheDecodeAndOnlyAppliesOnVerifiedOriginalAdoption()
+    {
+        string viewer = Source("Desktop/GalleryViewer.cs");
+        string gif = Source("Desktop/GalleryViewer.Gif.cs");
+        string variant = Source("Desktop/GalleryViewer.DisplayVariant.cs");
+        string saved = Source("Desktop/GalleryViewer.SavedRotation.cs");
+
+        Assert.Contains("RequestDecodeAsync(CurrentFitRequest(_rotationToRestore)", viewer, StringComparison.Ordinal);
+        Assert.Contains("AdoptVerifiedImageRotation();", Between(viewer, "_image.Source = _highBitmap ?? bitmap", "FitIfAutomatic();"),
+            StringComparison.Ordinal);
+        Assert.Contains("AdoptVerifiedImageRotation();", Between(gif, "player.Adopt();", "FitIfAutomatic();"),
+            StringComparison.Ordinal);
+        Assert.Contains("ResetSavedRotation();", variant, StringComparison.Ordinal);
+        Assert.DoesNotContain("AdoptVerifiedImageRotation();", variant, StringComparison.Ordinal);
+        Assert.Contains("OpenVerifiedReadAsync", Between(saved, "private async Task WriteSavedRotationAsync", "await store.SetRotationAsync"),
+            StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en", "Remember rotation for this file", "Remove saved rotation")]
+    [InlineData("de", "Drehung für diese Datei merken", "Gespeicherte Drehung entfernen")]
+    public void SavedImageRotationActionsHaveAccessibleLabels(string language, string remember, string forget)
+    {
+        Texts.SetLanguage(language);
+        Assert.Equal(remember, Texts.T("viewer.view.rememberRotation"));
+        Assert.Equal(forget, Texts.T("viewer.view.forgetRotation"));
+    }
+
+    [Fact]
     public void TheSoftwareSurfaceIsOnlyTransformedNeverReDecodedAndLivesInAClippingHost()
     {
         string player = Source("Desktop/GalleryVideoPlayer.ViewTransform.cs");

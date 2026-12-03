@@ -36,6 +36,7 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
+        Assert.Equal(["*.json", "*.colors", "*.yaml", "*.yml"], Assert.Single(picker.OpenOptions!.FileTypeFilter!).Patterns);
     }
 
     [Theory]
@@ -138,6 +139,31 @@ public sealed class ThemeFilePickerTests
         Assert.False(input.CanRead);
     }
 
+    [Fact]
+    public async Task KdeImportUsesThePathlessItemsNameAndClosesTheStream()
+    {
+        const string colors = """
+            [Colors:Window]
+            BackgroundNormal=32,35,38
+            [Colors:View]
+            BackgroundNormal=20,22,24
+            ForegroundNormal=252,252,252
+            ForegroundInactive=161,169,177
+            [Colors:Selection]
+            BackgroundNormal=61,174,233
+            """;
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(colors), writable: false);
+        using var source = new PickedFile(openRead: () => input) { Name = "Example.colors" };
+        var picker = new Picker { Sources = [source] };
+
+        ThemeFileData? imported = await ThemeFilePicker.ImportAsync(picker, "Open theme", "Theme files");
+        Assert.NotNull(imported);
+        Assert.Equal("Example", imported.Name);
+        Assert.Equal(ThemeImportOrigin.Kde, imported.Origin);
+        Assert.True(source.Disposed);
+        Assert.False(input.CanRead);
+    }
+
     private sealed class Picker : IStorageProvider
     {
         public bool CanOpen => true;
@@ -172,7 +198,7 @@ public sealed class ThemeFilePickerTests
 
     private sealed class PickedFile(Func<Stream>? openRead = null, Func<Stream>? openWrite = null, Uri? path = null) : IStorageFile
     {
-        public string Name => throw new NotSupportedException();
+        public string Name { get; init; } = "fixture.theme.json";
         public Uri Path => path ?? new Uri("content://fixture/theme");
         public bool CanBookmark => false;
         internal bool Disposed { get; private set; }

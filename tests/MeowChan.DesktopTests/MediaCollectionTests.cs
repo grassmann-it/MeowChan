@@ -1,5 +1,6 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 
@@ -64,6 +65,75 @@ public sealed class MediaCollectionTests
         Assert.Empty((await store.DeleteAsync(renamed, saved.Id, CancellationToken.None)).Searches);
         Assert.False(File.Exists(Path.Combine(profile.Path, "archive-searches.json")));
         Assert.False(Directory.Exists(Path.Combine(profile.Path, "downloads")));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(null)]
+    public async Task RatingModesAreRetainedWhenACollectionIsReopened(int? stars)
+    {
+        using TempDirectory profile = new();
+        MediaFilterTerm rating = stars is int exact ? MediaFilterTerm.ExactRating(exact) : MediaFilterTerm.Unrated();
+        MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([rating, MediaFilterTerm.Label("blue")], ArchiveTagMatch.All);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            MediaCollectionStore store = new(lease);
+            await store.CreateAsync(await store.ReadAsync(), "Rated scenes", definition, CancellationToken.None);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        SavedMediaCollection saved = Assert.Single((await new MediaCollectionStore(reopened).ReadAsync()).Searches);
+        Assert.Contains(rating, saved.Definition.FilterTerms());
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(saved.Definition.FilterTerms());
+        Assert.Equal(stars, filter.ExactRating);
+        Assert.Equal(stars is null, filter.UnratedOnly);
+        Assert.Equal("blue", filter.Label);
+    }
+
+    [Fact]
+    public void ReplacementPreviewDistinguishesStoredTextScopesWithoutSearchText()
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            MediaPage page = new(_ => throw new InvalidOperationException("The preview only describes local filters."));
+            try
+            {
+                string Describe(MediaTextFields scope) => page.DescribeCollection(
+                    MediaCollectionDefinition.Capture([MediaFilterTerm.In(scope)], ArchiveTagMatch.All));
+
+                Assert.Equal(Texts.T("search.scope.name", Texts.T("media.scope.title")), Describe(MediaTextFields.Title));
+                Assert.Equal(Texts.T("search.scope.name", Texts.T("media.scope.name")), Describe(MediaTextFields.Name));
+            }
+            finally { page.EndLifetime(); }
+        });
+    }
+
+    [Fact]
+    public async Task ReplacingFiltersPreservesIdentityNameAndOtherCollections()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        MediaCollectionStore store = new(lease);
+        MediaCollectionDefinition oldFilters = MediaCollectionDefinition.Capture([MediaFilterTerm.Rating(3)], ArchiveTagMatch.All);
+        MediaCollectionDefinition newFilters = MediaCollectionDefinition.Capture(
+            [MediaFilterTerm.Label("red"), MediaFilterTerm.Rating(5)], ArchiveTagMatch.Any);
+        MediaCollectionSnapshot first = await store.CreateAsync(await store.ReadAsync(), "Scenes", oldFilters, CancellationToken.None);
+        MediaCollectionSnapshot two = await store.CreateAsync(first, "Other", oldFilters, CancellationToken.None);
+        Guid target = first.Searches[0].Id;
+
+        MediaCollectionSnapshot replaced = await store.ReplaceDefinitionAsync(two, target, newFilters, CancellationToken.None);
+        Assert.Equal(two.Revision + 1, replaced.Revision);
+        await Assert.ThrowsAsync<MediaCollectionRevisionException>(() =>
+            store.ReplaceDefinitionAsync(two, target, oldFilters, CancellationToken.None));
+
+        MediaCollectionSnapshot reopened = await store.ReadAsync();
+        Assert.Equal(target, reopened.Searches[0].Id);
+        Assert.Equal("Scenes", reopened.Searches[0].Name);
+        Assert.Equal(ArchiveTagMatch.Any, reopened.Searches[0].Definition.TagMatch);
+        Assert.True(newFilters.FilterTerms().SequenceEqual(reopened.Searches[0].Definition.FilterTerms()));
+        Assert.Equal(two.Searches[1].Id, reopened.Searches[1].Id);
+        Assert.Equal("Other", reopened.Searches[1].Name);
+        Assert.Equal(MediaFilterTerm.Rating(3), Assert.Single(reopened.Searches[1].Definition.FilterTerms()));
     }
 
     [Fact]

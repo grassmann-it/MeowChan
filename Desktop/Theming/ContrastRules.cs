@@ -16,7 +16,10 @@ public sealed record ContrastPalette(ContrastTheme Theme, IReadOnlyDictionary<st
 /// ARGB scrim composited over that opaque resource first. Other pairs require opaque RGB colours.
 /// Pins, mirror equality and UI structure remain the responsibility of the palette tests.
 /// </summary>
-public sealed record ContrastRule(string Foreground, string Background, double Minimum, string? Backdrop = null);
+public sealed record ContrastRule(string Foreground, string Background, double Minimum, string? Backdrop = null)
+{
+    internal bool Graphic { get; init; }
+}
 
 /// <summary>Invalid/missing input is a failure too: it must never look like a passing contrast check.</summary>
 public enum ContrastFailureKind { MissingColor, InvalidColor, InsufficientContrast }
@@ -315,7 +318,7 @@ public static class ContrastRules
         {
             Add("Workspace.Progress", "Workspace.ProgressTrack", 3.4);
             foreach (string surface in new[] { "Workspace.Panel", "Workspace.Raised", "Workspace.Hover", "Workspace.AccentSurface", "Workspace.Card", "Workspace.Background" })
-                Add("Workspace.Progress", surface, 8.4);
+                rules.Add(new("Workspace.Progress", surface, 8.4) { Graphic = true });
             Add("Workspace.Text", "Workspace.Hover", 10.7);
             Add("Workspace.Muted", "Workspace.Hover", 4.8);
             foreach (var (surface, minimum) in new[] { ("Workspace.Background", 3.0), ("Workspace.Panel", 3.0), ("Workspace.Card", 3.0), ("Workspace.Overlay", 3.0),

@@ -132,7 +132,7 @@ public partial class ArchivePage : UserControl
 
     public ArchivePage()
     {
-        InitializeComponent(); InitializeThreadFind(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle();
+        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle();
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
         // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
@@ -646,6 +646,7 @@ public partial class ArchivePage : UserControl
         Dispatcher.UIThread.Post(UpdateUnreadReturn, DispatcherPriority.Background);
         RenderMedia();
         AnnounceProjection();
+        RefreshThreadFindSpoilers();
     }
 
     private readonly record struct PostRowContext(ArchivedThreadView Thread, string? OpeningPost,
@@ -662,7 +663,7 @@ public partial class ArchivePage : UserControl
         bool stub = verdict.Visibility == ReaderPostVisibility.Stub;
         (string text, IReadOnlyList<ArchiveTextMark> marks) = stub ? (string.Empty, Array.Empty<ArchiveTextMark>())
             : ArchiveText.PlainTextWithMarks(post.Html);
-        if (text.Length > 65536) text = text[..65536] + "\n\n" + Texts.T("archive.displayLimit");
+        if (text.Length > ReaderBodyFormatting.DisplayTextLimit) text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
         int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
             ? ReaderDisplayPreferences.EffectiveTextlessWidth(ReaderThumbnailWidth, _readerDisplayPreferences.Media, _largeReader)
@@ -706,6 +707,12 @@ public partial class ArchivePage : UserControl
             if (row.ShowsMedia) ReservePreviewSize(threadId, row.Id, attachment);
         }
         RestorePostInteraction(row, context.Interaction, threadId);
+        row.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ArchivePostRow.SpoilersRevealed)
+                && ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(row) >= 0)
+                RefreshThreadFindSpoilers();
+        };
         return row;
     }
 
@@ -790,7 +797,6 @@ public partial class ArchivePage : UserControl
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
         ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
-        ArchiveThreadPage.Text = PageLabel(_listOffset, _listTotal);
         RefreshArchiveResultActions();
         ApplyReaderWorkView();
     }
@@ -1101,6 +1107,12 @@ public partial class ArchivePage : UserControl
     private void UpdateLayoutMode()
     {
         if (!IsInitialized && !_largeReader) return;
+        if (!_showReader)
+        {
+            _readerChangesBaseline = null;
+            _readerChangesDialog?.Close();
+            ClearBookmarkHighlight();
+        }
         bool narrow = !CanShowArchivePreviewBesideList;
         bool compact = Bounds.Height > 0 && Bounds.Height < 500;
         ArchivePageHeader.IsVisible = !(_showReader && narrow);
@@ -1199,6 +1211,7 @@ public partial class ArchivePage : UserControl
 
     private void Localize()
     {
+        DismissReaderThreadInfo();
         foreach (Control control in this.GetLogicalDescendants().Concat(ArchiveReaderPane.GetLogicalDescendants()).OfType<Control>().Distinct())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")
@@ -1277,6 +1290,11 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        DismissReaderThreadInfo();
+        _readerChangesDialog?.Close();
+        ClearBookmarkHighlight();
+        _readerChangesBaseline = null;
+        _preparedReaderUpdate = null;
         ClearReplyDrafts();
         _pageKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();

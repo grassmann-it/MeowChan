@@ -124,11 +124,19 @@ public partial class MainWindow
             Button tagRetry = new() { Name = "ArchivePermanentDeleteTagRetry", Content = Texts.T("archive.delete.tagRetry"), IsVisible = false };
             Avalonia.Automation.AutomationProperties.SetName(tagRetry, Texts.T("archive.delete.tagRetry"));
             IReadOnlyList<ResourceId>? tagRetryIds = null;
+            Button galleryRetry = new()
+            {
+                Name = "ArchivePermanentDeleteGalleryRetry",
+                Content = Texts.T("archive.delete.galleryMetadataRetry"),
+                IsVisible = false
+            };
+            AutomationProperties.SetAutomationId(galleryRetry, "archive.delete.gallery-metadata-retry");
+            IReadOnlyList<ResourceId>? galleryRetryIds = null;
             status.IsVisible = !string.IsNullOrEmpty(status.Text);
             status.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) status.IsVisible = !string.IsNullOrEmpty(status.Text); };
             // Risk flow: Cancel and the retries stay left of the destructive action, which is the primary one right-most.
             // The status or result summary keeps the full width above the buttons.
-            Border footer = DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry }, status, statusAbove: true);
+            Border footer = DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry, galleryRetry }, status, statusAbove: true);
             detail.Margin = new Thickness(16, 4, 16, 16);
             detail.VerticalAlignment = VerticalAlignment.Top;
             DialogWindow.Frame(dialog, DialogFrame.Build(summary, detail, footer, DialogFrame.ErrorStrip(failure)), modal: true);
@@ -168,6 +176,36 @@ public partial class MainWindow
                 finally { executing = false; EndArchiveDeletionRun(); tagRetry.IsEnabled = cancel.IsEnabled = true; }
             }
             tagRetry.Click += async (_, _) => await RetryTagsAsync();
+            galleryRetry.Click += async (_, _) =>
+            {
+                if (executing || galleryRetryIds == null) return;
+                executing = true;
+                BeginArchiveDeletionRun();
+                galleryRetry.IsEnabled = cancel.IsEnabled = false;
+                try
+                {
+                    int reappeared = await _session.RetryGalleryMetadataCleanupAsync(galleryRetryIds);
+                    galleryRetryIds = null;
+                    galleryRetry.IsVisible = false;
+                    failure.Text = string.Empty;
+                    status.Text = Texts.T(reappeared == 0 ? "archive.delete.galleryMetadataCleaned"
+                        : "archive.delete.galleryMetadataReimported");
+                    cancel.IsEnabled = true;
+                    cancel.Focus();
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    status.Text = string.Empty;
+                    failure.Text = Texts.T("archive.delete.cleanupRetryFailed", error.Message);
+                }
+                finally
+                {
+                    executing = false;
+                    EndArchiveDeletionRun();
+                    galleryRetry.IsEnabled = cancel.IsEnabled = true;
+                    if (galleryRetry.IsVisible) galleryRetry.Focus();
+                }
+            };
             using CommandRouter ratingRouter = new(dialog);
             ratingRouter.RegisterOwned(new("media.rating.cleanup-retry", dialog, () => dialog.IsVisible,
                 () => !executing && ratingRetryIds?.Count > 0, () => _ = RetryRatingsAsync(), Priority: 300));
@@ -188,6 +226,8 @@ public partial class MainWindow
                     ratingRetry.IsVisible = ratingRetryIds?.Count > 0;
                     tagRetryIds = result.TagCleanupThreads;
                     tagRetry.IsVisible = tagRetryIds?.Count > 0;
+                    galleryRetryIds = result.GalleryMetadataCleanupThreads;
+                    galleryRetry.IsVisible = galleryRetryIds?.Count > 0;
                     List<string> outcome = result.Errors.ToList();
                     if (result.Files != null)
                         foreach (ArchiveDirectoryResult directory in result.Files.Directories)

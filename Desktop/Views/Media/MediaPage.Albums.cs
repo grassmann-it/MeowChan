@@ -20,10 +20,75 @@ public sealed partial class MediaPage
 {
     private readonly Button _albums = new() { Name = "MediaAlbumsOverflow", IsVisible = false };
     private readonly Button _selAddToAlbum = new() { Name = "MediaSelectionAddToAlbum", IsVisible = false };
+    private readonly Button _albumScope = new() { Name = "MediaAlbumScope", IsVisible = false };
+    private SavedMediaAlbum? _scopedAlbum;
+    private int _unavailableAlbumMembers;
     private MediaAlbumStore? _albumStore;
     private CancellationTokenSource? _albumLifetime;
     private Func<IReadOnlyList<MediaLibraryEntry>, int, Func<bool>, CancellationToken, Task>? _openAlbumGallery;
     private Action? _showAlbumGalleryUnavailable;
+
+    private void SetAlbumScope(SavedMediaAlbum? album)
+    {
+        _scopedAlbum = album;
+        _unavailableAlbumMembers = 0;
+        UpdateAlbumScope();
+    }
+
+    private void UpdateAlbumScope()
+    {
+        _albumScope.IsVisible = _scopedAlbum is not null;
+        _sort.IsEnabled = _scopedAlbum is null;
+        if (_scopedAlbum is not { } album) return;
+        _albumScope.Content = Texts.T("media.albums.scope", album.Name);
+        AutomationProperties.SetName(_albumScope, Texts.T("media.albums.clearScope", album.Name));
+        ToolTip.SetTip(_albumScope, Texts.T("media.albums.clearScope", album.Name));
+    }
+
+    private void ChangeAlbumScope(SavedMediaAlbum? album)
+    {
+        SetAlbumScope(album);
+        NoteBooruHandoffInteraction();
+        Present(boundaryChanged: true);
+        FocusGrid();
+    }
+
+    private Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<ScopedAlbumMembers>>? CaptureAlbumScope(bool unresolvedIsAmbiguous)
+    {
+        if (_scopedAlbum is not { } album) return null;
+        var readFolders = ReadFolderSources;
+        return async (entries, token) =>
+        {
+            IReadOnlyList<MediaAlbumResolvedMember> candidates = MediaAlbumResolver.Resolve(album, entries, token: token);
+            IReadOnlyList<MediaAlbumResolvedMember> checkedMembers = await MediaAlbumAvailability.CheckAsync(
+                candidates, _openManifest, readFolders, token, allOccurrences: true).ConfigureAwait(false);
+            int unavailable = 0;
+            for (int i = 0; i < checkedMembers.Count; i++)
+            {
+                // An unresolved key might belong to a hidden occurrence or an incomplete index.
+                if (checkedMembers[i].Tile is null && (!unresolvedIsAmbiguous || candidates[i].Tile is not null)) unavailable++;
+            }
+
+            return new ScopedAlbumMembers(checkedMembers, unavailable);
+        };
+    }
+
+    private sealed record ScopedAlbumMembers(IReadOnlyList<MediaAlbumResolvedMember> Members, int Unavailable);
+
+    internal static IReadOnlyList<MediaLibraryTile> FilterAlbumMembers(IReadOnlyList<MediaAlbumResolvedMember> album,
+        IReadOnlyList<MediaLibraryEntry> matching, MediaLibraryUserData data)
+    {
+        var passing = matching.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance);
+        List<MediaLibraryTile> tiles = new();
+        bool favoritesReadable = true;
+        foreach (MediaAlbumResolvedMember member in album)
+        {
+            if (member.Tile is not { } tile || tile.Occurrences.FirstOrDefault(passing.Contains) is not { } entry) continue;
+            tiles.Add(tile with { Entry = entry, Favorite = MediaLibraryGrouping.FavoriteOf(tile.Occurrences, data.IsFavorite, ref favoritesReadable) });
+        }
+
+        return tiles;
+    }
 
     internal void AttachAlbums(MediaAlbumStore store,
         Func<IReadOnlyList<MediaLibraryEntry>, int, Func<bool>, CancellationToken, Task> openGallery, Action showGalleryUnavailable)
@@ -49,8 +114,8 @@ public sealed partial class MediaPage
 
     private void RequestAlbums(bool fromSelection)
     {
-        Button origin = fromSelection ? _selMore : _more;
-        origin.Flyout?.Hide();
+        Button origin = fromSelection && _selAddToAlbum.IsEffectivelyVisible ? _selAddToAlbum : fromSelection ? _selMore : _more;
+        (fromSelection ? _selMore : _more).Flyout?.Hide();
         OpenActions.Start(() => OpenAlbumsAsync(origin, fromSelection), "media.albums.open");
     }
 
@@ -81,7 +146,21 @@ public sealed partial class MediaPage
             {
                 if (dialog.IsVisible) dialog.Close();
             }, DispatcherPriority.Send));
-            MediaAlbumGalleryRequest? request = await DialogWindow.ShowActiveDialogAsync<MediaAlbumGalleryRequest?>(dialog, owner);
+            MediaAlbumOpenRequest? request = await DialogWindow.ShowActiveDialogAsync<MediaAlbumOpenRequest?>(dialog, owner);
+            if (request is { FilterInMedia: true } && Current())
+            {
+                ChangeAlbumScope(request.Album);
+                return;
+            }
+            if (Current() && _scopedAlbum is { } scoped && dialog.LoadedAlbums is { } albums)
+            {
+                SavedMediaAlbum? updated = albums.FirstOrDefault(album => album.Id == scoped.Id);
+                if (updated is null || updated.Name != scoped.Name || !updated.Members.SequenceEqual(scoped.Members))
+                {
+                    SetAlbumScope(updated);
+                    Present(boundaryChanged: true);
+                }
+            }
             if (request is not null && Current() && _openAlbumGallery is { } open)
             {
                 // Recheck local availability and content policy after the dialog, before handing anything to the gallery.
@@ -127,7 +206,7 @@ internal static class MediaAlbumAvailability
 {
     internal static async Task<IReadOnlyList<MediaAlbumResolvedMember>> CheckAsync(IReadOnlyList<MediaAlbumResolvedMember> members,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
-        Func<FolderSourceCatalogSnapshot?>? readFolders, CancellationToken token)
+        Func<FolderSourceCatalogSnapshot?>? readFolders, CancellationToken token, bool allOccurrences = false)
     {
         Dictionary<string, MediaAssetSnapshot?> manifests = new(StringComparer.Ordinal);
         Lazy<FolderSourceCatalogSnapshot?> folders = new(() => readFolders?.Invoke());
@@ -138,13 +217,20 @@ internal static class MediaAlbumAvailability
             MediaLibraryTile? tile = null;
             if (member.Tile is { } candidates)
             {
+                List<MediaLibraryEntry>? available = allOccurrences ? [] : null;
                 foreach (MediaLibraryEntry entry in candidates.Occurrences)
                 {
                     token.ThrowIfCancellationRequested();
                     if (!await IsAvailableAsync(entry).ConfigureAwait(false)) continue;
-                    tile = candidates with { Entry = entry };
-                    break;
+                    if (available is null)
+                    {
+                        tile = candidates with { Entry = entry };
+                        break;
+                    }
+                    available.Add(entry);
                 }
+                if (available is { Count: > 0 })
+                    tile = candidates with { Entry = available[0], Occurrences = available };
             }
             checkedMembers.Add(member with { Tile = tile });
         }

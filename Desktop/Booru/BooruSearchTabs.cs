@@ -345,6 +345,15 @@ internal sealed class BooruSearchTabs
         activeIndex < limit ? Enumerable.Range(0, Math.Min(count, limit)).ToArray()
             : Enumerable.Range(0, limit - 1).Append(activeIndex).ToArray();
 
+    internal string TitleSourceKey(int id)
+    {
+        BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
+        return BooruTabTitles.SourceKey(TitleSourceId(Find(id), view), view.InstanceId);
+    }
+
+    private static string TitleSourceId(Slot? slot, BooruSearchView view) =>
+        slot?.IsSafebooru == true ? BooruTabTitles.SafeSource : view.ProviderId;
+
     internal string Title(int id, Config? config, string blank, Func<string, string> post)
     {
         Slot? slot = Find(id);
@@ -352,7 +361,7 @@ internal sealed class BooruSearchTabs
         BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
         string query = view.ExecutedQuery is { Length: > 0 } executed ? executed
             : view.ExecutedPostId is { } postId ? post(postId) : blank;
-        string sourceId = slot?.IsSafebooru == true ? BooruTabTitles.SafeSource : view.ProviderId;
+        string sourceId = TitleSourceId(slot, view);
         string prefix = BooruTabTitles.Prefix(sourceId, view.InstanceId, view.ProviderName, config?.BooruTabSourcePrefixes);
         return BooruTabTitles.Format(config?.BooruTabTitleFormat, prefix, query, view.Rows.Length);
     }

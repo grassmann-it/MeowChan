@@ -295,6 +295,52 @@ public sealed class TileSizeTests : IDisposable
         finally { window.Close(); }
     });
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void MediaArrowsFollowTheResultOrderAcrossRows(int columns) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile layout does not load an archive."));
+        ListBox list = new()
+        {
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 5).ToArray(),
+            ItemsPanel = page.Grid.ItemsPanel
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Hidden);
+        Window window = new() { Width = 900, Height = 400, Content = list };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            list.Width = (columns + .5) * panel.ColumnWidth;
+            window.UpdateLayout();
+            Assert.Equal(columns, panel.Columns);
+            list.SelectedIndex = 0;
+            Assert.True(list.ContainerFromIndex(0)!.Focus());
+            Press(PhysicalKey.ArrowLeft, 0);
+            for (int i = 1; i < list.ItemCount; i++) Press(PhysicalKey.ArrowRight, i);
+            Press(PhysicalKey.ArrowRight, 4);
+            for (int i = 3; i >= 0; i--) Press(PhysicalKey.ArrowLeft, i);
+            Press(PhysicalKey.ArrowDown, columns);
+            Press(PhysicalKey.ArrowUp, 0);
+        }
+        finally { window.Close(); page.EndLifetime(); }
+
+        void Press(PhysicalKey key, int expected)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(expected, list.SelectedIndex);
+            Assert.Same(list.ContainerFromIndex(expected), window.FocusManager!.GetFocusedElement());
+        }
+    });
+
     [Fact]
     public void InspectorSquareCellsGrowUntilAnotherColumnFits() => BooruComponentDispatcher.Run(() =>
     {

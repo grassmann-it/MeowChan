@@ -252,7 +252,7 @@ public partial class SettingsEditor
         // An older empty query releases the groups opened by the previous search visit.
         // Finish it before this explicit jump opens the new target's group.
         _searchBox?.FlushQuery();
-        JumpToSearchTarget(target, focus: true);
+        JumpToSearchTarget(target, focus: true, inputName: SettingsFieldId.InputName(id));
         return true;
     }
 
@@ -429,7 +429,7 @@ public partial class SettingsEditor
     }
 
     // The group opens, collapsed sections unfold, the row is marked and scrolled into view; a commit also moves focus into it.
-    private void JumpToSearchTarget(SearchTarget target, bool focus)
+    private void JumpToSearchTarget(SearchTarget target, bool focus, string? inputName = null)
     {
         if (_isClosed) return;
         _searchJumping = true;
@@ -446,7 +446,7 @@ public partial class SettingsEditor
         {
             if (_isClosed) return;
             target.Element.BringIntoView();
-            if (focus) FocusSearchTarget(target.Element);
+            if (focus) FocusSearchTarget(target.Element, inputName);
         }
         // The group may have just become visible: scrolling and focus need its layout.
         Dispatcher.UIThread.Post(() => { Reveal(); Dispatcher.UIThread.Post(() => { if (!_isClosed) target.Element.BringIntoView(); }, DispatcherPriority.Background); }, DispatcherPriority.Loaded);
@@ -487,11 +487,12 @@ public partial class SettingsEditor
         element?.Classes.Add(HitClasses[0]);
     }
 
-    private static void FocusSearchTarget(Control element)
+    private static void FocusSearchTarget(Control element, string? inputName = null)
     {
-        Control? input = element.GetSelfAndLogicalDescendants().OfType<Control>()
-            .FirstOrDefault(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
-        (input ?? element).Focus(NavigationMethod.Tab);
+        IEnumerable<Control> inputs = element.GetSelfAndLogicalDescendants().OfType<Control>()
+            .Where(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
+        Control? input = inputName == null ? null : inputs.FirstOrDefault(control => control.Name == inputName);
+        (input ?? inputs.FirstOrDefault() ?? element).Focus(NavigationMethod.Tab);
     }
 
     // Leaving the field with Escape (it is already empty): the first editor of the open group takes the focus.

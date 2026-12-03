@@ -92,6 +92,19 @@ internal static class ReaderLiveChecks
                 && consciousMoves > 0);
             Require(!bar.IsVisible, "Manual update retained a stale notice.");
             Require(consciousMoves > 0, "Manual new-post action did not publish a conscious reading position.");
+            CapturedThreadSnapshot sameCount = Snapshot(4);
+            await catalog.CaptureAsync(sameCount with
+            {
+                Posts = sameCount.Posts.Select(post => post.PostId == "7000"
+                    ? post with { Html = "<p>Observed edit</p>" } : post).ToArray()
+            });
+            await page.CheckReaderUpdatesAsync();
+            await Program.WaitUntilAsync(() => show.IsVisible);
+            Require(notice.Text == Texts.T("reader.savedUpdate") && page.CurrentThread!.PostCount == 4,
+                "A confirmed edit at constant count was not offered as a saved update.");
+            await page.ShowReaderUpdatesAsync();
+            Require((posts.SelectedItem as ArchivePostRow)?.Id == "7002" && !bar.IsVisible,
+                "A text-only refresh moved the reader to a different post or left a pending notice.");
             consciousMoves = 0; // Equivalent to discarding all pre-forget captures.
             await page.SetFollowLiveAsync(true);
             Require(page.FollowLive && liveState.IsVisible && liveState.Text == Texts.T("reader.live.stateOn") && (await followItemAsync()).Checked == true,

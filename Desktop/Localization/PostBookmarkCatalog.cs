@@ -25,6 +25,11 @@ internal static class PostBookmarkCatalog
         ("bookmarks.retained", "Post bookmarks and your notes remain. Deleted posts can no longer be read locally through them. Remove those entries under Post bookmarks if needed.", "Post-Lesezeichen und eigene Notizen bleiben erhalten; gelöschte Posts sind darüber nicht mehr lokal lesbar. Entferne diese Einträge bei Bedarf unter Post-Lesezeichen."),
         ("bookmarks.loading", "Checking local post…", "Lokaler Post wird geprüft…"),
         ("bookmarks.invalidNote", "The note must contain valid Unicode, at most 8,000 codepoints, and no control characters except tab and line breaks.", "Die Notiz muss gültiges Unicode enthalten, höchstens 8.000 Codepoints und keine Steuerzeichen außer Tab und Zeilenumbrüchen."),
+        ("bookmarks.saveText", "Bookmark selected text", "Ausgewählte Textstelle merken"),
+        ("bookmarks.textSaved", "Selected text bookmarked.", "Ausgewählte Textstelle gespeichert."),
+        ("bookmarks.textSelectionUnavailable", "Expand the post and select up to 4,096 characters outside spoilers.", "Post ausklappen und höchstens 4.096 Zeichen außerhalb von Spoilern markieren."),
+        ("bookmarks.textMissing", "The saved text in post #{0} changed or could not be located uniquely.", "Die gespeicherte Textstelle in Post #{0} hat sich geändert oder ist nicht eindeutig auffindbar."),
+        ("bookmarks.textAttached", "Text selection bookmarked on this device", "Textstelle auf diesem Gerät gespeichert"),
         ("bookmarks.saved", "Bookmark saved.", "Lesezeichen gespeichert."),
     };
 }

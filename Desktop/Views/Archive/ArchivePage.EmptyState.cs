@@ -66,6 +66,7 @@ public partial class ArchivePage
         bool shown = !_ended && _thread != null;
         ReaderFindOpen.IsEnabled = shown && !_busy;
         ReaderThreadOpen.IsEnabled = shown;
+        ReaderThreadInfoOpen.IsEnabled = ReaderThreadDayOpen.IsEnabled = shown;
         string? why = shown ? null : ReaderThreadActionsReason;
         SetReaderActionTip(ReaderFindOpen, ReaderFindTip());
         SetReaderActionTip(ReaderThreadOpen, CommandBindings.Tooltip("reader.thread-menu", why, keyContext: "reader"));

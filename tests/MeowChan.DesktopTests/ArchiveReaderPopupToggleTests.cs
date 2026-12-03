@@ -146,8 +146,9 @@ public sealed class ArchiveReaderPopupToggleTests
         ArchivePage page = await OpenReader(fixture, large: true);
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
         fixture.Window.Width = 920;
-        fixture.Layout();
         var toolbar = Find<ActionToolBar>(fixture.Window, "ReaderToolbar");
+        toolbar.MaxWidth = 480;
+        fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
 
         Click(fixture, more);
@@ -222,6 +223,7 @@ public sealed class ArchiveReaderPopupToggleTests
             b => AutomationProperties.GetAutomationId(b) == "ReaderThreadOpen");
         Assert.False(opener.Focusable);
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
+        toolbar.MaxWidth = 480;
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
         Assert.False(more.IsChecked);

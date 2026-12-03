@@ -1,15 +1,16 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Commands;
-using Ursa.Controls;
 
 namespace MeowChan;
 
@@ -20,12 +21,23 @@ public partial class MainWindow
     {
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyAllUrlsButton.Command = new DelegateCommand(
-            async () => await CopyUrlsAsync(UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url))),
+            async () => await CopySessionUrlsAsync(),
             () => !_isClosing && !IsDownloadsWatcherTab && (UrlList.Count > 0 || BoardsList.Count > 0));
         ComboBox modes = WorkspaceModeComboBox;
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
+    }
+
+    private async Task CopySessionUrlsAsync()
+    {
+        bool includesFilteredRows = !string.IsNullOrWhiteSpace(DownloadSearchText)
+            && (VisibleThreads.Count < UrlList.Count || VisibleBoards.Count < BoardsList.Count);
+        int copied = await CopyUrlsAsync(UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url)), null);
+        if (copied > 0 && !_isClosing)
+            ShowNotification(Texts.T("downloads.title"), Texts.T(includesFilteredRows
+                ? "downloads.sessionUrlsCopiedWithFilter" : "downloads.sessionUrlsCopied", copied),
+                NotificationType.Success, operation: "watch.copy-all-links");
     }
 
     internal static void RefreshWorkspaceModeSelectionPresentation(ComboBox modes) =>

@@ -90,7 +90,7 @@ public sealed partial class TaggingPage
             _ => null
         };
         _emptyMedia.Content = Texts.T(decided ? "tagging.page.empty.add" : "tagging.page.empty.media");
-        _emptyMedia.IsVisible = _emptyKind == TaggingEmptyKind.QueueEmpty || decided && !reviewSkipped;
+        _emptyMedia.IsVisible = _emptyKind is TaggingEmptyKind.QueueEmpty or TaggingEmptyKind.AllDone;
         _emptyHow.IsVisible = _emptyKind == TaggingEmptyKind.QueueEmpty;
         _emptyReviewSkipped.Content = reviewSkipped
             ? Texts.T("tagging.page.empty.reviewSkipped", _emptyScopeCounts.Skipped.ToString("N0", Texts.Culture)) : null;
@@ -117,13 +117,9 @@ public sealed partial class TaggingPage
         if (_emptyKind != TaggingEmptyKind.AllDone) return null;
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(Texts.T("workview.moreOptions"));
         if (_emptyScopeCounts.Skipped > 0)
-        {
-            menu.Item("tagging.empty.add", Texts.T("tagging.page.empty.add"), () => AddRequested?.Invoke(),
-                AddRequested != null, icon: CommandCatalog.Get("navigation.media").Icon);
             menu.Item("tagging.empty.reopen", Texts.T("tagging.page.empty.reopen"),
                 () => OpenActions.Start(ReopenSkippedAsync, "tagging.empty.reopen"), CanChange,
                 icon: CommandCatalog.Get(TaggingCommands.MarkOpen).Icon);
-        }
         if (_emptyScopeCounts.Done > 0)
             menu.Item("tagging.clear-done", CommandCatalog.Label("tagging.clear-done"),
                 () => OpenActions.Start(ClearFinishedInScopeAsync, "tagging.clear-done"), CanChange,

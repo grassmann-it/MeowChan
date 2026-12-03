@@ -595,7 +595,8 @@ public sealed class MediaPageContentBoundaryTests
         await page.PresentTask;
         Assert.Contains("media.toolbar.albums", page.HeaderMoreIds);
         page.Grid.Selection.Select(0);
-        Assert.Contains("media.selection.album-add", page.SelectionMoreIds);
+        Button addToAlbum = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaSelectionAddToAlbum");
+        Assert.True(addToAlbum.IsEffectivelyVisible ^ page.SelectionMoreIds.Contains("media.selection.album-add"));
         MediaLibraryEntry[] ordered = page.ShownEntries.OrderByDescending(entry => entry.BooruPostId, StringComparer.Ordinal).ToArray();
         Assert.Equal(2, ordered.Length);
         SavedMediaAlbum album = new(Guid.NewGuid(), "Fixed", ordered.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray());

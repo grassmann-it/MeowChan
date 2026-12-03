@@ -229,7 +229,7 @@ internal sealed partial class GalleryViewer
         return _taggingUndo?.BackAction(_taggingSurface?.Session.UndoSteps.Count > 0) ?? walk.BackAction;
     }
 
-    private bool CanTaggingBack(TaggingBackAction action) => !_navigationPending && !_terminalRetirement && (action switch
+    private bool CanTaggingBack(TaggingBackAction action) => !_navigationPending && !_terminalRetirement && !_taggingChecklistRunning && (action switch
     {
         TaggingBackAction.Previous => _previous.IsEnabled,
         TaggingBackAction.Tag => _taggingSurface?.Session.CanUndo == true,
@@ -238,7 +238,7 @@ internal sealed partial class GalleryViewer
     });
 
     private bool TaggingActionsAvailable =>
-        !_cardBusy && !_taggingBackRunning && !_navigationPending && !_terminalRetirement;
+        !_cardBusy && !_taggingBackRunning && !_taggingChecklistRunning && !_navigationPending && !_terminalRetirement;
 
     private bool CanDecideTagging(TaggingWalk walk) =>
         TaggingActionsAvailable && _entry is { } entry && walk.StateOf(walk.IndexOf(entry.EntryKey)) != null;
@@ -345,6 +345,15 @@ internal sealed partial class GalleryViewer
     /// </summary>
     private void TaggingDecide(TagQueueState state, string? prefix = null)
     {
+        if (_taggingChecklistRunning) return;
+        if (state == TagQueueState.Done)
+            OpenActions.Start(() => FinishWithChecklistAsync(prefix), "gallery.tagging.checklist");
+        else
+            OpenActions.Start(() => RecordTaggingDecisionAsync(state, prefix), "gallery.tagging.skip");
+    }
+
+    private async Task RecordTaggingDecisionAsync(TagQueueState state, string? prefix, bool awaitSave = false)
+    {
         if (_tagging is not { } walk || _entry is not { } entry || _navigationPending || _terminalRetirement) return;
         int index = walk.IndexOf(entry.EntryKey);
         TaggingDecisionResult result = walk.Decide(index, state);
@@ -354,9 +363,15 @@ internal sealed partial class GalleryViewer
             return;
         }
         if (result.Outcome != TaggingDecisionOutcome.Decided) return;
+        if (awaitSave)
+        {
+            await ObserveTaggingWriteAsync(walk, result);
+            if ((await result.Write).Kind != TaggingWriteKind.Saved || !ReferenceEquals(walk, _tagging)
+                || !ReferenceEquals(entry, _entry) || _navigationPending || _terminalRetirement) return;
+        }
         SayTagging(prefix == null ? TaggingModeText.Decided(walk, result, state) : prefix + " " + TaggingModeText.Decided(walk, result, state));
         if (result.Next is { } next && next != index) Move(next - index);
-        _ = ObserveTaggingWriteAsync(walk, result);
+        if (!awaitSave) _ = ObserveTaggingWriteAsync(walk, result);
     }
 
     private async Task ObserveTaggingWriteAsync(TaggingWalk walk, TaggingDecisionResult result)

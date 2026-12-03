@@ -21,7 +21,7 @@ internal static class ThemeFilePicker
         {
             Title = title,
             AllowMultiple = false,
-            FileTypeFilter = [JsonFileType(filterName)]
+            FileTypeFilter = [new FilePickerFileType(filterName) { Patterns = ["*.json", "*.colors", "*.yaml", "*.yml"] }]
         });
         if (files.Count == 0) return null;
 
@@ -33,7 +33,7 @@ internal static class ThemeFilePicker
                 cancellationToken.ThrowIfCancellationRequested();
                 if (files.Count != 1) throw new ThemeFileException(ThemeFileError.Invalid);
                 await using Stream stream = await files[0].OpenReadAsync().ConfigureAwait(false);
-                return await ThemeFile.ReadAsync(stream, cancellationToken).ConfigureAwait(false);
+                return await ThemeFile.ReadAsync(stream, files[0].Name, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

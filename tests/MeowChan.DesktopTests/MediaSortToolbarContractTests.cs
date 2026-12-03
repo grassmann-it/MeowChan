@@ -229,7 +229,7 @@ public sealed class MediaSortToolbarContractTests
     public void TheMoreButtonAndItsMenuComeFromOneListAndNoEmptyMenuStaysOpen()
     {
         string view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
-        Assert.Contains("MediaToolbarLayout.IsUnderMore(_toolbarLevel,", view);
+        Assert.Contains("MediaToolbarLayout.IsUnderMore(HeaderLevelFor(id), id,", view);
         Assert.Contains("UpdateMore(_more, HeaderOverflow())", view);
         Assert.Contains("more.IsVisible = items.Count > 0;", view);
         foreach (string more in new[] { "_more", "_selMore" })
@@ -484,7 +484,8 @@ public sealed class MediaSortToolbarContractTests
             ids[match.Groups[2].Value] = match.Groups[1].Value;
         var hidden = System.Text.RegularExpressions.Regex.Match(toolbar, "foreach \\(Control tool in new Control\\[\\] \\{([^}]*)\\}\\)");
         Assert.True(hidden.Success, "ApplyToolbarLevel changed shape.");
-        string[] hiddenFields = hidden.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains("if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, \"media.toolbar.shuffle\")) _shuffle.IsVisible = false;", toolbar);
+        string[] hiddenFields = [.. hidden.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), "_shuffle"];
         var overflow = System.Text.RegularExpressions.Regex.Match(view, "HeaderOverflow\\(\\) => Overflowed\\(([^)]*)\\)");
         Assert.True(overflow.Success, "HeaderOverflow changed shape.");
         string[] overflowFields = overflow.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);

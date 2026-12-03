@@ -129,6 +129,59 @@ public sealed class ProfileSnapshotRequestTests
         }
     }
 
+    [Fact]
+    public void ScheduledBackupInspectsAndRestoresAnchoredBookmarksAndTheirMarkedBackup()
+    {
+        using TempDirectory folder = new();
+        string profile = CreateProfile(folder.Path, legacy: false);
+        const string bookmarkName = "post-bookmarks.json";
+        PostBookmarkKey key = new(new("4chan", "g", "100"), "102");
+        const string text = "Local bookmarked sentence.";
+        PostBookmarkTextAnchor anchor = PostBookmarkTextAnchor.Create(text, 0, text.Length)!;
+        byte[] markedBytes;
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            PostBookmarkStore store = new(profile, lease);
+            using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+                store.SaveTextAnchorAdmitted(key, anchor, admission);
+            Guid operation = Guid.NewGuid();
+            string plan = new string('b', 64);
+            PrivateStoreBatch batch = store.PrepareAdditiveBatch(operation, plan,
+                [new PostBookmark(new PostBookmarkKey(key.Thread, "103"), "imported note")]);
+            Assert.Equal(PrivateStoreBatchInspection.ExactAfterWithMarker, store.CommitPreparedBatch(batch));
+            markedBytes = File.ReadAllBytes(store.Path);
+            File.WriteAllBytes(store.Path + ".bak", markedBytes);
+            Assert.Equal(PrivateStoreMarkerRetirementResult.Retired,
+                store.RetirePreparedBatchMarker(batch, operation, plan, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+        }
+
+        Schedule(profile);
+        string restored = Path.Combine(folder.Path, "restored");
+        using (ProfileLease opened = ProfileUpgrade.Open(profile, folder.Path))
+        {
+            ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(opened.ProfileDirectory);
+            Assert.False(status.Pending);
+            var entry = Assert.Single(status.Entries);
+            var snapshot = ProfileSnapshot.Read(entry.Path);
+            Assert.Equal(new ProfilePartFormat(3, "1.2.0", "1.2.0"), snapshot.Profile.Parts[bookmarkName]);
+            Assert.Equal(new ProfilePartFormat(4, "1.2.0", "1.2.0"), snapshot.Profile.Parts[bookmarkName + ".bak"]);
+            snapshot.Restore(entry.Path, restored);
+        }
+
+        using (ProfileLease restoredLease = ProfileLease.Acquire(restored))
+        {
+            PostBookmarkSnapshot bookmarks = PostBookmarkStore.ReadOnly(restored, restoredLease);
+            Assert.Equal(anchor, bookmarks.Bookmarks.Single(bookmark => bookmark.Key == key).TextAnchor);
+        }
+
+        string backup = Path.Combine(restored, bookmarkName + ".bak");
+        Assert.Equal(markedBytes, File.ReadAllBytes(backup));
+        string future = File.ReadAllText(backup).Replace("\"schemaVersion\":4", "\"schemaVersion\":5", StringComparison.Ordinal);
+        File.WriteAllText(backup, future);
+        Assert.Throws<InvalidDataException>(() => ProfileManifest.Inspect(restored));
+    }
+
     private sealed class BackupFailureLog : ILogEventSink
     {
         internal string? Failure { get; private set; }

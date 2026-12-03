@@ -97,7 +97,7 @@ internal static class ThemeCustomization
     }
 
     /// <summary>
-    /// The TH2 gate over every pair of <see cref="ContrastRules.For"/>: a text pair (minimum 4.5 or more) below 4.5 : 1 is an
+    /// The TH2 gate over every pair of <see cref="ContrastRules.For"/>: a text pair below 4.5 : 1 is an
     /// error; a text pair between 4.5 and a stricter reviewed minimum, and a border/mark pair below its minimum (3 : 1 or a
     /// reviewed lower value), are warnings. A missing or non-opaque colour in a pair is an error. The built-in palettes have none.
     /// </summary>
@@ -109,7 +109,7 @@ internal static class ThemeCustomization
         foreach (ContrastFailure failure in ContrastRules.Check(palette.ToContrastPalette()))
         {
             ContrastRule rule = failure.Rule;
-            bool text = rule.Minimum >= ContrastGate.TextMinimum;
+            bool text = !rule.Graphic && rule.Minimum >= ContrastGate.TextMinimum;
             bool error = failure.Kind != ContrastFailureKind.InsufficientContrast || text && failure.Ratio < ContrastGate.TextMinimum;
             var issue = new ThemeContrastIssue(error ? ThemeContrastSeverity.Error : ThemeContrastSeverity.Warning, rule.Foreground,
                 rule.Background, rule.Backdrop, error && text ? ContrastGate.TextMinimum : rule.Minimum, failure.Ratio, failure.Kind, failure.Key);

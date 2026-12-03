@@ -1,0 +1,68 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class MediaAlbumKeyboardTests
+{
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void MovingAMemberKeepsKeyboardFocusOnItsNewRowAndTabReachesTheNextAction(int direction) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            MediaAlbumStore store = new(lease);
+            MediaLibraryEntry[] entries = [MediaTagCountsTests.Entry(1), MediaTagCountsTests.Entry(2), MediaTagCountsTests.Entry(3)];
+            MediaAlbumMemberKey[] keys = entries.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray();
+            await store.CreateAsync(await store.ReadAsync(), "Album", keys);
+            MediaAlbumsDialog dialog = new(store, [], (album, _) => Task.FromResult(MediaAlbumResolver.Resolve(album, entries)),
+                CancellationToken.None);
+            Window owner = new();
+            owner.Show();
+            try
+            {
+                var closed = DialogWindow.ShowActiveDialogAsync<MediaAlbumOpenRequest?>(dialog, owner);
+                dialog.PlatformImpl!.Activated?.Invoke();
+                ListBox list = Find<ListBox>("MediaAlbumsMembers");
+                await BooruTestSupport.WaitAsync(() => list.IsEffectivelyEnabled && list.ItemCount == keys.Length, "album members");
+                list.SelectedIndex = 1;
+                Button up = Find<Button>("MediaAlbumsUp"), down = Find<Button>("MediaAlbumsDown");
+                Button move = direction < 0 ? up : down;
+                Assert.True(move.Focus(NavigationMethod.Tab));
+                Press(PhysicalKey.Space);
+
+                int moved = 1 + direction;
+                await BooruTestSupport.WaitAsync(() => list.IsEffectivelyEnabled && list.SelectedIndex == moved, "moved album member");
+                Assert.Equal(keys[1], Assert.IsType<MediaAlbumResolvedMember>(list.SelectedItem).Key);
+                ListBoxItem focusedRow = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(moved));
+                Assert.Same(focusedRow, dialog.FocusManager!.GetFocusedElement());
+                Press(PhysicalKey.Tab);
+                Assert.Same(direction < 0 ? down : up, dialog.FocusManager.GetFocusedElement());
+                Assert.Equal(keys[1], Assert.Single((await store.ReadAsync()).Albums).Members[moved]);
+                dialog.Close();
+                await closed;
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+                owner.Close();
+            }
+
+            T Find<T>(string name) where T : Control => dialog.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+
+            void Press(PhysicalKey key)
+            {
+                dialog.KeyPressQwerty(key, RawInputModifiers.None);
+                dialog.KeyReleaseQwerty(key, RawInputModifiers.None);
+            }
+        });
+}

@@ -215,7 +215,7 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.Contains("WorkViewElement.SetId(_focus, \"media.toolbar.focus\");", view);
         Assert.Contains("WorkViewGate.Apply(_focus, view);", view);
         Assert.Matches(@"HeaderOverflow\(\)\s*=>\s*Overflowed\([^)]*\b_focus\b", view);
-        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Barebones));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Barebones));
         Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Simple));
         Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Advanced));
         // A narrow page moves it under More first (MediaToolbarLayout.Demotable); the shortcut keeps working.

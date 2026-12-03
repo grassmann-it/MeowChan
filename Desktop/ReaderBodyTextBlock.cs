@@ -237,6 +237,25 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         }
     }
 
+    private IReadOnlyList<(int Start, int Length)>? _bookmarkRanges;
+
+    internal void SetBookmarkRanges(IReadOnlyList<(int Start, int Length)>? ranges)
+    {
+        _bookmarkRanges = ranges;
+        InvalidateVisual();
+    }
+
+    internal void ScrollToBookmark()
+    {
+        if (_bookmarkRanges is not { Count: > 0 } ranges) return;
+        var (start, length) = ranges[0];
+        foreach (Rect line in TextLayout.HitTestTextRange(start, length))
+        {
+            this.BringIntoView(new Rect(line.X + Padding.Left, line.Y + Padding.Top, line.Width, line.Height));
+            break;
+        }
+    }
+
     // Reading line height follows the reading size (13/15/18 px -> 19/22/26 px), never a fixed gap.
     internal static double ReadingLineHeight(double fontSize) => Math.Round(fontSize * 1.45);
 
@@ -328,6 +347,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
 
     private void ShowDocument(ReaderBodyDocument? document)
     {
+        _bookmarkRanges = null;
         _pressedQuote = null;
         _hoverQuote = null;
         _spoilersHovered = false; // A recycled body starts a new post; its pointer state is unknown until the next enter.
@@ -401,6 +421,14 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     protected override void RenderTextLayout(DrawingContext context, Point origin)
     {
         base.RenderTextLayout(context, origin);
+        if (_bookmarkRanges is { Count: > 0 } ranges && SelectionBrush is { } brush)
+        {
+            Pen underline = new(brush, 2);
+            using (context.PushTransform(Matrix.CreateTranslation(origin)))
+                foreach (var (start, length) in ranges)
+                    foreach (Rect line in TextLayout.HitTestTextRange(start, length))
+                        context.DrawLine(underline, new Point(line.Left, line.Bottom), new Point(line.Right, line.Bottom));
+        }
         if (_spoilerOutlinePen is not { } pen || _spoilerRanges.Count == 0 || SpoilersShown) return;
         List<Rect> areas = SpoilerOutlineStrokes();
         if (areas.Count == 0) return;

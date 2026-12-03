@@ -105,6 +105,7 @@ public sealed partial class MediaPage
             if (_snapshot?.Entries.Any(entry => entry.Thread.Source == thread.Source) != true) return false;
             // Replace the single source of truth first. Rendering any options against the old terms can
             // leave the source set to Danbooru but its board list/summary still tied to the previous source.
+            SetAlbumScope(null);
             _terms.Clear();
             _terms.Add(MediaFilterTerm.InThread(thread));
             _terms.Add(MediaFilterTerm.Source(thread.Source));

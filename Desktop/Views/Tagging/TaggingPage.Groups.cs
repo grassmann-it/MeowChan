@@ -159,6 +159,7 @@ public sealed partial class TaggingPage
         if (_selectedGroupId == null || TopLevel.GetTopLevel(this) is not Window owner || _queueWork.Queue.Group(_selectedGroupId) is not { } group) return;
         string message = Texts.T("tagging.page.group.delete.ask", group.Name);
         if (group.Stamp.Count > 0) message += "\n" + Texts.T("tagging.page.group.delete.stamp");
+        if (group.Checklist.Count > 0) message += "\n" + Texts.T("tagging.checklist.delete");
         bool confirmed = await DialogPrompt.ConfirmAsync(owner, Texts.T("tagging.page.group.delete"),
             message, Texts.T("tagging.page.group.delete"), Texts.T("queue.ask.no"), automationId: "tagging.group.delete");
         if (!confirmed) return;
@@ -166,6 +167,49 @@ public sealed partial class TaggingPage
         if (done) { _selectedGroupId = null; _ungroupedSelected = true; }
         Show();
         ShowStatus(_queueWork.Status);
+    }
+
+    private async Task EditChecklistAsync()
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        string? groupId = _selectedGroupId;
+        TagQueueGroup? group = _queueWork.Queue.Groups.FirstOrDefault(candidate => candidate.Id == groupId);
+        string scope = group?.Name ?? Texts.T("tagging.page.group.ungrouped");
+        Window dialog = DialogWindow.Create(Texts.T("tagging.checklist.edit", scope), DialogSize.S, modal: true, heightToContent: true);
+        string hint = Texts.T("tagging.checklist.input", TagQueueSnapshot.MaximumStamp);
+        TextBox input = new()
+        {
+            Text = string.Join(Environment.NewLine, _queueWork.Queue.ChecklistFor(groupId)),
+            AcceptsReturn = true, MinHeight = 120, MaxHeight = 220
+        };
+        AutomationProperties.SetName(input, hint);
+        TextBlock error = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
+        StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16), Spacing = 8 };
+        body.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(input);
+        body.Children.Add(error);
+        Button save = new() { Content = Texts.T("tagging.checklist.save"), Classes = { "primary" } };
+        Button cancel = new() { Content = Texts.T("queue.ask.no") };
+        save.Click += (_, _) =>
+        {
+            string[] names = (input.Text ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            HashSet<string> keys = new(StringComparer.Ordinal);
+            if (names.Length > TagQueueSnapshot.MaximumStamp
+                || names.Any(name => !PrivateTagName.TryCreate(name, out PrivateTagName? tag, out _) || tag == null || !keys.Add(tag.Key)))
+            {
+                error.Text = Texts.T("tagging.checklist.invalid");
+                error.IsVisible = true;
+                return;
+            }
+            dialog.Close(names);
+        };
+        cancel.Click += (_, _) => dialog.Close(null);
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(save, new Control[] { cancel })), modal: true);
+        DialogEscape.Attach(dialog, close: () => dialog.Close(null));
+        dialog.Opened += (_, _) => input.Focus();
+        string[]? result = await dialog.ShowDialog<string[]?>(owner);
+        if (result != null) await AfterAsync(_queueWork.SetChecklistAsync(groupId, result));
     }
 
     /// <summary>The "Manage groups" menu as plain data (tests and smokes).</summary>
@@ -182,7 +226,9 @@ public sealed partial class TaggingPage
             .Item("tagging.group.rename", Texts.T("tagging.page.group.rename"), () => _ = RunGroupAction(RenameGroupDialogAsync),
                 named, icon: CommandCatalog.Get("reader-groups.rename").Icon)
             .Item("tagging.group.delete", Texts.T("tagging.page.group.delete"), () => _ = RunGroupAction(DeleteGroupAsync),
-                named, icon: CommandCatalog.Get("reader-groups.delete").Icon);
+                named, icon: CommandCatalog.Get("reader-groups.delete").Icon)
+            .Item("tagging.group.checklist", Texts.T("tagging.checklist.edit", _queueWork.ActiveGroup?.Name ?? Texts.T("tagging.page.group.ungrouped")),
+                () => _ = RunGroupAction(EditChecklistAsync), CanChange);
     }
 
     private Task AssignSelectionToGroupAsync(string? groupId) => AfterAsync(_queueWork.AssignGroupAsync(Selected.Select(row => row.Key).ToArray(), groupId));

@@ -17,7 +17,11 @@ internal sealed class ThemeFileException(ThemeFileError reason) : Exception(reas
 }
 
 // Detached data for review. The library assigns a local identity only when the user confirms the import.
-internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides);
+internal sealed record ThemeFileData(string Name, ThemeTokenTheme BaseTheme, ThemeColorOverrides Overrides)
+{
+    internal ThemeImportOrigin? Origin { get; init; }
+    internal bool AdjustedForContrast { get; init; }
+}
 
 internal static class ThemeFile
 {
@@ -25,7 +29,10 @@ internal static class ThemeFile
     private const string Format = "meowchan-theme";
     private const int Version = 1;
 
-    internal static async Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default)
+    internal static Task<ThemeFileData> ReadAsync(Stream source, CancellationToken cancellationToken = default) =>
+        ReadAsync(source, fileName: null, cancellationToken);
+
+    internal static async Task<ThemeFileData> ReadAsync(Stream source, string? fileName, CancellationToken cancellationToken = default)
     {
         // Read one byte past the limit so the same bound applies to portal and other non-seekable streams.
         var buffer = new byte[MaximumBytes + 1];
@@ -33,7 +40,12 @@ internal static class ThemeFile
             .ConfigureAwait(false);
         if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
-        return Parse(buffer.AsMemory(0, length));
+        return Path.GetExtension(fileName)?.ToLowerInvariant() switch
+        {
+            ".colors" => ExternalThemeFile.ReadKde(buffer.AsSpan(0, length), fileName!),
+            ".yaml" or ".yml" => ExternalThemeFile.ReadBase16(buffer.AsSpan(0, length)),
+            _ => Parse(buffer.AsMemory(0, length))
+        };
     }
 
     internal static byte[] Serialize(UserTheme theme)

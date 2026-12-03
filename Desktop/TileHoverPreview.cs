@@ -28,9 +28,11 @@ internal sealed class TileHoverPreview
     private OverlayLayer? _layer;
     private Control? _anchor;
     private Func<Bitmap?>? _readThumbnail;
+    private bool _keyboard;
 
     internal bool Enabled { get; private set; }
     internal bool IsShowing => _layer != null;
+    internal bool IsKeyboardPreview => _keyboard && IsShowing;
 
     internal void Configure(bool enabled)
     {
@@ -38,23 +40,39 @@ internal sealed class TileHoverPreview
         if (!enabled) Clear();
     }
 
-    internal void Track(Control anchor, PointerEventArgs pointer, Func<Bitmap?> readThumbnail)
+    internal void Track(Control anchor, PointerEventArgs pointer, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview = null)
     {
-        if (!Enabled || ReferenceEquals(_anchor, anchor) || pointer.Pointer.Type != PointerType.Mouse
+        if (!Enabled || _keyboard || ReferenceEquals(_anchor, anchor) || pointer.Pointer.Type != PointerType.Mouse
             || pointer.Pointer.Captured != null || !anchor.IsPointerOver || !TransientHover.WindowUsable(anchor)) return;
         Clear();
         if (readThumbnail() is null) return;
-        _anchor = anchor;
-        _readThumbnail = readThumbnail;
-        TransientHover.Replace(this, anchor, over => { if (!over) Clear(); });
-        anchor.AddHandler(InputElement.PointerPressedEvent, OnAnchorPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-        anchor.SizeChanged += OnSizeChanged;
+        Begin(anchor, readThumbnail, allowsPreview);
         if (_delay == null)
         {
             _delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DelayMilliseconds) };
             _delay.Tick += (_, _) => Show();
         }
         _delay.Start();
+    }
+
+    internal bool ShowKeyboard(Control anchor, Func<Bitmap?> readThumbnail, Func<bool> isCurrent)
+    {
+        if (!isCurrent() || !TransientHover.WindowUsable(anchor) || readThumbnail() == null) return false;
+        if (_keyboard && ReferenceEquals(_anchor, anchor)) return IsShowing;
+        Clear();
+        _keyboard = true;
+        Begin(anchor, readThumbnail, isCurrent);
+        Show();
+        return IsShowing;
+    }
+
+    private void Begin(Control anchor, Func<Bitmap?> readThumbnail, Func<bool>? allowsPreview)
+    {
+        _anchor = anchor;
+        _readThumbnail = readThumbnail;
+        anchor.AddHandler(InputElement.PointerPressedEvent, OnAnchorPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        anchor.SizeChanged += OnSizeChanged;
+        TransientHover.Replace(this, anchor, over => { if (!over) Clear(); }, allowsPreview: allowsPreview, keyboard: _keyboard);
     }
 
     internal void Clear(Control anchor)
@@ -73,6 +91,7 @@ internal sealed class TileHoverPreview
         }
         _anchor = null;
         _readThumbnail = null;
+        _keyboard = false;
         if (_layer is { } layer)
         {
             layer.SizeChanged -= OnSizeChanged;

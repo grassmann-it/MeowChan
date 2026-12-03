@@ -165,6 +165,25 @@ public sealed class MediaFilterQueryTests : IDisposable
     public void RatingsAreWrittenAsTheLeastRating(string text, int least) => Assert.Equal([MediaFilterTerm.Rating(least)], Parse(text).Terms);
 
     [Theory]
+    [InlineData("rating:=3", "rating:=3", 3)]
+    [InlineData("rating:UNRATED", "rating:unrated", null)]
+    public void ExactAndUnratedQueriesRoundTripWithColour(string input, string canonical, int? stars)
+    {
+        MediaFilterQueryResult parsed = Parse(input + " color:blue");
+        Assert.Empty(parsed.Problems);
+        Assert.Equal([stars is int exact ? MediaFilterTerm.ExactRating(exact) : MediaFilterTerm.Unrated(),
+            MediaFilterTerm.Label("blue")], parsed.Terms);
+        Assert.Equal(canonical + " color:blue", MediaFilterQuery.Serialize(parsed.Terms, Vocab()));
+        MediaLibraryFilter filter = MediaFilterTerms.ToFilter(parsed.Terms);
+        Assert.Equal(stars, filter.ExactRating);
+        Assert.Equal(stars is null, filter.UnratedOnly);
+        Assert.Null(filter.MinimumRating);
+        Assert.Equal("blue", filter.Label);
+        Assert.Equal(parsed.Terms, MediaFilterTerms.FromFilter(filter));
+    }
+
+    [Theory]
+    [InlineData("rating:=0"), InlineData("rating:=6"), InlineData("rating:=")]
     [InlineData("rating:0"), InlineData("rating:6"), InlineData("rating:>5"), InlineData("rating:x"), InlineData("rating:>=")]
     public void RatingsOutsideOneToFiveStayText(string text)
     {

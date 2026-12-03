@@ -871,6 +871,9 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
+            if (CanFocusDownloadSearch && WorkspaceInspector.IsVisible
+                && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)))
+            { e.Handled = true; return; }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             { e.Handled = true; ToggleWorkspaceDetails(); return; }
             if (CanFocusDownloadSearch && (WorkspaceInspector.IsVisible || _downloadSearchOpen))
@@ -924,7 +927,13 @@ public partial class MainWindow
             if (TryOpenCommandPaletteByKey(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
+                bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;
                 e.Handled = NavigateByShellCommand(pageCommand);
+                if (e.Handled && enteringMedia && _mediaPage is { } media)
+                {
+                    Func<bool> current = CaptureMediaPageMenuGuard();
+                    media.RestoreWorkspaceTileFocus(() => current() && !_largeReaderOpen);
+                }
                 return;
             }
             // Compatibility route: saved plugin shortcuts open the merged page's All plugins mode, not a hidden footer button.

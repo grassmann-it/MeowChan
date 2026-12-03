@@ -102,6 +102,25 @@ public sealed class MediaAlbumStoreTests
         Assert.Null(MediaAlbumMemberKey.Of(folder with { Presence = MediaLibraryPresence.Missing }));
     }
 
+    [Fact]
+    public void FilteredAlbumUsesManualMemberOrderAndSelectsMatchingOccurrence()
+    {
+        MediaLibraryEntry first = Entry("10", 'a');
+        MediaLibraryEntry matchingDuplicate = Entry("20", 'a') with { Name = "selected again.jpg" };
+        MediaLibraryEntry last = Entry("30", 'b') with { Name = "selected first.jpg" };
+        MediaLibraryEntry excluded = Entry("40", 'd');
+        SavedMediaAlbum album = new(Guid.NewGuid(), "Album", [Key('b'), Key('c'), Key('d'), Key('a')]);
+        IReadOnlyList<MediaAlbumResolvedMember> members = MediaAlbumResolver.Resolve(album, [first, matchingDuplicate, last, excluded]);
+        MediaLibraryUserData data = MediaLibraryUserData.Unavailable;
+        IReadOnlyList<MediaLibraryEntry> matching = MediaLibraryFilterEngine.Evaluate(
+            [first, matchingDuplicate, last, excluded], new MediaLibraryFilter(nameContains: "selected", textFields: MediaTextFields.Name), data).Passing;
+
+        IReadOnlyList<MediaLibraryTile> tiles = MediaPage.FilterAlbumMembers(members, matching, data);
+
+        Assert.Equal(new[] { last, matchingDuplicate }, tiles.Select(tile => tile.Entry));
+        Assert.Equal(new[] { first, matchingDuplicate }, tiles[1].Occurrences);
+    }
+
     private static MediaAlbumMemberKey Key(char digit) => new(new string(digit, 64), 1, null, null);
 
     private static MediaLibraryEntry Entry(string thread, char hashDigit) =>

@@ -86,7 +86,12 @@ internal static partial class MediaPageChecks
             if (holding) await hold.Task.WaitAsync(token); // holds a rebuild open: the selection line then says that the index is being built
             return await MediaAssetReader.OpenAsync(directory, token);
         })
-        { ReadUserData = () => userData, TagServices = host.SelectionTagServices() };
+        {
+            ReadUserData = () => userData, TagServices = host.SelectionTagServices(),
+            AddToTagQueue = _ => Task.FromResult(string.Empty), OpenGallery = (_, _) => Task.CompletedTask,
+            ExportOriginals = (_, _, _) => Task.CompletedTask
+        };
+        page.AttachAlbums(host.MediaAlbums, (_, _, _, _) => Task.CompletedTask, () => { });
         Window window = new() { Width = 1440, Height = 760, Content = page, Title = "Media header stability — diagnostic", ShowInTaskbar = false };
         List<string> failures = new(), table = new();
         if (captures != null) Directory.CreateDirectory(captures);
@@ -145,8 +150,12 @@ internal static partial class MediaPageChecks
             // (e) The selection line is one line (counter and actions share one y) and the grid does not move when the selection starts: its card's top
             // is where it was with nothing selected (coordinator 17.11.: a wrap at the first selection is exactly the jump being removed).
             Panel actions = C<Panel>(page, "MediaSelectionActions");
+            Control selectionRow = C<Control>(page, "MediaSelectionRow"), selectionEnd = C<Control>(page, "MediaSelectionEnd");
+            TextBlock selectionCount = C<TextBlock>(page, "MediaSelectionStatus");
+            Button clear = buttons[^1], selectionMore = C<Button>(page, "MediaSelectionMore");
+            Button copyTable = C<Button>(page, "MediaSelectionCopyTable"), addAlbum = C<Button>(page, "MediaSelectionAddToAlbum");
             Control reason = C<Control>(page, "MediaSelectionReason");
-            IEnumerable<Control> VisibleSelectionControls() => actions.Children.Append(reason).Where(child => child.IsVisible);
+            IEnumerable<Control> VisibleSelectionControls() => actions.Children.Concat([reason, selectionCount, clear]).Where(child => child.IsEffectivelyVisible);
             Control gridCard = C<Control>(page, "MediaGridSurface");
             double GridTop() { page.UpdateLayout(); return gridCard.TranslatePoint(default, page)!.Value.Y; }
             void CheckGridTop(string cell, string state, double expected)
@@ -160,8 +169,15 @@ internal static partial class MediaPageChecks
                 page.UpdateLayout();
                 double[] ys = VisibleSelectionControls().Select(child => Math.Round(child.TranslatePoint(new Point(0, child.Bounds.Height / 2), page)!.Value.Y)).Distinct().ToArray();
                 if (ys.Length != 1)
-                    failures.Add("(e) " + cell + " " + state + ": the selection line wrapped onto " + ys.Length + " lines (Clear short: " + page.ClearLabelShortened + ", under More: "
+                    failures.Add("(e) " + cell + " " + state + ": the selection line wrapped onto " + ys.Length + " lines (under More: "
                         + string.Join(",", page.SelectionActionsMovedByWidth.Select(control => control.Name)) + ")");
+                if (!Same(X(clear, selectionRow) + clear.Bounds.Width, selectionRow.Bounds.Width)
+                    || X(selectionCount, selectionRow) + selectionCount.Bounds.Width > X(clear, selectionRow)
+                    || X(actions, selectionRow) + actions.Bounds.Width > X(selectionEnd, selectionRow)
+                    || !Same(X(buttons[0], selectionRow), 0)
+                    || !Equals(clear.Content, Texts.T("media.selection.clear.short"))
+                    || AutomationName(clear) != Texts.T("media.selection.clear"))
+                    failures.Add("(e) " + cell + " " + state + ": queue, selection count and compact Clear are not in their expected left-to-right order.");
                 CheckGridTop(cell, state, gridTopNone);
             }
 
@@ -199,6 +215,13 @@ internal static partial class MediaPageChecks
                     cell + ": the settled fixture must have a match count, allow tagging matches and omit the chip row without filters.");
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
+                if (width == 1920)
+                    Require(copyTable.IsEffectivelyVisible && buttons[3].IsEffectivelyVisible && addAlbum.IsEffectivelyVisible
+                        && !selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Count == 0,
+                        cell + ": Copy, Export and Add to album must be inline with no empty More when they fit.");
+                if (width == 760)
+                    Require(selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Contains("media.selection.copy-table"),
+                        cell + ": a compact width must offer its displaced table action through More.");
                 await SelectAsync(12);
                 HeaderBounds twelve = Measure(); Record(cell, "twelve", twelve); RequireOneLine(cell, "twelve", gridTopNone); Capture("header-" + cell + "-twelve");
                 await SelectAsync(1);
@@ -297,18 +320,15 @@ internal static partial class MediaPageChecks
                             && page.Tiles.Count == StabilityFilesPerThread && page.StampScopeTotal == StabilityFilesPerThread,
                             cell + ": selection changes cannot affect filter or taggable counts.");
                         bool visible = matchScope.IsEffectivelyVisible;
-                        if (level == MediaToolbarLayout.Level.Wide) Require(visible, cell + ": the count fits at wide width.");
                         if (count > 0)
                         {
                             RequireOneLine(cell, count.ToString(CultureInfo.InvariantCulture), baseline);
-                            if (level == MediaToolbarLayout.Level.Compact)
-                                Require(!visible, cell + ": the count must yield to the selection actions at the compact width.");
                             if (visible)
                                 Require(!statusRow.IsEffectivelyVisible && X(matchScope, page) >= X(actions, page) + actions.Bounds.Width
-                                    && Same(X(matchScope, page) + matchScope.Bounds.Width, X(row, page) + row.Bounds.Width)
+                                    && X(matchScope, page) + matchScope.Bounds.Width <= X(selectionEnd, page)
                                     && Same(matchScope.TranslatePoint(new Point(0, matchScope.Bounds.Height / 2), page)!.Value.Y,
                                         actions.TranslatePoint(new Point(0, actions.Bounds.Height / 2), page)!.Value.Y),
-                                    cell + ": the full match count should trail the selection controls on the same line.");
+                                    cell + ": the full match count should fit between the actions and the trailing group.");
                         }
                         Console.WriteLine("SMOKE media matches " + System.Text.Json.JsonSerializer.Serialize(new
                         {
@@ -316,11 +336,23 @@ internal static partial class MediaPageChecks
                             matches = page.StampScopeTotal, taggable = countText, captionVisible = visible
                         }));
                         Capture(cell + "-" + count.ToString(CultureInfo.InvariantCulture));
+                        if (native != null && level == MediaToolbarLayout.Level.Wide && count == 1 && copyTable.IsEffectivelyVisible)
+                        {
+                            Require(copyTable.Focus(NavigationMethod.Tab), code + ": the last inline action must be keyboard reachable.");
+                            await native.KeyAsync(MediaNativeInput.Tab);
+                            await UntilAsync(() => clear.IsFocused);
+                        }
                     }
                 }
 
                 Require(page.HeaderMoreIds.Contains("media.toolbar.tag-all") && !page.SelectionMoreIds.Contains("media.toolbar.tag-all"),
                     code + ": the all-match action belongs to toolbar More in compact view.");
+                if (native != null)
+                {
+                    Require(selectionMore.Focus(NavigationMethod.Tab), code + ": the selection overflow must be keyboard reachable.");
+                    await native.KeyAsync(MediaNativeInput.Tab);
+                    await UntilAsync(() => clear.IsFocused);
+                }
                 Button headerMore = (Button)more;
                 Require(headerMore.Focus(NavigationMethod.Tab) && headerMore.Flyout is MenuFlyout, code + ": toolbar More must be keyboard reachable.");
                 MenuFlyout menu = (MenuFlyout)headerMore.Flyout!;
@@ -400,7 +432,7 @@ internal static partial class MediaPageChecks
 
             // PKG-A evidence: selection counts are independent of window widths. The minimum
             // supported shell client width is 760 dip (MainWindow.axaml), not the 640-dip stress width.
-            List<string> counterTable = new() { "language,width,count,actualCount,lines,gridX,gridY,gridWidth,gridHeight,gridDelta,clearShort,accessibleName" };
+            List<string> counterTable = new() { "language,width,count,actualCount,lines,gridX,gridY,gridWidth,gridHeight,gridDelta,clearText,accessibleName" };
             foreach (string code in new[] { "en", "de" })
             {
                 Texts.SetLanguage(code);
@@ -423,12 +455,11 @@ internal static partial class MediaPageChecks
                         Rect actual = GridBounds();
                         double delta = new[] { Math.Abs(actual.X - baseline.X), Math.Abs(actual.Y - baseline.Y), Math.Abs(actual.Width - baseline.Width), Math.Abs(actual.Height - baseline.Height) }.Max();
                         if (delta > 0.5) failures.Add(cell + ": grid bounds shifted from " + baseline + " to " + actual);
-                        if (AutomationName(buttons[^1]) != Texts.T("media.selection.clear"))
-                            failures.Add(cell + ": Clear selection lost its full accessible name");
-                        Control selectionRow = C<Control>(page, "MediaSelectionRow");
+                        if (selectionCount.Text != MediaLibraryCatalog.SelectionCount(count))
+                            failures.Add(cell + ": the selection count is not formatted for this language");
                         if (visible.Any(control => control.TranslatePoint(default, selectionRow) is not { } at || at.X < -0.5 || at.X + control.Bounds.Width > selectionRow.Bounds.Width + 0.5))
                             failures.Add(cell + ": selection controls overflow the available width");
-                        counterTable.Add(string.Join(",", code, F(width), count, page.Grid.Selection.Count, lines, F(actual.X), F(actual.Y), F(actual.Width), F(actual.Height), F(delta), page.ClearLabelShortened, AutomationName(buttons[^1])));
+                        counterTable.Add(string.Join(",", code, F(width), count, page.Grid.Selection.Count, lines, F(actual.X), F(actual.Y), F(actual.Width), F(actual.Height), F(delta), clear.Content, AutomationName(clear)));
                         if (captures != null && count is 1099 or 1100)
                             SaveRegion(page, Path.Combine(captures, cell + ".png"));
                     }

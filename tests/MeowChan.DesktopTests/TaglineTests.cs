@@ -92,39 +92,66 @@ public sealed class TaglineTests : IDisposable
         Assert.Equal(3, Enumerable.Range(0, 200).Select(n => TaglinePicker.Pick("PerStart", "a", pool, Day, null, null, false, new Random(n)).Entry!.Id).Distinct().Count());
     }
 
+    [Fact]
+    public void TheVisibleReleaseBecomesTheDailyChoiceAndTheNextDayUsesNormalRotation()
+    {
+        TaglineEntry[] pool = [Quip("a"), Quip("b"), Quip("updated", "1.1.0", category: TaglineCategory.Release)];
+        var older = new Version(1, 0, 0);
+        var current = new Version(1, 1, 0);
+        TaglineHistory history = new();
+        history.RecordVisible("a", Day);
+        TaglinePick release = TaglinePicker.Pick("Daily", "", pool, Day, current, older, true, new Random(1), history);
+        Assert.True(release.ReleaseHighlight);
+        Assert.Equal("updated", release.Entry!.Id);
+        history.RecordVisible(release.Entry.Id, Day);
+        history.RecordVisible("b"); // A manual selection updates recency without replacing the daily choice.
+
+        TaglineHistory restarted = TaglineHistory.Decode(history.Encode());
+        TaglinePick sameDay = TaglinePicker.Pick("Daily", "", pool, Day, current, current, true, new Random(2), restarted);
+        Assert.Equal("updated", sameDay.Entry!.Id);
+        Assert.False(sameDay.ReleaseHighlight);
+        TaglinePick tomorrow = TaglinePicker.Pick("Daily", "", pool, Day.AddDays(1), current, current, true, new Random(3), restarted);
+        Assert.Equal("a", tomorrow.Entry!.Id);
+        Assert.False(tomorrow.ReleaseHighlight);
+    }
+
     [Theory]
     [InlineData("PerStart")]
     [InlineData("Interval")]
-    public void TwoOfThreeDrawsPreferTheActiveSeasonAndCanChooseEitherQuip(string mode)
+    [InlineData("Daily")]
+    public void ADecemberSingletonReturnsWithoutDominatingThirtyVisibleChoices(string mode)
     {
-        TaglineSeason season = new((11, 14), (11, 14));
-        TaglineEntry[] pool = [Quip("cats"), Quip("first", category: TaglineCategory.Seasonal, season: season),
-            Quip("second", category: TaglineCategory.Seasonal, season: season)];
-        for (int quip = 0; quip < 2; quip++)
+        TaglineEntry snow = TaglineCatalog.Available().Single(entry => entry.Id == "snowed");
+        TaglineEntry[] pool = [snow, .. Enumerable.Range(0, 10).Select(index => Quip("regular" + index))];
+        TaglineHistory history = new();
+        Random random = new(7);
+        List<string> shown = [];
+        for (int index = 0; index < 30; index++)
         {
-            string activeId = quip == 0 ? "first" : "second";
-            Assert.Equal("cats", TaglinePicker.Pick(mode, "", pool, Day, null, null, true, new SeasonDraw(0, quip)).Entry!.Id);
-            Assert.Equal(activeId, TaglinePicker.Pick(mode, "", pool, Day, null, null, true, new SeasonDraw(1, quip)).Entry!.Id);
-            Assert.Equal(activeId, TaglinePicker.Pick(mode, "", pool, Day, null, null, true, new SeasonDraw(2, quip)).Entry!.Id);
-            Assert.Equal("cats", TaglinePicker.Pick(mode, "", pool, Day.AddDays(1), null, null, true, new SeasonDraw(1, quip)).Entry!.Id);
+            DateOnly date = new DateOnly(2026, 12, 1).AddDays(mode == "Daily" ? index : 0);
+            TaglineEntry entry = TaglinePicker.Pick(mode, "", pool, date, null, null, true, random, history).Entry!;
+            shown.Add(entry.Id);
+            history.RecordVisible(entry.Id, mode == "Daily" ? date : null);
+            // Each draw can be in a fresh process with only the profile value available.
+            history = TaglineHistory.Decode(history.Encode());
         }
+
+        Assert.Equal("snowed", shown[0]);
+        Assert.Equal(8, shown.Count(id => id == "snowed"));
+        string[] regular = shown.Where(id => id != "snowed").ToArray();
+        Assert.Equal(10, regular.Take(10).Distinct().Count());
+        Assert.Equal(regular.Take(10), regular.Skip(10).Take(10));
     }
 
     [Fact]
-    public void DailyPrefersTheActiveSeasonAndKeepsItsPickForTheDay()
+    public void AVisibleButLongAbsentChoiceComesBeforeMoreRecentChoices()
     {
-        TaglineEntry snow = TaglineCatalog.Available().Single(entry => entry.Id == "snowed");
-        TaglineEntry[] pool = [Quip("cats"), snow];
-        DateOnly start = new(2026, 12, 1);
-        int seasonal = 0;
-        for (int offset = 0; offset < 37; offset++)
-        {
-            DateOnly date = start.AddDays(offset);
-            TaglinePick pick = TaglinePicker.Pick("Daily", "", pool, date, null, null, true, new Random(1));
-            Assert.Equal(pick, TaglinePicker.Pick("Daily", "", [snow, pool[0]], date, null, null, true, new Random(99)));
-            if (pick.Entry == snow) seasonal++;
-        }
-        Assert.InRange(seasonal, 25, 36);
+        TaglineEntry[] pool = [Quip("a"), Quip("b"), Quip("c")];
+        TaglineHistory history = new();
+        foreach (string id in new[] { "b", "c", "a" }) history.RecordVisible(id);
+        TaglineHistory restarted = TaglineHistory.Decode(history.Encode());
+        Assert.Equal("b", TaglinePicker.Pick("PerStart", "", pool, Day, null, null, true, new Random(2), restarted).Entry!.Id);
+        Assert.Equal("b", TaglinePicker.Rotate(pool, "a", Day, new Random(3), restarted)!.Id);
     }
 
     [Theory]
@@ -146,21 +173,51 @@ public sealed class TaglineTests : IDisposable
         foreach (string mode in new[] { "Daily", "PerStart", "Interval" })
             Assert.Equal(expected, TaglinePicker.Pick(mode, "", [season], date, null, null, true, new Random(1)).Entry);
         Assert.Equal(expected, TaglinePicker.Rotate([season], season.Id, date, new Random(1)));
-        Assert.Equal(expected, TaglinePicker.PickAnother([season], season.Id, date, new Random(1)));
+        Assert.False(TaglinePicker.CanRotate([season], season.Id, date));
+    }
+
+    [Theory]
+    [InlineData("adventthreads", 12, 1, 12, 24)]
+    [InlineData("fairylightfolders", 12, 1, 12, 31)]
+    [InlineData("shortdays", 12, 1, 2, 29)]
+    [InlineData("localsnow", 12, 1, 2, 29)]
+    [InlineData("springcleaning", 3, 1, 5, 31)]
+    [InlineData("opentabhorror", 10, 24, 11, 1)]
+    [InlineData("thumbnailcostume", 10, 24, 11, 1)]
+    [InlineData("yearinreview", 12, 30, 1, 2)]
+    public void VoteSeasonQuipsRespectTheirWindowsExceptInFixedMode(string id, int startMonth, int startDay, int endMonth, int endDay)
+    {
+        TaglineEntry entry = TaglineCatalog.Available().Single(quip => quip.Id == id);
+        Assert.Equal(TaglineCategory.Seasonal, entry.Category);
+        Assert.Equal(new Version(1, 2, 0), entry.Since);
+        DateOnly start = new(2027, startMonth, startDay);
+        DateOnly end = new(endMonth < startMonth ? 2028 : 2027, endMonth, endDay);
+        Random random = new(1);
+
+        Assert.Equal(entry, TaglinePicker.Rotate([entry], "", start, random));
+        Assert.Equal(entry, TaglinePicker.Rotate([entry], "", end, random));
+        Assert.Null(TaglinePicker.Rotate([entry], "", start.AddDays(-1), random));
+        Assert.Null(TaglinePicker.Rotate([entry], "", end.AddDays(1), random));
+        Assert.Equal(entry, TaglinePicker.Pick("Fixed", id, [entry], start.AddDays(-1), null, null, true, random).Entry);
     }
 
     [Fact]
-    public void IntervalKeepsTheSeasonPriorityEvenWhenOnlyTheCurrentQuipIsSeasonal()
+    public void SmallPoolsCanAlternateAndSingleChoicesStayAvailable()
     {
         TaglineEntry snow = TaglineCatalog.Available().Single(entry => entry.Id == "snowed");
         TaglineEntry regular = Quip("cats");
         TaglineEntry[] pool = [regular, snow];
         DateOnly lastDay = new(2027, 1, 6);
-        Assert.Equal(regular, TaglinePicker.Rotate(pool, snow.Id, lastDay, new SeasonDraw(0, 0)));
-        Assert.Equal(snow, TaglinePicker.Rotate(pool, snow.Id, lastDay, new SeasonDraw(1, 0)));
-        Assert.Equal(snow, TaglinePicker.Rotate(pool, snow.Id, lastDay, new SeasonDraw(2, 0)));
-        Assert.Equal(regular, TaglinePicker.Rotate(pool, snow.Id, lastDay.AddDays(1), new SeasonDraw(2, 0)));
-        Assert.Equal(snow, TaglinePicker.Pick("Fixed", snow.Id, pool, lastDay.AddDays(1), null, null, true, new Random(1)).Entry);
+        TaglineHistory history = new();
+        Assert.True(history.RecordVisible(snow.Id));
+        Assert.False(history.RecordVisible(snow.Id));
+        Assert.Equal(regular, TaglinePicker.Rotate(pool, snow.Id, lastDay, new Random(1), history));
+        history.RecordVisible(regular.Id);
+        Assert.Equal(snow, TaglinePicker.Rotate(pool, regular.Id, lastDay, new Random(2), history));
+        Assert.Equal(regular, TaglinePicker.Rotate(pool, regular.Id, lastDay.AddDays(1), new Random(2), history));
+        Assert.False(TaglinePicker.CanRotate(pool, regular.Id, lastDay.AddDays(1)));
+        Assert.True(TaglinePicker.CanRotate(pool, regular.Id, lastDay));
+        Assert.Equal(snow, TaglinePicker.Pick("Fixed", snow.Id, pool, lastDay.AddDays(1), null, null, true, new Random(1), history).Entry);
     }
 
     [Theory]
@@ -172,13 +229,8 @@ public sealed class TaglineTests : IDisposable
         TaglineEntry snow = TaglineCatalog.Available().Single(entry => entry.Id == "snowed");
         TaglineEntry release = Quip("release", "1.1.2", category: TaglineCategory.Release);
         TaglinePick pick = TaglinePicker.Pick(mode, "", [snow, release], new DateOnly(2026, 12, 1),
-            release.Since, new Version(1, 1, 1), true, new SeasonDraw(1, 0));
+            release.Since, new Version(1, 1, 1), true, new Random(1));
         Assert.Equal(new TaglinePick(release, true), pick);
-    }
-
-    private sealed class SeasonDraw(int group, int quip) : Random
-    {
-        public override int Next(int maxValue) => maxValue switch { 3 => group, 2 => quip, _ => 0 };
     }
 
     [Fact]
@@ -223,7 +275,6 @@ public sealed class TaglineTests : IDisposable
     public void OnlyReleaseQuipsCanHighlightAnUpdateInAnyLanguage()
     {
         Version baseline = new(1, 0, 0), previous = new(1, 1, 1), current = new(1, 1, 2);
-        // TAGEDIT keeps 14 Release and 30 Seasonal quips across the catalog.
         string[] currentRelease = ["favefinal", "firstclick", "fivestars", "heartsandstars", "polishontop"];
         string[] seasonal = ["archivebewithyou", "baselwheels", "bikeride", "blackcat", "breathingthumbs", "catday",
             "catsnacks", "catsvote", "cloudindependence", "dontpanic", "eighthours", "fireworksgif", "giftbox", "goodfolder",
@@ -239,8 +290,8 @@ public sealed class TaglineTests : IDisposable
             Assert.Equal(["boorutabs", "downloadall", "taglinesfeature"],
                 TaglinePicker.ReleaseCandidates(pool, previous, baseline).Select(entry => entry.Id));
             Assert.Equal(currentRelease, TaglinePicker.ReleaseCandidates(pool, current, previous).Select(entry => entry.Id));
-            // TAGEDIT removes all Release quips introduced in 1.1.3.
             Assert.Empty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 1, 3), current));
+            Assert.Empty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 2, 0), new Version(1, 1, 3)));
             foreach (string mode in new[] { TaglinePicker.ModeDaily, TaglinePicker.ModePerStart, TaglinePicker.ModeInterval })
             {
                 TaglinePick first = TaglinePicker.Pick(mode, "cats", pool, Day, current, previous, true, new Random(3));
@@ -253,7 +304,7 @@ public sealed class TaglineTests : IDisposable
             }
             Assert.Empty(TaglinePicker.ReleaseCandidates(pool, baseline, null));
             Assert.Equal(TaglineCategory.General, pool.Single(entry => entry.Id == "tabsbreed").Category);
-            TaglineEntry[] seasonEntries = pool.Where(entry => entry.Category == TaglineCategory.Seasonal).ToArray();
+            TaglineEntry[] seasonEntries = pool.Where(entry => entry.Category == TaglineCategory.Seasonal && entry.Since < new Version(1, 2, 0)).ToArray();
             Assert.Equal(seasonal, seasonEntries.Select(entry => entry.Id));
             Assert.All(seasonEntries, entry => Assert.Equal(current, entry.Since));
         }
@@ -276,9 +327,9 @@ public sealed class TaglineTests : IDisposable
     {
         TaglineEntry[] pool = Pool(("a", "1.0.0"), ("b", "1.0.0"), ("c", "1.0.0"));
         for (int seed = 0; seed < 50; seed++)
-            Assert.NotEqual("b", TaglinePicker.PickAnother(pool, "b", Day, new Random(seed))!.Id);
-        Assert.Equal("a", TaglinePicker.PickAnother(Pool(("a", "1.0.0")), "a", Day, new Random(1))!.Id);
-        Assert.Null(TaglinePicker.PickAnother([], "a", Day, new Random(1)));
+            Assert.NotEqual("b", TaglinePicker.Rotate(pool, "b", Day, new Random(seed))!.Id);
+        Assert.Equal("a", TaglinePicker.Rotate(Pool(("a", "1.0.0")), "a", Day, new Random(1))!.Id);
+        Assert.Null(TaglinePicker.Rotate([], "a", Day, new Random(1)));
     }
 
     [Theory]
@@ -286,9 +337,11 @@ public sealed class TaglineTests : IDisposable
     [InlineData("fixed", "Fixed")]
     [InlineData(" DAILY ", "Daily")]
     [InlineData("perstart", "PerStart")]
-    [InlineData("", "PerStart")]
-    [InlineData("Sometimes", "PerStart")]
-    [InlineData(null, "PerStart")]
+    [InlineData("perreopen", "PerReopen")]
+    [InlineData("mixED", "Mixed")]
+    [InlineData("", "Mixed")]
+    [InlineData("Sometimes", "Mixed")]
+    [InlineData(null, "Mixed")]
     public void AModeReadsCaseInsensitivelyAndAnythingElseIsTheDefault(string? value, string expected) =>
         Assert.Equal(expected, TaglinePicker.NormalizeMode(value));
 
@@ -417,9 +470,9 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        Assert.Equal(97, pool.Count);
-        Assert.Equal(53, pool.Count(entry => entry.Category == TaglineCategory.General));
-        Assert.Equal(30, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
+        Assert.Equal(121, pool.Count);
+        Assert.Equal(69, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(38, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
         Assert.Equal(10, pool.Count(entry => entry.Since == roundFour && entry.Category == TaglineCategory.General));
@@ -452,6 +505,7 @@ public sealed class TaglineTests : IDisposable
     {
         string[] keys = { "shell.tagline.menuAnother", "shell.tagline.menuHide", "settings.headerTagline.label", "settings.headerTagline.hint",
             "settings.headerTagline.off", "settings.headerTagline.fixed", "settings.headerTagline.daily", "settings.headerTagline.perStart",
+            "settings.headerTagline.mixed", "settings.headerTagline.perReopen",
             "settings.headerTagline.fixedLabel", "settings.headerTagline.fixedHint", "settings.headerTagline.interval",
             "settings.headerTagline.intervalLabel", "settings.headerTagline.intervalHint", "settings.headerTagline.category.general",
             "settings.headerTagline.category.release", "settings.headerTagline.category.seasonal" };
@@ -470,10 +524,10 @@ public sealed class TaglineTests : IDisposable
     // ---- configuration -------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheDefaultsAreANewQuipAtEveryStartTheClassicOneAndNoSeenVersion()
+    public void TheDefaultsAreMixedRotationTheClassicOneAndNoSeenVersion()
     {
         Config config = new();
-        Assert.Equal("PerStart", config.HeaderTagline);
+        Assert.Equal("Mixed", config.HeaderTagline);
         Assert.Equal("cats", config.HeaderTaglineFixedId);
         Assert.Equal("", config.LastTaglineVersion);
     }
@@ -500,12 +554,12 @@ public sealed class TaglineTests : IDisposable
     }
 
     [Theory]
-    [InlineData("\"Weekly\"", "PerStart")]
+    [InlineData("\"Weekly\"", "Mixed")]
     [InlineData("\"daily\"", "Daily")]
-    [InlineData("42", "PerStart")]
-    [InlineData("null", "PerStart")]
-    [InlineData("true", "PerStart")]
-    [InlineData("[]", "PerStart")]
+    [InlineData("42", "Mixed")]
+    [InlineData("null", "Mixed")]
+    [InlineData("true", "Mixed")]
+    [InlineData("[]", "Mixed")]
     public void AnInvalidModeInTheSettingsFileReadsAsTheDefaultAndKeepsTheRest(string literal, string expected)
     {
         using TempDirectory directory = new();
@@ -533,7 +587,37 @@ public sealed class TaglineTests : IDisposable
         File.WriteAllText(file, changed);
         Config loaded = Config.LoadConfig(directory.Path);
         Assert.Null(loaded.LoadWarning);
-        Assert.Equal(("PerStart", "cats", ""), (loaded.HeaderTagline, loaded.HeaderTaglineFixedId, loaded.LastTaglineVersion));
+        Assert.Equal(("Mixed", "cats", ""), (loaded.HeaderTagline, loaded.HeaderTaglineFixedId, loaded.LastTaglineVersion));
+    }
+
+    [Fact]
+    public void RotationHistoryIsBoundedProfileStateAndSurvivesItsNormalSettingsRoundTrip()
+    {
+        TaglineHistory history = new();
+        for (int i = 0; i <= TaglineHistory.MaximumEntries + 1; i++) history.RecordVisible("id" + i);
+        Assert.True(history.RecordVisible("day", Day));
+        string recent = history.Encode();
+
+        using TempDirectory directory = new();
+        Config original = new() { HeaderTaglineHistory = recent };
+        Config copy = new();
+        copy.CopyFrom(original.Clone());
+        copy.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+        TaglineHistory restored = TaglineHistory.Decode(loaded.HeaderTaglineHistory);
+        Assert.Equal(TaglineHistory.MaximumEntries, restored.Recent.Count);
+        Assert.DoesNotContain("id0", restored.Recent);
+        Assert.Equal("day", restored.Recent[0]);
+        Assert.Equal("day", restored.DailyId(Day));
+        Assert.False(SettingsTransfer.Export(loaded, "1.2.0").ContainsKey(nameof(Config.HeaderTaglineHistory)));
+        loaded.CopySettingsFieldsFrom(new Config());
+        Assert.Equal(recent, loaded.HeaderTaglineHistory);
+        Assert.Empty(TaglineHistory.Decode("999|garbage").Recent);
+        Assert.Empty(TaglineHistory.Decode(new string('x', 100_000)).Recent);
+        Assert.Equal(["b", "c"], TaglineHistory.Decode("1|bad date|bad id|b,b,bad id,c").Recent);
+        Config repaired = JsonSerializer.Deserialize("""{"HeaderTaglineHistory":42,"MaxParallelDownloads":7}""", ConfigJsonContext.Default.Config)!;
+        Assert.Empty(repaired.HeaderTaglineHistory);
+        Assert.Equal(7, repaired.MaxParallelDownloads);
     }
 
     [Fact]

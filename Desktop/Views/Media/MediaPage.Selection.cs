@@ -5,8 +5,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
@@ -26,17 +30,20 @@ namespace MeowChan;
 // selected (identified by their bytes) and the others drop out, so nothing hidden is ever acted on.
 public sealed partial class MediaPage
 {
-    // UX review 17.11.2026: the line reads "N selected", the actions, then (only while the index is being built) the muted reason after the last
-    // action. The counter keeps room for as many digits as the shown tile count has (tabular figures), so actions keep their x
-    // whether the reason shows or the count grows. The line never wraps (a second line at the first selection moved the grid): where the actions do
-    // not fit with "Clear selection", that button says "Clear" (full text as tooltip and accessible name), then actions move under its More
-    // (FitSelectionLine).
-    private readonly ReservedTextBlock _selectionText = new() { Name = "MediaSelectionStatus", Classes = { "tnum" }, TextWrapping = Avalonia.Media.TextWrapping.NoWrap, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+    // The row trades secondary actions for overflow as the center narrows. A trailing fixed group holds the selection status and Clear.
+    private readonly ReservedTextBlock _selectionText = new()
+    {
+        Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(10, 0), IsHitTestVisible = false,
+        TextWrapping = TextWrapping.NoWrap, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
         TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-    // A horizontal stack cannot wrap, including the first layout pass before overflow has been measured.
-    private readonly StackPanel _selectionActions = new() { Name = "MediaSelectionActions", Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
-    private readonly DockPanel _selectionRow = new() { Name = "MediaSelectionRow", LastChildFill = true };
+    private readonly StackPanel _selectionActions = new() { Name = "MediaSelectionActions", Orientation = Orientation.Horizontal, Spacing = ToolbarGap };
+    private readonly Grid _selectionRow = new() { Name = "MediaSelectionRow", ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = ToolbarGap };
+    private readonly Grid _selectionEnd = new()
+    {
+        Name = "MediaSelectionEnd", ColumnDefinitions = new("Auto,1,Auto"), VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly Button _selTag = new() { Name = "MediaSelectionTag" };
     private readonly Button _selGallery = new() { Name = "MediaSelectionGallery" };
     private readonly Button _selExport = new() { Name = "MediaSelectionExport" };
@@ -69,40 +76,64 @@ public sealed partial class MediaPage
         // The action row exists only while something is selected: the counter and the actions share one line (the how-to is the tag action's tooltip).
         // It is as high as the summary line it replaces (Workspace.Size.Control, 32), so the grid does not move when the selection starts or ends.
         _selectionRow.IsVisible = false;
-        _selectionRow[!Avalonia.Layout.Layoutable.MinHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
-        _selectionText.FontWeight = Avalonia.Media.FontWeight.SemiBold; // the anchor of the line
-        _selClear.Classes.Add("subtle"); // the way out weighs less than the actions (last in the row, as before)
+        _selectionRow[!Layoutable.MinHeightProperty] = new DynamicResourceExtension("Workspace.Size.Control");
+        _selectionText.FontWeight = FontWeight.SemiBold;
+        BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selectionText, _selQueue, _selTag, _selGallery, _selStamp, _selExport, _selAddToAlbum, _selMore, _selClear })
-        { control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; _selectionActions.Children.Add(control); }
-        DockPanel.SetDock(_selectionActions, Dock.Left);
-        _selectionRow.Children.Add(_selectionActions);
-        _selectionRow.Children.Add(_selectionReason);
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selStamp, _selAddToAlbum, _selExport, _selCopyTable, _selMore })
+        { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
+        _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
+        Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
+        Avalonia.Controls.Grid.SetColumn(_selectionEnd, 2);
+        _selectionRow.Children.AddRange([_selectionActions, _selectionContext, _selectionEnd]);
         _selectionRow.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
-        _selectionActions.SizeChanged += (_, _) => FitSelectionLine();
+        _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         CommandBindings.EnsureIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
         CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
+        CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
+        CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
+        _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selClear.Click += (_, _) => ClearSelection();
         // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
         AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled && !DismissStampOnEscape(e)) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
-        _selectionContext = new MatchContextLine(_selectionRow, () => _selectionLevel == 0 && !_selectionReason.IsVisible)
+        return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
+    }
+
+    private void BuildSelectionEnd()
+    {
+        AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
+        _selClear.Classes.Add("bar-flat");
+        Border divider = new()
         {
-            IsVisible = false
+            Margin = new Thickness(0, 6), IsHitTestVisible = false,
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
         };
-        return new StackPanel { Spacing = 2, Children = { _selectionContext, _selectionNote, BuildQueueAsk() } };
+        // The frame is drawn over both parts, so it leaves the 32 DIP button height and hit area intact.
+        Border frame = new()
+        {
+            Name = "MediaSelectionEndFrame", BorderThickness = new Thickness(1), IsHitTestVisible = false,
+            [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder"),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        };
+        Avalonia.Controls.Grid.SetColumn(divider, 1);
+        Avalonia.Controls.Grid.SetColumn(_selClear, 2);
+        Avalonia.Controls.Grid.SetColumnSpan(frame, 3);
+        _selectionEnd.Children.AddRange([_selectionText, divider, _selClear, frame]);
     }
 
     private void LocalizeSelection()
     {
+        _selCopyTable.Content = Texts.T("media.selection.copyTable");
+        AutomationProperties.SetName(_selCopyTable, (string)_selCopyTable.Content);
         _selExport.Content = Texts.T("media.selection.export");
+        AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
         ApplyClearLabel();
-        ResetSelectionFit();
         LocalizeQueue();
         LocalizeExportAll();
         UpdateSelectionBar();
@@ -176,7 +207,7 @@ public sealed partial class MediaPage
         bool hasSelection = count > 0;
         bool rowFocused = _selectionRow.IsKeyboardFocusWithin;
         if (!hasSelection) _selMore.Flyout?.Hide();
-        _selectionContext.IsVisible = _selectionRow.IsVisible = hasSelection;
+        _selectionRow.IsVisible = hasSelection;
         if (!hasSelection && rowFocused) FocusGrid();
         if (hasSelection != _selectionShown)
         {
@@ -192,12 +223,10 @@ public sealed partial class MediaPage
             : MediaLibraryCatalog.SelectionCount(count);
         string tagLabel = CommandCatalog.Label(count == 1 ? "media.tags.edit" : "tagging.tag-together");
         string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
-        bool labelsChanged = !Equals(_selTag.Content, tagLabel) || !Equals(_selGallery.Content, galleryLabel);
         _selTag.Content = tagLabel;
         _selGallery.Content = galleryLabel;
         AutomationProperties.SetName(_selTag, tagLabel);
         AutomationProperties.SetName(_selGallery, galleryLabel);
-        if (labelsChanged) ResetSelectionFit();
         // After the last action, never before the actions: they keep their place whether the index is being built or not. The full sentence is the
         // tooltip of the (possibly cut) reason and the accessible description of the disabled actions (SetAction).
         string? buildingReason = count > 0 && building ? Texts.T("media.selection.reason.building") : null;
@@ -209,6 +238,8 @@ public sealed partial class MediaPage
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
+        string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
+        SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
         _selClear.IsEnabled = count > 0;
         UpdateExportAll();
         if (count == 0 && !_selectionBusy) { _folderNoteShown = false; ShowSelectionNote(null); }
@@ -226,89 +257,12 @@ public sealed partial class MediaPage
         return sample;
     }
 
-    // Shrink Clear first, then move stamp, gallery, tag and queue into More as needed.
-    private int _selectionLevel;
-    private readonly Dictionary<Control, double> _selectionWidths = new();
-
-    /// <summary>Whether "Clear selection" says "Clear" now because the line has no room for the full label (tests and smokes).</summary>
-    internal bool ClearLabelShortened => _selectionLevel >= 1;
-
-    /// <summary>The actions the line's width moved under its More (⋯), in the order they leave (tests and smokes).</summary>
-    internal IReadOnlyList<Control> SelectionActionsMovedByWidth => SelectionMovedByWidth(_selectionLevel);
-
-    private List<Control> SelectionMovedByWidth(int level)
-    {
-        List<Control> moved = new();
-        if (level >= 2) moved.Add(_selStamp);
-        if (level >= 3) moved.Add(_selGallery);
-        if (level >= 4) moved.Add(_selTag);
-        if (level >= 5) moved.Add(_selQueue);
-        return moved;
-    }
-
     private void ApplyClearLabel()
     {
         string full = Texts.T("media.selection.clear");
-        _selClear.Content = _selectionLevel >= 1 ? Texts.T("media.selection.clear.short") : full;
+        _selClear.Content = Texts.T("media.selection.clear.short");
         AutomationProperties.SetName(_selClear, full);
         ToolTip.SetTip(_selClear, full);
-    }
-
-    // After the work view decided (RefreshWorkView): what the line's width moves under More is hidden like what the view moves; More lists both.
-    private void ApplySelectionLevel()
-    {
-        foreach (Control moved in SelectionMovedByWidth(_selectionLevel)) moved.IsVisible = false;
-    }
-
-    // A new language: every label has another width; measure the line again from the full layout.
-    private void ResetSelectionFit()
-    {
-        _selectionWidths.Clear();
-        if (_selectionLevel == 0) return;
-        _selectionLevel = 0;
-        ApplyClearLabel();
-        RefreshWorkView();
-    }
-
-    // The selection line stays one line (a second line at the first selection moved the grid): the counter and the actions must fit the line's width.
-    // Where they do not, the line gives way in steps. Every step is computed from the full widths (remembered while each part showed),
-    // whichever step shows now, so it cannot switch back and forth.
-    private void FitSelectionLine()
-    {
-        if (_lifetime.IsCancellationRequested || !_selectionRow.IsVisible || TopLevel.GetTopLevel(_selectionRow) == null) return;
-        double available = _selectionRow.Bounds.Width;
-        if (available <= 0) return;
-        foreach (Control child in _selectionActions.Children)
-            if (child.IsVisible && child.IsMeasureValid && child.DesiredSize.Width > 0 && !(ReferenceEquals(child, _selClear) && _selectionLevel >= 1))
-                _selectionWidths[child] = child.DesiredSize.Width;
-        if (!_selectionWidths.TryGetValue(_selClear, out double clearFull)) return; // not laid out with its full label yet
-        double clearShort = clearFull - Math.Max(0, LabelWidth(Texts.T("media.selection.clear")) - LabelWidth(Texts.T("media.selection.clear.short")));
-        bool viewOverflow = _selectionViewOverflow.Count > 0;
-        double Width(Control control) => _selectionWidths.TryGetValue(control, out double width) ? width : control.DesiredSize.Width;
-        double Needed(int level)
-        {
-            List<Control> moved = SelectionMovedByWidth(level);
-            List<double> parts = new() { Width(_selectionText) };
-            foreach (Control action in new Control[] { _selQueue, _selTag, _selGallery, _selStamp })
-                if (WorkViewElement.GetStateVisible(action) && !_selectionViewOverflow.Contains(action) && !moved.Contains(action)) parts.Add(Width(action));
-            if (viewOverflow || moved.Count > 0) parts.Add(_selectionWidths.TryGetValue(_selMore, out double more) ? more : 32);
-            parts.Add(level >= 1 ? clearShort : clearFull);
-            return parts.Sum() + _selectionActions.Spacing * (parts.Count - 1);
-        }
-        int level = 0;
-        while (level < 5 && Needed(level) > available + 0.5) level++;
-        if (level == _selectionLevel) return;
-        _selectionLevel = level;
-        ApplyClearLabel();
-        RefreshWorkView();
-    }
-
-    // The width of a label in the clear button's font (the button is in a window: text shaping is there).
-    private double LabelWidth(string text)
-    {
-        TextBlock measure = new() { Text = text, FontFamily = _selClear.FontFamily, FontSize = _selClear.FontSize, FontWeight = _selClear.FontWeight, FontStyle = _selClear.FontStyle };
-        measure.Measure(Size.Infinity);
-        return measure.DesiredSize.Width;
     }
 
     private int NotSavedSelected()

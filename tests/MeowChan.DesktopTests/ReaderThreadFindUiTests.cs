@@ -94,7 +94,7 @@ public sealed class ReaderThreadFindUiTests
         Assert.Contains("if (IsThreadFindSource(e.Source)) return;", reader);
         string find = Source("Desktop/Views/Archive/ArchivePage.ThreadFind.cs");
         Assert.Contains("result.Texts[result.Hits[_threadFindCursor].TextIndex]", find);
-        Assert.Contains("ShowPost(hit.PostId)", find);
+        Assert.Contains("ShowPost(hit.PostId, null, reveal: false)", find);
         Assert.Contains("ExpandPostForFind(hit.PostId)", find); // A folded post with a body hit opens (I6).
         Assert.Contains("request == _threadFindRequest", find);
         Assert.Contains("result.Matches(_thread.Summary.Id, _thread.Summary.Revision)", find);
@@ -330,7 +330,7 @@ public sealed class ReaderThreadFindUiTests
         Assert.True(validation > search.IndexOf("_threadFindCancellation?.Cancel();", StringComparison.Ordinal));
         Assert.True(validation > search.IndexOf("_threadFindResult = null;", StringComparison.Ordinal));
         Assert.True(validation > search.IndexOf("_threadFindCursor = -1;", StringComparison.Ordinal));
-        Assert.Contains("if (_ended || thread == null || _threadFindStatus != \"readerFind.searching\") return;", search);
+        Assert.Contains("if (_ended || thread == null || projection == null || _threadFindStatus != \"readerFind.searching\") return;", search);
         Assert.True(admission > validation);
         Assert.True(admission > search.IndexOf("LocalizeThreadFind();", validation, StringComparison.Ordinal));
         Assert.True(search.IndexOf("Task.Run", StringComparison.Ordinal) > admission);

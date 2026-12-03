@@ -7,6 +7,7 @@ using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Downloader;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -98,6 +99,14 @@ public sealed class ArchiveDeletionHostTests
             FavoriteStore favorites = new(temp.Path, lease);
             Assert.True(favorites.SetFavorite(Favorite(shared), true));
             Assert.True(favorites.SetFavorite(Favorite(exclusive), true));
+            GalleryFileMetadataStore metadata = new(lease);
+            foreach (ResourceId id in new[] { shared, kept, exclusive })
+            {
+                string directory = id == exclusive ? ownDirectory : sharedDirectory;
+                await metadata.AddVideoMarkAsync(
+                    ArchiveDeletionCancellationTests.GalleryFile(temp.Path, id, directory, "clip.webm"),
+                    84_001, id.Thread!, CancellationToken.None);
+            }
         }
 
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(temp.Path, Array.Empty<IImageBoard>()));
@@ -116,6 +125,14 @@ public sealed class ArchiveDeletionHostTests
         Assert.Null(await reader.ReadThreadAsync(exclusive));
         Assert.Equal(new[] { shared }, host.GetFavorites().Select(entry => entry.Key.Thread));
         Assert.Equal(new[] { exclusive }, host.GetThreadFavorites());
+        Assert.Empty(await host.GalleryFileMetadata.ReadVideoMarksAsync(
+            ArchiveDeletionCancellationTests.GalleryFile(temp.Path, exclusive, ownDirectory, "clip.webm"), CancellationToken.None));
+        foreach (ResourceId id in new[] { shared, kept })
+        {
+            var marks = await host.GalleryFileMetadata.ReadVideoMarksAsync(
+                ArchiveDeletionCancellationTests.GalleryFile(temp.Path, id, sharedDirectory, "clip.webm"), CancellationToken.None);
+            Assert.Equal(id.Thread, Assert.Single(marks).Name);
+        }
     }
 
     [Fact]
@@ -173,6 +190,8 @@ public sealed class ArchiveDeletionHostTests
         {
             await catalog.RegisterThreadAsync(Registration(id, media));
             Assert.True(new FavoriteStore(profile, lease).SetFavorite(Favorite(id), true));
+            await new GalleryFileMetadataStore(lease).AddVideoMarkAsync(
+                ArchiveDeletionCancellationTests.GalleryFile(profile, id, media, name), 84_001, "Offline scene", CancellationToken.None);
         }
         if (!beforePreview) await WriteManifestAsync(media, bytes);
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
@@ -187,6 +206,8 @@ public sealed class ArchiveDeletionHostTests
         Assert.Empty(blocked.DeletedThreads);
         Assert.Contains(blocked.Errors, error => error.Contains("Reconnect the original storage", StringComparison.Ordinal));
         Assert.Equal(id, Assert.Single(host.GetFavorites()).Key.Thread);
+        GalleryEntry video = ArchiveDeletionCancellationTests.GalleryFile(profile, id, media, name);
+        Assert.Equal("Offline scene", Assert.Single(await host.GalleryFileMetadata.ReadVideoMarksAsync(video, CancellationToken.None)).Name);
         await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
         Assert.NotNull(await reader.ReadThreadAsync(id));
         Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(away, relative, name)));
@@ -204,6 +225,7 @@ public sealed class ArchiveDeletionHostTests
         Assert.Equal(id, Assert.Single(deleted.DeletedThreads));
         Assert.Null(await reader.ReadThreadAsync(id));
         Assert.Empty(host.GetFavorites());
+        Assert.Empty(await host.GalleryFileMetadata.ReadVideoMarksAsync(video, CancellationToken.None));
 
         void Detach()
         {

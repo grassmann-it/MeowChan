@@ -38,8 +38,8 @@ internal static class ThemeColorsText
     }
 
     /// <summary>
-    /// The second line of a role: other text pairs of the role below 4.5 : 1 (they block Apply), else borders and marks below 3 : 1
-    /// (they only warn); empty when there is nothing more to say.
+    /// The second line of a role: other text pairs of the role below 4.5 : 1 (they block Apply), else contrast warnings
+    /// for the role; empty when there is nothing more to say.
     /// </summary>
     internal static string Extra(ThemeRoleView view)
     {

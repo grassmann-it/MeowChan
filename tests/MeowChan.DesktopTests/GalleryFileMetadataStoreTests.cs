@@ -1,0 +1,159 @@
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.FolderSources;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class GalleryFileMetadataStoreTests
+{
+    [Fact]
+    public async Task ReopenKeepsExactFileRotationAndChronologicalVideoMarks()
+    {
+        using TempDirectory profile = new();
+        string directory = Path.Combine(profile.Path, "media");
+        GalleryEntry image = Entry(profile.Path, directory, "image", "photo.jpg");
+        GalleryEntry video = Entry(profile.Path, directory, "video", "clip.webm");
+        Guid firstMark;
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            GalleryFileMetadataStore store = new(lease);
+            await store.SetRotationAsync(image, 270, CancellationToken.None);
+            await store.AddVideoMarkAsync(video, 84_012, "Scene two", CancellationToken.None);
+            firstMark = (await store.AddVideoMarkAsync(video, 1, "Opening", CancellationToken.None))[0].Id;
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore saved = new(reopened);
+        Assert.Equal(270, await saved.ReadRotationAsync(image, CancellationToken.None));
+        Assert.Equal(0, await saved.ReadRotationAsync(
+            Entry(profile.Path, Path.Combine(profile.Path, "other-media"), "image", "photo.jpg"), CancellationToken.None));
+        Assert.Equal(0, await saved.ReadRotationAsync(Entry(profile.Path, directory, "copy", "copy.jpg"), CancellationToken.None));
+        Assert.Equal(0, await saved.ReadRotationAsync(
+            Entry(profile.Path, directory, "image", "photo.jpg", digestDigit: 'B'), CancellationToken.None));
+        Assert.Equal(new long[] { 1, 84_012 },
+            (await saved.ReadVideoMarksAsync(video, CancellationToken.None)).Select(mark => mark.PositionMs));
+        Assert.Equal("Scene two", Assert.Single(await saved.RemoveVideoMarkAsync(video, firstMark, CancellationToken.None)).Name);
+        await saved.SetRotationAsync(image, 0, CancellationToken.None);
+        Assert.Equal(0, await saved.ReadRotationAsync(image, CancellationToken.None));
+        Assert.Single(await saved.ReadVideoMarksAsync(video, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ProfileDataRejectsUnboundViewsAndPreservesAnUnknownDocument()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory separate = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        string directory = Path.Combine(profile.Path, "media");
+        GalleryFileMetadataStore store = new(lease);
+        Assert.False(store.CanUse(Entry(separate.Path, directory, "image", "photo.jpg")));
+        GalleryEntry image = Entry(profile.Path, directory, "image", "photo.jpg");
+        Assert.True(store.CanUse(image));
+
+        string path = Path.Combine(profile.Path, ProfileSnapshot.GalleryFileMetadataName);
+        const string futureDocument = """{"schemaVersion":2,"entries":[]}""";
+        File.WriteAllText(path, futureDocument);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.SetRotationAsync(image, 90, CancellationToken.None));
+        Assert.Equal(futureDocument, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public async Task ReboundProfileKeepsFileMetadataAndOmitsTheAtomicStage()
+    {
+        using TempDirectory root = new();
+        string profile = Path.Combine(root.Path, "profile");
+        string target = Path.Combine(root.Path, "restored");
+        string backup = Path.Combine(Directory.CreateDirectory(Path.Combine(root.Path, "backups")).FullName, "backup");
+        string media = Path.Combine(profile, "registered");
+        Directory.CreateDirectory(media);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            GalleryFileMetadataStore store = new(lease);
+            await store.SetRotationAsync(Entry(profile, media, "image", "photo.jpg"), 90, CancellationToken.None);
+            string stagingName = "." + ProfileSnapshot.GalleryFileMetadataName + ".tmp";
+            File.WriteAllText(Path.Combine(profile, stagingName), "interrupted");
+            ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(lease, backup, manifest,
+                Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default)
+                with { MediaRelocationVersion = 1 };
+            Assert.DoesNotContain(snapshot.Files, file => file.Name == stagingName);
+            snapshot.Restore(backup, target, availableBytes: _ => long.MaxValue);
+        }
+        using ProfileLease restored = ProfileLease.Acquire(target);
+        var movedEntry = Entry(target, Path.Combine(target, "registered"), "image", "photo.jpg");
+        Assert.Equal(90, await new GalleryFileMetadataStore(restored).ReadRotationAsync(movedEntry, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task FolderItemKeepsItsMarksWhenManualRestoreChangesTheVirtualDirectory()
+    {
+        using TempDirectory root = new();
+        string profile = Path.Combine(root.Path, "profile");
+        string target = Path.Combine(root.Path, "target");
+        string backup = Path.Combine(Directory.CreateDirectory(Path.Combine(root.Path, "backups")).FullName, "manual");
+        Guid folderId = Guid.NewGuid(), itemId = Guid.NewGuid();
+        GalleryEntry FolderVideo(string owner) => Entry(owner, FolderSourceIdentity.VirtualDirectory(owner, folderId, itemId),
+            FolderSourceIdentity.AssetId(itemId), "sample.webm", thread: FolderSourceIdentity.Thread(folderId));
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            await new GalleryFileMetadataStore(lease).AddVideoMarkAsync(
+                FolderVideo(profile), 123, "Opening", CancellationToken.None);
+            ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+            ProfileSnapshot.CaptureManual(lease, backup, manifest, Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default)
+                .Restore(backup, target, availableBytes: _ => long.MaxValue);
+        }
+
+        using ProfileLease restored = ProfileLease.Acquire(target);
+        var marks = await new GalleryFileMetadataStore(restored).ReadVideoMarksAsync(FolderVideo(target), CancellationToken.None);
+        Assert.Equal(123L, Assert.Single(marks).PositionMs);
+    }
+
+    [Fact]
+    public async Task VerifiedStorageSwitchMovesOnlyExactStagedFilesAndCanReplay()
+    {
+        using TempDirectory profile = new();
+        string source = Path.Combine(profile.Path, "source");
+        string target = Path.Combine(profile.Path, "target");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+        GalleryEntry image = Entry(profile.Path, source, "image", "photo.jpg");
+        GalleryEntry video = Entry(profile.Path, source, "video", "clip.webm");
+        GalleryEntry unrelated = Entry(profile.Path, source, "equal-copy", "copy.jpg");
+        await store.SetRotationAsync(image, 90, CancellationToken.None);
+        await store.SetRotationAsync(unrelated, 180, CancellationToken.None);
+        await store.AddVideoMarkAsync(video, 333, "Opening", CancellationToken.None);
+        RelocationFile[] files = [
+            new("photo.jpg", 42, image.Asset.Sha256),
+            new("clip.webm", 42, video.Asset.Sha256),
+            new("copy.jpg", 42, new string('B', 64))
+        ];
+
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        lease.RunStoreWrite(admission, () =>
+        {
+            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
+            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
+            return true;
+        });
+
+        Assert.Equal(0, await store.ReadRotationAsync(image, CancellationToken.None));
+        Assert.Equal(90, await store.ReadRotationAsync(Entry(profile.Path, target, "image", "photo.jpg"), CancellationToken.None));
+        Assert.Equal(180, await store.ReadRotationAsync(unrelated, CancellationToken.None));
+        Assert.Equal(0, await store.ReadRotationAsync(Entry(profile.Path, target, "equal-copy", "copy.jpg"), CancellationToken.None));
+        Assert.Equal(333L, Assert.Single(await store.ReadVideoMarksAsync(Entry(profile.Path, target, "video", "clip.webm"),
+            CancellationToken.None)).PositionMs);
+    }
+
+    private static GalleryEntry Entry(string profile, string directory, string id, string name, char digestDigit = 'A',
+        ResourceId? thread = null)
+    {
+        var asset = new MediaAssetReference(id, id, "original", name, Path.Combine(directory, name),
+            42, new string(digestDigit, 64), string.Empty, name, true);
+        var manifest = new MediaAssetSnapshot(directory, MediaManifestStatus.Available, 1, "fixture", [asset]).ForProfile(profile);
+        return new(new GalleryAssetKey(thread ?? new ResourceId("fixture", "g", "42"), directory, id),
+            manifest, asset, null, null, false, true);
+    }
+}

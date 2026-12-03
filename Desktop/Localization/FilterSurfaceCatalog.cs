@@ -56,6 +56,7 @@ internal static class FilterSurfaceCatalog
         ("media.filter.chip.copyText", "Copy filters as text", "Filter als Text kopieren"),
         ("media.query.alias.tag", "tags label", "tags schlagwort"),
         ("media.query.alias.type", "kind filetype", "typ art"),
+        ("media.query.alias.orientation", "imageorientation", "ausrichtung bildausrichtung"),
         ("media.query.alias.sound", "audio", "ton audio"),
         ("media.query.alias.source", "site", "quelle"),
         ("media.query.alias.board", "boards", "boards brett"),

@@ -94,6 +94,14 @@ internal sealed class MediaCollectionStore(ProfileLease lease)
             searches[index] = searches[index] with { Name = Name(name) };
         }, token);
 
+    internal Task<MediaCollectionSnapshot> ReplaceDefinitionAsync(MediaCollectionSnapshot expected, Guid id,
+        MediaCollectionDefinition definition, CancellationToken token) =>
+        ChangeAsync(expected, searches =>
+        {
+            int index = Find(searches, id);
+            searches[index] = searches[index] with { Definition = definition };
+        }, token);
+
     internal Task<MediaCollectionSnapshot> DeleteAsync(MediaCollectionSnapshot expected, Guid id, CancellationToken token) =>
         ChangeAsync(expected, searches => searches.RemoveAt(Find(searches, id)), token);
 

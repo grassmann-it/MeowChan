@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -22,6 +23,8 @@ public partial class ArchivePage
     internal Control BookmarkCommandOwner => ArchiveReaderPane;
     internal Func<PostBookmarkKey, Control?, Task>? EditPostBookmark { get; set; }
     internal Action? OpenPostBookmarks { get; set; }
+    internal Func<PostBookmarkKey, PostBookmarkTextAnchor, CancellationToken, Task>? SavePostBookmarkText { get; set; }
+    private ReaderBodyTextBlock? _highlightedBookmarkBody;
     internal PostBookmarkKey? FocusedBookmarkPost => _thread != null && ReaderShowsPosts
         && ArchivePosts.SelectedItem is ArchivePostRow row
         && _thread.FindPostIndex(row.Id) >= 0 ? new(_thread.Summary.Id, row.Id) : null;
@@ -56,7 +59,11 @@ public partial class ArchivePage
         if (row == null && !e.TryGetPosition(this, out _)) row = ArchivePosts.SelectedItem as ArchivePostRow;
         if (row == null || _thread.FindPostIndex(row.Id) < 0) return;
         // A selection in the post's own text is frozen now: opening the menu takes the focus, which clears it.
-        ContextMenu menu = BuildPostMenu(row, source, SelectedBodyText(row));
+        ReaderBodyTextBlock? body = FindPostBody(row);
+        string? selectedText = body?.SelectedPlainText;
+        PostBookmarkTextAnchor? anchor = SavePostBookmarkText != null && !string.IsNullOrEmpty(selectedText)
+            ? CaptureTextAnchor(row, body!) : null;
+        ContextMenu menu = BuildPostMenu(row, source, selectedText, anchor);
         PostMenu = menu;
         e.Handled = true; menu.Open(source);
     }
@@ -91,13 +98,20 @@ public partial class ArchivePage
         posts.SelectedItem = row;
     }
 
-    // The text selected in the body of a post's card (a body keeps its selection only while it has the focus), null without one.
-    private string? SelectedBodyText(ArchivePostRow row)
+    private ReaderBodyTextBlock? FindPostBody(ArchivePostRow row)
     {
         if (ArchivePosts.ContainerFromItem(row) is not Control card) return null;
-        foreach (ReaderBodyTextBlock body in card.GetVisualDescendants().OfType<ReaderBodyTextBlock>())
-            if (body.SelectedPlainText is { Length: > 0 } text) return text;
-        return null;
+        return card.GetVisualDescendants().OfType<ReaderBodyTextBlock>()
+            .FirstOrDefault(body => ReferenceEquals(body.DataContext, row) && body.IsEffectivelyVisible);
+    }
+
+    private static PostBookmarkTextAnchor? CaptureTextAnchor(ArchivePostRow row, ReaderBodyTextBlock body)
+    {
+        if (body.IsFolded || body.Document is not { } document || row.IsDeleted) return null;
+        int first = Math.Min(body.SelectionStart, body.SelectionEnd);
+        int last = Math.Max(body.SelectionStart, body.SelectionEnd);
+        if (ReaderBookmarkText.SourceRange(document, first, last) is not { } range) return null;
+        return PostBookmarkTextAnchor.Create(ReaderBookmarkText.SourceBody(row.Body), range.Start, range.Start + range.Length);
     }
 
     private bool CanUsePostBody(ResourceId thread, ArchivePostRow row) =>
@@ -112,7 +126,8 @@ public partial class ArchivePage
     /// The post menu offers copying, drafting a reply and bookmarking. When <paramref name="selectedText"/> is available,
     /// its own Copy entry comes first and the draft quote uses that selection. The menu captures the thread and post it opened on.
     /// </summary>
-    internal ContextMenu BuildPostMenu(ArchivePostRow row, Control origin, string? selectedText = null)
+    internal ContextMenu BuildPostMenu(ArchivePostRow row, Control origin, string? selectedText = null,
+        PostBookmarkTextAnchor? textAnchor = null)
     {
         ArgumentNullException.ThrowIfNull(row);
         ResourceId thread = _thread!.Summary.Id;
@@ -141,6 +156,14 @@ public partial class ArchivePage
             builder.Section().Command("post-bookmarks.edit-post",
                 () => _ = ExecutePostBookmarkAsync(new PostBookmarkKey(thread, row.Id), origin),
                 available: CanEdit(), availableWhen: CanEdit);
+        }
+        if (SavePostBookmarkText != null && !string.IsNullOrEmpty(selectedText))
+        {
+            bool CanSaveAnchor() => textAnchor != null && SavePostBookmarkText != null && CanUsePostBody(thread, row);
+            builder.Item("post-bookmarks.save-text", Texts.T("bookmarks.saveText"),
+                () => { if (CanSaveAnchor()) _ = SaveTextAnchorAsync(new PostBookmarkKey(thread, row.Id), textAnchor!); },
+                available: CanSaveAnchor(), availableWhen: CanSaveAnchor, icon: "bookmark",
+                reason: textAnchor == null ? Texts.T("bookmarks.textSelectionUnavailable") : null);
         }
         AddPostFilterMenuItems(builder, row);
         return builder.Build()!;
@@ -187,13 +210,61 @@ public partial class ArchivePage
         catch (Exception error) { if (!_ended) Message(Texts.T("bookmarks.failed", error.Message), true); }
     }
 
+    private async Task SaveTextAnchorAsync(PostBookmarkKey key, PostBookmarkTextAnchor anchor)
+    {
+        int request = _contentRequest;
+        try
+        {
+            if (SavePostBookmarkText is not { } save) return;
+            await save(key, anchor, _lifetime.Token);
+            if (!_ended && request == _contentRequest) Message(Texts.T("bookmarks.textSaved"));
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (!_ended && request == _contentRequest) Message(Texts.T("bookmarks.failed", error.Message), true);
+        }
+    }
+
+    private void ClearBookmarkHighlight()
+    {
+        _highlightedBookmarkBody?.SetBookmarkRanges(null);
+        _highlightedBookmarkBody = null;
+    }
+
+    private async Task ShowBookmarkTextAsync(PostBookmarkKey key, PostBookmarkTextAnchor anchor, Func<bool> current)
+    {
+        if (!current()) return;
+        if (ArchivePosts.SelectedItem is ArchivePostRow row && row.Id == key.Post && !row.IsStub && !row.IsDeleted
+            && anchor.Locate(ReaderBookmarkText.SourceBody(row.Body)) is { } start)
+        {
+            var ranges = ReaderBookmarkText.DisplayRanges(row.BodyDocument, start, anchor.Length);
+            if (ranges.Count > 0)
+            {
+                row.Expanded = true;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                if (!current()) return;
+                if (ReferenceEquals(ArchivePosts.SelectedItem, row) && FindPostBody(row) is { } body
+                    && ReferenceEquals(body.Document, row.BodyDocument))
+                {
+                    ClearBookmarkHighlight();
+                    body.SetBookmarkRanges(ranges);
+                    _highlightedBookmarkBody = body;
+                    body.ScrollToBookmark();
+                    return;
+                }
+            }
+        }
+        if (current()) Message(Texts.T("bookmarks.textMissing", key.Post));
+    }
+
     private MenuItem CreatePostBookmarkMenuItem(PostBookmarkKey frozen, Control origin)
         => CommandBindings.CreateMenuItem("post-bookmarks.edit-post", () => _ = ExecutePostBookmarkAsync(frozen, origin),
             () => !_ended && !IsFilenameSearchOpen && EditPostBookmark != null);
 
     /// <summary>Reads one local immutable view and refuses any missing-post fallback.</summary>
     internal async Task<bool> OpenPostBookmarkAsync(PostBookmarkKey key, Action beforeShow,
-        CancellationToken token = default)
+        CancellationToken token = default, PostBookmarkTextAnchor? textAnchor = null)
     {
         key.Validate();
         if (_ended || IsFilenameSearchOpen || _busy || !_available || _openReader == null) return false;
@@ -208,8 +279,13 @@ public partial class ArchivePage
         beforeShow();
         ClearQuoteHistory(); CancelReferences();
         ShowCapturedView(target.View, key.Post);
-        await RevealPostAsync(key.Post); // An explicit jump: a post the reader view hides is shown.
-        await RestoreReaderAnchorAsync(new ReaderAnchor(key.Thread, key.Post, 0, key.Post));
-        return !_ended && _thread?.Summary.Id == key.Thread && _thread.FindPostIndex(key.Post) >= 0;
+        int shownRequest = _contentRequest;
+        int interaction = _readerInteractionRevision;
+        bool Current() => !_ended && !operation.IsCancellationRequested && shownRequest == _contentRequest
+            && ReferenceEquals(_thread, target.View) && interaction == _readerInteractionRevision;
+        await RevealPostAsync(key.Post, Current); // An explicit jump: a post the reader view hides is shown.
+        await RestoreReaderAnchorAsync(new ReaderAnchor(key.Thread, key.Post, 0, key.Post), stillRequested: Current);
+        if (textAnchor != null && Current()) await ShowBookmarkTextAsync(key, textAnchor, Current);
+        return !_ended && shownRequest == _contentRequest && ReferenceEquals(_thread, target.View);
     }
 }

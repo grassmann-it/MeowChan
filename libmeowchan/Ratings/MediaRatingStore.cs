@@ -113,6 +113,50 @@ public sealed class MediaRatingStore
             return new MediaRatingCommit(key, value, true);
         });
     }
+    internal bool TryApplySidecar(FavoriteAssetKey key, (int? Rating, string? Color) expected,
+        (int? Rating, string? Color) selected, CancellationToken token)
+    {
+        ValidateKey(key);
+        if (selected.Rating is < 1 or > 5 || selected.Color != null && !MediaLabelColors.IsValid(selected.Color))
+            throw new ArgumentOutOfRangeException(nameof(selected));
+        return _lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            Document document = Read();
+            List<MediaLabelEntry> labels = document.Labels ?? new();
+            int ratingIndex = document.Entries.FindIndex(entry => entry.Key == key);
+            int colorIndex = labels.FindIndex(entry => entry.Key == key);
+            int? rating = ratingIndex < 0 ? null : document.Entries[ratingIndex].Value;
+            string? color = colorIndex < 0 ? null : labels[colorIndex].Color;
+            if ((rating, color) != expected) return false;
+            if ((rating, color) == selected) return true;
+            if (selected.Rating != rating)
+            {
+                if (ratingIndex >= 0) document.Entries.RemoveAt(ratingIndex);
+                if (selected.Rating is { } value)
+                {
+                    if (ratingIndex < 0 && document.Entries.Count >= _lease.StoreLimits.FavoriteEntries)
+                        throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.FavoriteEntries, _lease.StoreLimits.FavoriteEntries,
+                            "The ratings index has reached its entry limit.");
+                    document.Entries.Add(new(key, value));
+                }
+            }
+            if (selected.Color != color)
+            {
+                if (colorIndex >= 0) labels.RemoveAt(colorIndex);
+                if (selected.Color is { } value)
+                {
+                    if (colorIndex < 0 && labels.Count >= _lease.StoreLimits.FavoriteEntries)
+                        throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.FavoriteEntries, _lease.StoreLimits.FavoriteEntries,
+                            "The ratings index has reached its entry limit.");
+                    labels.Add(new(key, value));
+                }
+            }
+            Write(document with { Labels = labels.Count == 0 ? null : labels }, token);
+            return true;
+        });
+    }
+
     public int RemoveThreads(IReadOnlyCollection<ResourceId> threads, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(threads);
@@ -172,12 +216,22 @@ public sealed class MediaRatingStore
     {
         RejectLink(path);
         if (new FileInfo(path).Length > ProfileStoreLimits.FavoriteFileCeilingBytes) throw new InvalidDataException("The ratings index exceeds its size limit.");
+        return ParseDocument(File.ReadAllBytes(path), reportNewerVersion);
+    }
+
+    internal static (IReadOnlyList<MediaRatingEntry> Ratings, IReadOnlyList<MediaLabelEntry> Labels) ReadCleanupIndexes(byte[] bytes)
+    {
+        Document document = ParseDocument(bytes);
+        return (document.Entries, document.Labels is { } labels ? labels : Array.Empty<MediaLabelEntry>());
+    }
+
+    private static Document ParseDocument(byte[] bytes, bool reportNewerVersion = false)
+    {
         Document? document;
         try
         {
             // Never replace malformed bytes inside an identity with U+FFFD. Decode before
             // parsing so every property, including otherwise ignored properties, is validated.
-            byte[] bytes = File.ReadAllBytes(path);
             string json = StrictUtf8.GetString(bytes);
             // Accept an optional UTF-8 BOM without enabling UTF-16/32 encoding detection.
             if (json.Length > 0 && json[0] == '\uFEFF') json = json[1..];

@@ -25,7 +25,8 @@ namespace MeowChan.Desktop.Views.Settings;
 internal sealed class ThemeColorsDialog : Window
 {
     /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
-    internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null);
+    internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null,
+        ThemeImportOrigin? ImportOrigin = null, bool AdjustedForContrast = false);
 
     private readonly ThemeConfiguratorModel _model;
     private readonly Func<string?, ThemeColorOverrides, Task> _commit;
@@ -265,6 +266,16 @@ internal sealed class ThemeColorsDialog : Window
         Title = _namedTheme is { } named ? Texts.T(named.TitleKey, named.Name) : Texts.T("theme.colors.title");
         _intro.Text = _namedTheme == null ? Texts.T("theme.colors.intro")
             : Texts.T("settings.userThemes.base", ThemeColorsText.VariantName(_theme));
+        string? importNotice = _namedTheme?.ImportOrigin switch
+        {
+            ThemeImportOrigin.Kde => "settings.userThemes.importKdeNotice",
+            ThemeImportOrigin.Base16 => "settings.userThemes.importBase16Notice",
+            ThemeImportOrigin.Base16Inferred => "settings.userThemes.importBase16InferredNotice",
+            _ => null
+        };
+        if (importNotice != null) _intro.Text += " " + Texts.T(importNotice);
+        if (_namedTheme?.AdjustedForContrast == true)
+            _intro.Text += " " + Texts.T("settings.userThemes.importAdjustedContrast");
         _nameLabel.Text = Texts.T("settings.userThemes.name");
         AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");

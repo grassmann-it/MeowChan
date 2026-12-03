@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -30,10 +31,20 @@ public partial class MainWindow
     private IReadOnlyList<TaglineEntry> _taglinePool = [];
     private TaglineEntry? _tagline;
     private string _appliedTaglineMode = string.Empty, _appliedTaglineFixedId = string.Empty;
-    private bool _taglineStarted;
-    // The "New every N minutes" mode: one timer of the window, started only in that mode, stopped when the mode changes and at shutdown.
+    private bool _taglineStarted, _taglineDisplayed, _taglineHistoryDirty;
+    private TaglineHistory _taglineHistory = new();
+    private DateOnly? _taglineDay;
+    private bool _taglineDailyChoice, _taglineReleasePending, _taglineAwaitingDisplay, _taglineDisplayQueued;
+    private DispatcherTimer? _taglineDailyTimer;
+    private DispatcherTimer? _taglineHistoryTimer;
+    private string _queuedTaglineHistory = string.Empty, _queuedTaglineVersion = string.Empty;
+    private Version? _seenTaglineVersion;
+    private Task _taglineHistoryWrite = Task.CompletedTask;
+    // Both timed modes share one window timer. It is idle whenever the line cannot be shown.
     private DispatcherTimer? _taglineRotationTimer;
-    private int _appliedTaglineMinutes;
+    private long? _lastVisibleTagline;
+    private bool _taglineWindowWasUnavailable, _taglineReopenPending;
+    internal TimeProvider TaglineClock { get; set; } = TimeProvider.System;
 
     /// <summary>The form of the tagline currently shown (None while it is hidden or switched off); read by the smokes.</summary>
     internal HeaderTaglineStage TaglineStage { get; private set; } = HeaderTaglineStage.None;
@@ -45,6 +56,11 @@ public partial class MainWindow
     {
         if (_taglineStarted) return;
         _taglineStarted = true;
+        _queuedTaglineHistory = _config.HeaderTaglineHistory;
+        _taglineHistory = TaglineHistory.Decode(_queuedTaglineHistory);
+        _queuedTaglineVersion = _config.LastTaglineVersion;
+        _seenTaglineVersion = TaglineCatalog.ParseVersion(_queuedTaglineVersion);
+        PropertyChanged += OnTaglineWindowPropertyChanged;
         WorkspaceTaglineHost.SizeChanged += OnTaglineHostSizeChanged;
         WorkspaceSubtitle.PropertyChanged += OnTaglineTypographyChanged;
         ScalingChanged += OnTaglineScalingChanged;
@@ -59,17 +75,44 @@ public partial class MainWindow
     private void StopHeaderTagline()
     {
         if (!_taglineStarted) return;
+        PropertyChanged -= OnTaglineWindowPropertyChanged;
         WorkspaceTaglineHost.SizeChanged -= OnTaglineHostSizeChanged;
         WorkspaceSubtitle.PropertyChanged -= OnTaglineTypographyChanged;
         ScalingChanged -= OnTaglineScalingChanged;
         StopTaglineRotation();
+        _taglineDailyTimer?.Stop();
+        _taglineHistoryTimer?.Stop();
         WorkspaceSubtitle.AttachedToVisualTree -= OnTaglineAttached;
         ContextMenuHost.Uninstall(WorkspaceSubtitle);
         _taglineStarted = false;
     }
 
-    private void OnTaglineAttached(object? sender, VisualTreeAttachmentEventArgs e) =>
+    private void OnTaglineAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
         ContextMenuHost.Install(WorkspaceSubtitle, ComposeTaglineMenu);
+        QueueTaglineDisplay();
+    }
+
+    private static DateOnly TaglineToday => DateOnly.FromDateTime(DateTime.Today);
+
+    private bool TaglineWindowVisible => IsVisible && WindowState != WindowState.Minimized;
+
+    private void OnTaglineWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty && e.Property != ShowInTaskbarProperty) return;
+        if (WindowState == WindowState.Minimized || (!IsVisible && !ShowInTaskbar))
+            _taglineWindowWasUnavailable = true;
+        else if (TaglineWindowVisible && _taglineWindowWasUnavailable)
+        {
+            _taglineWindowWasUnavailable = false;
+            _taglineReopenPending |= _lastVisibleTagline is { } last
+                && TaglinePicker.ShouldRotateOnRestore(_config.HeaderTagline, TaglineClock.GetElapsedTime(last));
+        }
+
+        RefreshDailyTagline();
+        RefreshTaglineRotation();
+        QueueTaglineDisplay();
+    }
 
     // SizeChanged fires only for a real change of the column, so the text is measured (or served from the cache) once per resize step.
     private void OnTaglineHostSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -98,31 +141,45 @@ public partial class MainWindow
             RefreshTaglineRotation();
             return;
         }
+        _taglineReopenPending = false;
         ChooseHeaderTagline(atStart: false);
         UpdateHeaderTagline();
         RefreshTaglineRotation();
     }
 
-    /// <summary>Starts, restarts (changed minutes) or stops the rotation timer to match the setting; any other mode owns no running timer.</summary>
+    /// <summary>Arms the remaining time since the last visible choice, or advances once when that deadline has passed.</summary>
     private void RefreshTaglineRotation()
     {
-        if (!_taglineStarted || _isClosing || _config.HeaderTagline != TaglinePicker.ModeInterval)
+        RefreshDailyTaglineTimer();
+        if (!_taglineStarted || _isClosing || !TaglinePicker.HasInterval(_config.HeaderTagline))
         {
             StopTaglineRotation();
             return;
         }
+        _taglineRotationTimer?.Stop();
+        if (_taglineReopenPending || !CanRotateVisibleTagline() || _lastVisibleTagline is not { } last) return;
+
         int minutes = Math.Clamp(_config.HeaderTaglineIntervalMinutes, Config.HeaderTaglineIntervalMinutesMinimum, Config.HeaderTaglineIntervalMinutesMaximum);
-        if (_taglineRotationTimer is { IsEnabled: true } && minutes == _appliedTaglineMinutes) return;
-        _appliedTaglineMinutes = minutes;
+        TimeSpan interval = TimeSpan.FromMinutes(minutes);
+        TimeSpan remaining = interval - TaglineClock.GetElapsedTime(last);
+        if (remaining <= TimeSpan.Zero)
+        {
+            if (AdvanceHeaderTagline()) return;
+            remaining = interval; // A single eligible quip cannot change. Check again at the regular rate.
+        }
+
         if (_taglineRotationTimer == null)
         {
             _taglineRotationTimer = new DispatcherTimer();
             _taglineRotationTimer.Tick += OnTaglineRotationTick;
         }
-        _taglineRotationTimer.Stop();
-        _taglineRotationTimer.Interval = TimeSpan.FromMinutes(minutes);
+        _taglineRotationTimer.Interval = remaining;
         _taglineRotationTimer.Start();
     }
+
+    private bool CanRotateVisibleTagline() => TaglineWindowVisible && !_taglineAwaitingDisplay
+        && TaglineStage != HeaderTaglineStage.None && WorkspaceSubtitle.IsEffectivelyVisible
+        && WorkspaceSubtitle.IsAttachedToVisualTree();
 
     private void StopTaglineRotation()
     {
@@ -132,14 +189,34 @@ public partial class MainWindow
         _taglineRotationTimer = null;
     }
 
-    // Only for this session, like "Another tagline": the setting and the stored quip stay. A minimised window keeps its quip until it is shown again.
-    private void OnTaglineRotationTick(object? sender, EventArgs e)
+    private void RefreshDailyTaglineTimer()
     {
-        if (!_taglineStarted || _config.HeaderTagline != TaglinePicker.ModeInterval || WindowState == WindowState.Minimized) return;
-        TaglineEntry? next = TaglinePicker.Rotate(_taglinePool, _tagline?.Id, DateOnly.FromDateTime(DateTime.Today), Random.Shared);
-        if (next?.Id == _tagline?.Id) return;
-        _tagline = next;
+        if (!_taglineStarted || _isClosing || !TaglineWindowVisible || _config.HeaderTagline != TaglinePicker.ModeDaily)
+        {
+            _taglineDailyTimer?.Stop();
+            return;
+        }
+        _taglineDailyTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(1), DispatcherPriority.Background, (_, _) => RefreshDailyTagline());
+        if (!_taglineDailyTimer.IsEnabled) _taglineDailyTimer.Start();
+    }
+
+    private void RefreshDailyTagline()
+    {
+        if (!_taglineStarted || _isClosing || !TaglineWindowVisible || _config.HeaderTagline != TaglinePicker.ModeDaily
+            || _taglineDay == TaglineToday || _taglineReleasePending) return;
+        ChooseHeaderTagline(atStart: false);
         UpdateHeaderTagline();
+    }
+
+    private void OnTaglineRotationTick(object? sender, EventArgs e) => RefreshTaglineRotation();
+
+    private bool AdvanceHeaderTagline()
+    {
+        TaglineEntry? next = TaglinePicker.Rotate(_taglinePool, _tagline?.Id, TaglineToday, Random.Shared, _taglineHistory);
+        if (next?.Id == _tagline?.Id) return false;
+        SetHeaderTagline(new TaglinePick(next, false), dailyChoice: false);
+        UpdateHeaderTagline();
+        return true;
     }
 
     /// <summary>A language change: the same quip in the new language when its pack has it, else a new pick; also the menu texts.</summary>
@@ -151,7 +228,7 @@ public partial class MainWindow
             _taglinePool = TaglineCatalog.Available();
             TaglineEntry? same = _tagline == null ? null : _taglinePool.FirstOrDefault(entry => entry.Id == _tagline.Id);
             if (same != null) _tagline = same;
-            else if (_tagline != null) ChooseHeaderTagline(atStart: false);
+            else ChooseHeaderTagline(atStart: _taglineReleasePending);
         }
         WorkspaceSubtitle.ContextMenu?.Close();
         UpdateHeaderTagline();
@@ -164,19 +241,104 @@ public partial class MainWindow
         _appliedTaglineFixedId = _config.HeaderTaglineFixedId;
         // Off costs nothing: no pool, no measurement.
         _taglinePool = mode == TaglinePicker.ModeOff ? [] : TaglineCatalog.Available();
-        TaglinePick pick = TaglinePicker.Pick(mode, _config.HeaderTaglineFixedId, _taglinePool, DateOnly.FromDateTime(DateTime.Today),
-            ApplicationVersion, TaglineCatalog.ParseVersion(_config.LastTaglineVersion), atStart, Random.Shared);
-        _tagline = pick.Entry;
-        // The release quip is shown once: from now on this version counts as seen (Off does not use up the chance).
-        if (atStart && mode != TaglinePicker.ModeOff && ApplicationVersion is { } current && _config.LastTaglineVersion != current.ToString(3))
-            RememberTaglineVersion(current.ToString(3));
+        DateOnly today = TaglineToday;
+        _taglineDay = today;
+        TaglinePick pick = TaglinePicker.Pick(mode, _config.HeaderTaglineFixedId, _taglinePool, today,
+            ApplicationVersion, _seenTaglineVersion, atStart, Random.Shared, _taglineHistory);
+        SetHeaderTagline(pick, dailyChoice: mode == TaglinePicker.ModeDaily);
     }
 
-    private async void RememberTaglineVersion(string version)
+    private void SetHeaderTagline(TaglinePick pick, bool dailyChoice)
     {
-        _config.LastTaglineVersion = version;
-        try { await _session.SaveViewPreferencesAsync(config => config.LastTaglineVersion = version); }
-        catch (Exception error) { Log.Warning(error, "Could not save the last seen tagline version."); }
+        _tagline = pick.Entry;
+        _taglineDailyChoice = dailyChoice;
+        _taglineReleasePending = pick.ReleaseHighlight;
+        _taglineAwaitingDisplay = pick.Entry != null;
+    }
+
+    private void QueueTaglineDisplay()
+    {
+        if (_isClosing || _taglineDisplayQueued || (!_taglineAwaitingDisplay && !_taglineReopenPending)) return;
+        _taglineDisplayQueued = true;
+        // A resize can change the fit again before layout settles. Count only the visible choice after the UI turn.
+        Dispatcher.UIThread.Post(() =>
+        {
+            _taglineDisplayQueued = false;
+            if (!_taglineStarted || _isClosing || !TaglineWindowVisible || TaglineStage == HeaderTaglineStage.None
+                || !WorkspaceSubtitle.IsEffectivelyVisible || !WorkspaceSubtitle.IsAttachedToVisualTree()) return;
+
+            if (_taglineReopenPending)
+            {
+                _taglineReopenPending = false;
+                if (!_taglineAwaitingDisplay && AdvanceHeaderTagline()) return;
+                RefreshTaglineRotation();
+            }
+            if (!_taglineAwaitingDisplay || _tagline is not { } entry) return;
+
+            DateOnly? dailyDay = _taglineDailyChoice ? TaglineToday : null;
+            if (dailyDay is { } currentDay && _taglineDay != currentDay && !_taglineReleasePending)
+            {
+                RefreshDailyTagline();
+                return;
+            }
+
+            _taglineAwaitingDisplay = false;
+            bool firstDisplay = !_taglineDisplayed;
+            _taglineDisplayed = true;
+            _lastVisibleTagline = TaglineClock.GetTimestamp();
+            RefreshTaglineRotation();
+            bool newDailyChoice = dailyDay is { } day && _taglineHistory.DailyId(day) != entry.Id;
+            if (dailyDay is { } shownDay) _taglineDay = shownDay;
+            bool release = _taglineReleasePending;
+            _taglineReleasePending = false;
+            if (release) _seenTaglineVersion = ApplicationVersion;
+
+            if (!_taglineHistory.RecordVisible(entry.Id, dailyDay) && !release) return;
+
+            _taglineHistoryDirty = true;
+            if (release || newDailyChoice || firstDisplay)
+                _ = FlushTaglineHistoryAsync();
+            else
+                QueueTaglineHistorySave();
+        }, DispatcherPriority.Background);
+    }
+
+    private void QueueTaglineHistorySave()
+    {
+        _taglineHistoryTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
+            (_, _) => { _ = FlushTaglineHistoryAsync(); });
+        if (!_taglineHistoryTimer.IsEnabled) _taglineHistoryTimer.Start();
+    }
+
+    private Task FlushTaglineHistoryAsync()
+    {
+        _taglineHistoryTimer?.Stop();
+        if (!_taglineHistoryDirty) return _taglineHistoryWrite;
+
+        _taglineHistoryDirty = false;
+        string history = _taglineHistory.Encode();
+        string releaseVersion = _seenTaglineVersion?.ToString(3) ?? string.Empty;
+        if (history == _queuedTaglineHistory && releaseVersion == _queuedTaglineVersion)
+            return _taglineHistoryWrite;
+
+        _queuedTaglineHistory = history;
+        _queuedTaglineVersion = releaseVersion;
+        return _taglineHistoryWrite = SaveTaglineHistoryAsync(history, releaseVersion);
+    }
+
+    private async Task SaveTaglineHistoryAsync(string history, string releaseVersion)
+    {
+        try
+        {
+            await _session.SaveViewPreferencesAsync(config =>
+            {
+                config.HeaderTaglineHistory = history;
+                if (TaglineCatalog.ParseVersion(releaseVersion) is { } seen
+                    && (TaglineCatalog.ParseVersion(config.LastTaglineVersion) is not { } stored || seen > stored))
+                    config.LastTaglineVersion = releaseVersion;
+            });
+        }
+        catch (Exception error) { Log.Warning(error, "Could not save the header tagline history."); }
     }
 
     /// <summary>Chooses the form from the column width and the cached text widths and shows it. Never measures while the tagline is off or the column has no width yet.</summary>
@@ -200,12 +362,14 @@ public partial class MainWindow
                 leftInset = stage == HeaderTaglineStage.Full ? fullFootprint.LeftInset : quipFootprint.LeftInset;
             }
         }
+        bool changedVisibility = (TaglineStage == HeaderTaglineStage.None) != (stage == HeaderTaglineStage.None);
         TaglineStage = stage;
         if (stage == HeaderTaglineStage.None)
         {
             if (WorkspaceSubtitle.IsVisible) WorkspaceSubtitle.IsVisible = false;
             ToolTip.SetTip(WorkspaceSubtitle, null);
             WorkspaceSubtitle.ContextMenu?.Close();
+            if (changedVisibility) RefreshTaglineRotation();
             return;
         }
         string shown = stage == HeaderTaglineStage.Full ? full : quipForm;
@@ -215,11 +379,13 @@ public partial class MainWindow
         // The whole sentence is on screen in the Full form; the short form carries it as a tooltip.
         ToolTip.SetTip(WorkspaceSubtitle, stage == HeaderTaglineStage.Quip ? full : null);
         if (!WorkspaceSubtitle.IsVisible) WorkspaceSubtitle.IsVisible = true;
+        if (changedVisibility && !_taglineAwaitingDisplay) RefreshTaglineRotation();
+        QueueTaglineDisplay();
     }
 
     private ContextMenuBuilder ComposeTaglineMenu() => new ContextMenuBuilder()
         .Item("tagline.another", Texts.T("shell.tagline.menuAnother"), () => OnTaglineAnotherClick(null, new RoutedEventArgs()),
-            available: _taglinePool.Count > 1, icon: "shuffle")
+            available: TaglinePicker.CanRotate(_taglinePool, _tagline?.Id, TaglineToday), icon: "shuffle")
         .Item("tagline.hide", Texts.T("shell.tagline.menuHide"), () => OnTaglineHideClick(null, new RoutedEventArgs()), icon: "eye-off")
         .Section().Command("navigation.settings", () => NavigateWorkspace(WorkspacePage.Settings), entryId: "tagline.settings",
             showShortcut: false, labelWhen: () => CommandCatalog.Label("navigation.settings"));
@@ -227,10 +393,7 @@ public partial class MainWindow
     // Only for this session: the setting and the stored quip stay as they are.
     private void OnTaglineAnotherClick(object? sender, RoutedEventArgs e)
     {
-        _tagline = TaglinePicker.PickAnother(_taglinePool, _tagline?.Id, DateOnly.FromDateTime(DateTime.Today), Random.Shared) ?? _tagline;
-        UpdateHeaderTagline();
-        // A fresh quip by hand also gives the rotation a fresh start, so it is not replaced a moment later.
-        if (_taglineRotationTimer is { IsEnabled: true }) { _taglineRotationTimer.Stop(); _taglineRotationTimer.Start(); }
+        if (AdvanceHeaderTagline()) RefreshTaglineRotation();
     }
 
     private async void OnTaglineHideClick(object? sender, RoutedEventArgs e)
