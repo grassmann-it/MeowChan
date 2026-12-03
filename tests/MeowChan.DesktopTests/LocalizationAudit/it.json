@@ -52,6 +52,7 @@
   "media.focus.label": {"text": "Focus", "reason": "Existing focus-mode label in the French and Italian packs."},
   "media.layout.name": {"text": "Layout", "reason": "Established layout loanword in this locale."},
   "media.layout.preset.standard": {"text": "Standard", "reason": "Same-spelling Italian term “Standard” in this context."},
+  "media.managed.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.query.alias.board": {"text": "boards", "reason": "Imageboard term retained in this locale."},
   "media.query.scope.alias.board": {"text": "boards", "reason": "Imageboard term retained in this locale."},
   "media.rating.accessibleValue": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

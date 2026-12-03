@@ -20,6 +20,7 @@
   "key.home": {"text": "Home", "reason": "Keyboard key label used by shortcut hints."},
   "key.shift": {"text": "Shift", "reason": "Keyboard key label used by shortcut hints."},
   "media.breakdown.summary": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.managed.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.rating.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.tile.kind.gif": {"text": "GIF", "reason": "Standard image format name."},
   "nav.booru": {"text": "Booru", "reason": "Name of the Booru source family."},

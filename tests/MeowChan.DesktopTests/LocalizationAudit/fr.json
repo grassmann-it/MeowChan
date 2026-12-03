@@ -46,6 +46,7 @@
   "media.filter.source": {"text": "Source", "reason": "Same-spelling French term “Source” in this context."},
   "media.focus.label": {"text": "Focus", "reason": "Existing focus-mode label in the French and Italian packs."},
   "media.layout.preset.standard": {"text": "Standard", "reason": "Same-spelling French term “Standard” in this context."},
+  "media.managed.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.rating.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.scope.source": {"text": "sources", "reason": "Same-spelling French term “sources” in this context."},
   "media.tile.kind.gif": {"text": "GIF", "reason": "Standard image format name."},

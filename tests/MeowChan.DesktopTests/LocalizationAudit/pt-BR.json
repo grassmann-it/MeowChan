@@ -51,6 +51,7 @@
   "media.filter.boardOfSource": {"text": "/{0}/ ({1})", "reason": "Board identifier and count in shared imageboard notation."},
   "media.filter.kind.gif": {"text": "GIFs", "reason": "Conventional plural of the GIF format name."},
   "media.layout.name": {"text": "Layout", "reason": "Established layout loanword in this locale."},
+  "media.managed.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.occurrence.tags": {"text": "Tags: {0}", "reason": "Established tagging term in a summary template."},
   "media.query.alias.board": {"text": "boards", "reason": "Imageboard term retained in this locale."},
   "media.query.kept.item": {"text": "“{0}” ({1})", "reason": "Formatting template consisting of placeholders and punctuation."},
