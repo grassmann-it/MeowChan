@@ -5,10 +5,12 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Import;
+using MeowChan.Lifecycle;
 
 namespace MeowChan.DesktopTests;
 
@@ -50,6 +52,125 @@ public sealed class ManagedMediaEntryPointTests
         {
             window.Close();
             page.EndLifetime();
+        }
+    });
+
+    [Fact]
+    public void ManagedImagesEnterOpensOnlyTheFocusedImageAndKeepsTrashActionsSeparate() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        new Config
+        {
+            DownloadPath = Path.Combine(folder.Path, "downloads"), DownloadsPaused = true,
+            AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0
+        }.SaveConfig(profile);
+        await using DesktopSessionHost host = new(profile, providers: []);
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        ManagedMediaEntry selected = await Import("selected.png");
+        ManagedMediaEntry focused = await Import("focused.png");
+        ManagedMediaEntry parked = await Import("parked.png");
+        await host.MoveManagedImageToTrashAsync(parked, default);
+
+        Window owner = new() { Width = 900, Height = 750 };
+        owner.Show();
+        ManagedMediaDialog dialog = new(host, _ => throw new InvalidOperationException("Unexpected legacy trash."), selected.Id);
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            TabControl tabs = Find<TabControl>(dialog, "ManagedMediaTabs");
+            Button open = Find<Button>(dialog, "ManagedMediaOpen");
+            await BooruTestSupport.WaitAsync(() => open.IsEffectivelyEnabled, "managed images loaded");
+            dialog.UpdateLayout();
+            ListBox images = Find<ListBox>(dialog, "ManagedMediaImages");
+            Assert.Equal(Texts.T("media.managed.list"), AutomationProperties.GetName(images));
+            Assert.Equal(Texts.T("media.managed.view"), AutomationProperties.GetName(open));
+            Assert.Equal(selected.Id, Assert.IsType<ManagedMediaEntry>(images.SelectedItem).Id);
+            ListBoxItem imageRow = Row(images, focused);
+            Assert.True(imageRow.Focus(NavigationMethod.Tab));
+
+            Send(imageRow, Key.Enter, handled: true);
+            Send(imageRow, Key.Enter, modifiers: KeyModifiers.Control);
+            Send(imageRow, Key.Space);
+            Assert.True(open.IsEffectivelyEnabled);
+            Assert.Empty(dialog.OwnedWindows);
+            images.SelectedIndex = 1 - images.IndexFromContainer(imageRow);
+            Assert.True(imageRow.IsFocused);
+
+            Assert.True(Send(imageRow, Key.Enter));
+            Assert.Equal(focused.Id, Assert.IsType<ManagedMediaEntry>(images.SelectedItem).Id);
+            Assert.False(open.IsEffectivelyEnabled);
+            Button stop = Find<Button>(dialog, "ManagedMediaStop");
+            Assert.True(stop.IsFocused);
+            Assert.True(Send(stop, Key.Enter)); // held key while the image is loading
+
+            await BooruTestSupport.WaitAsync(() => dialog.OwnedWindows.Any(), "managed image preview");
+            Window preview = Assert.Single(dialog.OwnedWindows);
+            Assert.Equal("ManagedMediaPreview", AutomationProperties.GetAutomationId(preview));
+            Assert.Equal(focused.DisplayName, preview.Title);
+            preview.UpdateLayout();
+            Assert.Equal(focused.DisplayName, AutomationProperties.GetName(Find<Image>(preview, "ManagedMediaPreviewImage")));
+            Button previewClose = Find<Button>(preview, "ManagedMediaPreviewClose");
+            Assert.True(previewClose.IsFocused);
+            Assert.True(Send(previewClose, Key.Enter)); // still the same press after crossing into the modal
+            Assert.Same(preview, Assert.Single(dialog.OwnedWindows));
+            Assert.True(Send(previewClose, Key.Enter, release: true));
+            preview.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            await BooruTestSupport.WaitAsync(() => open.IsEffectivelyEnabled && imageRow.IsFocused, "focus returned to the image row");
+            Assert.Empty(dialog.OwnedWindows);
+
+            tabs.SelectedIndex = 1;
+            dialog.UpdateLayout();
+            ListBox trash = Find<ListBox>(dialog, "ManagedMediaTrash");
+            Button restore = Find<Button>(dialog, "ManagedMediaRestore");
+            Assert.False(open.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("media.managed.trashList"), AutomationProperties.GetName(trash));
+            Assert.Equal(Texts.T("media.managed.restore"), AutomationProperties.GetName(restore));
+            ListBoxItem trashRow = Row(trash, parked);
+            Assert.True(trashRow.Focus(NavigationMethod.Tab));
+            Send(trashRow, Key.Enter);
+            Assert.True(trashRow.IsFocused);
+            Assert.True(restore.IsEffectivelyEnabled);
+            Assert.Empty(dialog.OwnedWindows);
+            Assert.True(restore.Focus(NavigationMethod.Tab));
+            dialog.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            dialog.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+            await BooruTestSupport.WaitAsync(() => trash.ItemCount == 0 && tabs.IsEffectivelyEnabled, "restore via the focused button");
+            dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            await shown;
+        }
+        finally { owner.Close(); }
+
+        async Task<ManagedMediaEntry> Import(string name)
+        {
+            string path = Path.Combine(folder.Path, name);
+            await File.WriteAllBytesAsync(path, Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
+            return await host.ImportManagedImagePathAsync(path, default);
+        }
+
+        static T Find<T>(Window window, string id) where T : Control => Assert.Single(window.GetVisualDescendants().OfType<T>(),
+            control => AutomationProperties.GetAutomationId(control) == id);
+
+        static ListBoxItem Row(ListBox list, ManagedMediaEntry entry)
+        {
+            ManagedMediaEntry row = Assert.Single(list.Items.OfType<ManagedMediaEntry>(), item => item.Id == entry.Id);
+            ListBoxItem container = Assert.IsType<ListBoxItem>(list.ContainerFromItem(row));
+            Assert.StartsWith(row.DisplayName + " · " + row.MediaType, AutomationProperties.GetName(container));
+            return container;
+        }
+
+        static bool Send(Control source, Key key, KeyModifiers modifiers = KeyModifiers.None, bool handled = false, bool release = false)
+        {
+            KeyEventArgs e = new()
+            {
+                RoutedEvent = release ? InputElement.KeyUpEvent : InputElement.KeyDownEvent,
+                Key = key, KeyModifiers = modifiers, Source = source, Handled = handled
+            };
+            source.RaiseEvent(e);
+            return e.Handled;
         }
     });
 
