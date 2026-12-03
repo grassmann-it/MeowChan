@@ -5,6 +5,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -148,8 +149,22 @@ internal static class W5DownloadChecks
         string draft = string.Join(Environment.NewLine, WatchUrl, "not a URL", WatchAlias, "https://unsupported.invalid/");
         UrlInput(window).Text = draft;
         var canceled = await OpenReviewAsync();
-        await pointer.KeyAsync(MediaNativeInput.Escape);
-        await Program.WaitUntilAsync(() => !canceled.IsVisible && Button(window, "AddUrlButton").IsEnabled);
+        int escapeEvents = 0;
+        void ObserveEscape(object? sender, KeyEventArgs args)
+        {
+            if (args.Key == Key.Escape && args.Source is Visual source
+                && ReferenceEquals(TopLevel.GetTopLevel(source), canceled))
+                escapeEvents++;
+        }
+        canceled.AddHandler(InputElement.KeyDownEvent, ObserveEscape, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try
+        {
+            await pointer.KeyAsync(MediaNativeInput.Escape);
+            Require(escapeEvents == 1, $"The link review received {escapeEvents} native Escape presses.");
+            await Program.WaitUntilAsync(() => !canceled.IsVisible && pointer.OwnerHasInputFocus()
+                && Button(window, "AddUrlButton").IsEnabled);
+        }
+        finally { canceled.RemoveHandler(InputElement.KeyDownEvent, ObserveEscape); }
         Require(UrlInput(window).Text == draft && transport.OtherThreadRequests == 0,
             "Canceling the review changed the draft or requested a thread.");
 
@@ -178,8 +193,8 @@ internal static class W5DownloadChecks
             "The review changed the source batch, selected a duplicate or contacted the provider before consent.");
         Program.CaptureWindow(review, "w5-ah-review.png");
         await pointer.ClickButtonAsync(submit);
-        await Program.WaitUntilAsync(() => !review.IsVisible && Button(window, "AddUrlButton").IsEnabled
-            && transport.OtherThreadRequests == 1);
+        await Program.WaitUntilAsync(() => !review.IsVisible && pointer.OwnerHasInputFocus()
+            && Button(window, "AddUrlButton").IsEnabled && transport.OtherThreadRequests == 1);
         Require(UrlInput(window).Text == draft && window.UrlList.Count <= 1,
             "The review changed the original draft or admitted more than its selected row.");
 
@@ -188,6 +203,9 @@ internal static class W5DownloadChecks
             await IntakeActionAsync(window, pointer, "DownloadsCollectLinks");
             await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Any(dialog => dialog.IsVisible));
             var dialog = window.OwnedWindows.OfType<DownloadLinkCollectionWindow>().Single(item => item.IsVisible);
+            TextBox editor = ById<TextBox>(dialog, "DownloadsLinkCollectionDraft");
+            await Program.WaitUntilAsync(() => pointer.HasInputFocus(dialog) && editor.IsFocused,
+                () => $"The link review did not take native editor focus (active: {dialog.IsActive}, editor: {editor.IsFocused}).");
             await Program.WaitUntilAsync(() => ById<Button>(dialog, "DownloadsLinkCollectionSubmit").IsEnabled
                 && ById<ListBox>(dialog, "DownloadsLinkCollectionRows").Items.Count == 4);
             return dialog;
@@ -210,11 +228,14 @@ internal static class W5DownloadChecks
         await Program.WaitUntilAsync(() => window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Any(dialog => dialog.IsVisible));
         var dialog = window.OwnedWindows.OfType<ArchiveLocalFileCheckDialog>().Single(item => item.IsVisible);
         TextBlock result = ByName<TextBlock>(dialog, "ArchiveLocalFilesStatus");
+        Button finish = ByName<Button>(dialog, "ArchiveLocalFilesFinish");
+        await Program.WaitUntilAsync(() => pointer.HasInputFocus(dialog) && finish.IsFocused,
+            () => $"The local file check did not take native Close/Cancel focus (active: {dialog.IsActive}, button: {finish.IsFocused}).");
         string expected = Texts.T("archive.localCheck.summary", onceVerified ? 1 : 0, 0, onceVerified ? 0 : 1, 0, 0);
         await Program.WaitUntilAsync(() => result.Text == expected, () => "Expected " + expected + ", got " + result.Text);
         Program.CaptureWindow(dialog, onceVerified ? "w5-t-intact.png" : "w5-t-damaged.png");
-        await pointer.ClickButtonAsync(ByName<Button>(dialog, "ArchiveLocalFilesFinish"));
-        await Program.WaitUntilAsync(() => !dialog.IsVisible);
+        await pointer.ClickButtonAsync(finish);
+        await Program.WaitUntilAsync(() => !dialog.IsVisible && pointer.OwnerHasInputFocus());
     }
 
     private static async Task IntakeActionAsync(MainWindow window, MediaNativeInput pointer, string automationId)

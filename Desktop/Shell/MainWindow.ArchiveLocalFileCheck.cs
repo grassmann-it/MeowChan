@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan;
 
@@ -16,7 +17,7 @@ public partial class MainWindow
         _localFileCheckDialog = dialog;
         try
         {
-            await dialog.ShowDialog(TopLevel.GetTopLevel(origin) as Window ?? this);
+            await DialogWindow.ShowActiveDialogAsync<object?>(dialog, TopLevel.GetTopLevel(origin) as Window ?? this);
         }
         finally
         {

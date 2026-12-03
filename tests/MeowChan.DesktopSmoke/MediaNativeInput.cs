@@ -611,10 +611,13 @@ internal sealed class MediaNativeInput : IDisposable
     private Window? ActiveWindow() => _owner.IsActive ? _owner
         : _owner.OwnedWindows.FirstOrDefault(window => window.IsVisible && window.IsActive);
 
-    internal bool OwnerHasInputFocus()
+    internal bool OwnerHasInputFocus() => HasInputFocus(_owner);
+
+    internal bool HasInputFocus(Window window)
     {
-        nint handle = _owner.TryGetPlatformHandle()?.Handle ?? 0;
-        if (!_owner.IsActive || handle == 0) return false;
+        if (!ReferenceEquals(window, _owner) && !_owner.OwnedWindows.Contains(window)) return false;
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        if (!window.IsActive || handle == 0) return false;
         if (_display != 0)
             return XGetInputFocus(_display, out nint focus, out _) != 0 && focus == handle;
         return !OperatingSystem.IsWindows() || GetForegroundWindow() == handle;

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 
 namespace MeowChan;
 
@@ -18,7 +19,7 @@ public partial class MainWindow
         {
             UpdateInteractionState();
             using var dialog = new DownloadLinkCollectionWindow(UrlInput.Text, ClassifyDownloadLinksAsync, ReadClipboardAsync);
-            string[]? selected = await dialog.ShowDialog<string[]?>(this);
+            string[]? selected = await DialogWindow.ShowActiveDialogAsync<string[]?>(dialog, this);
             if (!_isClosing && selected is { Length: > 0 })
                 await SubmitInputAsync(string.Join(Environment.NewLine, selected));
         }
