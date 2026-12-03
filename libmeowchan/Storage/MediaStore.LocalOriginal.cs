@@ -33,13 +33,21 @@ public sealed partial class MediaStore
         _ = item.RequireProfileWriteAdmission(lease);
         ResourceId target = MediaIntegrityValidation.Resource(item);
 
+        string targetDirectory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
+        string? initialTargetIdentity;
         IReadOnlyList<MediaWork> candidates;
-        try { candidates = work.FindLocalOriginals(expected.ToLowerInvariant(), targetUrl, token); }
+        try
+        {
+            // Alias destinations retain the ordinary HTTP writer's existing behavior.
+            initialTargetIdentity = ReadLocalDestinationIdentity(targetDirectory, allowMissing: true);
+            candidates = work.FindLocalOriginals(expected.ToLowerInvariant(), targetUrl, token);
+        }
         catch (Exception error) when (IsMissingLocalEvidence(error)) { return null; }
         foreach (MediaWork candidate in candidates)
         {
             token.ThrowIfCancellationRequested();
-            using LocalOriginalSource? origin = await OpenLocalOriginalAsync(item, work, candidate, target, targetProof, token).ConfigureAwait(false);
+            using LocalOriginalSource? origin = await OpenLocalOriginalAsync(item, work, candidate, target, targetProof,
+                targetDirectory, initialTargetIdentity, token).ConfigureAwait(false);
             if (origin == null) continue;
             try
             {
@@ -51,7 +59,8 @@ public sealed partial class MediaStore
     }
 
     private async Task<LocalOriginalSource?> OpenLocalOriginalAsync(DownloadItem item, WorkStateStore work,
-        MediaWork row, ResourceId target, LocalOriginalTargetProof? targetProof, CancellationToken token)
+        MediaWork row, ResourceId target, LocalOriginalTargetProof? targetProof, string targetDirectory,
+        string? initialTargetIdentity, CancellationToken token)
     {
         if (row.LocalOriginal is not { } receipt || row.CommittedAssetId is not { } assetId || row.TargetVolume == null
             || row.AttachmentReferences.Count == 0 || row.AttachmentReferences.Any(reference => reference.Resource == target)
@@ -64,7 +73,6 @@ public sealed partial class MediaStore
         try
         {
             string directory = Path.GetDirectoryName(row.DestinationPath)!;
-            string targetDirectory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
             ProfileLease lease = work.ProfileLease;
             lease.EnsureDirectoryIdentity();
             if (LegacyTrashReservations.Paths.Equals(directory, targetDirectory)
@@ -95,7 +103,8 @@ public sealed partial class MediaStore
             file = RegularProfileFile.OpenReadRelative(directoryHandle, receipt.Name, allowRecall: false);
             if (OperatingSystem.IsMacOS() && !LegacyMediaPosixFile.IsMaterializedDarwinFile(file.SafeFileHandle, null)) return null;
 #pragma warning disable CA2000 // Ownership of the handles transfers to the source object.
-            var opened = new LocalOriginalSource(this, work, row, file, directoryHandle, manifestIdentity, targetDirectory, targetProof);
+            var opened = new LocalOriginalSource(this, work, row, file, directoryHandle, manifestIdentity, targetDirectory,
+                initialTargetIdentity, targetProof);
             source = opened;
 #pragma warning restore CA2000
             file = null;
@@ -150,13 +159,29 @@ public sealed partial class MediaStore
         {
             lease.EnsureDirectoryIdentity();
             if (RegularProfileFile.TryGetIdentity(path) is not { } file || file.Size != digest.Length
-                || file.Device != written.Device || file.Inode != written.Inode || file.InodeHigh != written.InodeHigh
-                || file.Inode == 0 && file.InodeHigh == 0) return null;
+                || !NamesSameLocalFile(written, file)) return null;
             return new(digest.Sha256, Path.GetFileName(path), ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken,
                 ProfileDirectoryIdentity.Capture(directory).RelocationToken, file);
         }
         catch (Exception error) when (IsMissingLocalEvidence(error)) { return null; }
     }
+
+    private static string? ReadLocalDestinationIdentity(string directory, bool allowMissing = false)
+    {
+        if (ProfileSnapshot.FindLinkedEntry(directory) != null) throw new LocalOriginalUnavailableException();
+        try
+        {
+            if ((RegularProfileFile.GetEntryAttributes(directory) & FileAttributes.Directory) == 0)
+                throw new LocalOriginalUnavailableException();
+        }
+        catch (Exception error) when (allowMissing && error is FileNotFoundException or DirectoryNotFoundException)
+        { return null; }
+        return ProfileDirectoryIdentity.Capture(directory).RelocationToken;
+    }
+
+    private static bool NamesSameLocalFile(RegularProfileFileIdentity written, RegularProfileFileIdentity current) =>
+        (written.Inode != 0 || written.InodeHigh != 0) && written.Device == current.Device
+        && written.Inode == current.Inode && written.InodeHigh == current.InodeHigh;
 
     private static bool IsPlainLocalFile(string path, SafeFileHandle directory)
     {
@@ -176,12 +201,30 @@ public sealed partial class MediaStore
 
     private sealed class LocalOriginalSource(MediaStore store, WorkStateStore work, MediaWork row, FileStream input,
         SafeFileHandle directoryHandle, RegularProfileFileIdentity manifestIdentity, string targetDirectory,
-        LocalOriginalTargetProof? targetProof) : Stream
+        string? initialTargetIdentity, LocalOriginalTargetProof? targetProof) : Stream
     {
         private readonly LocalOriginalReceipt _receipt = row.LocalOriginal!;
         private readonly string _directory = Path.GetDirectoryName(row.DestinationPath)!;
         private readonly SourceCounters _counters = TransferMeter.For(TransferMeter.LocalKey);
         private long _read;
+        private string? _stagedTargetIdentity;
+
+        internal void BindStagingDirectory()
+        {
+            try { _stagedTargetIdentity = RequireTargetDirectory(initialTargetIdentity); }
+            catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+            { throw new LocalOriginalUnavailableException(); }
+        }
+
+        private string RequireTargetDirectory(string? expectedIdentity)
+        {
+            string targetIdentity = ReadLocalDestinationIdentity(targetDirectory) ?? throw new LocalOriginalUnavailableException();
+            if (targetIdentity == _receipt.DirectoryIdentity || expectedIdentity != null && targetIdentity != expectedIdentity
+                || targetProof is { } proof && (targetIdentity != proof.DirectoryIdentity
+                    || RegularProfileFile.TryGetIdentity(Path.Combine(targetDirectory, ManifestFileName)) != proof.ManifestIdentity))
+                throw new LocalOriginalUnavailableException();
+            return targetIdentity;
+        }
 
         internal void EnsureCurrent(bool publishing = false)
         {
@@ -192,15 +235,10 @@ public sealed partial class MediaStore
                 string path = Path.Combine(_directory, _receipt.Name);
                 LegacyTrashStore.RequireDirectoryAvailable(lease, _directory);
                 LegacyTrashMediaAccess.RequireAvailable(lease.ProfileDirectory, path);
-                if (publishing || targetProof != null)
-                {
-                    using var target = ProfileDirectoryIdentity.OpenDirectory(targetDirectory);
-                    string targetIdentity = ProfileDirectoryIdentity.Capture(target).RelocationToken;
-                    if (targetIdentity == _receipt.DirectoryIdentity
-                        || targetProof is { } proof && (targetIdentity != proof.DirectoryIdentity
-                            || RegularProfileFile.TryGetIdentity(Path.Combine(targetDirectory, ManifestFileName)) != proof.ManifestIdentity))
-                        throw new LocalOriginalUnavailableException();
-                }
+                if (publishing)
+                    RequireTargetDirectory(_stagedTargetIdentity ?? throw new LocalOriginalUnavailableException());
+                else if (targetProof != null)
+                    RequireTargetDirectory(initialTargetIdentity);
                 if (ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken != _receipt.ProfileIdentity
                     || store._readTargetVolume(_directory) != row.TargetVolume
                     || ProfileDirectoryIdentity.Capture(directoryHandle).RelocationToken != _receipt.DirectoryIdentity

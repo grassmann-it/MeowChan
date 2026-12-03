@@ -274,8 +274,10 @@ public sealed partial class MediaStore
         SourceCounters counters = CountersFor(item);
         string directory = Path.GetDirectoryName(destination)!;
         PrepareDownloadDirectory(item, cancellationToken, createForCommit: true);
+        localSource?.BindStagingDirectory();
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
+        RegularProfileFileIdentity? localTemporaryIdentity = null;
 
         try
         {
@@ -288,6 +290,8 @@ public sealed partial class MediaStore
             await using (FileStream temporaryStream = OpenDownloadTemporary(temporaryPath, recordLocalOriginal, ref ownsTemporary))
             {
                 ownsTemporary = true;
+                if (localSource != null)
+                    localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
                 digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync, item.MaximumActualBytes, counters).ConfigureAwait(false);
                 localSource?.EnsureDigest(item, digest);
                 policy = MediaIntegrityValidation.AuthorizeAssessment(item, Actual(digest));
@@ -433,7 +437,12 @@ public sealed partial class MediaStore
         }
         finally
         {
-            if (ownsTemporary && MatchesTargetVolume(directory, item)) DeleteOwnTemporaryFile(temporaryPath);
+            // A refused local attempt may have found that this spelling now reaches another
+            // directory. It only owns the staging name if it still identifies its own file.
+            if (ownsTemporary && MatchesTargetVolume(directory, item)
+                && (localSource == null || localTemporaryIdentity is { } written
+                    && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current && NamesSameLocalFile(written, current)))
+                DeleteOwnTemporaryFile(temporaryPath);
         }
     }
 

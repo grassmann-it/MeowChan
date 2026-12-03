@@ -139,6 +139,53 @@ public sealed class LocalOriginalCopyTests
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(target.DestinationPath)!, "*.part"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATargetAliasUsesTheRegularDownloadEvenWhenItStillNamesTheOriginalDirectory(bool redirectAtPublication)
+    {
+        if (OperatingSystem.IsWindows()) return; // Windows redirect setup requires Developer Mode or symlink rights.
+        await using Fixture fixture = new();
+        var original = fixture.Item(1001, Bytes, strong: false);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        var target = fixture.Item(1002, Bytes, strong: true);
+        string directory = Directory.CreateDirectory(Path.GetDirectoryName(target.DestinationPath)!).FullName;
+        string renamed = Path.Combine(fixture.Root, "renamed-target");
+        string? volume = DownloadVolumeIdentity.Read(directory);
+        Assert.NotNull(volume);
+        target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
+        fixture.BeforeRequest = uri =>
+        {
+            if (uri != target.DownloadUri) return;
+            Assert.False(File.Exists(target.DestinationPath));
+            Assert.Empty(Directory.GetFiles(renamed, "*.part"));
+        };
+        if (!redirectAtPublication) MoveAndRedirect();
+        int fences = 0;
+        DownloadWorker worker = new(target, new BandwidthLimiter(1L << 30), new MediaStore())
+        {
+            LocalOriginalWorkStore = fixture.Work,
+            AcquirePublicationFence = _ =>
+            {
+                if (Interlocked.Increment(ref fences) == 1 && redirectAtPublication) MoveAndRedirect();
+                return ValueTask.FromResult<IDisposable>(new EmptyFence());
+            }
+        };
+        await worker.ExecuteAsync(CancellationToken.None).WaitAsync(TestWait.Timeout);
+        Assert.Equal(redirectAtPublication ? 2 : 1, fences);
+        Assert.Equal(2, fixture.Requests);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(Path.Combine(renamed, Path.GetFileName(target.DestinationPath))));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
+
+        void MoveAndRedirect()
+        {
+            Directory.Move(directory, renamed);
+            Directory.CreateSymbolicLink(directory, renamed);
+        }
+    }
+
     [Fact]
     public async Task CurrentOriginalAuthorizationIsCheckedAgainAtLocalPublication()
     {
@@ -271,6 +318,7 @@ public sealed class LocalOriginalCopyTests
         internal readonly WorkStateStore Work;
         internal readonly DownloadQueue Queue;
         internal readonly Dictionary<Uri, byte[]> Responses = new();
+        internal Action<Uri>? BeforeRequest;
         internal int Requests;
 
         internal Fixture(MediaStore? media = null, string? profile = null)
@@ -281,8 +329,10 @@ public sealed class LocalOriginalCopyTests
             _client = new HttpClient(new DelegateHandler((request, _) =>
             {
                 Interlocked.Increment(ref Requests);
+                Uri uri = request.RequestUri!;
+                BeforeRequest?.Invoke(uri);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                    { Content = new ByteArrayContent(Responses[request.RequestUri!]) });
+                    { Content = new ByteArrayContent(Responses[uri]) });
             }));
             _board = new(_client);
             Queue = new(1, 1L << 30, media);
