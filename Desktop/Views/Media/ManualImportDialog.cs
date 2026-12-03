@@ -63,10 +63,12 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly Button _close = new() { Name = "ManualImportClose" };
     private readonly SourceTagSuggestions _sources = new();
     private readonly Grid _tagRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
+    private readonly TaskCompletionSource _lifetimeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _closed;
     private bool _syncing;
 
     internal ManualImportSession Session => _session;
+    internal Task LifetimeEnded => _lifetimeEnded.Task;
     internal Button ImportButton => _import;
     internal Button CancelButton => _cancel;
     internal Button ShowBatchButton => _showBatch;
@@ -460,17 +462,21 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
-        // A running check stops; a running copy stops at once (finished files stay, the file in progress is not kept).
-        _session.Cancel();
-        _session.Updated -= OnSessionUpdated;
-        _session.ProgressUpdated -= OnSessionProgressUpdated;
-        Texts.Changed -= OnLanguageChanged;
-        _tagInput.Dispose(); _sources.End();
-        _addFiles.Click -= OnAddFiles; _addFolder.Click -= OnAddFolder;
-        _import.Click -= OnImport; _cancel.Click -= OnCancel; _close.Click -= OnClose; _showBatch.Click -= OnShowBatch; _tagAdd.Click -= OnTagAdd;
-        _tagInput.RemoveHandler(KeyDownEvent, OnTagKey); RemoveHandler(KeyDownEvent, OnKey);
-        RemoveHandler(DragDrop.DragOverEvent, OnDragOver); RemoveHandler(DragDrop.DropEvent, OnDrop);
-        Opened -= OnOpened; Closed -= OnClosed;
+        try
+        {
+            // A running check stops; a running copy stops at once (finished files stay, the file in progress is not kept).
+            _session.Cancel();
+            _session.Updated -= OnSessionUpdated;
+            _session.ProgressUpdated -= OnSessionProgressUpdated;
+            Texts.Changed -= OnLanguageChanged;
+            _tagInput.Dispose(); _sources.End();
+            _addFiles.Click -= OnAddFiles; _addFolder.Click -= OnAddFolder;
+            _import.Click -= OnImport; _cancel.Click -= OnCancel; _close.Click -= OnClose; _showBatch.Click -= OnShowBatch; _tagAdd.Click -= OnTagAdd;
+            _tagInput.RemoveHandler(KeyDownEvent, OnTagKey); RemoveHandler(KeyDownEvent, OnKey);
+            RemoveHandler(DragDrop.DragOverEvent, OnDragOver); RemoveHandler(DragDrop.DropEvent, OnDrop);
+            Opened -= OnOpened; Closed -= OnClosed;
+        }
+        finally { _lifetimeEnded.TrySetResult(); }
     }
 
     public void Dispose() => OnClosed(this, EventArgs.Empty);

@@ -30,7 +30,7 @@ public partial class MainWindow
         && _session.State == DesktopSessionState.Ready && !WorkspaceCommandBusy && !HasVisibleShellDialog()
         && !HasBlockingPageDecision() && _archivePage?.IsReaderDialogOpen != true;
 
-    private void RegisterManualImportCommand() => _shortcutRouter?.Register(new MeowChan.Desktop.Commands.CommandRegistration(
+    private void RegisterManualImportCommand() => _shortcutRouter?.RegisterOwned(new MeowChan.Desktop.Commands.CommandRegistration(
         "import.open", this, () => !_largeReaderOpen && _gallery == null, () => CanOpenManualImport,
         () => OpenManualImportDialog(Array.Empty<string>())));
 
@@ -87,14 +87,14 @@ public partial class MainWindow
             ShowNotification(Texts.T("import.title"), ManualImportSession.MessageText(ManualImportSession.MessageOf(error)), NotificationType.Warning, operation: "import.open");
             return;
         }
-        ShowManualImportDialog(roots);
+        await ShowManualImportDialogAsync(roots);
     }
 
-    private void ShowManualImportDialog(IReadOnlyList<string> roots)
+    private async Task ShowManualImportDialogAsync(IReadOnlyList<string> roots)
     {
         // What the library holds is computed once per dialog session and again only after an import changed it.
         KnownMediaState known = new();
-        ManualImportKnownMediaSource knownSource = new(token => BuildKnownMediaAsync(known, token));
+        using ManualImportKnownMediaSource knownSource = new(token => BuildKnownMediaAsync(known, token));
         ManualImportSession session = new(
             (request, progress, token) => _session.PlanManualImportAsync(request, knownSource.GetAsync, progress, token),
             async (plan, options, progress, token) =>
@@ -104,24 +104,36 @@ public partial class MainWindow
             },
             DateTimeOffset.Now);
         session.MaximumTags = _session.Config.ImportMaxTagsPerBatch;
-        ManualImportDialog dialog = new(session, _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
+        using ManualImportDialog dialog = new(session, _session.ManualImportFolder, () => _session.GetPublishedPrivateTagSnapshot().Snapshot,
             _session.ReadBooruCatalog)
         {
             ShowBatch = ShowManualImportBatch
         };
         _manualImportDialog = dialog;
-        session.Updated += () =>
+        void RefreshAfterImport()
         {
             // A finished import changes the library: the Media page reads it again (imports are always derived fresh).
             if (session.Stage == ManualImportStage.Done && session.Outcome != null) _ = _mediaPage?.RebuildAsync();
-        };
-        dialog.Closed += (_, _) =>
+        }
+        session.Updated += RefreshAfterImport;
+        dialog.Closed += OnClosed;
+        void OnClosed(object? sender, EventArgs e)
         {
-            knownSource.Dispose();
             if (ReferenceEquals(_manualImportDialog, dialog)) _manualImportDialog = null;
-        };
-        dialog.Show(this);
-        session.AddRoots(roots);
+        }
+        try
+        {
+            dialog.Show(this);
+            session.AddRoots(roots);
+            await dialog.LifetimeEnded;
+        }
+        finally
+        {
+            dialog.Closed -= OnClosed;
+            session.Updated -= RefreshAfterImport;
+            if (ReferenceEquals(_manualImportDialog, dialog)) _manualImportDialog = null;
+            if (dialog.IsVisible) dialog.CloseForLifetime();
+        }
     }
 
     /// <summary>What one dialog session keeps between index builds: its own manifest cache, the last index and whether the saved one was tried.</summary>
