@@ -1,0 +1,409 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Storage;
+using Serilog;
+
+namespace MeowChan.Desktop;
+
+internal sealed class LegacyTrashWindow : Window, IDisposable
+{
+    internal sealed record Actions(
+        Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Read,
+        Func<CancellationToken, Task<IReadOnlyList<LegacyTrashEntry>>> Recover,
+        Func<LegacyTrashEntry, CancellationToken, Task> Restore,
+        Func<LegacyTrashEntry, CancellationToken, Task> Purge,
+        Func<LegacyTrashEntry, string, CancellationToken, Task<LegacyTrashReturnPreview>> PrepareReturn,
+        Func<LegacyTrashReturnPreview, CancellationToken, Task> Return,
+        bool CanPurge);
+
+    private readonly Actions _actions;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly ListBox _entries = new() { MaxHeight = 208 };
+    private readonly StackPanel _details = new() { Spacing = 6 };
+    private readonly TextBlock _empty = Line("LegacyTrashEmpty");
+    private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
+    private readonly TextBlock _status = Line("LegacyTrashStatus");
+    private readonly TextBlock _error = Line("LegacyTrashError");
+    private readonly Button _refresh = Button("LegacyTrashRefresh", "legacyTrash.refresh");
+    private readonly Button _recheck = Button("LegacyTrashRecheck", "legacyTrash.recheck");
+    private readonly Button _return = Button("LegacyTrashReturn", "legacyTrash.returnChoose");
+    private readonly Button _restore = Button("LegacyTrashRestore", "legacyTrash.restore");
+    private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
+    private readonly Button _close = Button("LegacyTrashClose", "action.close");
+    private IReadOnlyList<LegacyTrashEntry> _shown = [];
+    private bool _loaded, _busy, _closed, _disposed;
+    private Guid? _selectionBeforeRefresh;
+
+    internal LegacyTrashWindow(Actions actions)
+    {
+        _actions = actions;
+        Title = Texts.T("legacyTrash.title");
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        AutomationProperties.SetAutomationId(this, "LegacyTrashWindow");
+        AutomationProperties.SetAutomationId(_entries, "LegacyTrashEntries");
+        AutomationProperties.SetName(_entries, Texts.T("legacyTrash.entries"));
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
+        _entries.ItemTemplate = new FuncDataTemplate<LegacyTrashEntry>((entry, _) => entry == null ? null : new StackPanel
+        {
+            Children =
+            {
+                new TextBlock { Text = entry.Snapshot.Original.Name, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = DescribePhase(entry), Classes = { "muted" } }
+            }
+        });
+
+        _entries.SelectionChanged += (_, _) => RenderSelection();
+        _refresh.Click += (_, _) => OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.refresh");
+        _recheck.Click += (_, _) => OpenActions.Start(() => RunAsync(RecheckAsync), "legacy-trash.recheck");
+        _return.Click += (_, _) => OpenActions.Start(() => RunAsync(ReturnConflictAsync), "legacy-trash.return");
+        _restore.Click += (_, _) => OpenActions.Start(() => RunAsync(RestoreAsync), "legacy-trash.restore");
+        _emptyBin.Click += (_, _) => OpenActions.Start(() => RunAsync(PurgeAsync), "legacy-trash.purge");
+        _close.Click += (_, _) => Close();
+        _emptyBin.Classes.Add("danger");
+
+        var entryActions = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            ItemSpacing = 8,
+            LineSpacing = 8,
+            Children = { _recheck, _return, _restore }
+        };
+        var body = new StackPanel
+        {
+            Margin = new Thickness(16, 0, 16, 16),
+            Spacing = 12,
+            Children = { _empty, _entries, _details, entryActions, _purgeUnavailable }
+        };
+        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(
+            _close, [_refresh, _emptyBin], _status, statusAbove: true), _error), modal: true);
+        DialogEscape.Attach(this, isBusy: () => _busy);
+        Opened += (_, _) =>
+        {
+            _close.Focus();
+            OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.load");
+        };
+        Closing += (_, e) => { if (_busy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true; };
+        Closed += (_, _) => EndLifetime();
+        RenderSelection();
+        SetMessage(_status, null);
+        SetMessage(_error, null);
+    }
+
+    private LegacyTrashEntry? Selected => _entries.SelectedItem as LegacyTrashEntry;
+
+    private void RenderSelection()
+    {
+        LegacyTrashEntry? entry = Selected;
+        _details.Children.Clear();
+        _entries.IsVisible = _shown.Count > 0;
+        SetMessage(_empty, _loaded && _shown.Count == 0 ? Texts.T("legacyTrash.empty") : null);
+        SetMessage(_purgeUnavailable, !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
+        if (entry != null)
+        {
+            _details.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
+            _details.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
+            if (entry.Phase != LegacyTrashPhase.Parked)
+                AddRecoveryDetails(entry);
+        }
+        UpdateActions();
+    }
+
+    private void UpdateActions()
+    {
+        LegacyTrashEntry? entry = Selected;
+        _entries.IsEnabled = !_busy;
+        _refresh.IsEnabled = !_busy;
+        _close.IsEnabled = !_busy;
+        _restore.IsVisible = entry?.Phase == LegacyTrashPhase.Parked;
+        _restore.IsEnabled = !_busy && entry?.Phase == LegacyTrashPhase.Parked;
+        _recheck.IsVisible = entry is { Phase: LegacyTrashPhase.Preparing or LegacyTrashPhase.Parking
+            or LegacyTrashPhase.Restoring or LegacyTrashPhase.Purging or LegacyTrashPhase.Returning };
+        _recheck.IsEnabled = !_busy;
+        _return.IsVisible = entry is { CanReturn: true };
+        _return.IsEnabled = !_busy;
+        _emptyBin.IsVisible = _actions.CanPurge;
+        _emptyBin.IsEnabled = !_busy && _shown.Any(row => row.Phase == LegacyTrashPhase.Parked);
+    }
+
+    private void AddRecoveryDetails(LegacyTrashEntry entry)
+    {
+        if (entry.RecoveryReason != LegacyTrashRecoveryReason.None)
+            _details.Children.Add(Line(text: Texts.T("legacyTrash.reason." + entry.RecoveryReason)));
+        _details.Children.Add(Value("legacyTrash.stagePath", Path.Combine(entry.Snapshot.Root, entry.StageName, "payload"),
+            "LegacyTrashStagePath"));
+        _details.Children.Add(Value("legacyTrash.identity", DescribeIdentity(entry.Snapshot.Evidence.Identity),
+            "LegacyTrashFileIdentity"));
+        if (entry.DisplacedPath is { } path)
+            _details.Children.Add(Value(entry.RecoveryReason == LegacyTrashRecoveryReason.Returned
+                ? "legacyTrash.returnTarget" : "legacyTrash.candidatePath", path, "LegacyTrashCandidatePath"));
+        if (entry.Displaced is { } displaced)
+        {
+            _details.Children.Add(Line(text: Texts.T("legacyTrash.candidate." + displaced.Kind)));
+            if (displaced.Identity is { } identity)
+                _details.Children.Add(Value("legacyTrash.candidateIdentity", DescribeIdentity(identity),
+                    "LegacyTrashCandidateIdentity"));
+        }
+        if (!entry.CanReturn && entry.RecoveryReason != LegacyTrashRecoveryReason.Returned)
+            _details.Children.Add(Line(text: Texts.T("legacyTrash.returnUnavailable")));
+    }
+
+    private static string DescribePhase(LegacyTrashEntry entry) => Texts.T(entry.Phase switch
+    {
+        LegacyTrashPhase.Parked => "legacyTrash.parked",
+        _ when entry.RecoveryReason == LegacyTrashRecoveryReason.Returned => "legacyTrash.reason.Returned",
+        _ when entry.RecoveryReason == LegacyTrashRecoveryReason.ReturnConflict => "legacyTrash.reason.ReturnConflict",
+        _ => "legacyTrash.interrupted"
+    });
+
+    private static string DescribeIdentity(LegacyTrashObjectId identity) => string.Join(" / ",
+        new[] { identity.VolumeId, identity.FileId, identity.BirthId }.Where(value => !string.IsNullOrEmpty(value)));
+
+    private async Task RefreshAsync(CancellationToken token) => SetEntries(await _actions.Read(token));
+
+    private async Task RecheckAsync(CancellationToken token) => SetEntries(await _actions.Recover(token));
+
+    private void SetEntries(IReadOnlyList<LegacyTrashEntry> entries)
+    {
+        if (_closed) return;
+        Guid? previous = Selected?.Id ?? _selectionBeforeRefresh;
+        _shown = entries.OrderByDescending(row => row.DeletedAt).ToArray();
+        _loaded = true;
+        _entries.ItemsSource = _shown;
+        _entries.SelectedItem = _shown.FirstOrDefault(entry => entry.Id == previous) ?? _shown.FirstOrDefault();
+        _selectionBeforeRefresh = null;
+        RenderSelection();
+    }
+
+    private async Task RestoreAsync(CancellationToken token)
+    {
+        if (Selected is not { Phase: LegacyTrashPhase.Parked } entry) return;
+        if (!await DialogPrompt.ConfirmAsync(this, Texts.T("legacyTrash.restore"),
+                Texts.T("legacyTrash.restoreConfirm", entry.OriginalPath), Texts.T("legacyTrash.restore"),
+                Texts.T("action.cancel"), danger: false, automationId: "LegacyTrashRestoreConfirm")) return;
+        await MutateAndRefreshAsync(ct => _actions.Restore(entry, ct), token);
+    }
+
+    private async Task ReturnConflictAsync(CancellationToken token)
+    {
+        if (Selected is not { CanReturn: true } entry) return;
+        string? name = await PromptForReturnNameAsync(entry);
+        if (name == null) return;
+        LegacyTrashReturnPreview preview = await _actions.PrepareReturn(entry, name, token);
+        if (_closed || !await ConfirmReturnAsync(preview)) return;
+        await MutateAndRefreshAsync(ct => _actions.Return(preview, ct), token);
+    }
+
+    private Task<string?> PromptForReturnNameAsync(LegacyTrashEntry entry)
+    {
+        Window chooser = DialogWindow.Create(Texts.T("legacyTrash.returnTitle"), DialogSize.M, modal: true, heightToContent: true);
+        AutomationProperties.SetAutomationId(chooser, "LegacyTrashReturnNameDialog");
+        var name = new TextBox { Name = "LegacyTrashReturnName", Watermark = Texts.T("legacyTrash.returnName") };
+        AutomationProperties.SetName(name, Texts.T("legacyTrash.returnName"));
+        AutomationProperties.SetAutomationId(name, "LegacyTrashReturnName");
+        Button cancel = Button("LegacyTrashReturnNameCancel", "action.cancel");
+        Button review = Button("LegacyTrashReturnReview", "legacyTrash.returnReview");
+        review.Classes.Add("primary");
+        review.IsDefault = true;
+        review.IsEnabled = false;
+        name.TextChanged += (_, _) => review.IsEnabled = !string.IsNullOrWhiteSpace(name.Text);
+        var fields = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(16, 0, 16, 16),
+            Children =
+            {
+                Line(text: Texts.T("legacyTrash.returnHint")),
+                Value("legacyTrash.returnFolder", entry.Snapshot.Original.AbsoluteDirectory, "LegacyTrashReturnFolder"),
+                name
+            }
+        };
+        DialogWindow.Frame(chooser, DialogFrame.Build(null, fields, DialogFooter.Build(review, [cancel])), modal: true);
+        review.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) chooser.Close(name.Text); };
+        cancel.Click += (_, _) => chooser.Close();
+        chooser.Opened += (_, _) => name.Focus();
+        DialogEscape.Attach(chooser);
+        return chooser.ShowDialog<string?>(this);
+    }
+
+    private Task<bool> ConfirmReturnAsync(LegacyTrashReturnPreview preview)
+    {
+        var fields = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(16, 0, 16, 16),
+            Children =
+            {
+                Value("legacyTrash.returnSource", preview.SourcePath, "LegacyTrashReturnSource"),
+                Value("legacyTrash.returnTarget", preview.TargetPath, "LegacyTrashReturnTarget"),
+                Value("legacyTrash.returnIdentity", DescribeIdentity(preview.Evidence.Identity), "LegacyTrashReturnIdentity")
+            }
+        };
+        return ConfirmAsync("LegacyTrashReturn", "legacyTrash.returnTitle", "legacyTrash.returnTitle", fields, danger: false);
+    }
+
+    private async Task PurgeAsync(CancellationToken token)
+    {
+        if (!_actions.CanPurge) return;
+        LegacyTrashEntry[] approved = _shown.Where(entry => entry.Phase == LegacyTrashPhase.Parked).ToArray();
+        if (approved.Length == 0 || !await ConfirmPurgeAsync(approved)) return;
+        await MutateAndRefreshAsync(async ct =>
+        {
+            Exception? firstFailure = null;
+            foreach (LegacyTrashEntry entry in approved)
+            {
+                try { await _actions.Purge(entry, ct); }
+                catch (Exception error) when (IsOperationError(error)) { firstFailure ??= error; }
+            }
+            if (firstFailure != null) ReportError(firstFailure);
+        }, token);
+    }
+
+    private Task<bool> ConfirmPurgeAsync(IReadOnlyList<LegacyTrashEntry> approved)
+    {
+        var review = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(16, 0, 16, 16),
+            Children =
+            {
+                Line(text: Texts.T("legacyTrash.purgeConfirm", approved.Count)),
+                new SelectableTextBlock
+                {
+                    Name = "LegacyTrashPurgePaths", Focusable = true, TextWrapping = TextWrapping.Wrap,
+                    Text = string.Join(Environment.NewLine, approved.Select(entry => entry.OriginalPath))
+                }
+            }
+        };
+        return ConfirmAsync("LegacyTrashPurge", "legacyTrash.emptyBin", "legacyTrash.purge", review, danger: true);
+    }
+
+    private Task<bool> ConfirmAsync(string id, string titleKey, string actionKey, Control body, bool danger)
+    {
+        Window prompt = DialogWindow.Create(Texts.T(titleKey), DialogSize.M, modal: true, heightToContent: !danger);
+        AutomationProperties.SetAutomationId(prompt, id + "Confirm");
+        Button cancel = Button(id + "Cancel", "action.cancel");
+        Button confirm = Button(id + "Accept", actionKey);
+        confirm.Classes.Add(danger ? "danger" : "primary");
+        DialogWindow.Frame(prompt, DialogFrame.Build(null, body, DialogFooter.Build(confirm, [cancel])), modal: true);
+        confirm.Click += (_, _) => prompt.Close(true);
+        cancel.Click += (_, _) => prompt.Close(false);
+        prompt.Opened += (_, _) => cancel.Focus();
+        DialogEscape.Attach(prompt, close: () => prompt.Close(false));
+        return prompt.ShowDialog<bool>(this);
+    }
+
+    private async Task MutateAndRefreshAsync(Func<CancellationToken, Task> execute, CancellationToken token)
+    {
+        try { await execute(token); }
+        catch (Exception error) when (IsOperationError(error))
+        {
+            ReportError(error);
+        }
+
+        // Even a refused operation can have advanced the journal to an interrupted state.
+        // Disable stale actions until the new records have actually been read.
+        _loaded = false;
+        _selectionBeforeRefresh = Selected?.Id;
+        _shown = [];
+        _entries.ItemsSource = _shown;
+        RenderSelection();
+        await RefreshAsync(token);
+    }
+
+    private async Task RunAsync(Func<CancellationToken, Task> execute)
+    {
+        if (_busy || _closed) return;
+        var previousFocus = FocusManager?.GetFocusedElement() as Control;
+        _busy = true;
+        SetMessage(_error, null);
+        SetMessage(_status, Texts.T("legacyTrash.working"));
+        UpdateActions();
+        CancellationToken token = _lifetime.Token;
+        try { await execute(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (IsOperationError(error)) { ReportError(error); }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                SetMessage(_status, null);
+                UpdateActions();
+                if (FocusManager?.GetFocusedElement() == null)
+                {
+                    if (previousFocus is not { IsVisible: true, IsEffectivelyEnabled: true } || !previousFocus.Focus())
+                        _close.Focus();
+                }
+            }
+        }
+    }
+
+    private static bool IsOperationError(Exception error) =>
+        error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
+            or NotSupportedException or ArgumentException;
+
+    private void ReportError(Exception error)
+    {
+        if (_closed) return;
+        Log.Warning("Legacy recycle bin command failed ({FailureType})", error.GetType().Name);
+        SetMessage(_error, Texts.T(error switch
+        {
+            LegacyTrashReturnNameException => "legacyTrash.returnInvalidName",
+            LegacyTrashNameConflictException => "legacyTrash.nameConflict",
+            LegacyTrashRecoveryRequiredException => "legacyTrash.recoveryRequired",
+            _ => "legacyTrash.failed"
+        }));
+    }
+
+    private static Button Button(string id, string key)
+    {
+        var button = new Button { Name = id, Content = Texts.T(key) };
+        AutomationProperties.SetAutomationId(button, id);
+        return button;
+    }
+
+    private static TextBlock Line(string? name = null, string? text = null) =>
+        new() { Name = name, Text = text, TextWrapping = TextWrapping.Wrap };
+
+    private static void SetMessage(TextBlock block, string? text)
+    {
+        block.Text = text;
+        block.IsVisible = !string.IsNullOrEmpty(text);
+    }
+
+    private static Control Value(string labelKey, string text, string? name = null)
+    {
+        var value = new SelectableTextBlock { Name = name, Text = text, TextWrapping = TextWrapping.Wrap, Focusable = true };
+        AutomationProperties.SetName(value, Texts.T(labelKey));
+        if (name != null) AutomationProperties.SetAutomationId(value, name);
+        return new StackPanel { Spacing = 2, Children = { Line(text: Texts.T(labelKey)), value } };
+    }
+
+    private void EndLifetime()
+    {
+        if (_closed) return;
+        _closed = true;
+        _lifetime.Cancel();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        EndLifetime();
+        _lifetime.Dispose();
+    }
+}
