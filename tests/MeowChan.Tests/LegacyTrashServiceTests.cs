@@ -1,5 +1,6 @@
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Testing;
 
 namespace MeowChan.Tests;
 
@@ -398,7 +399,7 @@ public sealed class LegacyTrashServiceTests
 
     private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken, ProfileLease> test)
     {
-        string directory = Directory.CreateTempSubdirectory("meowchan-legacy-trash-").FullName;
+        string directory = TemporaryWorkspacePaths.CreateDirectory("meowchan-legacy-trash-");
         try
         {
             using ProfileLease lease = ProfileLease.Acquire(Path.Combine(directory, "profile"));
