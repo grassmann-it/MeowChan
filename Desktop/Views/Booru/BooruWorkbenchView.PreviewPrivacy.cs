@@ -20,7 +20,11 @@ internal sealed partial class BooruWorkbenchView
     private void InitializePreviewPrivacy()
     {
         _previewContent = _model.Services.Content;
-        if (_previewContent is not null) _previewContent.PreviewPresentationChanged += OnPreviewPrivacyChanged;
+        if (_previewContent is { } content)
+        {
+            _model.Search.SearchMemoryIsPrivate = () => content.PreviewPrivacyEnabled;
+            content.PreviewPresentationChanged += OnPreviewPrivacyChanged;
+        }
         AutomationProperties.SetAutomationId(_previewPrivacyButton, "BooruPreviewPrivacy");
         _previewPrivacyButton.Click += (_, _) => TogglePreviewPrivacy();
         KeyDown += OnPreviewPrivacyKey;
@@ -65,6 +69,7 @@ internal sealed partial class BooruWorkbenchView
         }
         if (_closed) return;
         RenderPreviewPrivacyButton();
+        RenderSearchMemoryActions(_model.Search.View);
         foreach (ResultPreview preview in _resultPreviews.Values)
             if (preview.Row is { } row) preview.Presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: true);
         _gallery.RefreshPreviewTreatment();

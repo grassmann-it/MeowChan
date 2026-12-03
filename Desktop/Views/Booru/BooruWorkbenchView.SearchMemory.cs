@@ -20,10 +20,9 @@ internal sealed partial class BooruWorkbenchView
     private BooruSearchMemoryStore? _searchMemory;
     private BooruSearchMemoryDialog? _searchMemoryDialog;
 
-    internal void AttachSearchMemory(BooruSearchMemoryStore store, Func<bool>? isPrivate = null)
+    internal void AttachSearchMemory(BooruSearchMemoryStore store)
     {
         _searchMemory = store;
-        _model.Search.SearchMemoryIsPrivate = isPrivate;
         _model.Search.RememberSearch = async (scope, query) =>
         {
             try { await store.RememberAsync(scope, query).ConfigureAwait(false); }
@@ -34,8 +33,6 @@ internal sealed partial class BooruWorkbenchView
         };
         OnModelChanged();
     }
-
-    internal void RefreshSearchMemoryPrivacy() => OnModelChanged();
 
     private bool SearchMemoryIsPrivate => _model.Search.SearchMemoryIsPrivate?.Invoke() == true;
 
@@ -60,7 +57,11 @@ internal sealed partial class BooruWorkbenchView
     {
         bool visible = _searchMemory is not null && !SearchMemoryIsPrivate && _model.Sources.Any(source =>
             source.Search.ProviderId == view.ProviderId && source.Search.InstanceId == view.InstanceId);
-        if (!visible) _searchMemoryDialog?.Close();
+        if (!visible)
+        {
+            _searchHistoryItem.IsVisible = _pinnedSearchTagsItem.IsVisible = false;
+            _searchMemoryDialog?.Close();
+        }
         Render(_searchHistory, _searchHistoryItem, "booru.searchMemory.history", visible);
         Render(_pinnedSearchTags, _pinnedSearchTagsItem, "booru.searchMemory.pins", visible);
 

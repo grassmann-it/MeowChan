@@ -141,7 +141,7 @@ internal sealed class BooruSearchMemoryDialog
     }
 
     internal Task<T> ShowDialog<T>(Window owner) => DialogWindow.ShowActiveDialogAsync<T>(_window, owner);
-    internal void Close() => _window.Close();
+    internal void Close() { if (!_closed) _window.Close(); }
 
     private static void Identify(Control control, string id, string label)
     {
