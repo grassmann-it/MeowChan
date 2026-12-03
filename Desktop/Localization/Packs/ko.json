@@ -1252,6 +1252,8 @@
     "downloads.watcher.finding.Cancelled": "다운로드 취소됨",
     "downloads.watcher.finding.Local": "로컬에 저장됨",
     "downloads.watcher.finding.LocalUnavailable": "로컬에 연결됨, 파일 사용 불가",
+    "downloads.watcher.openLatestLocal": "최신 로컬 사본 열기",
+    "downloads.watcher.noLatestLocal": "이 감시 항목에 사용할 수 있는 로컬 사본이 없습니다.",
     "downloads.watcher.openPost": "MeowChan에서 게시물 열기",
     "downloads.watcher.baselineSet": "시작점이 설정되었습니다. 이전에 일치한 게시물은 이 감시의 다운로드 대상에서 제외됩니다.",
     "booru.ui.watcher.checkReport.title": "마지막 확인 결과",

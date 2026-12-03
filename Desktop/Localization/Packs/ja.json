@@ -1252,6 +1252,8 @@
     "downloads.watcher.finding.Cancelled": "ダウンロード中止",
     "downloads.watcher.finding.Local": "ローカルに保存済み",
     "downloads.watcher.finding.LocalUnavailable": "ローカルにリンク済み、ファイルは利用不可",
+    "downloads.watcher.openLatestLocal": "最新のローカルコピーを開く",
+    "downloads.watcher.noLatestLocal": "このウォッチャーで利用できるローカルコピーはありません。",
     "downloads.watcher.openPost": "MeowChan で投稿を開く",
     "downloads.watcher.baselineSet": "開始点を設定しました。それ以前の一致はこのウォッチのダウンロード対象外です。",
     "booru.ui.watcher.checkReport.title": "前回の確認結果",

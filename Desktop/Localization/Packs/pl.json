@@ -1047,6 +1047,8 @@
     "downloads.watcher.finding.Cancelled": "Pobieranie anulowano",
     "downloads.watcher.finding.Local": "Zapisano lokalnie",
     "downloads.watcher.finding.LocalUnavailable": "Lokalne powiązanie, plik niedostępny",
+    "downloads.watcher.openLatestLocal": "Otwórz ostatnią kopię lokalną",
+    "downloads.watcher.noLatestLocal": "Dla tej obserwacji nie ma dostępnej kopii lokalnej.",
     "downloads.watcher.openPost": "Otwórz post w MeowChan",
     "downloads.watcher.baselineSet": "Punkt początkowy ustawiony. Wcześniejsze wyniki nie będą pobierane przez tę obserwację.",
     "booru.ui.watcher.checkReport.title": "Wyniki ostatniego sprawdzenia",

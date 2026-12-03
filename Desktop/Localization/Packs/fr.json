@@ -1268,6 +1268,8 @@
     "downloads.watcher.finding.Cancelled": "Téléchargement annulé",
     "downloads.watcher.finding.Local": "Enregistrée localement",
     "downloads.watcher.finding.LocalUnavailable": "Lien local, fichier indisponible",
+    "downloads.watcher.openLatestLocal": "Ouvrir la dernière copie locale",
+    "downloads.watcher.noLatestLocal": "Aucune copie locale n’est disponible pour cette veille.",
     "downloads.watcher.openPost": "Ouvrir la publication dans MeowChan",
     "downloads.watcher.baselineSet": "Point de départ défini. Les résultats antérieurs restent en dehors des téléchargements de cette veille.",
     "booru.ui.watcher.checkReport.title": "Résultats de la dernière vérification",

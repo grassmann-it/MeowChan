@@ -48,6 +48,8 @@ internal static class DownloadsWatcherCatalog
         ("downloads.watcher.finding.Cancelled", "Download cancelled", "Download abgebrochen"),
         ("downloads.watcher.finding.Local", "Saved locally", "Lokal gespeichert"),
         ("downloads.watcher.finding.LocalUnavailable", "Local link, file unavailable", "Lokal verknüpft, Datei nicht verfügbar"),
+        ("downloads.watcher.openLatestLocal", "Open latest local copy", "Letzte lokale Kopie öffnen"),
+        ("downloads.watcher.noLatestLocal", "No local copy is available for this watcher.", "Für diese Suchbeobachtung ist keine lokale Kopie verfügbar."),
         ("downloads.watcher.openPost", "Open post in MeowChan", "Post in MeowChan öffnen"),
         ("downloads.watcher.check.noNewFindings", "No visible new findings in the last check.", "Keine sichtbaren neuen Funde bei der letzten Prüfung."),
         ("downloads.watcher.check.deferred", "The last check was deferred.", "Die letzte Prüfung wurde zurückgestellt."),

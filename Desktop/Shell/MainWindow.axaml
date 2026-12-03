@@ -657,6 +657,7 @@
                                     <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
                                     <Button x:Name="DownloadsWatcherPause" />
                                     <Button x:Name="DownloadsWatcherOpenBooru" Classes="localized" Tag="downloads.watcher.openBooru" />
+                                    <Button x:Name="DownloadsWatcherOpenLatestLocal" />
                                     <Button x:Name="DownloadsWatcherAccount" Classes="localized" Tag="booru.accounts.title" IsVisible="False" />
                                 </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

@@ -33,7 +33,7 @@ public partial class MainWindow
     private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status, string Next);
     private enum WatcherAction
     {
-        Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, ResumeNow, OpenBooru, Account, OpenPost, OpenOriginal
+        Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, ResumeNow, OpenBooru, Account, OpenPost, OpenOriginal, OpenLatestLocal
     }
     private sealed record WatcherFilterChoice(DownloadsWatcherFilter Filter, string Label)
     {
@@ -151,6 +151,7 @@ public partial class MainWindow
         DownloadsWatcherBrowse.Click += (_, _) => { if (CanUseDownloadsWatchers) ShowBooruWorkbench(); };
         DownloadsWatcherOpenBooru.Click += (_, _) => RunDownloadsWatcherAction(SelectedDownloadsWatcher, WatcherAction.OpenBooru);
         DownloadsWatcherAccount.Click += (_, _) => RunDownloadsWatcherAction(SelectedDownloadsWatcher, WatcherAction.Account);
+        DownloadsWatcherOpenLatestLocal.Click += (_, _) => RunDownloadsWatcherAction(SelectedDownloadsWatcher, WatcherAction.OpenLatestLocal);
         DownloadsWatcherOpenMedia.Click += (_, _) => RunSelectedDownloadsWatcherFindingAction(WatcherAction.OpenOriginal);
         DownloadsWatcherOpenPost.Click += (_, _) => RunSelectedDownloadsWatcherFindingAction(WatcherAction.OpenPost);
         DownloadsWatcherFindingsList.ItemTemplate = new FuncDataTemplate<DownloadsWatcherFinding>((row, _) => new TextBlock
@@ -482,7 +483,7 @@ public partial class MainWindow
 
     private bool FocusFirstDownloadsWatcherAction() => new[]
     {
-        DownloadsWatcherCheck, DownloadsWatcherPause, DownloadsWatcherOpenBooru, DownloadsWatcherAccount, DownloadsWatcherOpenPost
+        DownloadsWatcherCheck, DownloadsWatcherPause, DownloadsWatcherOpenBooru, DownloadsWatcherOpenLatestLocal, DownloadsWatcherAccount, DownloadsWatcherOpenPost
     }.FirstOrDefault(button => button.IsAttachedToVisualTree() && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)?.Focus() == true;
 
     private bool IsDownloadsWatcherSourceActive(WatcherSource source) =>
@@ -618,6 +619,8 @@ public partial class MainWindow
             unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.Check));
         SetDownloadsWatcherButton(DownloadsWatcherOpenBooru, WatcherAction.OpenBooru, null,
             unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenBooru));
+        SetDownloadsWatcherButton(DownloadsWatcherOpenLatestLocal, WatcherAction.OpenLatestLocal, null,
+            unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal));
         DownloadsWatcherAccount.IsVisible = GetDownloadsWatcherAccount(source.Services) is not null;
         SetDownloadsWatcherButton(DownloadsWatcherAccount, WatcherAction.Account, null, unavailable);
         RenderDownloadsWatcherFindings(selected, watcher.LastCheck);
@@ -737,6 +740,7 @@ public partial class MainWindow
         WatcherAction.OpenBooru => "downloads.watcher.openBooru",
         WatcherAction.Account => "booru.accounts.title",
         WatcherAction.OpenPost => "downloads.watcher.openPost",
+        WatcherAction.OpenLatestLocal => "downloads.watcher.openLatestLocal",
         WatcherAction.OpenOriginal => "booru.ui.result.showInMedia",
         _ => throw new ArgumentOutOfRangeException(nameof(action))
     };
@@ -760,6 +764,7 @@ public partial class MainWindow
     {
         if (action is WatcherAction.OpenBooru or WatcherAction.OpenPost)
             return CanOpenBooru ? null : Texts.T("booru.ui.status.unavailable");
+        if (action == WatcherAction.OpenLatestLocal) return DownloadsWatcherContentProblem();
         if (action is not (WatcherAction.Check or WatcherAction.Pause or WatcherAction.PauseForOneHour
             or WatcherAction.PauseUntilTomorrow or WatcherAction.Resume or WatcherAction.ResumeNow)) return null;
         if (DownloadsWatcherContentProblem() is { } content) return content;
@@ -808,6 +813,7 @@ public partial class MainWindow
         }
         builder.Section();
         Add(WatcherAction.OpenBooru);
+        Add(WatcherAction.OpenLatestLocal);
         if (GetDownloadsWatcherAccount(target.Owner.Services) is not null) Add(WatcherAction.Account);
         if (SelectedDownloadsWatcherFinding(target) is { State: DownloadsWatcherFindingState.Local } original)
             Add(WatcherAction.OpenOriginal, original);
@@ -850,6 +856,9 @@ public partial class MainWindow
             case WatcherAction.OpenPost:
                 if (finding is not null && CurrentDownloadsWatcherFinding(target, finding))
                     OpenActions.Start(() => OpenDownloadsWatcherInBooruAsync(target, finding), "downloads.watcher.post");
+                break;
+            case WatcherAction.OpenLatestLocal:
+                OpenActions.Start(() => OpenDownloadsWatcherLatestLocalAsync(target), "downloads.watcher.openLatestLocal");
                 break;
             case WatcherAction.OpenOriginal:
                 if (finding is { State: DownloadsWatcherFindingState.Local } original)
@@ -931,6 +940,50 @@ public partial class MainWindow
         if (!await page.View.ShowWatcherAsync(source.Services.Search, target.Key.WatcherId, Current) && Current())
             ShowNotification(Texts.T("downloads.watcher.tab"), Texts.T("downloads.watcher.navigationFailed"),
                 NotificationType.Warning, operation: "downloads.watcher.open");
+    }
+
+    private async Task OpenDownloadsWatcherLatestLocalAsync(WatcherRow target)
+    {
+        if (_downloadsWatcherVisit is not { } visit) return;
+        DesktopSessionHost session = _session;
+        BooruContentFilter? filter = session.BooruContent?.Snapshot.Filter;
+        long findingsRevision = target.Owner.Model.FindingsRevision;
+        long request = ++_downloadsWatcherNavigationRevision;
+        bool ScopeCurrent() => ReferenceEquals(session, _session) && IsDownloadsWatcherCurrent(target)
+            && ReferenceEquals(filter, session.BooruContent?.Snapshot.Filter)
+            && findingsRevision == target.Owner.Model.FindingsRevision;
+        bool RequestCurrent() => CanUseDownloadsWatchers && request == _downloadsWatcherNavigationRevision && ScopeCurrent();
+        if (!RequestCurrent()) return;
+
+        CancellationToken token = visit.Token;
+        DownloadsWatcherFindings? findings;
+        try
+        {
+            findings = await Task.Run(() => DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(),
+                target.Key, filter, token, Storage.LegacyTrashStore.ReadReservations(session.ProfileDirectory)), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        if (!RequestCurrent()) return;
+        if (findings?.LatestLocal is not { } original)
+        {
+            string key = findings is null ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.noLatestLocal";
+            ShowNotification(Texts.T("downloads.watcher.openLatestLocal"), Texts.T(key), NotificationType.Warning,
+                operation: "downloads.watcher.openLatestLocal");
+            return;
+        }
+
+        if (!await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post) || !RequestCurrent()
+            || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
+
+        long entered = _downloadsWatcherNavigationRevision;
+        Func<bool> navigation = CaptureMediaPageMenuGuard();
+        Func<bool> interaction = page.CaptureBooruHandoffInteraction();
+        bool Current() => entered == _downloadsWatcherNavigationRevision && navigation() && interaction() && ScopeCurrent();
+        await page.ActivateAsync();
+        if (!Current() || !await page.ShowBooruPostAsync(original.Post, Current) || !Current()
+            || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post) || !Current()) return;
+        if (page.ShownEntries.FirstOrDefault(entry => MediaPage.IsSavedBooruEntry(entry, original.Post)) is { } entry)
+            await OpenMediaLibraryGalleryAsync([entry], 0, Current, useThreadCount: false);
     }
 
     private async Task OpenDownloadsWatcherOriginalAsync(WatcherRow target, DownloadsWatcherFinding original)

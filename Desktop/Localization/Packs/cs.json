@@ -1048,6 +1048,8 @@
     "downloads.watcher.finding.Cancelled": "Stahování zrušeno",
     "downloads.watcher.finding.Local": "Uloženo místně",
     "downloads.watcher.finding.LocalUnavailable": "Místní odkaz, soubor nedostupný",
+    "downloads.watcher.openLatestLocal": "Otevřít poslední místní kopii",
+    "downloads.watcher.noLatestLocal": "Pro toto sledování není k dispozici místní kopie.",
     "downloads.watcher.openPost": "Otevřít příspěvek v MeowChan",
     "downloads.watcher.baselineSet": "Výchozí bod je nastaven. Dřívější výsledky se v tomto sledování nestahují.",
     "booru.ui.watcher.checkReport.title": "Výsledky poslední kontroly",

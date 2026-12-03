@@ -1252,6 +1252,8 @@
     "downloads.watcher.finding.Cancelled": "下载已取消",
     "downloads.watcher.finding.Local": "已保存到本地",
     "downloads.watcher.finding.LocalUnavailable": "已关联本地文件，文件不可用",
+    "downloads.watcher.openLatestLocal": "打开最新的本地副本",
+    "downloads.watcher.noLatestLocal": "此关注器没有可用的本地副本。",
     "downloads.watcher.openPost": "在 MeowChan 中打开帖子",
     "downloads.watcher.baselineSet": "已设定起点。早于起点的匹配项不会由此监视下载。",
     "booru.ui.watcher.checkReport.title": "最近一次检查的结果",

@@ -1032,6 +1032,8 @@
     "downloads.watcher.finding.Cancelled": "Download cancelado",
     "downloads.watcher.finding.Local": "Salva localmente",
     "downloads.watcher.finding.LocalUnavailable": "Vínculo local, arquivo indisponível",
+    "downloads.watcher.openLatestLocal": "Abrir a última cópia local",
+    "downloads.watcher.noLatestLocal": "Não há cópia local disponível para este monitoramento.",
     "downloads.watcher.openPost": "Abrir postagem no MeowChan",
     "downloads.watcher.baselineSet": "Ponto de partida definido. Resultados anteriores ficam fora dos downloads deste monitoramento.",
     "booru.ui.watcher.checkReport.title": "Resultados da última verificação",

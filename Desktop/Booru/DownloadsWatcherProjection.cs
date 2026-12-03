@@ -24,6 +24,7 @@ internal sealed record DownloadsWatcherFinding(BooruPostKey Post, DateTimeOffset
 internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int Pending, int Cancelled, int Local)
 {
     internal int Hits => Rows.Length;
+    internal DownloadsWatcherFinding? LatestLocal => Array.Find(Rows, row => row.State == DownloadsWatcherFindingState.Local);
 }
 
 internal static class DownloadsWatcherProjection

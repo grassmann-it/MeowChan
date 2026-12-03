@@ -138,6 +138,47 @@ public sealed class DownloadsBooruWatcherTests
     }
 
     [Fact]
+    public void LatestLocalCopySkipsMissingAndHiddenOriginalsAndUsesExactWatcherScope()
+    {
+        using TempDirectory directory = new();
+        var watcher = new DownloadsWatcherKey("danbooru", BooruPostKey.DefaultInstance, "w1");
+        BooruPostRecord Original(DownloadsWatcherKey scope, string postId, int minute, bool exists = true)
+        {
+            string path = Path.Combine(directory.Path, postId + ".png");
+            if (exists) File.WriteAllBytes(path, [1]);
+            BooruPostRecord post = Post(scope, postId, BooruOriginalIntent.Linked, "asset-" + postId, scope.WatcherId);
+            return post with
+            {
+                LocalPath = path,
+                Post = post.Post with { Fields = BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.General },
+                Findings = [post.Findings[0] with { FoundAtUtc = Now.AddMinutes(minute) }]
+            };
+        }
+
+        BooruPostRecord older = Original(watcher, "10", 1);
+        BooruPostRecord latest = Original(watcher, "11", 2);
+        BooruPostRecord hidden = Original(watcher, "12", 3);
+        hidden = hidden with { Post = hidden.Post with
+            { Fields = BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.Explicit } };
+        BooruPostRecord missing = Original(watcher, "13", 4, exists: false);
+        BooruPostRecord unrelated = Original(watcher with { WatcherId = "w2" }, "14", 5);
+        BooruPostRecord reserved = Original(watcher, "15", 6);
+        var reservations = new MeowChan.Storage.LegacyTrashReservations();
+        reservations.Add(directory.Path, "15.png", "");
+        var catalog = new BooruCatalogSnapshot(1, [older, latest, hidden, missing, unrelated, reserved], []);
+        var filter = new BooruContentFilter(1, new(BooruPostClaimRating.General, string.Empty, []));
+
+        DownloadsWatcherFinding? LatestLocal() =>
+            DownloadsWatcherProjection.Findings(catalog, watcher, filter, reserved: reservations)!.LatestLocal;
+
+        Assert.Equal(latest.Identity, LatestLocal()?.Post);
+        File.Delete(latest.LocalPath!);
+        Assert.Equal(older.Identity, LatestLocal()?.Post);
+        File.Delete(older.LocalPath!);
+        Assert.Null(LatestLocal());
+    }
+
+    [Fact]
     public void DetailsRespectTheCurrentProfileContentRule()
     {
         var watcher = new DownloadsWatcherKey("danbooru", BooruPostKey.DefaultInstance, "w1");
