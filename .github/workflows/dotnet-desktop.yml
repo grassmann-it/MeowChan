@@ -2132,7 +2132,11 @@ jobs:
           {
             for library in "$vlc"/{libvlc,libvlccore}.dylib \
                 "$vlc"/vlc/plugins/lib{avcodec,mp4,mkv,vmem,vpx}_plugin.dylib; do
-              lipo -verify_arch x86_64 "$library"
+              arches="$(/usr/bin/lipo -archs "$library")"
+              if [[ " $arches " != *" x86_64 "* ]]; then
+                printf 'Expected an x86_64 slice in %s, found %s\n' "$library" "$arches" >&2
+                exit 1
+              fi
               file "$library"
               shasum -a 256 "$library"
             done
