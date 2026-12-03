@@ -61,8 +61,10 @@ invokes that worker.
   target parameters, and numeric values use canonical ASCII decimal. The
   lower-level Danbooru transport retains its legacy allowlist for host callers.
 - The host supplies HTTP authority from the checked URI and applies conditional
-  ETags through the typed header collection. Malformed or duplicate inputs
-  are rejected before transport.
+  ETags through the typed header collection. Supply an ETag through one input.
+  When an `If-Modified-Since` header and `SourceValidators.LastModified` carry the
+  same canonical HTTP date, the host sends that date once. Conflicting dates
+  and malformed inputs are rejected before transport.
 
 ## Desktop and media
 

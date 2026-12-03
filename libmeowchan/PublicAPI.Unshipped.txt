@@ -1,13 +1,1 @@
 #nullable enable
-MeowChan.Archive.ArchiveReader.OpenMediaManifestAsync(string! mediaDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Storage.MediaAssetSnapshot!>!
-MeowChan.Admission.BoardAdmissionPolicy.BoardAdmissionPolicy(System.Collections.Generic.IEnumerable<MeowChan.Admission.ThreadTextRule!>! rules, System.Collections.Generic.IReadOnlyDictionary<string!, MeowChan.Admission.ThreadAdmissionException>? exceptions, string? watcherName, int? watcherIntervalMinutes) -> void
-MeowChan.Admission.BoardAdmissionPolicy.WatcherInterval.get -> System.TimeSpan?
-MeowChan.Admission.BoardAdmissionPolicy.WatcherIntervalMinutes.get -> int?
-MeowChan.Admission.BoardAdmissionPolicy.WatcherName.get -> string?
-MeowChan.Downloader.DownloadRootBinding
-MeowChan.Downloader.DownloadRootBinding.DownloadRootBinding(string! Path, string! Volume) -> void
-MeowChan.Downloader.DownloadRootBinding.Path.get -> string!
-MeowChan.Downloader.DownloadRootBinding.Path.init -> void
-MeowChan.Downloader.DownloadRootBinding.Volume.get -> string!
-MeowChan.Downloader.DownloadRootBinding.Volume.init -> void
-static MeowChan.Favorites.FavoriteOriginalExporter.ExportAsync(System.Collections.Generic.IReadOnlyList<MeowChan.Favorites.FavoriteExportAsset!>! assets, string! destinationDirectory, string? filenameTemplate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Favorites.FavoriteExportResult!>!

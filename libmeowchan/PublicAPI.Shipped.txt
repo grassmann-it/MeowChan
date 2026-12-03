@@ -7,9 +7,13 @@ MeowChan.Admission.BoardAdmissionDecision.Reason.get -> string!
 MeowChan.Admission.BoardAdmissionDecision.Reason.init -> void
 MeowChan.Admission.BoardAdmissionPolicy
 MeowChan.Admission.BoardAdmissionPolicy.BoardAdmissionPolicy(System.Collections.Generic.IEnumerable<MeowChan.Admission.ThreadTextRule!>! rules, System.Collections.Generic.IReadOnlyDictionary<string!, MeowChan.Admission.ThreadAdmissionException>? exceptions = null) -> void
+MeowChan.Admission.BoardAdmissionPolicy.BoardAdmissionPolicy(System.Collections.Generic.IEnumerable<MeowChan.Admission.ThreadTextRule!>! rules, System.Collections.Generic.IReadOnlyDictionary<string!, MeowChan.Admission.ThreadAdmissionException>? exceptions, string? watcherName, int? watcherIntervalMinutes) -> void
 MeowChan.Admission.BoardAdmissionPolicy.Evaluate(MeowChan.Admission.BoardCatalogThread! thread, bool honorSuppression = true) -> MeowChan.Admission.BoardAdmissionDecision!
 MeowChan.Admission.BoardAdmissionPolicy.Exceptions.get -> System.Collections.Generic.IReadOnlyDictionary<string!, MeowChan.Admission.ThreadAdmissionException>!
 MeowChan.Admission.BoardAdmissionPolicy.Rules.get -> System.Collections.Generic.IReadOnlyList<MeowChan.Admission.ThreadTextRule!>!
+MeowChan.Admission.BoardAdmissionPolicy.WatcherInterval.get -> System.TimeSpan?
+MeowChan.Admission.BoardAdmissionPolicy.WatcherIntervalMinutes.get -> int?
+MeowChan.Admission.BoardAdmissionPolicy.WatcherName.get -> string?
 MeowChan.Admission.BoardAdmissionPreview
 MeowChan.Admission.BoardAdmissionPreview.BoardAdmissionPreview(string! Url, string! Name, MeowChan.Admission.BoardAdmissionPolicy! Policy, System.Collections.Generic.IReadOnlyList<MeowChan.Admission.BoardCatalogThread!>! Threads) -> void
 MeowChan.Admission.BoardAdmissionPreview.Name.get -> string!
@@ -398,6 +402,7 @@ MeowChan.Archive.ArchiveReader.GetBacklinksAsync(MeowChan.Archive.ArchivePostId!
 MeowChan.Archive.ArchiveReader.GetMediaDirectoriesAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 MeowChan.Archive.ArchiveReader.GetQuotesAsync(MeowChan.Archive.ArchivePostId! post, int offset = 0, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveQuotePage!>!
 MeowChan.Archive.ArchiveReader.ListThreadsAsync(int offset = 0, int limit = 100, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveThreadPage!>!
+MeowChan.Archive.ArchiveReader.OpenMediaManifestAsync(string! mediaDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Storage.MediaAssetSnapshot!>!
 MeowChan.Archive.ArchiveReader.ReadBoardIdentitiesAsync(string? source = null, int limit = 2048, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveIdentityPage<MeowChan.Archive.ArchiveBoardIdentity!>!>!
 MeowChan.Archive.ArchiveReader.ReadSourceIdentitiesAsync(int limit = 256, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchiveIdentityPage<string!>!>!
 MeowChan.Archive.ArchiveReader.ReadThreadAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Archive.ArchivedThreadView?>!
@@ -861,6 +866,12 @@ MeowChan.Downloader.DownloadQueue.UpdateWorkOwner(MeowChan.Interfaces.IThread! t
 MeowChan.Downloader.DownloadQueue.UtcNow.get -> System.DateTimeOffset
 MeowChan.Downloader.DownloadQueue.WaitForIdleAsync() -> System.Threading.Tasks.Task!
 MeowChan.Downloader.DownloadQueue.WaitUntilResumedAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+MeowChan.Downloader.DownloadRootBinding
+MeowChan.Downloader.DownloadRootBinding.DownloadRootBinding(string! Path, string! Volume) -> void
+MeowChan.Downloader.DownloadRootBinding.Path.get -> string!
+MeowChan.Downloader.DownloadRootBinding.Path.init -> void
+MeowChan.Downloader.DownloadRootBinding.Volume.get -> string!
+MeowChan.Downloader.DownloadRootBinding.Volume.init -> void
 MeowChan.Downloader.DownloadTargetWaitState
 MeowChan.Downloader.DownloadTargetWaitState.NextCheckAt.get -> System.DateTimeOffset
 MeowChan.Downloader.DownloadTargetWaitState.Path.get -> string!
@@ -1945,6 +1956,7 @@ static MeowChan.Boards.Base.BaseImageBoard.IsWebUri(System.Uri? uri) -> bool
 static MeowChan.Favorites.FavoriteAssetKey.From(MeowChan.ResourceId! thread, MeowChan.Storage.MediaAssetReference! asset) -> MeowChan.Favorites.FavoriteAssetKey!
 static MeowChan.Favorites.FavoriteExportAsset.From(MeowChan.ResourceId! thread, MeowChan.Storage.MediaAssetSnapshot! manifest, MeowChan.Storage.MediaAssetReference! asset) -> MeowChan.Favorites.FavoriteExportAsset!
 static MeowChan.Favorites.FavoriteOriginalExporter.ExportAsync(System.Collections.Generic.IReadOnlyList<MeowChan.Favorites.FavoriteExportAsset!>! assets, string! destinationDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Favorites.FavoriteExportResult!>!
+static MeowChan.Favorites.FavoriteOriginalExporter.ExportAsync(System.Collections.Generic.IReadOnlyList<MeowChan.Favorites.FavoriteExportAsset!>! assets, string! destinationDirectory, string? filenameTemplate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Favorites.FavoriteExportResult!>!
 static MeowChan.Favorites.FavoriteStore.From(MeowChan.ResourceId! thread, MeowChan.Storage.MediaAssetReference! asset) -> MeowChan.Favorites.FavoriteEntry!
 static MeowChan.Favorites.ThreadFavoriteStore.Validate(MeowChan.ResourceId! thread) -> void
 static MeowChan.Gallery.GallerySelection.Build(MeowChan.Archive.ArchivedThreadView! thread, System.Collections.Generic.IEnumerable<MeowChan.Storage.MediaAssetSnapshot!>! manifests, bool allSavedVersions = false, bool includeOtherMedia = false) -> MeowChan.Gallery.GalleryThreadResult!
