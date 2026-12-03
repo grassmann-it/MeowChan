@@ -120,7 +120,7 @@ class FullSweepTests(unittest.TestCase):
                                   "reject-legacy-trash-dispatch"}
         self.assertEqual(needs, jobs - standalone_diagnostics - {"full-sweep-aggregate", "validation-selection-shadow"})
         aggregate_if = aggregate.split("\n    needs:", 1)[0]
-        self.assertIn("if: ${{ always() && inputs.scenario != 'legacy-trash' }}", aggregate_if)
+        self.assertIn("if: ${{ always() && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' }}", aggregate_if)
         self.assertNotIn("continue-on-error", aggregate)
         candidate = workflow.split("  release-candidate-gate:\n", 1)[1].split("\n    steps:", 1)[0]
         candidate_needs = set(re.search(r"needs: \[([^\]]+)\]", candidate)[1].replace(" ", "").split(","))
