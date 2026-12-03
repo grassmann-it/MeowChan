@@ -4346,6 +4346,7 @@
     "settings.profileFolderOpen": "Otevřít složku",
     "profile.backup.title": "Zálohy profilu",
     "profile.backup.request": "Vytvořit zálohu při příštím spuštění",
+    "profile.backup.mediaHint": "Záloha zahrnuje obrázky spravované uvnitř profilu. Stažené soubory a soubory v koši na původním disku zálohujte samostatně. Obnovený profil nemůže tyto soubory v koši přesouvat, obnovovat ani mazat.",
     "profile.backup.pending": "Záloha je naplánována na příští spuštění.",
     "profile.backup.startupTitle": "Vytváření zálohy profilu…",
     "profile.backup.startupStatus": "Vytváří se naplánovaná záloha profilu. Stažená média zůstávají na původním místě…",

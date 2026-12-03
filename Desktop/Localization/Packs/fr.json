@@ -4517,6 +4517,7 @@
     "settings.profileFolderOpen": "Ouvrir le dossier",
     "profile.backup.title": "Sauvegardes du profil",
     "profile.backup.request": "Créer une sauvegarde au prochain démarrage",
+    "profile.backup.mediaHint": "La sauvegarde inclut les images gérées dans le profil. Sauvegardez séparément les téléchargements et les fichiers placés dans la corbeille du disque d’origine. Un profil restauré ne peut ni déplacer, ni restaurer, ni supprimer ces fichiers placés dans la corbeille.",
     "profile.backup.pending": "La sauvegarde est prévue au prochain démarrage.",
     "profile.backup.startupTitle": "Création d’une sauvegarde du profil…",
     "profile.backup.startupStatus": "La sauvegarde planifiée du profil est en cours de création. Les médias téléchargés restent à leur emplacement d’origine…",

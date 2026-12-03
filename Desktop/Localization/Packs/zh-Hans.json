@@ -4294,6 +4294,7 @@
     "settings.profileFolderOpen": "打开文件夹",
     "profile.backup.title": "配置文件备份",
     "profile.backup.request": "下次启动时创建备份",
+    "profile.backup.mediaHint": "备份包含在配置内管理的图像。请另行备份下载的文件以及原始驱动器回收站中的文件。恢复后的配置无法移动、还原或删除回收站中的这些文件。",
     "profile.backup.pending": "已安排在下次启动时创建备份。",
     "profile.backup.startupTitle": "正在创建配置文件备份…",
     "profile.backup.startupStatus": "正在创建计划的配置文件备份。已下载的媒体文件将保留在原位置…",

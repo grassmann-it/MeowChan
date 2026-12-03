@@ -4291,6 +4291,7 @@
     "settings.profileFolderOpen": "フォルダーを開く",
     "profile.backup.title": "プロファイルのバックアップ",
     "profile.backup.request": "次回起動時にバックアップを作成",
+    "profile.backup.mediaHint": "バックアップには、プロファイル内で管理されている画像が含まれます。ダウンロードしたファイルや元のドライブのごみ箱にあるファイルは個別にバックアップしてください。復元したプロファイルからは、ごみ箱内のこれらのファイルを移動、復元、削除できません。",
     "profile.backup.pending": "次回起動時にバックアップを作成するよう予約しました。",
     "profile.backup.startupTitle": "プロファイルをバックアップしています…",
     "profile.backup.startupStatus": "予約されたプロファイルのバックアップを作成しています。ダウンロード済みのメディアは元の場所に残ります…",

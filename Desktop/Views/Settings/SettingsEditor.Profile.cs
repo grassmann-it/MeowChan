@@ -22,6 +22,7 @@ namespace MeowChan
     {
         private Expander? _profileBackups;
         private Button _profileBackupRequest = null!;
+        private TextBlock _profileBackupMediaHint = null!;
         private ComboBox _profileBackupRetention = null!;
         private TextBlock _profileBackupRetentionLabel = null!;
         private TextBlock _profileBackupRetentionHint = null!;
@@ -42,6 +43,7 @@ namespace MeowChan
         {
             _profileBackupRequest = new Button { HorizontalAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetAutomationId(_profileBackupRequest, "ProfileBackupRequest");
+            _profileBackupMediaHint = new TextBlock { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
             _profileBackupRetention = new ComboBox
             {
                 ItemsSource = Enumerable.Range(ProfileSnapshotRequest.MinimumRetention,
@@ -64,8 +66,8 @@ namespace MeowChan
                 Content = new StackPanel
                 {
                     Spacing = 8,
-                    Children = { _profileBackupRequest, _profileBackupRetentionLabel, _profileBackupRetention, _profileBackupRetentionHint,
-                        _profileBackupMessage, _profileBackupList }
+                    Children = { _profileBackupRequest, _profileBackupMediaHint, _profileBackupRetentionLabel, _profileBackupRetention,
+                        _profileBackupRetentionHint, _profileBackupMessage, _profileBackupList }
                 }
             };
             AutomationProperties.SetAutomationId(_profileBackups, "ProfileBackups");
@@ -109,6 +111,8 @@ namespace MeowChan
             if (_profileBackups is null) return;
             _profileBackups.Header = Texts.T("profile.backup.title");
             _profileBackupRequest.Content = Texts.T("profile.backup.request");
+            _profileBackupMediaHint.Text = Texts.T("profile.backup.mediaHint");
+            AutomationProperties.SetHelpText(_profileBackupRequest, _profileBackupMediaHint.Text);
             _profileBackupRetentionLabel.Text = Texts.T("profile.backup.retention");
             _profileBackupRetentionHint.Text = Texts.T("profile.backup.retentionHint", ProfileSnapshotRequest.DefaultRetention,
                 ProfileSnapshotRequest.MinimumRetention, ProfileSnapshotRequest.MaximumRetention);

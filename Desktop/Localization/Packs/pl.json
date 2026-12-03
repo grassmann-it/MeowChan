@@ -4349,6 +4349,7 @@
     "settings.profileFolderOpen": "Otwórz folder",
     "profile.backup.title": "Kopie zapasowe profilu",
     "profile.backup.request": "Utwórz kopię przy następnym uruchomieniu",
+    "profile.backup.mediaHint": "Kopia zapasowa obejmuje obrazy zarządzane w obrębie profilu. Pobrania i pliki w koszu na pierwotnym dysku zabezpiecz osobną kopią zapasową. Przywrócony profil nie może przenosić, przywracać ani usuwać tych plików z kosza.",
     "profile.backup.pending": "Utworzenie kopii zaplanowano na następne uruchomienie.",
     "profile.backup.startupTitle": "Tworzenie kopii zapasowej profilu…",
     "profile.backup.startupStatus": "Trwa tworzenie zaplanowanej kopii zapasowej profilu. Pobrane multimedia pozostają w dotychczasowej lokalizacji…",
