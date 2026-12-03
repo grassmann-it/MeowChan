@@ -28,16 +28,22 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
         const string filename = "performer.png";
         byte[] content = BooruUiFixtures.Png(42);
         string digest = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        await ArchiveCleanupFixtures.AssetsAsync(media, new ArchiveCleanupFixtures.Asset("image-42", "original", filename, filename, content));
-        var asset = Assert.Single((await MediaAssetReader.OpenAsync(media)).GetPage());
         ResourceId owner = new("4chan", "g", "42");
-        Assert.True(LocalMediaObservation.TryCreate(owner, media, filename, asset.AssetId, content.Length, digest, out var observation));
+        string looseDirectory = ArchiveCleanupFixtures.DirectoryFor(media, owner);
+        await ArchiveCleanupFixtures.AssetsAsync(looseDirectory, new ArchiveCleanupFixtures.Asset("image-42", "original", filename, filename, content));
+        await ArchiveCleanupFixtures.RegisterAsync(profile, media, owner);
+        var asset = Assert.Single((await MediaAssetReader.OpenAsync(looseDirectory)).GetPage());
+        Assert.True(LocalMediaObservation.TryCreate(owner, looseDirectory, filename, asset.AssetId, content.Length, digest, out var observation));
         ResourceId boundOwner = new("4chan", "g", "43");
         byte[] boundContent = BooruUiFixtures.Png(43);
         string boundAssetId = await SeedBoundAsync(profile, media, boundOwner, boundContent);
-        var originalEntry = await ReadBoundGalleryEntryAsync(profile, boundOwner);
-        var bound = Assert.IsType<PrivateMediaTagTarget>(GalleryMediaTagTarget.Resolve(originalEntry, out _));
-        Assert.Equal(boundAssetId, originalEntry.Asset.AssetId);
+        PrivateMediaTagTarget bound;
+        await using (ArchiveReader reader = await ArchiveReader.OpenAsync(profile))
+        {
+            var originalEntry = await ReadGalleryEntryAsync(reader, boundOwner);
+            bound = Assert.IsType<PrivateMediaTagTarget>(GalleryMediaTagTarget.Resolve(originalEntry, out _));
+            Assert.Equal(boundAssetId, originalEntry.Asset.AssetId);
+        }
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         using (var admission = lease.Admission.EnterStoreWriter())
             new MediaPersonStore(profile, lease).SetAdmitted(personId, new(personId, "Alex", "film", ["A"]),
@@ -47,44 +53,36 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
         using (Legacy113ProfileWriter old = new())
             await old.DefineFreeTagWithDesktopHostAsync(profile, "written-by-113");
         Assert.Equal(before, SHA256.HashData(await File.ReadAllBytesAsync(personFile)));
-        output.WriteLine("1.2 DesktopSessionHost reopens {0}", profile);
-        await using (DesktopSessionHost current = new(profile, providers: []))
+        await VerifyInHostAsync(profile);
+        string generations = Directory.CreateDirectory(Path.Combine(temp.Path, "snapshots")).FullName;
+        foreach (bool manual in new[] { true, false })
         {
-            await current.StartAsync();
-            Assert.Equal(DesktopSessionState.Ready, current.State);
-            await VerifyPersonAsync(profile, Assert.IsType<MediaPersonSnapshot>(current.GetMediaPersonSnapshot()));
-        }
-        using (ProfileLease lease = ProfileLease.Acquire(profile))
-        {
-            await VerifyAssignmentsAsync(lease);
-            var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(profile), [media]);
-            string generations = Directory.CreateDirectory(Path.Combine(temp.Path, "snapshots")).FullName;
-            foreach (bool manual in new[] { true, false })
+            string name = manual ? "manual" : "upgrade";
+            string backup = Path.Combine(generations, name);
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
             {
-                string name = manual ? "manual" : "upgrade";
-                string backup = Path.Combine(generations, name);
+                var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(profile), [media]);
                 ProfileSnapshot snapshot = manual
                     ? ProfileSnapshot.CaptureManual(lease, backup, manifest, media, null, new())
                     : ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, media, null, new());
                 snapshot.Write(backup);
-                string restored = Path.Combine(temp.Path, "restored-" + name);
-                output.WriteLine("{0} capture from {1} restored through {2} to {3}, external media {4}", name, profile, backup, restored, media);
-                Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
-                using ProfileLease copy = ProfileLease.Acquire(restored);
-                await VerifyAssignmentsAsync(copy);
             }
+            string restored = Path.Combine(temp.Path, "restored-" + name);
+            output.WriteLine("{0} capture from {1} restored through {2} to {3}, external media {4}", name, profile, backup, restored, media);
+            Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
+            await VerifyInHostAsync(restored);
         }
 
-        async Task VerifyAssignmentsAsync(ProfileLease lease)
+        async Task VerifyInHostAsync(string directory)
         {
-            var snapshot = new MediaPersonStore(lease.ProfileDirectory, lease).ReadSnapshot();
-            await VerifyPersonAsync(lease.ProfileDirectory, snapshot);
-            Assert.Contains(new PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot().Tags,
-                t => t.Name.Display == "written-by-113");
-        }
-
-        async Task VerifyPersonAsync(string directory, MediaPersonSnapshot snapshot)
-        {
+            output.WriteLine("1.2 DesktopSessionHost opens {0}", directory);
+            await using DesktopSessionHost host = new(directory, providers: []);
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            await host.MediaTagReconcileForTests;
+            var snapshot = Assert.IsType<MediaPersonSnapshot>(host.GetPublishedMediaPersonSnapshot());
+            Assert.Contains(host.GetPrivateTagSnapshot().Snapshot!.Tags, t => t.Name.Display == "written-by-113");
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
             MediaPerson person = Assert.Single(snapshot.Persons);
             Assert.Equal(personId, person.PersonId);
             Assert.Equal("Alex", person.DisplayName);
@@ -92,28 +90,32 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
             Assert.Equal("A", Assert.Single(person.Aliases));
             Assert.Equal(2, snapshot.Assignments.Count);
             Assert.All(snapshot.Assignments, a => Assert.Equal(personId, a.PersonId));
-            GalleryEntry entry = await ReadBoundGalleryEntryAsync(directory, boundOwner);
+            GalleryEntry entry = await ReadGalleryEntryAsync(reader, boundOwner);
             Assert.Equal(boundAssetId, entry.Asset.AssetId);
             var resolved = Assert.IsType<PrivateMediaTagTarget>(GalleryMediaTagTarget.Resolve(entry, out _));
             Assert.Equal(bound, resolved);
             Assert.True(snapshot.Carries(personId, new MediaTagSubject.Bound(resolved)));
-            using Stream boundStream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId);
-            using MemoryStream copy = new();
-            await boundStream.CopyToAsync(copy);
-            Assert.Equal(boundContent, copy.ToArray());
-            copy.Position = 0;
-            using SKBitmap boundImage = SKBitmap.Decode(copy);
-            Assert.NotNull(boundImage);
-            Assert.Equal((96, 96), (boundImage.Width, boundImage.Height));
-            Assert.True(snapshot.Carries(personId, new MediaTagSubject.Local(observation!, null)));
-            var locator = Assert.Single(snapshot.LocalRegistry.Occurrences).Locator;
-            string imagePath = Path.Combine(locator.Directory, locator.RequestedFileName);
-            Assert.Equal(content, File.ReadAllBytes(imagePath));
-            using SKBitmap image = SKBitmap.Decode(imagePath);
-            Assert.NotNull(image);
-            Assert.Equal(96, image.Width);
-            Assert.Equal(96, image.Height);
+            await VerifyImageAsync(entry, boundContent);
+            GalleryEntry loose = await ReadGalleryEntryAsync(reader, owner);
+            Assert.Equal(asset.AssetId, loose.Asset.AssetId);
+            var local = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(loose));
+            Assert.Equal(observation!.Locator, local.Observation.Locator);
+            Assert.True(snapshot.Carries(personId, local));
+            Assert.Equal(local.Observation.Locator, Assert.Single(snapshot.LocalRegistry.Occurrences).Locator);
+            await VerifyImageAsync(loose, content);
         }
+    }
+
+    private static async Task VerifyImageAsync(GalleryEntry entry, byte[] expected)
+    {
+        using Stream verified = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId);
+        using MemoryStream copy = new();
+        await verified.CopyToAsync(copy);
+        Assert.Equal(expected, copy.ToArray());
+        copy.Position = 0;
+        using SKBitmap image = SKBitmap.Decode(copy);
+        Assert.NotNull(image);
+        Assert.Equal((96, 96), (image.Width, image.Height));
     }
 
     private static async Task<string> SeedBoundAsync(string profile, string root, ResourceId owner, byte[] bytes)
@@ -144,17 +146,12 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
         return Assert.IsType<string>(commit.AssetId);
     }
 
-    private static async Task<GalleryEntry> ReadBoundGalleryEntryAsync(string profile, ResourceId owner)
+    private static async Task<GalleryEntry> ReadGalleryEntryAsync(ArchiveReader reader, ResourceId owner)
     {
-        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         ArchivedThreadView view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(owner));
         string directory = Assert.Single(await reader.GetMediaDirectoriesAsync(owner));
         var manifest = await MediaAssetReader.OpenAsync(directory);
-        var entry = Assert.Single(GallerySelection.Build(view, [manifest], includeOtherMedia: true).Entries);
-        var binding = Assert.Single(manifest.AttachmentBindings).Value;
-        Assert.Equal(owner, binding.Reference.Resource);
-        Assert.Equal(entry.Asset.AssetId, binding.AssetId);
-        return entry;
+        return Assert.Single(GallerySelection.Build(view, [manifest], includeOtherMedia: true).Entries);
     }
 
     [Fact]
