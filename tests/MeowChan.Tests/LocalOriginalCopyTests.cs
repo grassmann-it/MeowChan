@@ -478,6 +478,7 @@ public sealed class LocalOriginalCopyTests
     public async Task ARestoredProfileReadsOldReceiptsButOnlyBorrowsFromItsOwnProfileIdentity()
     {
         await using Fixture first = new();
+        using TempDirectory restoreRoot = new();
         var previousProfile = Enumerable.Range(1001, 4).Select(id => first.Item(id, Bytes, strong: false)).ToArray();
         foreach (var source in previousProfile)
         {
@@ -486,7 +487,7 @@ public sealed class LocalOriginalCopyTests
         }
 
         string backup = Directory.CreateDirectory(Path.Combine(first.Root, "backup")).FullName;
-        string restored = Path.Combine(first.Root, "restored-profile");
+        string restored = Path.Combine(restoreRoot.Path, "restored-profile");
         var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready,
             ProfileManifest.Inspect(first.Lease.ProfileDirectory), []);
         var snapshot = ProfileSnapshot.CaptureManual(first.Lease, backup, manifest, first.Root, _ => long.MaxValue, default);

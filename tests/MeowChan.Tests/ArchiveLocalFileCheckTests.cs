@@ -383,7 +383,7 @@ public sealed class ArchiveLocalFileCheckTests
             Assert.Equal(receipt.CommittedAssetId, foreign.Media[0].CommittedAssetId);
             replacement = await File.ReadAllBytesAsync(Path.Combine(elsewhere, MediaStore.ManifestFileName));
         }
-        else replacement = """{"Version":4,"Entries":{}}"""u8.ToArray();
+        else replacement = """{"Version":4,"Entries":{},"Assets":{},"AttachmentBindings":{}}"""u8.ToArray();
         await File.WriteAllBytesAsync(manifest, replacement);
         await File.WriteAllBytesAsync(file, [19, 50, 75]);
         File.Delete(Path.Combine(directory, ".meowchan-store.lock"));
