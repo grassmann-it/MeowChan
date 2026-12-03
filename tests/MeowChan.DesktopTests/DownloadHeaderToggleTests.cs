@@ -359,11 +359,11 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Button copy = fixture.Find<Button>("CopyAllUrlsButton");
         Assert.False(copy.IsVisible);
         var command = copy.Command!;
-        DesktopThreadEntry[] threads = [Thread(1), Thread(2)];
         const string boardUrl = "https://downloads.invalid/a/";
+        DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(4, boardUrl), Thread(5, ""), Thread(6, " ")];
         DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
         fixture.ShowRows(threads, [board]);
-        string expected = string.Join(Environment.NewLine, window.UrlList.Select(row => row.Url).Append(boardUrl));
+        string expected = string.Join(Environment.NewLine, new[] { threads[0].Snapshot.Url, threads[1].Snapshot.Url, boardUrl });
         var tabs = fixture.Find<TabControl>("DownloadsTabs");
         window.SessionHost.Config.ShowBooruTools = true;
         fixture.CallWindow("RefreshWorkspace");
@@ -407,6 +407,19 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         try
         {
             ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
+            string expectedHelp = Texts.T("downloads.copySessionUrls", 3) + " · F8\n" + Texts.T("downloads.copySessionUrlsHint");
+            AssertCopyHelp();
+            fixture.CallWindow("RefreshWorkspace");
+            AssertCopyHelp();
+            fixture.CallWindow("LocalizeWorkspace");
+            AssertCopyHelp();
+
+            void AssertCopyHelp()
+            {
+                Assert.Equal(expectedHelp, ToolTip.GetTip(copy));
+                Assert.Equal(expectedHelp, AutomationProperties.GetHelpText(copy));
+            }
+
             Assert.True(fixture.Find<DataGrid>("BoardsDataGrid").Focus());
             Press(fixture, window, new KeyGesture(Key.F8));
             Assert.Equal(expected, await clipboard.TryGetTextAsync());

@@ -1366,8 +1366,9 @@ public partial class MainWindow : Window
         if (_isClosing || string.IsNullOrEmpty(text)) return 0;
         try
         {
-            if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
-            await Clipboard.SetTextAsync(text);
+            var clipboard = Clipboard ?? throw new InvalidOperationException("Clipboard is unavailable.");
+            await _clipboardUrlMonitor.WriteOwnTextAsync(text, clipboard.SetTextAsync);
+            if (!_isClosing) RefreshClipboardMonitor();
             return unique.Length;
         }
         catch (Exception exception)

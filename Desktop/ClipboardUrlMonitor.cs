@@ -36,6 +36,8 @@ internal sealed class ClipboardUrlMonitor
     private readonly Queue<string> _seenOrder = new();
     private bool _enabled, _polling, _startupBaselinePending;
     private long _generation;
+    private int _ownWritesInProgress;
+    private string? _ownTextHash;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
     internal IReadOnlyList<string> Pending { get; private set; } = Array.Empty<string>();
     /// <summary>Most URLs of one text that are checked (the "Clipboard: URLs checked per read" setting).</summary>
@@ -73,8 +75,26 @@ internal sealed class ClipboardUrlMonitor
         ++_generation;
         Pending = Array.Empty<string>();
         Notice = ClipboardNotice.None; _oversized = false;
-        _pendingHash = _lastTextHash = _startupBaselineTextHash = null;
+        _pendingHash = _lastTextHash = _startupBaselineTextHash = _ownTextHash = null;
         _seen.Clear(); _seenOrder.Clear();
+    }
+
+    internal async Task WriteOwnTextAsync(string text, Func<string, Task> writeClipboard)
+    {
+        ++_ownWritesInProgress;
+        ++_generation; // A read already in flight no longer describes the clipboard being written.
+        try
+        {
+            await writeClipboard(text);
+            if (!_enabled) return;
+            _ownTextHash = FitsTextLimit(text, TextLimit) ? Hash(text) : null;
+            _startupBaselinePending = false;
+            _startupBaselineTextHash = _lastTextHash = _pendingHash = null;
+            Pending = Array.Empty<string>();
+            Notice = ClipboardNotice.None;
+            _oversized = false;
+        }
+        finally { --_ownWritesInProgress; }
     }
 
     internal void SetSupportedHosts(IReadOnlyCollection<string> supportedHosts)
@@ -118,7 +138,7 @@ internal sealed class ClipboardUrlMonitor
         // Snapshot the declared hosts before awaiting; host refreshes can invalidate even a busy poll.
         HashSet<string> hosts = new(supportedHosts, StringComparer.OrdinalIgnoreCase);
         SetSupportedHosts(hosts);
-        if (_polling) return;
+        if (_polling || _ownWritesInProgress != 0) return;
         long generation = _generation;
         if (!canScan() || !_enabled || generation != _generation) return;
         _polling = true;
@@ -132,7 +152,7 @@ internal sealed class ClipboardUrlMonitor
             // Check the UTF-8 byte budget before hashing, whitespace scanning or candidate extraction.
             if (text != null && !FitsTextLimit(text, TextLimit))
             {
-                Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = null;
+                Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = _ownTextHash = null;
                 if (baselineOnly) ++_generation; // Retry a baseline, never classify after an oversized read.
                 // Say once per oversized text that nothing was searched; a startup baseline is ignored silently as always.
                 else if (!_oversized) { _oversized = true; Notice = ClipboardNotice.TextTooLong; }
@@ -140,6 +160,11 @@ internal sealed class ClipboardUrlMonitor
             }
             _oversized = false;
             if (Notice == ClipboardNotice.TextTooLong) Notice = ClipboardNotice.None;
+            if (_ownTextHash is string ownHash)
+            {
+                if (text is not null && Hash(text) == ownHash) return;
+                _ownTextHash = null;
+            }
             if (baselineOnly)
             {
                 _startupBaselineTextHash = Hash(text ?? string.Empty);
