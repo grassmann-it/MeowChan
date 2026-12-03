@@ -3252,6 +3252,7 @@
     "archive.threadList.compact": "Треды",
     "archive.threadList.hide": "Скрыть список тредов",
     "archive.threadList.show": "Показать список тредов",
+    "archive.reader.continue": "Продолжить в большой читалке",
     "command.table.choose-columns": "Выбрать столбцы…",
     "command.table.reset-layout": "Сбросить компоновку представления",
     "command.reader.font-size": "Размер шрифта чтения",

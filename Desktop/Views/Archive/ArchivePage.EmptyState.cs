@@ -94,9 +94,24 @@ public partial class ArchivePage
     private void ApplyThreadScopedCommands()
     {
         CommandBindings.Apply(ArchiveOpenGallery, "gallery.open", NoThreadSelectedReason, iconWithLabel: true);
-        CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
+        ApplyReaderExpandCommand();
         CommandBindings.Apply(ExportArchiveButton, "export.open-html-dialog", NoThreadSelectedReason, iconWithLabel: true);
         foreach (Button button in new[] { ArchiveOpenGallery, ArchiveReadPosts, ExportArchiveButton }) ToolTip.SetShowOnDisabled(button, true);
+    }
+
+    private bool _readerExpandShowsContinuation;
+
+    private void ApplyReaderExpandCommand()
+    {
+        bool continueReading = IsThreadListHiddenBySwitch;
+        if (continueReading)
+        {
+            // Same action, with an explicit destination. Only advertise the reader shortcut here, not Enter in the hidden list.
+            CommandBindings.ApplyLabeled(ArchiveReadPosts, "reader.expand", Texts.T("archive.reader.continue"),
+                tip => NoThreadSelectedReason() is { } reason ? tip + "\n" + reason : tip, keyContext: "reader");
+        }
+        else CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
+        _readerExpandShowsContinuation = continueReading;
     }
 
     private static void SetReaderActionTip(Button button, string tip)

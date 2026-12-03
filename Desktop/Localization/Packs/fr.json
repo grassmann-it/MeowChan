@@ -3235,6 +3235,7 @@
     "archive.threadList.compact": "Fils",
     "archive.threadList.hide": "Masquer la liste des fils",
     "archive.threadList.show": "Afficher la liste des fils",
+    "archive.reader.continue": "Continuer dans le grand lecteur",
     "command.table.choose-columns": "Choisir les colonnes…",
     "command.table.reset-layout": "Réinitialiser la disposition de la vue",
     "command.reader.font-size": "Taille de police de lecture",

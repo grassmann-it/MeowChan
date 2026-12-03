@@ -27,6 +27,7 @@ internal static class ReaderViewCatalog
         ("archive.threadList.compact", "Threads", "Threads"),
         ("archive.threadList.hide", "Hide the thread list", "Threadliste ausblenden"),
         ("archive.threadList.show", "Show the thread list", "Threadliste einblenden"),
+        ("archive.reader.continue", "Continue in the large reader", "Im großen Reader weiterlesen"),
         ("command.reader.sidebar.previous-media", "Previous media of the post", "Voriges Medium des Posts"),
         ("command.reader.sidebar.next-media", "Next media of the post", "Nächstes Medium des Posts"),
         ("reader.sidebar.title", "Post media", "Medien des Posts"),

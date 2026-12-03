@@ -3069,6 +3069,7 @@
     "archive.threadList.compact": "스레드",
     "archive.threadList.hide": "스레드 목록 숨기기",
     "archive.threadList.show": "스레드 목록 표시",
+    "archive.reader.continue": "큰 리더에서 계속 읽기",
     "command.table.choose-columns": "열 선택…",
     "command.table.reset-layout": "보기 레이아웃 초기화",
     "command.reader.font-size": "읽기 글꼴 크기",

@@ -1114,7 +1114,7 @@ public partial class ArchivePage : UserControl
         // during layout can invalidate Avalonia's in-progress measure ranges.
         // The thread list switch (21.11.): side by side with the list hidden, the list column and the splitter collapse like the narrow path's;
         // the saved width stays in _archiveSplitWidth.
-        bool listOff = beside && _threadListHidden && !_largeReader;
+        bool listOff = IsThreadListHiddenBySwitch;
         bool listColumn = beside && !listOff;
         split.ColumnDefinitions[0].Width = new GridLength(listColumn ? ArchiveListPaneWidth : 0);
         split.ColumnDefinitions[1].Width = new GridLength(listColumn ? 6 : 0);
@@ -1133,6 +1133,7 @@ public partial class ArchivePage : UserControl
         ArchiveLayoutTable.IsChecked = _archiveLayout == "Table";
         ArchiveBackButton.IsVisible = narrow && !_largeReader;
         RefreshThreadListToggle();
+        if (listOff != _readerExpandShowsContinuation) ApplyReaderExpandCommand();
         RefreshArchiveResultActions();
     }
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -1229,7 +1230,7 @@ public partial class ArchivePage : UserControl
         CommandBindings.Apply(ArchiveReaderFullscreen, "window.fullscreen", iconWithLabel: true);
         ApplyReaderCloseLabel();
         CommandBindings.Apply(ArchiveOpenGallery, "gallery.open", NoThreadSelectedReason, iconWithLabel: true);
-        CommandBindings.Apply(ArchiveReadPosts, "reader.expand", NoThreadSelectedReason, iconWithLabel: true);
+        ApplyReaderExpandCommand();
         CommandBindings.Apply(ArchiveGalleryReturn, "gallery.return", iconWithLabel: true);
         ApplyMediaReturnLabel();
         CommandBindings.Apply(ExportArchiveButton, "export.open-html-dialog", NoThreadSelectedReason, iconWithLabel: true);

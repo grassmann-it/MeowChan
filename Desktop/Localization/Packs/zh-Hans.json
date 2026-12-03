@@ -3069,6 +3069,7 @@
     "archive.threadList.compact": "讨论串",
     "archive.threadList.hide": "隐藏串列表",
     "archive.threadList.show": "显示串列表",
+    "archive.reader.continue": "在大阅读器中继续阅读",
     "command.table.choose-columns": "选择列…",
     "command.table.reset-layout": "重置视图布局",
     "command.reader.font-size": "阅读字号",

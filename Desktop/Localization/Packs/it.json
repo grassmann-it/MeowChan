@@ -2860,6 +2860,7 @@
     "archive.threadList.compact": "Discussioni",
     "archive.threadList.hide": "Nascondi l'elenco dei thread",
     "archive.threadList.show": "Mostra l'elenco dei thread",
+    "archive.reader.continue": "Continua nel lettore grande",
     "command.table.choose-columns": "Scegli colonne…",
     "command.table.reset-layout": "Reimposta layout della vista",
     "command.reader.font-size": "Dimensione del carattere di lettura",

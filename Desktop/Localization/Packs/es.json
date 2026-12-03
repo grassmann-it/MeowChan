@@ -3235,6 +3235,7 @@
     "archive.threadList.compact": "Hilos",
     "archive.threadList.hide": "Ocultar la lista de hilos",
     "archive.threadList.show": "Mostrar la lista de hilos",
+    "archive.reader.continue": "Seguir leyendo en el lector grande",
     "command.table.choose-columns": "Elegir columnas…",
     "command.table.reset-layout": "Restablecer diseño de vista",
     "command.reader.font-size": "Tamaño de letra de lectura",

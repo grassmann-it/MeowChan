@@ -195,8 +195,10 @@ public sealed class DefaultsRevision19Tests : IDisposable
         string gallery = Source("Desktop/GalleryViewer.cs");
         Assert.Contains("CommandBindings.Matches(e, \"media.copy-path\")", gallery, StringComparison.Ordinal);
         Assert.Contains("CommandBindings.Matches(e, \"media.open-external\")", gallery, StringComparison.Ordinal);
-        // The embedded reader's "Read" button carries reader.expand; the window routes a visible command button's key (RouteVisibleActions).
-        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\"", Source("Desktop/Views/Archive/ArchivePage.axaml.cs"), StringComparison.Ordinal);
+        // Both presentations of the same button retain routing through reader.expand.
+        string archiveActions = Source("Desktop/Views/Archive/ArchivePage.EmptyState.cs");
+        Assert.Contains("CommandBindings.Apply(ArchiveReadPosts, \"reader.expand\"", archiveActions, StringComparison.Ordinal);
+        Assert.Contains("CommandBindings.ApplyLabeled(ArchiveReadPosts, \"reader.expand\"", archiveActions, StringComparison.Ordinal);
     }
 
     [Fact]

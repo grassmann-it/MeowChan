@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -92,6 +93,82 @@ internal static class ReaderToolbarChecks
             lease.Dispose();
             Directory.Delete(profile, recursive: true);
         }
+    }
+
+    // Use the real shell for the existing open/close delegates and focus return, with managed input only.
+    internal static async Task CheckContinueFromHiddenListAsync(MainWindow window, ResourceId thread)
+    {
+        await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Archive);
+        ArchivePage page = window.ArchivePage;
+        ContentControl host = window.FindControl<ContentControl>("ReaderHost")!;
+        Control list = page.FindControl<Control>("ArchiveListPane")!;
+        ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+        Button open = Named(page, "ArchiveReadPosts"), close = Named(page, "ArchiveCloseReader"), back = Named(page, "ArchiveBackButton");
+        string language = Texts.Language;
+        bool hidden = page.ArchiveThreadListHiddenPreference;
+        async Task ResizeAsync(double width)
+        {
+            window.Width = width;
+            window.Height = 920;
+            await Program.WaitUntilAsync(() => { window.UpdateLayout(); return PresentationChecks.MatchesRequestedSize(window, width, 920); });
+            await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        }
+        bool LabelIs(string label) => OnBar(Bar(page), open)
+            && open.Content is StackPanel { Children: [Border, TextBlock text] } && text.Text == label
+            && AutomationProperties.GetName(open) == label;
+        bool OnReadingPost() => page.CurrentThread?.Summary.Id == thread && posts.SelectedItem is ArchivePostRow { Id: "1005" };
+
+        try
+        {
+            Texts.SetLanguage("en");
+            await page.ReaderLocalizationTask;
+            page.ArchiveLayoutPreference = "List";
+            page.ArchiveThreadListHiddenPreference = false;
+            await ResizeAsync(1520);
+            await Program.WaitUntilAsync(() => !page.IsBusy && list.IsEffectivelyVisible);
+            await page.LoadThreadAsync(thread);
+            await page.MediaLoadTask;
+            await page.FocusPostAsync("1005");
+            await Program.WaitUntilAsync(() => OnReadingPost() && LabelIs("Reader"),
+                () => "The shown list did not retain the compact reader action and selected post.");
+
+            page.ArchiveThreadListHiddenPreference = true;
+            foreach ((string code, string label) in new[] { ("en", "Continue in the large reader"), ("de", "Im großen Reader weiterlesen") })
+            {
+                Texts.SetLanguage(code);
+                await page.ReaderLocalizationTask;
+                await Program.WaitUntilAsync(() => LabelIs(label));
+                string? shortcut = CommandCatalog.ShortcutTooltipDisplay("reader.expand", "reader");
+                string tip = shortcut is null ? label : label + " · " + shortcut;
+                Require(page.IsThreadListHiddenBySwitch && !list.IsEffectivelyVisible && !back.IsEffectivelyVisible
+                    && Equals(ToolTip.GetTip(open), tip) && AutomationProperties.GetHelpText(open) == tip,
+                    $"The {code} reader action did not match its hidden-list presentation.");
+            }
+
+            Require(open.Focus(), "Could not focus the existing reader action.");
+            SmokeActionClick.Execute(open);
+            await Program.WaitUntilAsync(() => host.IsVisible && page.IsLargeReader && !page.IsBusy && OnReadingPost(),
+                () => "The existing reader action did not open the same post in the large reader.");
+            Require(!open.IsVisible && close.IsEffectivelyVisible && close.Focus(), "The detached reader did not offer just its own way back.");
+            SmokeActionClick.Execute(close);
+            await Program.WaitUntilAsync(() => !host.IsVisible && !page.IsLargeReader && OnReadingPost()
+                && LabelIs("Im großen Reader weiterlesen") && ReferenceEquals(window.FocusManager?.GetFocusedElement(), open),
+                () => "Closing the large reader did not restore the post and focus to the existing action.");
+            Require(page.IsThreadListHiddenBySwitch && !list.IsEffectivelyVisible, "Closing the reader reopened the thread list.");
+
+            await ResizeAsync(760);
+            Require(LabelIs("Reader") && back.IsEffectivelyVisible && !page.CanToggleThreadList,
+                "The narrow reader did not keep its compact action and separate way back.");
+            SmokeActionClick.Execute(back);
+            await Program.WaitUntilAsync(() => list.IsEffectivelyVisible && !open.IsEffectivelyVisible);
+        }
+        finally
+        {
+            page.ArchiveThreadListHiddenPreference = hidden;
+            Texts.SetLanguage(language);
+            await page.ReaderLocalizationTask;
+        }
+        Console.WriteLine("SMOKE reader-continue-hidden-list: EN/DE action, same post in the large reader, focus back to the action and narrow list navigation.");
     }
 
     private static async Task SizeAsync(ArchivePage page, Window window, string view, double width)

@@ -190,6 +190,7 @@ internal static class ReaderUxChecks
         if (Environment.GetEnvironmentVariable("MEOWCHAN_READER_TOOLBAR_ONLY") == "1")
         {
             await ReaderToolbarChecks.RunAsync(window);
+            await ReaderToolbarChecks.CheckContinueFromHiddenListAsync(window, Hero);
             return;
         }
         window.Width = 1520; window.Height = 920;
