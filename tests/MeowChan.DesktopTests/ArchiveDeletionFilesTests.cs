@@ -105,6 +105,18 @@ public sealed class ArchiveDeletionFilesTests
     }
 
     [Fact]
+    public async Task ReachableEmptyHistoricalDirectoryWithoutStorageEvidenceDoesNotEstablishAbsence()
+    {
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(folder.Path, "historical-root", "thread")).FullName;
+        ArchiveFilesPlan plan = await ArchiveDeletionFiles.PrepareAsync([media], profile);
+        Assert.True(plan.HasBlockers);
+        Assert.True((await ArchiveDeletionFiles.DeleteAsync(plan)).HasErrors);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(media));
+    }
+
+    [Fact]
     public async Task CorruptOrMissingManifestBlocksNonemptyDirectory()
     {
         using TempDirectory temp = new();
