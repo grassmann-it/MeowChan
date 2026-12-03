@@ -241,12 +241,33 @@ internal static class W5DownloadChecks
     private static async Task IntakeActionAsync(MainWindow window, MediaNativeInput pointer, string automationId)
     {
         Button anchor = Button(window, "DownloadsIntakeMenuButton");
-        await pointer.ClickButtonAsync(anchor);
         var flyout = (MenuFlyout)anchor.Flyout!;
+        Visual? hit = null;
+        // After the owner regains focus, wait for the full input tree to hit the
+        // button. A hit scoped to the button can succeed beneath a closing overlay.
+        await Program.WaitUntilAsync(() =>
+        {
+            if (!pointer.OwnerHasInputFocus() || flyout.IsOpen || flyout.Popup.IsOpen
+                || !anchor.IsArrangeValid || !anchor.IsEffectivelyEnabled) return false;
+            Point center = new(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2);
+            hit = anchor.TranslatePoint(center, window) is { } position
+                ? window.InputHitTest(position) as Visual : null;
+            return hit?.GetSelfAndVisualAncestors().Contains(anchor) == true;
+        }, () => $"Downloads menu target is not ready for native input. Owner focus: {pointer.OwnerHasInputFocus()}, "
+            + $"flyout: {flyout.IsOpen}, popup: {flyout.Popup.IsOpen}, hit: "
+            + string.Join(" > ", hit?.GetSelfAndVisualAncestors().Select(DescribeHit) ?? []));
+        await pointer.ClickButtonAsync(anchor);
         await Program.WaitUntilAsync(() => flyout.IsOpen);
         MenuItem item = flyout.Items.OfType<MenuItem>().Single(entry => AutomationProperties.GetAutomationId(entry) == automationId);
+        TopLevel? popup = TopLevel.GetTopLevel(item);
         await pointer.ClickAsync(item);
+        await Program.WaitUntilAsync(() => !flyout.IsOpen && !flyout.Popup.IsOpen
+            && (popup == window || popup?.IsVisible != true),
+            () => $"Downloads menu popup did not retire after {automationId}.");
     }
+
+    private static string DescribeHit(Visual visual) => visual is Control { Name: { } name }
+        ? $"{visual.GetType().Name}({name})" : visual.GetType().Name;
 
     private static (int Archive, int Other, int Catalog, int Media, int EightKunThread, int EightKunCatalog)
         CountRequests(DownloadSessionTransport transport) => (transport.ArchiveThreadRequests, transport.OtherThreadRequests,

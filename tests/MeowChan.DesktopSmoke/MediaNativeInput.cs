@@ -698,11 +698,16 @@ internal sealed class MediaNativeInput : IDisposable
         void Observe(object? sender, TEventArgs args)
         {
             if (sender is not TopLevel root) return;
+            Visual[] ancestors = (args.Source as Visual)?.GetSelfAndVisualAncestors().ToArray() ?? [];
+            bool withinTarget = target != null && ancestors.Contains(target);
             delivered.Add(new
             {
                 route = args.RoutedEvent?.Name,
                 source = DescribeVisual(args.Source),
-                withinTarget = target != null && args.Source is Visual source && source.GetSelfAndVisualAncestors().Contains(target),
+                withinTarget,
+                outsideTargetPath = args is PointerEventArgs && !withinTarget
+                    ? ancestors.Select(item => new { type = item.GetType().Name, name = (item as Control)?.Name }).ToArray() : null,
+                pointerCapture = args is PointerEventArgs captured ? DescribeVisual(captured.Pointer.Captured) : null,
                 root = DescribeRoot(root),
                 pixel = args is PointerEventArgs pointer ? PointerEventPixel(root, pointer) : null,
                 key = args is KeyEventArgs key ? key.Key.ToString() : null
