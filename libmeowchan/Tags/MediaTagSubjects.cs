@@ -52,8 +52,13 @@ internal static class MediaTagSubjects
     internal static MediaTagSubject Freeze(MediaTagSubject subject, PrivateTagStoreSnapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(subject);
-        if (snapshot == null || subject is not MediaTagSubject.Local { Expected: null } local) return subject;
-        return snapshot.ResolveLocal(local.Observation) is { IsRegistered: true, Target: { } target }
+        return snapshot == null ? subject : Freeze(subject, snapshot.LocalRegistry);
+    }
+
+    internal static MediaTagSubject Freeze(MediaTagSubject subject, LocalMediaRegistry registry)
+    {
+        if (subject is not MediaTagSubject.Local { Expected: null } local) return subject;
+        return registry.Resolve(local.Observation) is { IsRegistered: true, Target: { } target }
             ? local with { Expected = target } : subject;
     }
 
