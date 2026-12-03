@@ -193,6 +193,55 @@ public sealed partial class MediaStore
             && (!OperatingSystem.IsMacOS() || LegacyMediaPosixFile.IsMaterializedDarwinFile(directory, Path.GetFileName(path)));
     }
 
+    private static RegularProfileFileIdentity? ReadLocalCandidateIdentity(string path, SafeFileHandle directory)
+    {
+        try
+        {
+            if (IsPlainLocalFile(path, directory) && RegularProfileFile.TryGetIdentity(path) is { } identity
+                && (identity.Inode != 0 || identity.InodeHigh != 0)) return identity;
+            throw new LocalOriginalUnavailableException(targetChanged: true);
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+        { throw new LocalOriginalUnavailableException(targetChanged: true); }
+    }
+
+    private static async Task<ManifestRead> ReadLocalWriterManifestAsync(string directory, SafeFileHandle root, CancellationToken token)
+    {
+        try
+        {
+            string path = Path.Combine(directory, ManifestFileName);
+            RegularProfileFileIdentity? current = ReadLocalCandidateIdentity(path, root);
+            ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token, root, allowRecall: false).ConfigureAwait(false);
+            if (read.Missing != (current == null) || ReadLocalCandidateIdentity(path, root) != current)
+                throw new LocalOriginalUnavailableException(targetChanged: true);
+            return read;
+        }
+        catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+        { throw new LocalOriginalUnavailableException(targetChanged: true); }
+    }
+
+    private async Task<bool> HasSameLocalContentAsync(string path, SafeFileHandle directory, FileDigest expected,
+        CancellationToken token, SourceCounters counters)
+    {
+        try
+        {
+            if (ReadLocalCandidateIdentity(path, directory) is not { } identity || identity.Size != expected.Length) return false;
+            await using FileStream file = RegularProfileFile.OpenReadRelative(directory, Path.GetFileName(path), allowRecall: false);
+            if (RegularProfileFile.TryGetIdentity(file) != identity
+                || OperatingSystem.IsMacOS() && !LegacyMediaPosixFile.IsMaterializedDarwinFile(file.SafeFileHandle, null))
+                throw new LocalOriginalUnavailableException(targetChanged: true);
+
+            _onFileHashStarting?.Invoke(path);
+            FileDigest actual = await CopyAndHashAsync(file, null, token, counters: counters).ConfigureAwait(false);
+            if (RegularProfileFile.TryGetIdentity(file) != identity || ReadLocalCandidateIdentity(path, directory) != identity)
+                throw new LocalOriginalUnavailableException(targetChanged: true);
+            return actual.Length == expected.Length && actual.Sha256 == expected.Sha256;
+        }
+        catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+        { throw new LocalOriginalUnavailableException(targetChanged: true); }
+    }
+
     private static bool AllowsLocalOriginal(DownloadItem item) =>
         item.ImageBoard is BaseImageBoard source && source.AllowsLocalOriginal(item.DownloadUri);
 
@@ -230,6 +279,24 @@ public sealed partial class MediaStore
             try { RequireTargetDirectory(StagedTargetIdentity); }
             catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
             { throw new LocalOriginalUnavailableException(targetChanged: true); }
+        }
+
+        internal SafeFileHandle OpenStagingDirectory()
+        {
+            EnsureStagingDirectory();
+            SafeFileHandle? directory = null;
+            try
+            {
+                directory = ProfileDirectoryIdentity.OpenDirectory(targetDirectory);
+                if (ProfileDirectoryIdentity.Capture(directory).RelocationToken != StagedTargetIdentity)
+                    throw new LocalOriginalUnavailableException(targetChanged: true);
+                SafeFileHandle result = directory;
+                directory = null;
+                return result;
+            }
+            catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+            { throw new LocalOriginalUnavailableException(targetChanged: true); }
+            finally { directory?.Dispose(); }
         }
 
         private string RequireTargetDirectory(string? expectedIdentity)

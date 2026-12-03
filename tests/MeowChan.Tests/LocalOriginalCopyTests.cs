@@ -273,6 +273,63 @@ public sealed class LocalOriginalCopyTests
     }
 
     [Theory]
+    [InlineData("manifest")]
+    [InlineData("destination")]
+    [InlineData("conflict")]
+    public async Task LocalTargetProbesRefuseAnEntryReplacedByALink(string entry)
+    {
+        if (OperatingSystem.IsWindows()) return; // Windows link creation requires Developer Mode or symlink rights.
+        await using Fixture fixture = new();
+        DownloadItem original = fixture.Item(1001, Bytes, strong: false);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        DownloadItem target = fixture.Item(1002, Bytes, strong: true);
+        string destination = target.DestinationPath;
+        string directory = Directory.CreateDirectory(Path.GetDirectoryName(destination)!).FullName;
+        string? volume = DownloadVolumeIdentity.Read(directory);
+        Assert.NotNull(volume);
+        target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
+        string outside = Path.Combine(fixture.Root, "external-content");
+        await File.WriteAllBytesAsync(outside, Bytes);
+        string link = entry switch
+        {
+            "manifest" => Path.Combine(directory, MediaStore.ManifestFileName),
+            "destination" => destination,
+            _ => Path.Combine(directory, Path.GetFileNameWithoutExtension(destination) + "." + target.ExpectedSha256 + Path.GetExtension(destination)),
+        };
+        if (entry == "conflict") await File.WriteAllBytesAsync(destination, Changed);
+
+        bool installed = false;
+        fixture.BeforeRequest = uri =>
+        {
+            if (uri != target.DownloadUri) return;
+            Assert.True(installed);
+            Assert.NotNull(File.ResolveLinkTarget(link, returnFinalTarget: false));
+            File.Delete(link);
+            Assert.False(File.Exists(Path.Combine(directory, MediaStore.ManifestFileName)));
+        };
+        MediaStore media = new(File.Move, readTargetVolume: path =>
+        {
+            if (!installed && path == directory && Directory.GetFiles(directory, ".meowchan-media-*.part").Length > 0)
+            {
+                File.CreateSymbolicLink(link, outside);
+                installed = true;
+            }
+            return DownloadVolumeIdentity.Read(path);
+        });
+        DownloadWorker worker = new(target, new BandwidthLimiter(1L << 30), media) { LocalOriginalWorkStore = fixture.Work };
+        await worker.ExecuteAsync(CancellationToken.None).WaitAsync(TestWait.Timeout);
+
+        Assert.Equal(2, fixture.Requests);
+        MediaCommitResult saved = Assert.IsType<MediaCommitResult>(worker.CompletedResult);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(saved.Path));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(outside));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
+        if (entry == "conflict") Assert.Equal(Changed, await File.ReadAllBytesAsync(destination));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LosingLocalAuthorityBeforeTheManifestSwapRequiresHttp(bool suppressDonor)

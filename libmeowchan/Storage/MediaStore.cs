@@ -320,13 +320,18 @@ public sealed partial class MediaStore
             try
             {
                 using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
+                using SafeFileHandle? localTargetRoot = localSource?.OpenStagingDirectory();
                 ForgetVerifiedFile(destination);
                 ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item,
-                    allowLegacyMigration: localSource == null).ConfigureAwait(false);
+                    localTargetRoot: localTargetRoot).ConfigureAwait(false);
                 if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                     throw new InvalidDataException("Cannot publish attachment bindings over a corrupt manifest.");
                 string publishedPath = destination;
                 bool reused = false;
+
+                Task<bool> HasSamePublishContentAsync(string path) => localTargetRoot == null
+                    ? HasSameContentAsync(path, digest, cancellationToken, counters)
+                    : HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters);
 
                 // An exact prior binding is immutable, even when another version became current.
                 string? boundPath = BoundPathForCommit(manifestRead.Manifest, item, digest, directory);
@@ -334,7 +339,7 @@ public sealed partial class MediaStore
                 {
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, boundPath);
                     publishedPath = boundPath;
-                    reused = await HasSameContentAsync(boundPath, digest, cancellationToken, counters).ConfigureAwait(false);
+                    reused = await HasSamePublishContentAsync(boundPath).ConfigureAwait(false);
                     if (!reused && (File.Exists(boundPath) || Directory.Exists(boundPath)))
                         throw new InvalidDataException("The immutable bound asset was modified.");
                 }
@@ -343,7 +348,7 @@ public sealed partial class MediaStore
                     && EntryMatchesItem(entry, item)
                     && TryGetEntryPath(directory, entry!.FileName, out string? recordedPath)
                     && !LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, recordedPath!)
-                    && await HasSameContentAsync(recordedPath!, digest, cancellationToken, counters).ConfigureAwait(false))
+                    && await HasSamePublishContentAsync(recordedPath!).ConfigureAwait(false))
                 {
                     publishedPath = recordedPath!;
                     reused = true;
@@ -351,7 +356,7 @@ public sealed partial class MediaStore
                 else if (File.Exists(destination) || Directory.Exists(destination))
                 {
                     if (!Directory.Exists(destination)
-                        && await HasSameContentAsync(destination, digest, cancellationToken, counters).ConfigureAwait(false))
+                        && await HasSamePublishContentAsync(destination).ConfigureAwait(false))
                     {
                         reused = true;
                     }
@@ -373,7 +378,7 @@ public sealed partial class MediaStore
                             }
 
                             if (!Directory.Exists(publishedPath)
-                                && await HasSameContentAsync(publishedPath, digest, cancellationToken, counters).ConfigureAwait(false))
+                                && await HasSamePublishContentAsync(publishedPath).ConfigureAwait(false))
                             {
                                 reused = true;
                                 break;
@@ -993,10 +998,12 @@ public sealed partial class MediaStore
     // Called only while the new directory lease is held. The legacy lease spans the entire
     // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
     private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
-        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, bool allowLegacyMigration = true)
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null)
     {
         RequireTargetVolume(directory, item, localImportTarget);
-        ManifestRead current = await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false);
+        ManifestRead current = localTargetRoot == null
+            ? await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false)
+            : await ReadLocalWriterManifestAsync(directory, localTargetRoot, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
             throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
         if (!current.Missing) return current;
@@ -1014,10 +1021,10 @@ public sealed partial class MediaStore
         {
             return current;
         }
+        if (localTargetRoot != null) throw new LocalOriginalUnavailableException(targetChanged: true);
         if ((legacyAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("The legacy media manifest path is not a regular file.");
 
-        if (!allowLegacyMigration) throw new LocalOriginalUnavailableException();
         using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
             LegacyDirectoryLeaseFileName, cancellationToken, item, localImportTarget).ConfigureAwait(false);
         // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
