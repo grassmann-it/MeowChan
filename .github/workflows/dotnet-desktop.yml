@@ -778,6 +778,19 @@ jobs:
           else
             python scripts/test-media-interaction-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --timeout 240 --output artifacts/media-native-input
           fi
+      - name: Exercise native Media original drop to a separate process
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'validate' && inputs.scenario == 'media-input' && matrix.full
+        timeout-minutes: 3
+        shell: bash
+        env:
+          MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY: '1'
+        run: |
+          python scripts/gui-ci-safety.py
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --mode normal --expect-scenario media-original-drop --timeout 100 --output artifacts/media-original-drop-xvfb
+          else
+            python scripts/run-desktop-smoke.py --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll --allow-native-desktop --mode normal --expect-scenario media-original-drop --timeout 100 --output artifacts/media-original-drop-native
+          fi
       - name: Exercise tray lifecycle separately on the disposable runner
         id: tray_lifecycle
         # Keep independent checks running so one failure yields a complete evidence set.
@@ -926,6 +939,7 @@ jobs:
             artifacts/closure-gallery-errors/**
             artifacts/closure-reader-media-input/**
             artifacts/media-native-input/**
+            artifacts/media-original-drop-*/**
             artifacts/private-audio/**
             artifacts/desktop-tray-host/**
             artifacts/desktop-tray-stress/**

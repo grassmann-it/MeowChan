@@ -175,6 +175,86 @@ internal sealed class MediaNativeInput : IDisposable
         return pixel;
     }
 
+    internal async Task DragToReceiverAsync(Control source, PixelPoint destination, System.Diagnostics.Process receiver, long receiverHandle, Func<bool> receiverSawCopy)
+    {
+        if (_heldButton != 0 || receiver.HasExited || receiver.Id == Environment.ProcessId)
+            throw new InvalidOperationException("AJ requires a live, independent receiver and no existing button hold.");
+        await MoveAsync(source);
+        EnsureOwnActiveWindow();
+        PixelPoint origin = PointerPixel(source, null, true, true);
+        int delta = (int)Math.Ceiling(16 * _owner.RenderScaling);
+        PixelPoint threshold = new(origin.X + delta, origin.Y);
+        var screen = _owner.Screens.ScreenFromPoint(origin)
+            ?? throw new InvalidOperationException("AJ sender has no screen.");
+        if (!screen.Bounds.Contains(destination) || !screen.Bounds.Contains(threshold)
+            || Math.Abs(destination.X - origin.X) < 2 * delta)
+            throw new InvalidOperationException("AJ receiver must be separated horizontally from the sender on the same screen.");
+        if (OperatingSystem.IsWindows())
+        {
+            nint hit = WindowFromPoint(new WinPoint { X = destination.X, Y = destination.Y });
+            if (hit != (nint)receiverHandle
+                || GetWindowThreadProcessId(hit, out uint pid) == 0 || pid != receiver.Id)
+                throw new InvalidOperationException("AJ drop point does not belong to the separate receiver window.");
+        }
+        // Win32 OLE and Cocoa can run a modal native drag loop on the sender UI thread.
+        // Keep the remaining OS motion and the release independent of its dispatcher.
+        var bounds = OperatingSystem.IsMacOS() ? CGDisplayBounds(CGMainDisplayID()) : default;
+        if (OperatingSystem.IsMacOS() && (Math.Abs(screen.Bounds.Width - bounds.Width * screen.Scaling) > 2
+            || Math.Abs(screen.Bounds.Height - bounds.Height * screen.Scaling) > 2))
+            throw new PlatformNotSupportedException("Ambiguous Quartz/Avalonia display coordinate mapping.");
+        PixelRect screenBounds = screen.Bounds;
+        double scale = screen.Scaling;
+        int xScreen = _display == 0 ? 0 : XDefaultScreen(_display);
+        await Task.Run(async () =>
+        {
+            void Move(PixelPoint point)
+            {
+                if (_display != 0)
+                    Require(XTestFakeMotionEvent(_display, xScreen, point.X, point.Y, 0));
+                else if (OperatingSystem.IsWindows())
+                {
+                    if (!SetCursorPos(point.X, point.Y))
+                        throw new InvalidOperationException("Win32 rejected AJ pointer movement.");
+                }
+                else
+                {
+                    _macPoint = new(bounds.X + (point.X - screenBounds.X) / scale,
+                        bounds.Y + (point.Y - screenBounds.Y) / scale);
+                    PostMouse(6);
+                }
+                Flush();
+            }
+
+            void Button(bool down)
+            {
+                if (_display != 0) Require(XTestFakeButtonEvent(_display, 1, down ? 1 : 0, 0));
+                else if (OperatingSystem.IsWindows())
+                    Send(new WinInput { Type = 0, Data = new WinInputUnion { Mouse = new WinMouse { Flags = down ? 0x0002u : 0x0004u } } });
+                else PostMouse(down ? 1u : 2u);
+                Flush();
+            }
+
+            try
+            {
+                Button(true);
+                await Task.Delay(100);
+                Move(threshold);
+                await Task.Delay(800);
+                if (receiver.HasExited) throw new InvalidOperationException("AJ receiver closed during native drag.");
+                // Enter the target and wait for its own native drag-over acknowledgement
+                // before releasing. The drop is separately checked after release.
+                for (int attempt = 0; attempt < 20 && !receiver.HasExited; attempt++)
+                {
+                    Move(new PixelPoint(destination.X + attempt % 2, destination.Y));
+                    await Task.Delay(150);
+                    if (receiverSawCopy()) return;
+                }
+                throw new InvalidOperationException("AJ receiver did not observe a native Copy drag-over.");
+            }
+            finally { Button(false); }
+        });
+    }
+
     private static PixelPoint PointerPixel(Control target, Point? point, bool requireEnabled, bool requireHitTest)
     {
         if (!IsNativeGeometryReady(target, requireEnabled)
@@ -662,6 +742,7 @@ internal sealed class MediaNativeInput : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct WinPoint { internal int X, Y; }
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out WinPoint point);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(WinPoint point);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, WinInput[] inputs, int size);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetCursorPos(int x, int y);

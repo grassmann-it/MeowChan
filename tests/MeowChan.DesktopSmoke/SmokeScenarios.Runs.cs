@@ -252,6 +252,7 @@ internal static partial class SmokeScenarios
         ["gallery-playback-features"] = new(SmokeStage.Ready, mainWindow => GalleryPlaybackFeatureChecks.RunAsync(mainWindow)),
         ["gallery-mute"] = new(SmokeStage.Ready, mainWindow => GalleryMutePersistenceChecks.RunAsync(mainWindow)) { Seed = SeedTwoVideosAsync },
         ["media-interaction"] = new(SmokeStage.Ready, mainWindow => MediaInteractionChecks.RunAsync(mainWindow)) { Seed = SeedTwoVideosAsync },
+        ["media-original-drop"] = new(SmokeStage.Ready, mainWindow => MediaOriginalDropChecks.RunAsync(mainWindow)) { Seed = ExifOrientationFixture.SeedAsync },
         ["native-ime"] = new(SmokeStage.Ready, mainWindow => NativeImeChecks.RunAsync(mainWindow)),
         ["gallery-integrity-gui"] = new(SmokeStage.Ready, mainWindow => GalleryIntegrityChecks.RunAsync(mainWindow)),
         ["smoke-alpha2-copy"] = new(SmokeStage.Ready, mainWindow => Alpha2CopyChecks.RunAsync(mainWindow)),

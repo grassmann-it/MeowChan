@@ -58,6 +58,8 @@ internal static class Program
     {
         if (args is ["--review-fixtures"] or ["--review-fixture-generate"])
             return ReviewFixtureScenes.Run(args[0] == "--review-fixture-generate");
+        if (args is ["--aj-native-receiver", string receiverDirectory])
+            return MediaOriginalDropChecks.RunReceiver(receiverDirectory);
         long entryTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
         DateTimeOffset entryUtc = DateTimeOffset.UtcNow;
         if (args.Length == 1 && args[0] == "--startup-timing-contract")
