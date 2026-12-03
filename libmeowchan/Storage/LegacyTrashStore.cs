@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace MeowChan.Storage;
 
 /// <summary>Profile journal for explicitly authorized legacy-file moves. It owns metadata, never file paths supplied by callers.</summary>
-internal sealed class LegacyTrashStore(ProfileLease lease)
+internal sealed partial class LegacyTrashStore(ProfileLease lease)
 {
     internal const string FileName = "legacy-media-trash.db";
     private const int ApplicationId = 0x4D434C54;

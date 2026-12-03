@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Storage;
+
+internal sealed class LegacyTrashDirectoryReservedException(string directory, bool isLegacyReservation)
+    : IOException(isLegacyReservation
+        ? "This archive media directory contains a path reserved by the recycle bin. Keep the archive and restore or resolve the file in the recycle bin first."
+        : "Another archive file operation is using this directory.")
+{
+    internal string Directory { get; } = directory;
+    internal bool IsLegacyReservation { get; } = isLegacyReservation;
+}
+
+internal sealed class LegacyTrashDirectoryReservations
+{
+    private readonly HashSet<string> _paths = new(LegacyTrashStore.DirectoryComparer);
+    private readonly HashSet<string> _tokens = new(StringComparer.Ordinal);
+
+    internal void Add(LegacyTrashLocation location)
+    {
+        _paths.Add(ProfileLease.NormalizeDirectory(location.AbsoluteDirectory));
+        _tokens.Add(location.DirectoryIdentity);
+    }
+
+    internal bool Contains(string directory) => _paths.Count != 0
+        && (_paths.Contains(ProfileLease.NormalizeDirectory(directory))
+            || LegacyTrashStore.PhysicalDirectoryToken(directory) is { } token && _tokens.Contains(token));
+}
+
+internal sealed partial class LegacyTrashStore
+{
+    internal static StringComparer DirectoryComparer => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly ConditionalWeakTable<ProfileLease, List<DirectoryUse>> Uses = new();
+
+    internal static LegacyTrashDirectoryReservations ReadDirectoryReservations(string profileDirectory)
+    {
+        var result = new LegacyTrashDirectoryReservations();
+        string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
+        using SqliteConnection? db = Open(path, create: false, readOnly: true, out _);
+        if (db == null) return result;
+        using var command = db.CreateCommand();
+        // A copy of the profile cannot act on another owner's parked object, but must protect its name.
+        command.CommandText = "SELECT id,original_path,phase,entry_json FROM legacy_trash";
+        using var rows = command.ExecuteReader();
+        while (rows.Read()) result.Add(ReadEntry(rows).Snapshot.Original);
+        return result;
+    }
+
+    internal static bool HasDirectoryReservation(string profileDirectory, string directory) =>
+        ReadDirectoryReservations(profileDirectory).Contains(directory);
+
+    internal static string? PhysicalDirectoryToken(string directory)
+    {
+        try
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.Directory) == 0) return null;
+            string physical = ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory).Path;
+            return OperatingSystem.IsWindows() ? LegacyMediaWindowsFile.CaptureDirectoryToken(physical)
+                : LegacyMediaPosixFile.CaptureDirectoryToken(physical);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
+    internal static bool SameDirectory(string left, string right) =>
+        DirectoryComparer.Equals(ProfileLease.NormalizeDirectory(left), ProfileLease.NormalizeDirectory(right))
+        || PhysicalDirectoryToken(left) is { } token && token == PhysicalDirectoryToken(right);
+
+    // Registration and Park's final check use the same OS-lease monitor as journal insertion.
+    // The returned token spans the asynchronous mutations without retaining the monitor.
+    internal static IDisposable ReserveDirectories(ProfileLease lease, IReadOnlyCollection<string> directories) =>
+        lease.RunExclusive(() =>
+        {
+            var existing = ReadDirectoryReservations(lease.ProfileDirectory);
+            var held = Uses.GetOrCreateValue(lease);
+            var pending = new DirectoryUse(held);
+            lock (held)
+            {
+                foreach (string directory in directories.Distinct(DirectoryComparer))
+                {
+                    if (existing.Contains(directory)) throw new LegacyTrashDirectoryReservedException(directory, true);
+                    if (held.Any(scope => scope.Contains(directory))) throw new LegacyTrashDirectoryReservedException(directory, false);
+                    pending.Add(directory);
+                }
+                held.Add(pending);
+            }
+            return pending;
+        });
+
+    // Called while Park holds the profile writer monitor, before publishing any intent.
+    internal static void RequireDirectoryAvailable(ProfileLease lease, string directory)
+    {
+        if (!Uses.TryGetValue(lease, out var held)) return;
+        lock (held)
+            if (held.Any(scope => scope.Contains(directory))) throw new LegacyTrashDirectoryReservedException(directory, false);
+    }
+
+    private sealed class DirectoryUse(List<DirectoryUse> held) : IDisposable
+    {
+        private readonly HashSet<string> _paths = new(DirectoryComparer);
+        private readonly HashSet<string> _tokens = new(StringComparer.Ordinal);
+        internal void Add(string directory)
+        {
+            _paths.Add(ProfileLease.NormalizeDirectory(directory));
+            if (PhysicalDirectoryToken(directory) is { } token) _tokens.Add(token);
+        }
+        internal bool Contains(string directory) => _paths.Contains(ProfileLease.NormalizeDirectory(directory))
+            || PhysicalDirectoryToken(directory) is { } token && _tokens.Contains(token);
+        public void Dispose() { lock (held) held.Remove(this); }
+    }
+}

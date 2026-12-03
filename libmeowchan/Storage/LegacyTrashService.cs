@@ -67,6 +67,7 @@ internal sealed class LegacyTrashService
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
         _store.RequireUnreserved(approved.OriginalPath);
+        LegacyTrashStore.RequireDirectoryAvailable(_lease, approved.Original.AbsoluteDirectory);
         RequireRoot(approved);
         using ILegacyTrashFile original = OpenExact(approved.Original, approved.Evidence, token);
         authorize();
