@@ -252,7 +252,11 @@ internal sealed class MediaPersonEditor : Window
         if (_editing == null) await AssignAsync(person.PersonId, person, true);
         else if (_snapshot is { } snapshot)
             await WriteAsync(() => _host.UpdateMediaPersonAsync(person, snapshot.Revision, _current, _token),
-                _ => FinishForm(), person.PersonId);
+                commit =>
+                {
+                    if (commit.Changed) _lastChange = null;
+                    FinishForm();
+                }, person.PersonId);
     }
 
     private async Task AssignAsync(Guid id, MediaPerson? create, bool assigned)
