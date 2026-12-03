@@ -1244,6 +1244,8 @@
     "status.unknown": "未知",
     "status.monitoring": "关注中",
     "status.checkFailed": "检查失败 · {0}",
+    "status.catalogEndgame": "最后阶段 · {0}",
+    "status.catalogEndgameDetails": "目录最后一页（{0}/{0}），观察时间 {1}",
     "status.archived": "已归档 · {0}",
     "status.unavailable": "已不可用 · {0}",
     "request.waiting": "正在等待请求槽位",

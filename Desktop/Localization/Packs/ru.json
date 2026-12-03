@@ -1276,6 +1276,8 @@
     "status.unknown": "Неизвестно",
     "status.monitoring": "Наблюдение",
     "status.checkFailed": "Проверка не удалась · {0}",
+    "status.catalogEndgame": "Финишная прямая · {0}",
+    "status.catalogEndgameDetails": "Последняя страница каталога ({0}/{0}), зафиксировано {1}",
     "status.archived": "В архиве · {0}",
     "status.unavailable": "Больше недоступно · {0}",
     "request.waiting": "Ожидание слота запроса",

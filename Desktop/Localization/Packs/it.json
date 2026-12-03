@@ -1049,6 +1049,8 @@
     "status.unknown": "Sconosciuto",
     "status.monitoring": "Monitorato",
     "status.checkFailed": "Controllo non riuscito · {0}",
+    "status.catalogEndgame": "Fase finale · {0}",
+    "status.catalogEndgameDetails": "Ultima pagina del catalogo ({0}/{0}), osservata il {1}",
     "status.archived": "Archiviato · {0}",
     "status.unavailable": "Non più disponibile · {0}",
     "request.waiting": "In attesa di uno slot di richiesta",

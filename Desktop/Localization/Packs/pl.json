@@ -1064,6 +1064,8 @@
     "status.unknown": "Nieznany",
     "status.monitoring": "Obserwowanie",
     "status.checkFailed": "Sprawdzanie nieudane · {0}",
+    "status.catalogEndgame": "Finisz · {0}",
+    "status.catalogEndgameDetails": "Ostatnia strona katalogu ({0}/{0}), odnotowano {1}",
     "status.archived": "Zarchiwizowany · {0}",
     "status.unavailable": "Już niedostępny · {0}",
     "request.waiting": "Oczekiwanie na wolne miejsce dla żądania",

@@ -1244,6 +1244,8 @@
     "status.unknown": "알 수 없음",
     "status.monitoring": "감시 중",
     "status.checkFailed": "확인 실패 · {0}",
+    "status.catalogEndgame": "막바지 · {0}",
+    "status.catalogEndgameDetails": "카탈로그 마지막 페이지({0}/{0}), 확인 시각 {1}",
     "status.archived": "보관됨 · {0}",
     "status.unavailable": "더 이상 사용할 수 없음 · {0}",
     "request.waiting": "요청 슬롯 대기 중",

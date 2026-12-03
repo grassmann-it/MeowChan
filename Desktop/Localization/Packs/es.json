@@ -1263,6 +1263,8 @@
     "status.unknown": "Desconocido",
     "status.monitoring": "En seguimiento",
     "status.checkFailed": "Error de comprobación · {0}",
+    "status.catalogEndgame": "Recta final · {0}",
+    "status.catalogEndgameDetails": "Última página del catálogo ({0}/{0}), observada el {1}",
     "status.archived": "Archivado · {0}",
     "status.unavailable": "Ya no disponible · {0}",
     "request.waiting": "Esperando una plaza para la solicitud",

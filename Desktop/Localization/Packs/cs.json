@@ -1065,6 +1065,8 @@
     "status.unknown": "Neznámý",
     "status.monitoring": "Sleduje se",
     "status.checkFailed": "Kontrola selhala · {0}",
+    "status.catalogEndgame": "Závěrečný spurt · {0}",
+    "status.catalogEndgameDetails": "Poslední stránka katalogu ({0}/{0}), zaznamenáno {1}",
     "status.archived": "Archivováno · {0}",
     "status.unavailable": "Už není k dispozici · {0}",
     "request.waiting": "Čeká na volný slot požadavku",

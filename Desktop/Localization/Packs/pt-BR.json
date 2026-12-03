@@ -1049,6 +1049,8 @@
     "status.unknown": "Desconhecido",
     "status.monitoring": "Acompanhando",
     "status.checkFailed": "Verificação falhou · {0}",
+    "status.catalogEndgame": "Reta final · {0}",
+    "status.catalogEndgameDetails": "Última página do catálogo ({0}/{0}), observada em {1}",
     "status.archived": "Arquivado · {0}",
     "status.unavailable": "Não está mais disponível · {0}",
     "request.waiting": "Aguardando vaga de requisição",

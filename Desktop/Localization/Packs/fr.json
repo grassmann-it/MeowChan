@@ -1263,6 +1263,8 @@
     "status.unknown": "Inconnu",
     "status.monitoring": "Surveillé",
     "status.checkFailed": "Échec de la vérification · {0}",
+    "status.catalogEndgame": "Phase finale · {0}",
+    "status.catalogEndgameDetails": "Dernière page du catalogue ({0}/{0}), observée le {1}",
     "status.archived": "Archivé · {0}",
     "status.unavailable": "N’est plus disponible · {0}",
     "request.waiting": "En attente d’un créneau de requête",

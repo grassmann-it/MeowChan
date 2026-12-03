@@ -1244,6 +1244,8 @@
     "status.unknown": "不明",
     "status.monitoring": "監視中",
     "status.checkFailed": "確認失敗 · {0}",
+    "status.catalogEndgame": "終盤 · {0}",
+    "status.catalogEndgameDetails": "カタログの最終ページ（{0}/{0}）、確認日時 {1}",
     "status.archived": "アーカイブ済み · {0}",
     "status.unavailable": "利用不可 · {0}",
     "request.waiting": "リクエスト枠を待機中",
