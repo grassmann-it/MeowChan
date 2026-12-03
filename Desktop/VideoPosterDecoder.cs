@@ -57,7 +57,7 @@ internal static class VideoPosterDecoder
         using var measurement = PerformanceDiagnostics.Measure(phase, decoder.Id);
         await decoder.InitializeAsync(token).ConfigureAwait(false);
         Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
-        diagnostics?.DecoderPhase = "encode PNG";
+        decoder.MarkPhase("encode PNG");
         token.ThrowIfCancellationRequested();
         using SKBitmap bitmap = new(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         for (int row = 0; row < frame.Height; row++)
@@ -113,22 +113,22 @@ internal static class VideoPosterDecoder
         }
         internal async Task InitializeAsync(CancellationToken token)
         {
-            _diagnostics?.DecoderPhase = "initialize native runtime";
+            MarkPhase("initialize native runtime");
             if (Volatile.Read(ref _nativeReleaseFailed) != 0)
                 throw new InvalidOperationException("Video poster decoding is unavailable after a native cleanup failure.");
             NativeVideoRuntime.EnsureInitialized();
-            _diagnostics?.DecoderPhase = "create LibVLC engine";
+            MarkPhase("create LibVLC engine");
             _engine = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
             if (VideoNativeInput.UsesFileInput)
             {
-                _diagnostics?.DecoderPhase = "materialize verified file";
+                MarkPhase("materialize verified file");
                 _nativeFile = await VideoNativeInput.MaterializeAsync(_verifiedVideo, _sourceName, token).ConfigureAwait(false);
-                _diagnostics?.DecoderPhase = "open native file media";
+                MarkPhase("open native file media");
                 _media = new Media(_engine, _nativeFile.Path, FromType.FromPath);
             }
             else
             {
-                _diagnostics?.DecoderPhase = "open native stream media";
+                MarkPhase("open native stream media");
                 _input = new StreamMediaInput(_verifiedVideo);
                 _media = new Media(_engine, _input);
             }
@@ -136,7 +136,7 @@ internal static class VideoPosterDecoder
             // The first-frame poster passes zero and keeps its exact former option set.
             if (_start > TimeSpan.Zero)
                 _media.AddOption(":start-time=" + _start.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
-            _diagnostics?.DecoderPhase = "configure player callbacks";
+            MarkPhase("configure player callbacks");
             _player = new MediaPlayer(_engine);
             // A root independent of this async call remains until native release joins callbacks.
             _root = GCHandle.Alloc(this);
@@ -147,14 +147,14 @@ internal static class VideoPosterDecoder
         }
         internal async Task<Frame> ReadAsync(CancellationToken token)
         {
-            _diagnostics?.DecoderPhase = "start player";
+            MarkPhase("start player");
             token.ThrowIfCancellationRequested();
             if (!_player!.Play(_media!)) throw new InvalidDataException("The local video decoder could not start.");
-            _diagnostics?.DecoderPhase = "wait for frame";
+            MarkPhase("wait for frame");
             Frame frame = await _frame.Task.WaitAsync(token).ConfigureAwait(false);
             // vmem receives coded dimensions (for example VP8 160×96 for visible 160×90).
             // Crop padding using the played media's visible track dimensions; retain the native pitch.
-            _diagnostics?.DecoderPhase = "read video track";
+            MarkPhase("read video track");
             MediaTrack track = _media!.Tracks.FirstOrDefault(item => item.TrackType == TrackType.Video);
             uint visibleWidth = track.Data.Video.Width, visibleHeight = track.Data.Video.Height;
             if (visibleWidth > 0 && visibleHeight > 0 && _codedWidth > 0 && _codedHeight > 0)
@@ -162,6 +162,14 @@ internal static class VideoPosterDecoder
                     Height = Math.Clamp((int)((long)frame.Height * visibleHeight / _codedHeight), 1, frame.Height) };
             return frame;
         }
+
+        internal void MarkPhase(string phase)
+        {
+            if (_diagnostics == null) return;
+            _diagnostics.DecoderPhase = phase;
+            PerformanceDiagnostics.Record("video.poster.decode-phase", phase, Id);
+        }
+
         private uint Format(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
         {
             try
@@ -180,7 +188,11 @@ internal static class VideoPosterDecoder
                 _allocations.Add(allocation);
                 _pixels = new IntPtr((allocation.ToInt64() + 31) & ~31L);
                 Marshal.Copy(new byte[] { (byte)'R', (byte)'V', (byte)'3', (byte)'2' }, 0, chroma, 4);
-                _diagnostics?.FormatReady = true;
+                if (_diagnostics != null)
+                {
+                    _diagnostics.FormatReady = true;
+                    PerformanceDiagnostics.Record("video.poster.callback", "format", Id);
+                }
                 return 1;
             }
             catch { _frame.TrySetException(new InvalidDataException("The video frame format is not supported.")); return 0; }
@@ -190,7 +202,11 @@ internal static class VideoPosterDecoder
             try
             {
                 Marshal.WriteIntPtr(planes, _pixels);
-                _diagnostics?.LockReturned = true;
+                if (_diagnostics is { LockReturned: false })
+                {
+                    _diagnostics.LockReturned = true;
+                    PerformanceDiagnostics.Record("video.poster.callback", "first lock", Id);
+                }
             }
             catch { _frame.TrySetException(new InvalidDataException("The video buffer could not be locked.")); }
             return IntPtr.Zero;
@@ -205,7 +221,11 @@ internal static class VideoPosterDecoder
                 Frame frame = new(bytes, _width, _height, _pitch);
                 Volatile.Write(ref _last, frame);
                 int captured = ++_count;
-                _diagnostics?.CapturedFrames = captured;
+                if (_diagnostics != null)
+                {
+                    _diagnostics.CapturedFrames = captured;
+                    PerformanceDiagnostics.Record("video.poster.callback", "frame captured", Id, value: captured);
+                }
                 if (captured >= 3) _frame.TrySetResult(frame);
             }
             catch { _frame.TrySetException(new InvalidDataException("The decoded video frame could not be read.")); }
