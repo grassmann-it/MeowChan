@@ -20,6 +20,7 @@ public class FourChanBoard : BaseBoard
     private string _name = string.Empty;
     private DateTimeOffset? _catalogLastModified;
     private IReadOnlyList<IThread>? _lastCatalog;
+    private ObservedCatalogPages? _lastCatalogPages;
 
     public override IImageBoard ImageBoard { get; }
     public override string BoardCode { get; }
@@ -87,15 +88,25 @@ public class FourChanBoard : BaseBoard
             using HttpResponseMessage response = await ImageBoard.GetHttpClient()
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            bool observesPages = ObservesCatalogPages
+                && (response.RequestMessage?.RequestUri is not { } actual || actual == request.RequestUri);
             if (response.StatusCode == HttpStatusCode.NotModified)
-                return _lastCatalog ?? throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+            {
+                if (_lastCatalog == null) throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
+                _lastCatalogPages = observesPages && _lastCatalogPages != null && request.Headers.IfModifiedSince != null
+                    ? _lastCatalogPages with { ObservedAtUtc = SessionQueue?.UtcNow ?? DateTimeOffset.UtcNow } : null;
+                PublishCatalogPages(_lastCatalogPages);
+                return _lastCatalog;
+            }
             response.EnsureSuccessStatusCode();
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new InvalidDataException("A catalog snapshot requires a complete HTTP 200 response.");
             IReadOnlyList<FourChanParser.CatalogEntry> catalog;
+            string body;
             try
             {
-                catalog = FourChanParser.ParseCatalog(await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken), cancellationToken);
+                body = await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken);
+                catalog = FourChanParser.ParseCatalog(body, cancellationToken);
             }
             catch (System.Text.Json.JsonException exception)
             {
@@ -114,6 +125,9 @@ public class FourChanBoard : BaseBoard
             cancellationToken.ThrowIfCancellationRequested();
             _catalogLastModified = response.Content.Headers.LastModified;
             _lastCatalog = threads.AsReadOnly();
+            _lastCatalogPages = observesPages
+                ? FourChanCatalogPages.Read(body, SessionQueue!.UtcNow, cancellationToken) : null;
+            PublishCatalogPages(_lastCatalogPages);
             return _lastCatalog;
         }
         finally

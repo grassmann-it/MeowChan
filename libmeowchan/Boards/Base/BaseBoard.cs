@@ -22,6 +22,9 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     private readonly CoalescedSubscriptions<PropertyChangedEventHandler> _propertyChanges;
     private readonly SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>> _discovery = new SingleOwnerCallback<Func<IThread, CancellationToken, ValueTask>>();
     private RequestPolicyProgress? _requestProgress;
+    internal Action<ObservedCatalogPages?>? CatalogPagesChanged { get; set; }
+    internal bool ObservesCatalogPages => CatalogPagesChanged != null && SessionQueue?.AdaptiveRecheck != null;
+    internal void PublishCatalogPages(ObservedCatalogPages? pages) => CatalogPagesChanged?.Invoke(pages);
     private CancellationTokenSource? _monitoringCancellation;
     private Task? _monitoringTask;
     private DownloadQueue? _sessionQueue;
@@ -176,6 +179,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
                 }
                 catch (SourceCheckDeferredException deferred)
                 {
+                    PublishCatalogPages(null);
                     // Only proven initial no-send admission may bypass the normal check floor.
                     deferredCheck = deferred;
                     if (deferred.Failure != null) SetCheckFailure(FailureInfo.FromException(deferred.Failure, media: false));
@@ -191,6 +195,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
                 }
                 catch (Exception exception)
                 {
+                    PublishCatalogPages(null);
                     SetCheckFailure(FailureInfo.FromException(exception, media: false));
                     Logger.Error(exception, "Error checking for new threads on board {BoardCode}", BoardCode);
                 }
@@ -214,6 +219,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
             SetCheckFailure(FailureInfo.FromException(exception, media: false));
             Logger.Error(exception, "Monitoring stopped unexpectedly for board {BoardCode}", BoardCode);
         }
+        finally { PublishCatalogPages(null); }
     }
 
     protected virtual Task WaitForNextCheckAsync(TimeSpan interval, CancellationToken cancellationToken)

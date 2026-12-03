@@ -1,3 +1,5 @@
+using MeowChan.Boards.Base;
+using MeowChan.Boards.FourChan;
 using System.Net;
 using System.IO.Compression;
 using System.Net.Http.Headers;
@@ -168,7 +170,9 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
                 HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, validators);
                 issues = SdkValidation.ValidateHttpResult(request, result, source);
-                return issues.Count == 0 ? result : Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
+                if (issues.Count != 0) return Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
+                observation?.RecordCatalogResponse(request, uri, status, bytes, validators, cancellationToken);
+                return result;
             }
             return Failure("http-redirect", "Redirect limit exceeded.");
         }
@@ -335,6 +339,22 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         private long _requestSequence;
         private int _activeRequests;
         private FailureReceipt? _completedFailure;
+        private CatalogReceipt? _completedCatalog;
+        private CatalogRequest? _catalogRequest;
+        private int _catalogRequestCount;
+        private sealed record CatalogRequest(Uri Endpoint, SourceValidators? Validators, TimeProvider Clock);
+        internal sealed record CatalogReceipt(ObservedCatalogPages? Pages, DateTimeOffset ObservedAtUtc,
+            SourceValidators Validators, bool Unchanged);
+
+        internal void ExpectFourChanCatalog(Uri endpoint, SourceValidators? validators, TimeProvider clock) =>
+            _catalogRequest = new(endpoint, validators, clock);
+
+        internal CatalogReceipt? CompletedCatalog()
+        {
+            lock (_progressLock)
+                return _disposed == 0 && _activeRequests == 0 && _catalogRequestCount == 1 ? _completedCatalog : null;
+        }
+
         internal static MetadataHistory? Current => Slot.Value is MetadataHistory history
             && Volatile.Read(ref history._disposed) == 0 ? history : null;
         // Preserve the actual parameterless constructor used by existing internal callers.
@@ -379,6 +399,8 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             lock (_progressLock)
             {
                 _completedFailure = null;
+                _completedCatalog = null;
+                _catalogRequestCount = 0;
                 ++_requestSequence; // A prior catalog page cannot lend its echo to this result.
             }
         }
@@ -389,6 +411,8 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             {
                 if (_disposed != 0) return null;
                 _completedFailure = null;
+                _completedCatalog = null;
+                if (_catalogRequest != null) _catalogRequestCount++;
                 return new RequestObservation(this, ++_requestSequence, _activeRequests++ == 0);
             }
         }
@@ -431,7 +455,22 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         internal sealed class RequestObservation(MetadataHistory owner, long sequence, bool exclusive) : IDisposable
         {
             private FailureReceipt? _failure;
+            private CatalogReceipt? _catalog;
             private bool _disposed;
+
+            internal void RecordCatalogResponse(HostHttpRequest request, Uri actual, int status, byte[] bytes,
+                SourceValidators validators, CancellationToken token)
+            {
+                if (!exclusive || owner._catalogRequest is not { } expected || request.SourceId != "4chan"
+                    || request.Method != HostHttpMethod.Get || request.Url != expected.Endpoint || actual != expected.Endpoint
+                    || status is not (200 or 304)) return;
+                DateTimeOffset observed = expected.Clock.GetUtcNow();
+                if (status == 200)
+                    _catalog = new(FourChanCatalogPages.Read(bytes, observed, token), observed, validators, Unchanged: false);
+                else if (expected.Validators is { } previous && (previous.EntityTag != null || previous.LastModified != null)
+                    && request.Validators is { } sent && sent.EntityTag == previous.EntityTag && sent.LastModified == previous.LastModified)
+                    _catalog = new(null, observed, validators, Unchanged: true);
+            }
             internal void RecordReturnedFailure(FailureDetail detail, Exception? evidence, HttpStatusCode? responseStatus)
             {
                 FailureInfo facts = FailureDiagnostics.FromException(evidence
@@ -453,7 +492,10 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     _disposed = true;
                     owner._activeRequests--;
                     if (owner._disposed == 0 && exclusive && sequence == owner._requestSequence && owner._activeRequests == 0)
+                    {
                         owner._completedFailure = _failure;
+                        owner._completedCatalog = _catalog;
+                    }
                 }
             }
         }
@@ -477,6 +519,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 // A retained operation/callback must not keep the watch observer alive.
                 _observer = null;
                 _completedFailure = null;
+                _completedCatalog = null;
                 booruJob = _booruJob;
                 _booruJob = null;
             }

@@ -13,6 +13,8 @@ internal sealed class PluginSourceBoard : BaseBoard
     private readonly SemaphoreSlim _readGate = new(1, 1);
     private SourceValidators? _validators;
     private IReadOnlyList<IThread>? _lastCatalog;
+    private ObservedCatalogPages? _lastCatalogPages;
+    private SourceValidators? _catalogProofValidators;
     private DateTimeOffset? _retryAt;
     private SourceCheckDeferredException? _deferredHistory;
     private Exception? _retryFailure;
@@ -41,7 +43,13 @@ internal sealed class PluginSourceBoard : BaseBoard
             var operation = new PluginOperationContext(BoardUri.AbsoluteUri, WatchGeneration);
             history.Bind(operation);
             CatalogReadRequest request = new(new SourceBoardId(_source.Name, BoardCode), Validators: _validators, HasSnapshot: _lastCatalog != null);
-            CatalogReadResult result = await ReadPagesAsync(request, operation, cancellationToken).ConfigureAwait(false);
+            // The SDK exposes continuation pages, not the board's own page numbers. Only the exact
+            // live 4chan host response can establish a page observation.
+            if (ObservesCatalogPages && _source.Name == "4chan" && BoardCode.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
+                && BoardUri == new Uri($"https://boards.4chan.org/{BoardCode}/"))
+                history.ExpectFourChanCatalog(new Uri($"https://a.4cdn.org/{BoardCode}/catalog.json"), _catalogProofValidators, Clock);
+            var (result, singleResponse) = await ReadPagesAsync(request, operation, cancellationToken).ConfigureAwait(false);
+            var catalogReceipt = singleResponse && ObservesCatalogPages ? history.CompletedCatalog() : null;
             cancellationToken.ThrowIfCancellationRequested();
             switch (result)
             {
@@ -64,12 +72,34 @@ internal sealed class PluginSourceBoard : BaseBoard
                     _deferredHistory = null;
                     _retryFailure = null;
                     _lastCatalog = threads.AsReadOnly();
+                    _lastCatalogPages = snapshot.Snapshot.IsComplete && catalogReceipt is { Unchanged: false, Pages: { } pages }
+                        ? pages with { LastPageThreads = threads.Select(thread => thread.ThreadId).Where(pages.LastPageThreads.Contains).ToHashSet(StringComparer.Ordinal) }
+                        : null;
+                    _catalogProofValidators = _lastCatalogPages != null && catalogReceipt != null
+                        && SameHttpValidators(snapshot.Snapshot.Validators, catalogReceipt.Validators)
+                        ? catalogReceipt.Validators : null;
+                    PublishCatalogPages(_lastCatalogPages);
                     return _lastCatalog;
                 case CatalogUnchanged unchanged:
                     _retryAt = null;
                     _deferredHistory = null;
                     _retryFailure = null;
                     _validators = unchanged.Validators;
+                    if (_lastCatalogPages != null && _catalogProofValidators is { } previous && catalogReceipt is { Unchanged: true } proof)
+                    {
+                        SourceValidators merged = new(proof.Validators.EntityTag ?? previous.EntityTag,
+                            proof.Validators.LastModified ?? previous.LastModified);
+                        _catalogProofValidators = SameHttpValidators(_validators, proof.Validators)
+                            ? proof.Validators : SameHttpValidators(_validators, merged) ? merged : null;
+                        _lastCatalogPages = _catalogProofValidators == null ? null
+                            : _lastCatalogPages with { ObservedAtUtc = proof.ObservedAtUtc };
+                    }
+                    else
+                    {
+                        _catalogProofValidators = null;
+                        _lastCatalogPages = null;
+                    }
+                    PublishCatalogPages(_lastCatalogPages);
                     return _lastCatalog!;
                 case CatalogDeferred deferred:
                     _retryAt = history.InitialNoSend || deferred.RetryAt > Clock.GetUtcNow().AddSeconds(10)
@@ -96,7 +126,11 @@ internal sealed class PluginSourceBoard : BaseBoard
         }
     }
 
-    private async Task<CatalogReadResult> ReadPagesAsync(CatalogReadRequest request, PluginOperationContext operation, CancellationToken token)
+    private static bool SameHttpValidators(SourceValidators? left, SourceValidators right)
+        => left is { } reported && (right.EntityTag != null || right.LastModified != null)
+            && reported.EntityTag == right.EntityTag && reported.LastModified == right.LastModified;
+
+    private async Task<(CatalogReadResult Result, bool SingleResponse)> ReadPagesAsync(CatalogReadRequest request, PluginOperationContext operation, CancellationToken token)
     {
         List<SourceThreadReference> threads = new();
         HashSet<SourceThreadId> identities = new();
@@ -115,7 +149,7 @@ internal sealed class PluginSourceBoard : BaseBoard
                     operation, cancellation), token).ConfigureAwait(false);
             PluginSourceImageBoard.Validate(SdkValidation.ValidateCatalogResult(request, result, _source.Description));
             token.ThrowIfCancellationRequested();
-            if (result is not CatalogSnapshot observed) return result;
+            if (result is not CatalogSnapshot observed) return (result, page == 0);
             SourceCatalogSnapshot snapshot = observed.Snapshot;
             if (page == 0) firstValidators = snapshot.Validators;
             foreach (SourceThreadReference thread in snapshot.Threads)
@@ -128,7 +162,7 @@ internal sealed class PluginSourceBoard : BaseBoard
                 threads.Add(thread);
             }
             if (snapshot.NextCursor == null && snapshot.NextPage == null)
-                return new CatalogSnapshot(snapshot with { Threads = threads.AsReadOnly(), Validators = firstValidators });
+                return (new CatalogSnapshot(snapshot with { Threads = threads.AsReadOnly(), Validators = firstValidators }), page == 0);
             request = new CatalogReadRequest(request.Board, snapshot.NextCursor, snapshot.NextPage);
         }
         throw new PluginWorkerException("catalog_page_limit", "The catalog exceeded 128 continuation pages.");

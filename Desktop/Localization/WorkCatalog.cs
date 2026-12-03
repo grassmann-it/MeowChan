@@ -14,6 +14,8 @@ internal static class WorkCatalog
         ("work.completed", "Completed", "Abgeschlossen"),
         ("work.stopped", "Manually stopped", "Manuell gestoppt"),
         ("work.repairing", "Retrying missing media", "Fehlende Medien werden erneut versucht"),
+        ("status.catalogEndgame", "Endgame · {0}", "Endspurt · {0}"),
+        ("status.catalogEndgameDetails", "Last catalog page ({0}/{0}), observed {1}", "Letzte Katalogseite ({0}/{0}), beobachtet am {1}"),
         ("work.paused", "Globally paused", "Pausiert (global)"),
         ("work.saved", "{0}/{1} saved / selected", "{0}/{1} gespeichert / ausgewählt"),
         ("work.waitingCount", "{0} waiting ({1})", "{0} warten ({1})"),

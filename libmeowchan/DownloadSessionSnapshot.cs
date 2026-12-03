@@ -46,6 +46,7 @@ public sealed record ThreadSnapshot(ResourceId Id, string Url, string Title, str
     /// <summary>Null for legacy providers without capture/selection support.</summary>
     public Archive.ThreadContentStatus? Content { get; init; }
     public ThreadWorkSnapshot? Work { get; init; }
+    internal Boards.Base.ThreadEndgame? Endgame { get; init; }
     public int SelectedMedia => Math.Max(0, KnownMedia - (Content?.ExcludedMedia ?? 0));
 }
 

@@ -1196,7 +1196,7 @@ public partial class DownloadQueue
                         if (_pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads)
                         { full = true; return false; }
                         _reservedSuccessors++;
-                        if (expectedWaiter != null) RecordUserReservationLocked(expectedWaiter.Thread, admission: true);
+                        if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                     }
                     else if (!needsSuccessor && existing.Replacement != null)
                     { _reservedSuccessors--; PulseCapacityLocked(); }
@@ -1245,7 +1245,7 @@ public partial class DownloadQueue
                 _jobs.Add(jobIdentity, job);
                 AttachFilter(job);
                 _pendingDownloads.AddLast(job);
-                if (expectedWaiter != null) RecordUserReservationLocked(expectedWaiter.Thread, admission: true);
+                if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                 threadState.OutstandingJobs++;
                 ready = ReserveWorkersLocked();
             }
@@ -1338,7 +1338,7 @@ public partial class DownloadQueue
                 _jobs.Add(jobIdentity, job);
                 AttachFilter(job);
                 _pendingDownloads.AddLast(job);
-                if (expectedWaiter != null) RecordUserReservationLocked(expectedWaiter.Thread, admission: true);
+                if (expectedWaiter != null) RecordUserAdmissionLocked(expectedWaiter.Thread);
                 threadState.OutstandingJobs++;
                 ready = ReserveWorkersLocked();
             }
@@ -1570,7 +1570,7 @@ public partial class DownloadQueue
         while (!_stopping && !_paused && !_producerSuspended && _activeDownloads < EffectiveParallelDownloadsLocked && (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0))
         {
             DownloadPriority preferred = _preferManualDispatch ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
-            var eligible = new List<LinkedListNode<QueuedDownload>>();
+            var eligible = new List<(LinkedListNode<QueuedDownload> Node, UserDownloadPriority Group)>();
             bool high = false, normal = false;
             foreach (LinkedList<QueuedDownload> list in new[] { _interruptedDownloads, _pendingDownloads })
             for (LinkedListNode<QueuedDownload>? node = list.First; node != null; node = node.Next)
@@ -1579,24 +1579,28 @@ public partial class DownloadQueue
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item)) continue;
                 if (candidate.Item.Filter != null && (_activeFilteredDownloads >= Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1))
                     || !candidate.Item.Filter.CanStart)) continue;
-                eligible.Add(node);
-                if (GetUserPriorityLocked(candidate.Item.Thread) == UserDownloadPriority.High) high = true;
+                UserDownloadPriority priority = GetDispatchPriorityLocked(candidate.Item.Thread);
+                eligible.Add((node, priority));
+                if (priority == UserDownloadPriority.High) high = true;
                 else normal = true;
             }
-            UserDownloadPriority? group = PreferredUserGroupLocked(high, normal, admission: false);
+            if (PreferredUserGroupLocked(high, normal, admission: false) is not { } group) break;
             LinkedListNode<QueuedDownload>? chosen = null;
-            foreach (LinkedListNode<QueuedDownload> node in eligible)
+            foreach (var (node, priority) in eligible)
             {
-                if (GetUserPriorityLocked(node.Value.Item.Thread) != group) continue;
+                if (priority != group) continue;
                 bool matches = GetPriorityLocked(node.Value.Item.Thread) == preferred;
                 bool chosenMatches = chosen != null && GetPriorityLocked(chosen.Value.Item.Thread) == preferred;
                 // Preserve the existing acquisition-origin alternation for Normal work.
                 // High watches share their boosted group by least-recent dispatch.
-                bool better = chosen == null || (group == UserDownloadPriority.High
-                    ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
-                        chosen!.Value.ThreadState.LastDispatch, chosenMatches)
-                    : matches != chosenMatches ? matches
-                        : node.Value.ThreadState.LastDispatch < chosen!.Value.ThreadState.LastDispatch);
+                bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
+                bool chosenExplicitHigh = chosen != null && GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
+                bool better = chosen == null || (explicitHigh != chosenExplicitHigh ? explicitHigh
+                    : group == UserDownloadPriority.High
+                        ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
+                            chosen!.Value.ThreadState.LastDispatch, chosenMatches)
+                        : matches != chosenMatches ? matches
+                            : node.Value.ThreadState.LastDispatch < chosen!.Value.ThreadState.LastDispatch);
                 if (better) chosen = node;
             }
             if (chosen == null) break;
@@ -1605,7 +1609,7 @@ public partial class DownloadQueue
             // Acquire before altering logical reservations or active accounting.
             ProfileProducerEpoch.Use? producerUse = EnterProducerLocked();
             chosen.List!.Remove(chosen);
-            RecordUserReservationLocked(job.Item.Thread, admission: false);
+            _userHighDispatchStreak = UserPriorityPolicy.Advance(_userHighDispatchStreak, group);
             if (job.Item.Filter != null) _activeFilteredDownloads++;
             _preferManualDispatch = GetPriorityLocked(job.Item.Thread) != DownloadPriority.Manual;
             job.ThreadState.LastDispatch = ++_dispatchSequence;

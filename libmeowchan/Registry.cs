@@ -35,6 +35,7 @@ public sealed partial class Registry : IAsyncDisposable
         public bool Ready { get; set; }
         public TaskCompletionSource Stopped { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         public IDisposable? OwnerRegistration { get; set; }
+        public ObservedCatalogPages? CatalogPages { get; set; }
         public PropertyChangedEventHandler? StateHandler { get; set; }
         public int RemovalRequested;
         public ProfileProducerEpoch.Use? ProducerLifetime;
@@ -635,6 +636,8 @@ public sealed partial class Registry : IAsyncDisposable
                         contentThread, outputRoot, restored: !persist).ConfigureAwait(false);
                 // Bind captured decisions before restoring media work; resumed transfers use the same rule path.
                 if (durable != null) _queue.BindWork(resource.Thread, durable);
+                if (resource.Thread is BaseThread thread)
+                    SeedThreadEndgame(thread);
                 watch.StateHandler = (_, _) => SignalChanged();
                 resource.Thread.PropertyChanged += watch.StateHandler;
                 _queue.SetThreadPriority(resource.Thread, discovered ? DownloadPriority.BoardDiscovery : DownloadPriority.Manual);
@@ -647,6 +650,8 @@ public sealed partial class Registry : IAsyncDisposable
                 if (resource.Board is BaseBoard baseBoard)
                 {
                     baseBoard.AttachSessionQueue(_queue);
+                    if (baseBoard.ImageBoard.Name == "4chan")
+                        baseBoard.CatalogPagesChanged = pages => PublishBoardEndgame(watch, pages);
                     baseBoard.WatchGeneration = (durable ?? _workResources.GetValueOrDefault(resource.Key))?.Generation ?? 0;
                 }
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);
@@ -900,7 +905,11 @@ public sealed partial class Registry : IAsyncDisposable
                     _hasMutations = true;
                     if (thread != null) _suppressed.Add(key);
                 }
-                lock (_state) { watch.Stopping = true; }
+                lock (_state)
+                {
+                    if (watch.CatalogPages is not null) PublishBoardEndgame(watch, null);
+                    watch.Stopping = true;
+                }
                 DetachObservers(watch);
             }
         }
@@ -1027,6 +1036,7 @@ public sealed partial class Registry : IAsyncDisposable
 
     private static void DetachObservers(Watch watch)
     {
+        if (watch.Board is BaseBoard board) board.CatalogPagesChanged = null;
         if (watch.StateHandler != null)
         {
             if (watch.Thread != null) watch.Thread.PropertyChanged -= watch.StateHandler;

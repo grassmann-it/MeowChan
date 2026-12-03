@@ -45,7 +45,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private readonly Dictionary<string, Dictionary<string, FailureInfo>> _destinationFailures = new Dictionary<string, Dictionary<string, FailureInfo>>(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _mediaFailures = new Dictionary<string, string>(StringComparer.Ordinal);
     private readonly Dictionary<(string MediaId, string Variant), string> _rejectedMedia = new();
-    private ThreadSourceState _sourceState = ThreadSourceState.Active;
+    private volatile ThreadSourceState _sourceState = ThreadSourceState.Active;
     private RequestPolicyProgress? _requestProgress;
     // Raw source metadata and display-only OP excerpt have separate provenance.
     private string _title = string.Empty;
@@ -66,7 +66,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             finally { s_sourceTitleRead = previous; }
         }
     }
-    private ThreadActivity _activity = ThreadActivity.Pending;
+    private volatile ThreadActivity _activity = ThreadActivity.Pending;
     private FailureInfo? _lastCheckFailure;
     private readonly CoalescedSubscriptions<PropertyChangedEventHandler> _propertyChanges;
     private readonly SingleOwnerCallback<Action<IThread>> _removal = new SingleOwnerCallback<Action<IThread>>();
@@ -172,7 +172,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             return new ThreadSnapshot(new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId),
                 Url, _providerTitleSnapshot ?? DisplayTitleLocked, DownloadDirectory, _activity, _sourceState, _requestProgress,
                 _totalMediaCount, CompletedCountLocked,
-                new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads) { Content = _content?.Snapshot };
+                new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
+            {
+                Content = _content?.Snapshot,
+                Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
+                    && Volatile.Read(ref _monitoringQueue)?.AdaptiveRecheck != null ? Volatile.Read(ref _endgame) : null
+            };
         }
     }
 
@@ -711,7 +716,9 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
-                    token => WaitForNextCheckAsync(interval, token), cancellationToken).ConfigureAwait(false);
+                    token => succeeded && deferredCheck == null && currentAdaptive != null && Board.ImageBoard.Name == "4chan"
+                        ? WaitWithCatalogEndgameAsync(queue, interval, minimumInterval, token)
+                        : WaitForNextCheckAsync(interval, token), cancellationToken).ConfigureAwait(false);
                 if (requested && deferredCheck?.InitialNoSend != true)
                 {
                     TimeSpan remaining = minimumInterval - System.Diagnostics.Stopwatch.GetElapsedTime(finished);

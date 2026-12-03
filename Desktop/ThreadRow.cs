@@ -97,14 +97,18 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     }
 
     public string CompactDetails => string.Join(Environment.NewLine,
-        new[] { CompactStatus, SavedProgress, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
+        new[] { CompactStatus, EndgameDetails, SavedProgress, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
     public string Progress { get; private set; } = string.Empty;
     public string SavedProgress => Texts.T("work.saved", CompletedMedia, SelectedMedia);
     public string IssueDetails { get; private set; } = string.Empty;
     public string ContextDetails { get; private set; } = string.Empty;
     public string ErrorDetails { get; private set; } = string.Empty;
     public bool CanRetryMedia { get; private set; }
-    public string StatusDetails => string.IsNullOrEmpty(ErrorDetails) ? Status : Status + Environment.NewLine + ErrorDetails;
+    public string StatusDetails => string.Join(Environment.NewLine,
+        new[] { Status, EndgameDetails, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
+    private string? EndgameDetails => !_isPaused && Snapshot.Endgame is { } endgame
+        ? Texts.T("status.catalogEndgameDetails", endgame.LastPage, endgame.ObservedAtUtc.ToLocalTime().ToString("g", Texts.Culture))
+        : null;
     public double Completion { get; private set; }
     public int Queued { get; private set; }
     public int Active { get; private set; }
@@ -235,6 +239,13 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         if (snapshot.Work == null && _isPaused
             && snapshot.Activity is not (ThreadActivity.Stopped or ThreadActivity.Finished or ThreadActivity.NotFound))
             CompactStatus += " · " + Texts.T("work.paused");
+        if (Snapshot.Endgame is { } endgame && EndgameDetails is { } endgameDetails)
+        {
+            string label = Texts.T("status.catalogEndgame", endgame.ObservedAtUtc.ToLocalTime().ToString("t", Texts.Culture));
+            Status = label + " · " + Status;
+            CompactStatus = label + " · " + CompactStatus;
+            ContextDetails = ContextDetails.Length == 0 ? endgameDetails : ContextDetails + Environment.NewLine + endgameDetails;
+        }
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
     }
 
@@ -245,7 +256,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         && previous.SourceState == current.SourceState && previous.RequestProgress == current.RequestProgress
         && previous.KnownMedia == current.KnownMedia && previous.CompletedMedia == current.CompletedMedia
         && previous.LastCheckFailure == current.LastCheckFailure && previous.Downloads == current.Downloads
-        && previous.Content == current.Content
+        && previous.Content == current.Content && previous.Endgame == current.Endgame
         && (ReferenceEquals(previous.MediaFailures, current.MediaFailures)
             || previous.MediaFailures.SequenceEqual(current.MediaFailures))
         && SameWork(previous.Work, current.Work);
