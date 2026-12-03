@@ -234,6 +234,7 @@ public sealed class TaggingPageSelectionTests
     public void FocusWalkReturnKeepsTheFilteredViewportAndOnlySurvivingSelections(bool decideFocusedRow) =>
         WithPage((page, window, host) =>
         {
+            page.StartTagging = _ => Task.CompletedTask;
             page.Filter = TaggingQueueFilter.Open;
             ListBox list = page.ShownList;
             TaggingQueueRow origin = page.Rows[35];

@@ -1133,9 +1133,10 @@ public sealed class TaggingPagePanelTests
                     || AutomationProperties.GetName(pill) == Texts.T("tagging.position", number, Items.Length));
             string heading = PanelText("ReaderMediaSidebarHeading");
             TagQueueItem item = Items[number - 1];
-            return positionShown && (item.PostId == null
+            string? post = item.PostId ?? item.BooruPost;
+            return positionShown && (post == null
                 ? heading == item.Name
-                : heading == Texts.T("reader.postNumber", item.PostId) && meta.Contains(item.Name, StringComparison.Ordinal));
+                : heading == Texts.T("reader.postNumber", post) && meta.Contains(item.Name, StringComparison.Ordinal));
         }, $"visible header for {Items[number - 1].Name}");
 
         internal Task WaitForEditorAsync() => WaitAsync(() => FindOrDefault<Button>(Panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "tag editor");

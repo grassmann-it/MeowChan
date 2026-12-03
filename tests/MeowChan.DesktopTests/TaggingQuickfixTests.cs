@@ -54,7 +54,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         foreach ((string name, object? value) in new (string, object?)[] { ("Queue", snapshot), ("Loaded", true), ("Loading", false), ("LoadError", null) })
             typeof(TaggingQueueController).GetProperty(name, Private)!.SetValue(work, value);
         page.Filter = filter;
-        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, null);
+        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, [false]);
     }
 
     [Fact]
