@@ -174,7 +174,7 @@ public sealed class WorkViewPolicyTests
             Ursa.Controls.OverflowMode former = barebones ? Ursa.Controls.OverflowMode.Always : Ursa.Controls.OverflowMode.AsNeeded;
             Ursa.Controls.OverflowMode downloadsTools = Ursa.Controls.OverflowMode.Always;
             Assert.Equal(downloadsTools, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("downloads.toolbar.columns", view)));
-            Assert.Equal(downloadsTools, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("downloads.toolbar.copy-urls", view)));
+            Assert.Equal(Ursa.Controls.OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("downloads.toolbar.copy-urls", view)));
             Assert.Equal(former, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.other", view)));
             Assert.Equal(Ursa.Controls.OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.gallery", view)));
             // WV2: the List/Table choice is no longer fixed on the bar in Barebones (plan §1.4); WorkViewArchiveTests covers the archive rows.

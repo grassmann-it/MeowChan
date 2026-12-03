@@ -38,12 +38,12 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("shell.footer.view-switch"), presence => Assert.Equal(Presence.Required, presence));
     }
 
-    // Plan §1.3 table: Search and Details stay direct. Columns… and Copy URLs live in More.
+    // Search, Details and Copy session URLs use the available width. Columns… stays in More.
     [Theory]
     [InlineData("downloads.toolbar.search", Presence.Direct, Presence.Direct, Presence.Direct, "input.focus-download-search")]
     [InlineData("downloads.toolbar.details", Presence.Direct, Presence.Direct, Presence.Direct, "thread.details")]
     [InlineData("downloads.toolbar.columns", Presence.Overflow, Presence.Overflow, Presence.Overflow, "table.choose-columns")]
-    [InlineData("downloads.toolbar.copy-urls", Presence.Overflow, Presence.Overflow, Presence.Overflow, "watch.copy-all-links")]
+    [InlineData("downloads.toolbar.copy-urls", Presence.Direct, Presence.Direct, Presence.Direct, "watch.copy-all-links")]
     public void DownloadsToolbarFollowsThePlanMatrix(string id, Presence barebones, Presence simple, Presence advanced, string command)
     {
         WorkViewEntry entry = WorkViewPolicy.Get(id);

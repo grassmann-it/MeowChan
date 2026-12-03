@@ -77,7 +77,7 @@ public partial class MainWindow
         return WorkspaceListActions.More is { } more && OnScreen(more) ? more : DownloadList(boards);
     }
 
-    // The buttons of the bar take no focus: a closed column menu leaves the keyboard in the table it arranges, unless the
+    // A closed column menu leaves the keyboard in the table it arranges, unless the
     // focus already went to another control on purpose (a click into a field, a chosen entry's own target).
     private void ReturnFocusFromDownloadColumns(Control anchor) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
     {

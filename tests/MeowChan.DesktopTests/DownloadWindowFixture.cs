@@ -52,13 +52,16 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
             }
         });
 
-    internal void ShowThreads(DesktopThreadEntry[] entries, params long[] checkable)
+    internal void ShowThreads(DesktopThreadEntry[] entries, params long[] checkable) =>
+        ShowRows(entries, host.Projection.View.Boards, checkable);
+
+    internal void ShowRows(DesktopThreadEntry[] entries, IReadOnlyList<DesktopBoardEntry> boards, params long[] checkable)
     {
         DesktopSessionProjection current = host.Projection;
         Publish(host, current with
         {
             Version = current.Version + 1,
-            View = current.View with { Threads = entries },
+            View = current.View with { Threads = entries, Boards = boards },
             CheckableTargets = checkable.Select(id => new DiagnosticTarget(DiagnosticTargetKind.Thread, id)).ToArray()
         });
         CallWindow("RefreshSession");

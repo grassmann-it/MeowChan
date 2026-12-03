@@ -24,7 +24,7 @@ namespace MeowChan.DesktopSmoke;
 /// Work views (AP5/WV0): every page in Barebones, Simple and Advanced, in Light and Dark, English and German, wide and at the
 /// minimum size, written as smoke-wv-&lt;page&gt;-&lt;view&gt;-&lt;theme&gt;-&lt;lang&gt;-&lt;W&gt;x&lt;H&gt;.png plus an index.html matrix.
 /// Offline showcase archive (no providers), passive synthetic download rows and in-memory Booru ports/rows; no live watches or network.
-/// Before the captures a probe presses a bound shortcut of a toolbar action that the view moved into the toolbar's closed
+/// Before the captures a probe presses a bound shortcut of a toolbar action that a constrained width moved into the toolbar's closed
 /// "More" menu and records whether the action still ran (R2 of the work-view plan).
 /// Environment: MEOWCHAN_WORK_VIEWS_&lt;PAGE&gt;_ONLY=1 runs one page (registry alternative work-views-&lt;page&gt;),
 /// MEOWCHAN_WORK_VIEWS_MATRIX=full|reduced (default full for every page, reduced for one page: Light in all views plus
@@ -328,6 +328,8 @@ internal static class WorkViewCaptures
         string modeBefore = current.WorkspaceMode;
         Button copy = window.FindControl<Button>("CopyAllUrlsButton")!;
         ActionToolBar toolbar = window.FindControl<ActionToolBar>("WorkspaceListActions")!;
+        double toolbarMaxWidth = toolbar.MaxWidth;
+        string? copyViewId = WorkViewElement.GetId(copy);
         ICommand? productCommand = copy.Command;
         int executed = 0;
         List<string> findings = new();
@@ -345,6 +347,7 @@ internal static class WorkViewCaptures
                 ?? throw new InvalidOperationException("The probe gesture was not published.");
             // Observe the existing executor without copying anything to the clipboard.
             copy.Command = new DelegateCommand(() => executed++);
+            toolbar.MaxWidth = 160;
             foreach (string view in new[] { "Advanced", "Simple", "Barebones" })
             {
                 await PresentationChecks.SwitchModeAsync(window, view);
@@ -384,7 +387,12 @@ internal static class WorkViewCaptures
             {
                 // Synchronous: a coalesced page refresh re-applies the view and must not run between placing and pressing.
                 if (reduction == "omitted") ActionToolBar.SetOmitted(copy, true);
-                else WorkViewGate.Apply(copy, WorkView.Barebones);
+                else
+                {
+                    // Exercise the generic gated-command route with an entry reduced in this view.
+                    WorkViewElement.SetId(copy, "downloads.toolbar.columns");
+                    WorkViewGate.Apply(copy, WorkView.Barebones);
+                }
                 window.UpdateLayout();
                 bool placed = reduction == "omitted"
                     ? toolbar.OmittedHost.Children.Contains(copy) && toolbar.OverflowHost?.Children.Contains(copy) != true && !toolbar.DirectHost!.Children.Contains(copy)
@@ -406,6 +414,9 @@ internal static class WorkViewCaptures
         {
             await SmokeCleanup.RunAsync(failureBeforeCleanup, async () =>
             {
+                WorkViewElement.SetId(copy, copyViewId);
+                WorkViewElement.SetGated(copy, false);
+                toolbar.MaxWidth = toolbarMaxWidth;
                 copy.Command = productCommand;
                 Config restore = window.SessionHost.Config.Clone();
                 restore.ShortcutBindings = originalBindings;

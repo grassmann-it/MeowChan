@@ -200,8 +200,9 @@ internal static class DownloadSearchChecks
                         var more = toolbar.More!;
                         bool columnsOverflow = toolbar.OverflowHost!.Children.Contains(columns);
                         bool copyOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(more.IsEffectivelyVisible && columnsOverflow && copyOverflow,
-                            "The Downloads header exposed rare actions outside More after resizing in " + mode + ".");
+                        Require(more.IsEffectivelyVisible && columnsOverflow, "The column picker was lost after resizing in " + mode + ".");
+                        Require(copyOverflow != toolbar.DirectHost!.Children.Contains(copy) && (width == minimumWidth || !copyOverflow),
+                            "Copy session URLs needs one reachable placement and a direct button on a wide header.");
                         Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible
                             && window.FindControl<Button>("DetailsToggleButton")!.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");
@@ -237,7 +238,7 @@ internal static class DownloadSearchChecks
                                 more.IsChecked = true;
                                 // On opening More, its first focusable action is Copy URLs when that action is also reduced.
                                 await Program.WaitUntilAsync(() => columns.IsEffectivelyVisible && columns.IsEffectivelyEnabled
-                                    && (!copyOverflow || copy.IsFocused));
+                                    && (copyOverflow ? copy.IsFocused : columns.IsFocused));
                                 SmokeActionClick.Execute(columns);
                                 ContextMenu? menu = columns.ContextMenu;
                                 Require(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Any(),
@@ -370,7 +371,7 @@ internal static class DownloadSearchChecks
 
         TabItem firstTab = tabs.Items.OfType<TabItem>().First();
         Border header = window.FindControl<Border>("DownloadsListHeader")!;
-        var controls = tabs.Items.OfType<TabItem>().Cast<Control>()
+        var controls = tabs.Items.OfType<TabItem>().Where(tab => tab.IsEffectivelyVisible).Cast<Control>()
             .Concat(toolbar.DirectHost!.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible))
             .Concat(toolbar.More is { IsEffectivelyVisible: true } more ? [more] : Array.Empty<Control>());
         foreach (Control control in controls)

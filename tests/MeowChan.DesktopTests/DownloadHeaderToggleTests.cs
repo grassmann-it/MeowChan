@@ -8,6 +8,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -351,6 +352,83 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData("Barebones")]
     [InlineData("Simple")]
     [InlineData("Advanced")]
+    public void CopySessionUrlsFollowsAvailableWidthAndKeepsItsSessionScope(string mode) => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+        Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+        Assert.False(copy.IsVisible);
+        var command = copy.Command!;
+        DesktopThreadEntry[] threads = [Thread(1), Thread(2)];
+        const string boardUrl = "https://downloads.invalid/a/";
+        DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
+        fixture.ShowRows(threads, [board]);
+        string expected = string.Join(Environment.NewLine, window.UrlList.Select(row => row.Url).Append(boardUrl));
+        var tabs = fixture.Find<TabControl>("DownloadsTabs");
+        window.SessionHost.Config.ShowBooruTools = true;
+        fixture.CallWindow("RefreshWorkspace");
+        window.FocusDownloadSearch();
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        while (window.VisibleThreads.Count != 1) await Task.Delay(10, deadline.Token);
+        Assert.Equal(0, window.VisibleBoards.Count);
+
+        foreach (int width in new[] { 760, 1440, 1920, 760 })
+        {
+            BooruReviewTestPlatform.Resize(window, width);
+            Assert.Equal(width, window.ClientSize.Width);
+            foreach (string tab in new[] { "ThreadsTab", "BoardsTab" })
+            {
+                tabs.SelectedItem = fixture.Find<TabItem>(tab);
+                fixture.Layout();
+                bool direct = toolbar.DirectHost!.Children.Contains(copy);
+                Assert.NotEqual(direct, toolbar.OverflowHost!.Children.Contains(copy));
+                Assert.True(direct, $"The English session label fits the {toolbar.Bounds.Width} DIP toolbar.");
+                Assert.Same(command, copy.Command);
+                Assert.Equal(Texts.T("downloads.copySessionUrls", 3), AutomationProperties.GetName(copy));
+                Assert.Equal("CopyAllUrlsButton", AutomationProperties.GetAutomationId(copy));
+                Assert.Contains(Texts.T("downloads.copySessionUrlsHint"), AutomationProperties.GetHelpText(copy));
+                Assert.InRange(copy.TranslatePoint(new Point(copy.Bounds.Width, 0), toolbar)!.Value.X, copy.Bounds.Width, toolbar.Bounds.Width + 1);
+                output.WriteLine($"{mode} {tab} {window.ClientSize.Width} DIP, bar {toolbar.Bounds.Width} DIP, direct={direct}");
+            }
+        }
+        toolbar.MaxWidth = 160;
+        fixture.Layout();
+        Assert.Contains(copy, toolbar.OverflowHost!.Children);
+        Assert.Contains(fixture.Find<Button>("DetailsToggleButton"), toolbar.DirectHost!.Children);
+        var clipboard = window.Clipboard!;
+        ShortcutBindingsSection original = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
+            Assert.True(fixture.Find<DataGrid>("BoardsDataGrid").Focus());
+            Press(fixture, window, new KeyGesture(Key.F8));
+            Assert.Equal(expected, await clipboard.TryGetTextAsync());
+        }
+        finally { ShortcutService.Publish(original); }
+        await clipboard.SetTextAsync("");
+        Click(fixture, toolbar.More!);
+        Assert.True(copy.IsKeyboardFocusWithin);
+        Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
+        Assert.Equal(expected, await clipboard.TryGetTextAsync());
+        toolbar.MaxWidth = double.PositiveInfinity;
+        BooruReviewTestPlatform.Resize(window, 1440);
+        tabs.SelectedItem = fixture.Find<TabItem>("BooruWatchersTab");
+        fixture.Layout();
+        Assert.False(copy.IsVisible);
+        Assert.False(command.CanExecute(null));
+        tabs.SelectedItem = fixture.Find<TabItem>("ThreadsTab");
+        fixture.Layout();
+        Assert.True(copy.IsEffectivelyVisible && command.CanExecute(null));
+        await clipboard.SetTextAsync("");
+        Click(fixture, copy);
+        Assert.Equal(expected, await clipboard.TryGetTextAsync());
+    }, mode);
+
+    [Theory]
+    [InlineData("Barebones")]
+    [InlineData("Simple")]
+    [InlineData("Advanced")]
     public void ColumnsShortcutOpensAtAVisibleAnchorWhileColumnsSitsUnderTheClosedMore(string mode) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)]);
@@ -405,7 +483,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(more.IsChecked);
         var overflow = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(toolbar.OverflowHost));
         var columns = ById<ToggleButton>(overflow, "DownloadsColumnsButton");
-        Assert.False(columns.Focusable);
+        Assert.True(columns.IsKeyboardFocusWithin, "The sole More action must receive keyboard focus.");
 
         ShortcutBindingsSection original = ShortcutService.CurrentSection;
         try
@@ -416,7 +494,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             var menu = Assert.IsType<ContextMenu>(columns.ContextMenu);
             Assert.True(menu.IsOpen, "The shortcut opens the columns menu.");
             Assert.False(more.IsChecked);
-            // The shortcut uses the visible More anchor while Columns stays out of the focus order.
+            // The shortcut closes More and anchors the column picker at the visible toggle.
             Assert.Same(more, menu.PlacementTarget);
             Assert.True(menu.IsKeyboardFocusWithin,
                 $"The columns menu receives focus. Focused: {fixture.Window.FocusManager?.GetFocusedElement()}");
