@@ -438,20 +438,22 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
 
         Run(() =>
         {
-            Stopwatch? elapsed = null;
+            long? requestedAt = null;
             using var dialog = NewDialog(_ => BoardAdmissionPolicy.All, (_, _) => Task.FromResult(Preview(BoardAdmissionPolicy.All)),
-                suggest: (url, token) => { elapsed = Stopwatch.StartNew(); return host.ReadBoardTitleSuggestionsAsync(url, token); });
+                suggest: (url, token) =>
+                {
+                    requestedAt ??= Stopwatch.GetTimestamp();
+                    return host.ReadBoardTitleSuggestionsAsync(url, token);
+                });
+            using var presentation = new BoardSuggestionPresentation(dialog, Rpt);
             dialog.Show();
             try
             {
-                BooruComponentDispatcher.WaitUntil(() =>
-                {
-                    Layout(dialog);
-                    return Controls<CheckBox>(dialog, "BoardAdmissionSuggestion." + Rpt).Any();
-                }, "proposal from 5000 local archive titles");
-                TimeSpan timeToShowSuggestion = elapsed!.Elapsed;
+                BooruComponentDispatcher.WaitUntil(() => presentation.FirstFrameTimestamp.HasValue,
+                    "the rendered /rpt/ checkbox from 5000 local archive titles");
+                TimeSpan timeToShowSuggestion = Stopwatch.GetElapsedTime(requestedAt!.Value, presentation.FirstFrameTimestamp!.Value);
                 output.WriteLine($"Suggestion from 5,000 local archive titles displayed after {timeToShowSuggestion.TotalMilliseconds:F1} ms.");
-                Assert.True(timeToShowSuggestion < TimeSpan.FromMilliseconds(200),
+                Assert.True(timeToShowSuggestion >= TimeSpan.Zero && timeToShowSuggestion < TimeSpan.FromMilliseconds(200),
                     $"Suggestion displayed after {timeToShowSuggestion.TotalMilliseconds:F1} ms");
                 Assert.Equal("5,000 saved threads analysed", Find<TextBlock>(dialog, "BoardAdmissionSuggestionsScanned").Text);
             }
@@ -471,6 +473,38 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         Assert.Empty(host.GetView().Boards);
         Assert.False(File.Exists(Path.Combine(profile.Path, BoardAdmissionStore.FileName)));
     }
+
+    [Fact]
+    public void SuggestionPresentationRequiresVisibleCheckboxPixels() => Run(() =>
+    {
+        var check = new CheckBox { Content = new TextBlock { Text = Rpt }, Opacity = 0 };
+        AutomationProperties.SetAutomationId(check, "BoardAdmissionSuggestion." + Rpt);
+        var canvas = new Canvas { ClipToBounds = true, Children = { check } };
+        var window = new Window { Width = 240, Height = 140, Content = canvas };
+        Canvas.SetTop(check, 16);
+        using var presentation = new BoardSuggestionPresentation(window, Rpt);
+        window.Show();
+        try
+        {
+            Render();
+            Assert.True(check.IsArrangeValid && check.IsEffectivelyVisible);
+            Assert.Null(presentation.FirstFrameTimestamp);
+            check.Opacity = 1;
+            Canvas.SetTop(check, window.ClientSize.Height + 16);
+            Render();
+            Assert.Null(presentation.FirstFrameTimestamp);
+            Canvas.SetTop(check, 16);
+            Render();
+            Assert.NotNull(presentation.FirstFrameTimestamp);
+        }
+        finally { window.Close(); }
+
+        void Render()
+        {
+            Layout(window);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+    });
 
     [Fact]
     public async Task BoardTitleHistoryReadWorkStaysBoundedAfterReopeningAnOlderArchive()
