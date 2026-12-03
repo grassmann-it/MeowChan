@@ -175,7 +175,8 @@ public sealed partial class MediaStore
         return path;
     }
 
-    private async Task<MediaCommitResult?> TryRestoreBoundAsync(MediaManifest manifest, DownloadItem item, string directory, CancellationToken token)
+    private async Task<MediaCommitResult?> TryRestoreBoundAsync(MediaManifest manifest, DownloadItem item, string directory, CancellationToken token,
+        Action<string>? observeBoundDigest = null)
     {
         if (item.AttachmentReferences.Count == 0) return null;
         MediaAttachmentBinding? first = null;
@@ -185,6 +186,7 @@ public sealed partial class MediaStore
             if (binding.Reference != reference || binding.Provider != MediaIntegrityValidation.Provider(item)
                 || first != null && (first.AssetId != binding.AssetId || !MediaIntegrityValidation.CompatibleEvidence(first.Actual, binding.Actual)))
                 throw new InvalidDataException("The saved attachment bindings disagree.");
+            if (binding.Acceptance.Kind != MediaAcceptanceKind.Strict) observeBoundDigest = null;
             // Retain the strongest available evidence across mixed v3/v4 references.
             // A later legacy binding without SHA-1 must not downgrade a known digest.
             if (first == null || first.Actual.Sha1 == null && binding.Actual.Sha1 != null) first = binding;
@@ -194,7 +196,11 @@ public sealed partial class MediaStore
         if (!TryGetEntryPath(directory, asset.Entry.FileName, out string? path)) throw new InvalidDataException("Invalid bound asset path.");
         LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
         FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item)).ConfigureAwait(false);
-        if (digest == null || !MediaIntegrityValidation.MatchesMeasured(first.Actual, Actual(digest))) return null;
+        if (digest == null || !MediaIntegrityValidation.MatchesMeasured(first.Actual, Actual(digest)))
+        {
+            observeBoundDigest?.Invoke(first.Actual.Sha256);
+            return null;
+        }
         // A historic binding may omit SHA-1, while passive evidence knows it. Once
         // bytes are measured here, do not return success against contrary evidence.
         ValidateBindingCollisions(manifest, item, first.AssetId, digest);

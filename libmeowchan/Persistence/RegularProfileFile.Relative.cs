@@ -8,7 +8,7 @@ namespace MeowChan.Persistence;
 internal static partial class RegularProfileFile
 {
     // The verified parent is the lookup root, even if its old path now names another directory.
-    internal static FileStream OpenReadRelative(SafeFileHandle directory, string name)
+    internal static FileStream OpenReadRelative(SafeFileHandle directory, string name, bool allowRecall = true)
     {
         if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
             throw new InvalidDataException("A single regular filename was expected.");
@@ -17,10 +17,11 @@ internal static partial class RegularProfileFile
         try
         {
             bool windows = OperatingSystem.IsWindows();
-            file = OpenRelativeHandle(directory, name, windows);
+            file = windows ? OpenWindowsRelative(directory, name, allowRecall) : OpenUnixRelative(directory, name);
             bool regular = windows
                 ? WindowsGetFileType(file) == 1 && WindowsGetAttributeTag(file, 9 /* FileAttributeTagInfo */,
                     out WindowsAttributeTag tag, (uint)Marshal.SizeOf<WindowsAttributeTag>()) && IsWindowsRegularFile(tag.Attributes)
+                    && (allowRecall || !FolderSources.FolderSourceEntries.NeedsRecall(tag.Attributes))
                 : IsUnixRegularHandle(file);
             if (!regular) throw new InvalidDataException("The saved file is not a regular file.");
             stream = new FileStream(file, FileAccess.Read, 81920, isAsync: false);
@@ -31,12 +32,6 @@ internal static partial class RegularProfileFile
             file?.Dispose();
         }
         return stream;
-    }
-
-    private static SafeFileHandle OpenRelativeHandle(SafeFileHandle directory, string name, bool windows)
-    {
-        if (windows) return OpenWindowsRelative(directory, name);
-        return OpenUnixRelative(directory, name);
     }
 
     private static SafeFileHandle OpenUnixRelative(SafeFileHandle directory, string name)
@@ -53,7 +48,7 @@ internal static partial class RegularProfileFile
         throw new IOException("The saved file could not be opened.");
     }
 
-    private static SafeFileHandle OpenWindowsRelative(SafeFileHandle directory, string name)
+    private static SafeFileHandle OpenWindowsRelative(SafeFileHandle directory, string name, bool allowRecall)
     {
         IntPtr text = Marshal.StringToHGlobalUni(name);
         IntPtr nameBuffer = IntPtr.Zero;
@@ -71,7 +66,8 @@ internal static partial class RegularProfileFile
             };
             int status = NtOpenFile(out SafeFileHandle file, 0x100081 /* SYNCHRONIZE | FILE_READ_ATTRIBUTES | FILE_READ_DATA */,
                 ref attributes, out _, 5 /* SHARE_READ | SHARE_DELETE */,
-                0x200060 /* FILE_OPEN_REPARSE_POINT | FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT */);
+                0x200060 /* FILE_OPEN_REPARSE_POINT | FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT */
+                    | (allowRecall ? 0u : 0x00400000u /* FILE_OPEN_NO_RECALL */));
             if (status >= 0 && !file.IsInvalid) return file;
             file.Dispose();
             throw WindowsOpenError(unchecked((int)RtlNtStatusToDosError(status)));

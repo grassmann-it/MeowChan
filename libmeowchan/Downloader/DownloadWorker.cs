@@ -23,6 +23,7 @@ public sealed class DownloadWorker
     private readonly bool _notifyThread;
     internal Action? AuthorizePublication { get; init; }
     internal Func<CancellationToken, ValueTask<IDisposable>>? AcquirePublicationFence { get; init; }
+    internal WorkStateStore? LocalOriginalWorkStore { get; init; }
     internal Action<int>? BytesReceived { get; init; }
     internal MediaCommitResult? CompletedResult { get; private set; }
 
@@ -81,7 +82,9 @@ public sealed class DownloadWorker
         // The queue fence already handles its owner fence; direct calls keep the item's fence.
         DownloadItem acquiringItem = execution.WithPublicationAuthorization(execution.AuthorizePublication + AuthorizePublication)
             .WithPublicationFence(AcquirePublicationFence ?? execution.AcquirePublicationFence);
-        MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
+        LocalOriginalTargetProof? localTarget = null;
+        MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken,
+            LocalOriginalWorkStore == null ? null : proof => localTarget = proof).ConfigureAwait(false);
         if (restored != null)
         {
             CompletedResult = restored;
@@ -97,6 +100,13 @@ public sealed class DownloadWorker
         await using IOriginalMediaFilterLease? filterLease = acquiringItem.Filter == null ? null
             : await acquiringItem.Filter.AcquireAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
         _store.PrepareDownloadDirectory(acquiringItem, cancellationToken);
+        if (LocalOriginalWorkStore is { } workStore && filterLease == null
+            && await _store.TryCopyLocalOriginalAsync(acquiringItem, workStore, localTarget, cancellationToken).ConfigureAwait(false) is { } copied)
+        {
+            CompletedResult = copied;
+            if (_notifyThread) NotifyDownloaded();
+            return;
+        }
         HttpClient client = acquiringItem.ImageBoard.GetHttpClient();
         using HttpResponseMessage response = await client.GetAsync(acquiringItem.DownloadUri,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);

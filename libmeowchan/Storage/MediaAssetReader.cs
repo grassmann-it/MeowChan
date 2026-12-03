@@ -244,7 +244,8 @@ public static class MediaAssetReader
 
     // The exclusive export fallback is evidence about physical files, never a virtual provider.
     internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
-        CancellationToken token) => MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory);
+        CancellationToken token, bool allowRecall = true) =>
+        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall);
 
     /// <summary>
     /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
@@ -282,10 +283,10 @@ public sealed partial class MediaStore
     }
 
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
-        SafeFileHandle? root = null)
+        SafeFileHandle? root = null, bool allowRecall = true)
     {
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root).ConfigureAwait(false);
-        if (read.Missing)
+        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
+        if (read.Missing && allowRecall)
             read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root).ConfigureAwait(false);
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,

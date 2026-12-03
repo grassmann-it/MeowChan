@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Persistence;
+
+// A profile copy keeps the journal for recovery, but cannot reuse the former owner's external
+// originals. A source receipt is bound to the physical profile and the published file.
+internal sealed record LocalOriginalReceipt(string Sha256, string Name, string ProfileIdentity,
+    string DirectoryIdentity, RegularProfileFileIdentity FileIdentity);
+
+public sealed partial class WorkStateStore
+{
+    // Empty on upgrade. Hints are written with a newly committed receipt and retired by
+    // triggers, including when a compatible older writer updates the work state.
+    private const string LocalOriginalSchema = """
+        CREATE TABLE IF NOT EXISTS work_local_originals (
+            resource_url TEXT NOT NULL, generation INTEGER NOT NULL, media_id TEXT NOT NULL,
+            variant TEXT NOT NULL, target TEXT NOT NULL, profile_identity TEXT NOT NULL, sha256 TEXT NOT NULL,
+            PRIMARY KEY(resource_url,generation,media_id,variant,target)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS work_local_original_sha ON work_local_originals(profile_identity,sha256,resource_url);
+        CREATE TRIGGER IF NOT EXISTS work_local_original_media_update AFTER UPDATE ON work_media BEGIN
+            DELETE FROM work_local_originals WHERE resource_url=OLD.resource_url AND generation=OLD.generation
+                AND media_id=OLD.media_id AND variant=OLD.variant AND target=OLD.target;
+        END;
+        CREATE TRIGGER IF NOT EXISTS work_local_original_media_delete AFTER DELETE ON work_media BEGIN
+            DELETE FROM work_local_originals WHERE resource_url=OLD.resource_url AND generation=OLD.generation
+                AND media_id=OLD.media_id AND variant=OLD.variant AND target=OLD.target;
+        END;
+        CREATE TRIGGER IF NOT EXISTS work_local_original_owner_update AFTER UPDATE OF payload ON work_resources BEGIN
+            DELETE FROM work_local_originals WHERE resource_url=OLD.url AND generation IS NOT
+                CASE WHEN json_valid(NEW.payload) THEN
+                    CASE WHEN json_extract(NEW.payload,'$.intent') != 1
+                        THEN json_extract(NEW.payload,'$.generation') ELSE NULL END
+                ELSE NULL END;
+        END;
+        CREATE TRIGGER IF NOT EXISTS work_local_original_owner_delete AFTER DELETE ON work_resources BEGIN
+            DELETE FROM work_local_originals WHERE resource_url=OLD.url;
+        END;
+        """;
+    private const int MaximumLocalOriginalCandidates = 4;
+
+    private static void WriteLocalOriginalLocator(SqliteConnection db, SqliteTransaction transaction, MediaWork media)
+    {
+        if (media.Status != MediaWorkStatus.Succeeded || media.LocalOriginal is not { } receipt) return;
+        using SqliteCommand command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO work_local_originals(resource_url,generation,media_id,variant,target,profile_identity,sha256)
+            VALUES($url,$generation,$media,$variant,$target,$owner,$sha)
+            """;
+        command.Parameters.AddWithValue("$url", media.ResourceUrl);
+        command.Parameters.AddWithValue("$generation", media.Generation);
+        command.Parameters.AddWithValue("$media", media.MediaIdentifier);
+        command.Parameters.AddWithValue("$variant", media.Variant);
+        command.Parameters.AddWithValue("$target", media.DestinationPath);
+        command.Parameters.AddWithValue("$owner", receipt.ProfileIdentity);
+        command.Parameters.AddWithValue("$sha", receipt.Sha256);
+        command.ExecuteNonQuery();
+    }
+
+    internal IReadOnlyList<MediaWork> FindLocalOriginals(string sha256, string targetResourceUrl, CancellationToken token) =>
+        _lease.RunExclusive<IReadOnlyList<MediaWork>>(() =>
+        {
+            _lease.EnsureDirectoryIdentity();
+            string owner = ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken;
+            using SqliteConnection db = OpenReadOnly();
+            using SqliteTransaction read = db.BeginTransaction(deferred: true);
+            using SqliteCommand command = db.CreateCommand();
+            command.Transaction = read;
+            // Each range starts at another resource, even if the target has thousands of equal attachments.
+            const string select = """
+                SELECT w.resource_url,w.generation,w.media_id,w.variant,w.target,w.payload
+                FROM work_local_originals h INDEXED BY work_local_original_sha
+                JOIN work_media w USING(resource_url,generation,media_id,variant,target)
+                WHERE h.profile_identity=$owner AND h.sha256=$sha
+                """;
+            command.CommandText = select + " AND h.resource_url<$url LIMIT $budget";
+            command.Parameters.AddWithValue("$owner", owner);
+            command.Parameters.AddWithValue("$sha", sha256);
+            command.Parameters.AddWithValue("$url", targetResourceUrl);
+            command.Parameters.AddWithValue("$budget", MaximumLocalOriginalCandidates);
+            List<MediaWork> candidates = new();
+            ReadCandidates();
+            if (candidates.Count < MaximumLocalOriginalCandidates)
+            {
+                command.CommandText = select + " AND h.resource_url>$url LIMIT $budget";
+                command.Parameters["$budget"].Value = MaximumLocalOriginalCandidates - candidates.Count;
+                ReadCandidates();
+            }
+            return candidates;
+
+            void ReadCandidates()
+            {
+                using SqliteDataReader rows = command.ExecuteReader();
+                while (rows.Read())
+                {
+                    token.ThrowIfCancellationRequested();
+                    MediaWork media = Read<MediaWork>(rows.GetString(5));
+                    MediaWorkKey key = new(rows.GetString(0), rows.GetInt64(1), rows.GetString(2), rows.GetString(3), rows.GetString(4));
+                    if (MediaWorkKey.Of(media) == key && media.Status == MediaWorkStatus.Succeeded
+                        && media.CommittedAssetId != null && media.LocalOriginal?.Sha256 == sha256)
+                        candidates.Add(media);
+                }
+            }
+        });
+
+    // Called at the publication edge, while the actual profile lease is held. Do not take a
+    // second resource fence: another worker may be committing in the opposite direction.
+    internal bool IsCurrentLocalOriginal(MediaWork candidate) => _lease.RunExclusive(() =>
+    {
+        using SqliteConnection db = OpenReadOnly();
+        using SqliteTransaction read = db.BeginTransaction(deferred: true);
+        return FindResource(db, read, candidate.ResourceUrl) is { IsThread: true, Intent: not WorkIntent.Suppressed } owner
+            && owner.Generation == candidate.Generation
+            && WorkStateComparison.Equal(FindMedia(db, read, MediaWorkKey.Of(candidate)), candidate);
+    });
+}

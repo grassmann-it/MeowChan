@@ -1710,6 +1710,7 @@ public partial class DownloadQueue
                 _logger, notifyThread: _workStore == null && job.Item.Thread is not IExternalMediaWorkOwner)
             {
                 BytesReceived = bytes => Interlocked.Add(ref _receivedMediaBytes, bytes),
+                LocalOriginalWorkStore = JournalFor(job.Item) as WorkStateStore,
                 AcquirePublicationFence = token => AcquirePublicationAsync(job.Item, token, producerAdmission)
             };
             // Use only an actual consumer/runtime lease, never a token-self check
@@ -2047,7 +2048,8 @@ public partial class DownloadQueue
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
-                LastAttemptAt = now, DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false, CommittedAssetId = committed.AssetId };
+                LastAttemptAt = now, DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
+                CommittedAssetId = committed.AssetId, LocalOriginal = committed.LocalOriginal };
         }
         else
         {

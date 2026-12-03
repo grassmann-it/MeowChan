@@ -71,6 +71,9 @@ public sealed record MediaWork
         init => _attachmentReferences = MediaAttachmentReferences.CopyOf(value);
     }
     public string? CommittedAssetId { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal LocalOriginalReceipt? LocalOriginal { get; init; }
     public long? ExpectedSize { get; init; }
     public string? OriginalFileName { get; init; }
     public string? LegacyPath { get; init; }
@@ -429,6 +432,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         command.Parameters.AddWithValue("$target", media.DestinationPath);
         command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(media, Json));
         command.ExecuteNonQuery();
+        WriteLocalOriginalLocator(db, transaction, media);
     }
 
     // Retention (user decision 11.11.2026): only media rows of a generation lower than their resource's
@@ -698,6 +702,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             command.CommandText = "PRAGMA user_version=" + SchemaVersion;
             command.ExecuteNonQuery();
         }
+        command.CommandText = LocalOriginalSchema;
+        command.ExecuteNonQuery();
         transaction.Commit();
     }
 

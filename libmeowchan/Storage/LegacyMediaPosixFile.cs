@@ -363,6 +363,20 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     private static LegacyTrashEntryObservation Observe(PosixStatus? status) => status is { } known
         ? new(known.Kind, known.Identity) : new(LegacyTrashEntryKind.Missing, null);
 
+    // System.Native in .NET 10 only exposes UF_HIDDEN. Read SF_DATALESS from the
+    // real Darwin metadata to avoid implicitly fetching an optional local-copy source.
+    internal static bool IsMaterializedDarwinFile(SafeFileHandle directory, string? name)
+    {
+        const int noFollow = 0x20;
+        const uint dataless = 0x40000000;
+        bool intel = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+        DarwinStatus status;
+        int result = name == null
+            ? (intel ? DarwinFStatInode64(directory, out status) : DarwinFStat(directory, out status))
+            : (intel ? DarwinFStatAtInode64(directory, name, out status, noFollow) : DarwinFStatAt(directory, name, out status, noFollow));
+        return result == 0 && (status.Mode & TypeMask) == RegularMode && (status.Flags & dataless) == 0;
+    }
+
     private static PosixStatus ReadHandle(SafeFileHandle file) =>
         ReadStatus(file, null) ?? throw new InvalidDataException("The held legacy trash object could not be identified.");
 
@@ -472,6 +486,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         [FieldOffset(64)] internal NativeTime Changed;
         [FieldOffset(80)] internal NativeTime Birth;
         [FieldOffset(96)] internal long Length;
+        [FieldOffset(116)] internal uint Flags;
     }
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
