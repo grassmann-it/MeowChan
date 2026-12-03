@@ -409,7 +409,7 @@ public partial class MainWindow
                 DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, now);
                 _downloadsWatcherHasRetry |= retry.HasValue;
                 bool blocked = contentBlocked || view.Status == BooruWatcherListStatus.Failed || DownloadsWatcherAccountProblem(source, watcher) is not null;
-                DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked, sessionPaused);
+                DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked);
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
                     Texts.T("downloads.watcher.state." + state), DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused)));
@@ -594,7 +594,7 @@ public partial class MainWindow
             reasons.Add(Texts.T(checkNotice));
         if (watcher.BudgetLimited) reasons.Add(Texts.T("booru.ui.watcher.budget"));
         if (watcher.Status == BooruWatcherStatus.Paused) reasons.Add(Texts.T("downloads.watcher.pausedHelp"));
-        else if (_session.Projection.IsPaused) reasons.Add(BooruText.CodeText(BooruCodes.SessionPaused));
+        if (_session.Projection.IsPaused) reasons.Add(BooruText.CodeText(BooruCodes.SessionPaused));
         string? waitCode = watcher.ErrorCode ?? (retry.HasValue ? watcher.LastCheck?.Code : null);
         if (account is null && waitCode is not null && (watcher.Status == BooruWatcherStatus.Error || retry.HasValue))
             reasons.Add(waitCode is BooruCodes.SourceUnavailable or BooruCodes.WorkerUnavailable

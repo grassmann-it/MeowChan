@@ -114,6 +114,22 @@ public sealed class BooruWorkbenchFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task WatcherFromSearchInputUsesTheEditedDraftWithoutExecutingIt()
+    {
+        _h.Serve();
+        await _model.InitializeAsync();
+        await BooruTestSupport.SearchAsync(_model.Search, "cat");
+        _model.Search.SetInput("fox");
+
+        Assert.Equal("cat", _model.Search.View.ExecutedQuery);
+        Assert.True(await _model.CreateWatcherAsync());
+        Assert.Equal("fox", Assert.Single(_model.Watchers.View.Rows).Watcher.Query);
+        Assert.Equal("cat", _model.Search.View.ExecutedQuery);
+        Assert.Equal(0, _h.Watchers.Checks);
+        Assert.Empty(_h.Queue.Loads);
+    }
+
+    [Fact]
     public async Task CreatingAWatcherNeverAddsARatingTerm()
     {
         await BooruTestSupport.SearchAsync(_model.Search, "cat blue_eyes");
