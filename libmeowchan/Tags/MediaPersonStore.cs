@@ -236,7 +236,6 @@ internal sealed partial class MediaPersonStore
                 create = create.Normalize();
                 if (create.PersonId != personId || existing != null && !existing.SameFields(create))
                     throw new PrivateTagStoreException(PrivateTagStoreError.NameCollision);
-                if (existing == null) persons.Add(create);
             }
             else if (existing == null) throw new PrivateTagStoreException(PrivateTagStoreError.UnknownTag);
 
@@ -264,7 +263,12 @@ internal sealed partial class MediaPersonStore
                 if (assigned && assignments.Add(item)) added.Add(item);
                 if (!assigned && assignments.Remove(item)) removed.Add(item);
             }
-            bool changed = persons.Count != prior.Persons.Count || added.Count + removed.Count > 0;
+            if (existing == null)
+            {
+                if (added.Count == 0) throw new PrivateTagStoreException(PrivateTagStoreError.InvalidTarget);
+                persons.Add(create!);
+            }
+            bool changed = added.Count + removed.Count > 0;
             var next = changed ? CommitChanges(prior, persons, assignments, new LocalMediaRegistry(registry.Occurrences), token) : prior;
             return new MediaPersonCommit(next, added.AsReadOnly(), removed.AsReadOnly(), changed);
         });

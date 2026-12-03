@@ -90,6 +90,7 @@ public sealed class MediaPersonStoreTests
     [InlineData("unknown-version")]
     [InlineData("bad-reference")]
     [InlineData("duplicate-field")]
+    [InlineData("unknown-field")]
     [InlineData("truncated")]
     public void UnavailableCatalogIsPreserved(string corruption)
     {
@@ -98,6 +99,7 @@ public sealed class MediaPersonStoreTests
         var path = Path.Combine(temp.Path, MediaPersonStore.FileName);
         string broken = corruption switch
         {
+            "unknown-field" => Fixture.Replace("\"Kind\":\"local\"", "\"Extra\":0,\"Kind\":\"local\""),
             "unknown-version" => Fixture.Replace("\"Version\":1", "\"Version\":9"),
             "duplicate-field" => Fixture.Replace("\"Revision\":7", "\"Revision\":6,\"Revision\":7"),
             "bad-reference" => Fixture.Replace("\"Occurrence\":\"00000000-0000-0000-0000-000000000003", "\"Occurrence\":\"00000000-0000-0000-0000-000000000005"),
@@ -110,6 +112,47 @@ public sealed class MediaPersonStoreTests
         Assert.Throws<InvalidDataException>(() => store.SetAdmitted(Alex, null, [Loose()], true, 7, admission));
         Assert.Equal(broken, File.ReadAllText(path));
         Assert.False(File.Exists(path + ".bak"));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void CreatingPersonRequiresAnAddedRelationship(bool assigned, bool includeSubject)
+    {
+        using TempDirectory temp = new();
+        using var lease = ProfileLease.Acquire(temp.Path);
+        var store = new MediaPersonStore(temp.Path, lease);
+        using var admission = lease.Admission.EnterStoreWriter();
+        MediaTagSubject[] subjects = includeSubject ? [Loose()] : [];
+        var failure = Assert.Throws<PrivateTagStoreException>(() =>
+            store.SetAdmitted(Alex, new(Alex, "Alex", null, []), subjects, assigned, 0, admission));
+        Assert.Equal(PrivateTagStoreError.InvalidTarget, failure.Error);
+        var snapshot = store.ReadSnapshot();
+        Assert.Equal(0, snapshot.Revision);
+        Assert.Empty(snapshot.Persons);
+        Assert.Empty(snapshot.LocalRegistry.Occurrences);
+        Assert.False(File.Exists(Path.Combine(temp.Path, MediaPersonStore.FileName)));
+    }
+
+    [Fact]
+    public void UnsupportedBackupSurvivesAttemptedRotationAndMissingPrimary()
+    {
+        using TempDirectory temp = new();
+        using var lease = ProfileLease.Acquire(temp.Path);
+        var store = new MediaPersonStore(temp.Path, lease);
+        string path = Path.Combine(temp.Path, MediaPersonStore.FileName);
+        string future = Fixture.Replace("\"Version\":1", "\"Version\":2");
+        File.WriteAllText(path, Fixture);
+        File.WriteAllText(path + ".bak", future);
+        using var admission = lease.Admission.EnterStoreWriter();
+        Assert.Throws<InvalidDataException>(() => store.SetAdmitted(Alex, null, [Loose()], true, 7, admission));
+        Assert.Equal(Fixture, File.ReadAllText(path));
+        Assert.Equal(future, File.ReadAllText(path + ".bak"));
+        File.Delete(path);
+        Assert.Throws<InvalidDataException>(() => store.ReadSnapshot());
+        Assert.False(File.Exists(path));
+        Assert.Equal(future, File.ReadAllText(path + ".bak"));
     }
 
     [Fact]
