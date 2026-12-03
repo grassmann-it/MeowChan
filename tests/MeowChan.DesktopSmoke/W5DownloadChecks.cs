@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
@@ -54,11 +56,11 @@ internal static class W5DownloadChecks
                 await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == OnceUrl && row.Active == 1)
                     && Button(initial, "AddUrlButton").IsEnabled);
 
-                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await ClickShellButtonAsync(initial, pointer, Button(initial, "AddUrlButton"));
                 Button feedback = Button(initial, "AdmissionStatusButton");
                 await Program.WaitUntilAsync(() => feedback.IsEffectivelyVisible && feedback.IsEnabled
                     && AutomationProperties.GetLiveSetting(feedback) == AutomationLiveSetting.Assertive);
-                await pointer.ClickButtonAsync(feedback);
+                await ClickShellButtonAsync(initial, pointer, feedback);
                 await Program.WaitUntilAsync(() => initial.AdmissionFlyoutForTests.IsOpen);
                 TextBox report = ById<TextBox>((Control)initial.AdmissionFlyoutForTests.Content!, "admission.results");
                 Require(report.Text?.Contains(Texts.T("admission.archiveOncePending"), StringComparison.Ordinal) == true
@@ -68,7 +70,7 @@ internal static class W5DownloadChecks
                 Program.CaptureWindow(initial, "w5-ag-open-and-conflict.png");
 
                 UrlInput(initial).Text = BoardUrl;
-                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await ClickShellButtonAsync(initial, pointer, Button(initial, "AddUrlButton"));
                 await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == WatchUrl && row.Snapshot.Endgame?.LastPage == 2));
                 ThreadRow archive = initial.UrlList.Single(row => row.Url == OnceUrl);
                 Require(archive.Snapshot.Endgame == null && archive.Snapshot.Work?.ArchiveOnce == true,
@@ -79,11 +81,11 @@ internal static class W5DownloadChecks
 
                 const string eightKun = "https://8kun.top/g/res/126.html";
                 UrlInput(initial).Text = eightKun;
-                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await ClickShellButtonAsync(initial, pointer, Button(initial, "AddUrlButton"));
                 await Program.WaitUntilAsync(() => Button(initial, "AddUrlButton").IsEnabled
                     && initial.UrlList.Any(row => row.Url == eightKun && row.Title == "W5 8kun watcher"));
                 UrlInput(initial).Text = "https://8kun.top/g/";
-                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await ClickShellButtonAsync(initial, pointer, Button(initial, "AddUrlButton"));
                 await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == eightKun && row.Snapshot.Endgame?.LastPage == 1));
                 Require(app.Transport.EightKunThreadRequests == 1 && app.Transport.EightKunCatalogRequests == 1,
                     "The 8kun single-page catalog initiated another request.");
@@ -116,7 +118,7 @@ internal static class W5DownloadChecks
             using (var pointer = new MediaNativeInput(current))
             {
                 UrlInput(current).Text = OnceUrl;
-                await pointer.ClickButtonAsync(Button(current, "AddUrlButton"));
+                await ClickShellButtonAsync(current, pointer, Button(current, "AddUrlButton"));
                 await Program.WaitUntilAsync(() => current.UrlList.Any(row => row.Url == OnceUrl
                     && row.Snapshot.Work is { ArchiveOnce: false } && row.CompletedMedia == 1 && row.Active == 0)
                     && Button(current, "AddUrlButton").IsEnabled);
@@ -242,21 +244,8 @@ internal static class W5DownloadChecks
     {
         Button anchor = Button(window, "DownloadsIntakeMenuButton");
         var flyout = (MenuFlyout)anchor.Flyout!;
-        Visual? hit = null;
-        // After the owner regains focus, wait for the full input tree to hit the
-        // button. A hit scoped to the button can succeed beneath a closing overlay.
-        await Program.WaitUntilAsync(() =>
-        {
-            if (!pointer.OwnerHasInputFocus() || flyout.IsOpen || flyout.Popup.IsOpen
-                || !anchor.IsArrangeValid || !anchor.IsEffectivelyEnabled) return false;
-            Point center = new(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2);
-            hit = anchor.TranslatePoint(center, window) is { } position
-                ? window.InputHitTest(position) as Visual : null;
-            return hit?.GetSelfAndVisualAncestors().Contains(anchor) == true;
-        }, () => $"Downloads menu target is not ready for native input. Owner focus: {pointer.OwnerHasInputFocus()}, "
-            + $"flyout: {flyout.IsOpen}, popup: {flyout.Popup.IsOpen}, hit: "
-            + string.Join(" > ", hit?.GetSelfAndVisualAncestors().Select(DescribeHit) ?? []));
-        await pointer.ClickButtonAsync(anchor);
+        await Program.WaitUntilAsync(() => !flyout.IsOpen && !flyout.Popup.IsOpen);
+        await ClickShellButtonAsync(window, pointer, anchor);
         await Program.WaitUntilAsync(() => flyout.IsOpen);
         MenuItem item = flyout.Items.OfType<MenuItem>().Single(entry => AutomationProperties.GetAutomationId(entry) == automationId);
         TopLevel? popup = TopLevel.GetTopLevel(item);
@@ -264,6 +253,37 @@ internal static class W5DownloadChecks
         await Program.WaitUntilAsync(() => !flyout.IsOpen && !flyout.Popup.IsOpen
             && (popup == window || popup?.IsVisible != true),
             () => $"Downloads menu popup did not retire after {automationId}.");
+    }
+
+    private static async Task ClickShellButtonAsync(MainWindow window, MediaNativeInput pointer, Button target)
+    {
+        // The native input root includes X11's TopLevelHost and the notification adorner.
+        // Wait for a toast over this point to expire, including its closing transition.
+        InputElement root = window.GetSelfAndVisualAncestors().OfType<InputElement>().Last();
+        Visual? hit = null;
+        string? coveringToast = null;
+        var waited = Stopwatch.StartNew();
+        await Program.WaitUntilAsync(() =>
+        {
+            if (!pointer.OwnerHasInputFocus() || !target.IsEffectivelyVisible || !target.IsEffectivelyEnabled
+                || !target.IsArrangeValid || target.Bounds.Width <= 0 || target.Bounds.Height <= 0)
+                return false;
+            Point center = new(target.Bounds.Width / 2, target.Bounds.Height / 2);
+            hit = target.TranslatePoint(center, root) is { } position ? root.InputHitTest(position) as Visual : null;
+            NotificationCard? card = root.GetVisualDescendants().OfType<NotificationCard>().FirstOrDefault(candidate =>
+                candidate.IsEffectivelyVisible && target.TranslatePoint(center, candidate) is { } local
+                && new Rect(candidate.Bounds.Size).Contains(local));
+            if (card != null)
+            {
+                coveringToast = (card.Content as FeedbackToastContent)?.Title ?? nameof(NotificationCard);
+                return false;
+            }
+            return hit?.GetSelfAndVisualAncestors().Contains(target) == true;
+        }, () => $"Native input for {target.Name}: focus={pointer.OwnerHasInputFocus()}, last toast={coveringToast}, hit="
+            + string.Join(" > ", hit?.GetSelfAndVisualAncestors().Select(DescribeHit) ?? []));
+        if (coveringToast != null)
+            Console.WriteLine($"SMOKE W5: {target.Name} hit is clear after {waited.Elapsed.TotalSeconds:F2}s (toast: {coveringToast}).");
+        await pointer.ClickButtonAsync(target);
     }
 
     private static string DescribeHit(Visual visual) => visual is Control { Name: { } name }
