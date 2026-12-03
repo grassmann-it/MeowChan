@@ -180,6 +180,8 @@ internal static partial class SmokeScenarios
         }),
         ["html-export-labels"] = new(SmokeStage.Ready, mainWindow => HtmlExportButtonLabelChecks.RunAsync(mainWindow)),
         ["gif-playback-core"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunPlaybackAsync(mainWindow)),
+        ["gallery-apng"] = new(SmokeStage.Ready, mainWindow => GalleryPlaybackFeatureChecks.RunApngNativeAsync(mainWindow)),
+        ["tile-hover-preview"] = new(SmokeStage.Ready, mainWindow => TileHoverPreviewNativeChecks.RunAsync(mainWindow)),
         ["gif-successors"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunSuccessorsAsync(mainWindow)),
         ["gif-verified-failures"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunVerifiedFailuresAsync(mainWindow)),
         ["gif-reader-association"] = new(SmokeStage.Ready, mainWindow => GifPlaybackChecks.RunReaderAssociationAsync(mainWindow)),

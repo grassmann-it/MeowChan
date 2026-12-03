@@ -286,6 +286,8 @@ internal static partial class SmokeScenarios
         Root("gallery-favorites", "MEOWCHAN_GALLERY_FAVORITES_ONLY", "gallery favorites: hidden-controls saved/pending badge, explicit mark/unmark, exact-key navigation, failure/retry and actual shell failure owner"),
         Root("gallery-theme", "MEOWCHAN_GALLERY_THEME_ONLY"),
         Root("gallery-fit", "MEOWCHAN_GALLERY_FIT_ONLY"),
+        Root("gallery-apng", "MEOWCHAN_GALLERY_APNG_ONLY", "APNG: native viewer, changing rendered pixels, native pause/resume, and a still PNG successor; private Xvfb"),
+        Root("tile-hover-preview", "MEOWCHAN_TILE_HOVER_PREVIEW_ONLY", "tile hover: native X11 pointer over saved Media and offline Booru previews, privacy revocation and no extra media request; private Xvfb"),
         // GalleryViewerChecks runs in these branches; FAVORITES returns before FOCUS is read.
         // Under --download-session it replaces DownloadSessionChecks just as the shell alternatives do.
         Nested("gallery-focus", "MEOWCHAN_GALLERY_FOCUS_ONLY", "MEOWCHAN_GALLERY_FIT_ONLY", "MEOWCHAN_MEDIA_PERFORMANCE_ONLY",

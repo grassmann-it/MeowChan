@@ -1,0 +1,153 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
+using MeowChan.Interfaces;
+using MeowChan.Testing;
+using MeowChan.Tests.Shared;
+
+namespace MeowChan.DesktopSmoke;
+
+internal static class TileHoverPreviewNativeChecks
+{
+    internal static async Task RunAsync(MainWindow owner)
+    {
+        await CheckMediaAsync(owner);
+        await CheckBooruAsync(owner);
+        Console.WriteLine("SMOKE tile hover: Settings opt-in, native X11 pointer, visible Media and Booru enlargement, privacy revocation, no additional Booru media requests.");
+    }
+
+    private static async Task CheckMediaAsync(MainWindow owner)
+    {
+        string profile = TemporaryWorkspacePaths.CreateDirectory("meowchan-media-hover-native-");
+        try
+        {
+            string downloads = Path.Combine(profile, "downloads");
+            Directory.CreateDirectory(downloads);
+            new Config
+            {
+                WorkspaceMode = "Advanced", Language = "en", DownloadsPaused = true, DownloadPath = downloads,
+                FirstRunSetupPending = false, FirstRunSetupVersion = 1, WorkViewNoticePending = false,
+                CloseToTray = false, MinimizeToTray = false, AutomaticUpdateChecks = false, Animations = "Off"
+            }.SaveConfig(profile);
+            await MediaPageChecks.SeedAsync(profile);
+            await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
+            await using MainWindow shell = new(session) { Width = 1240, Height = 820 };
+            shell.Show(owner);
+            await Program.WaitUntilAsync(() => session.State == DesktopSessionState.Ready && shell.IsActive);
+            using MediaNativeInput native = new(shell);
+            Button media = shell.FindControl<Button>("MediaNavigationButton")!;
+            Button settings = shell.FindControl<Button>("SettingsNavigationButton")!;
+            await native.ClickButtonAsync(media);
+            Control picture = await MediaPictureAsync(shell);
+            await native.MoveAsync(picture);
+            await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
+            Require(Overlay(picture) == null && !session.Config.TileHoverPreview, "Media hover was enabled in a new profile.");
+
+            await native.ClickButtonAsync(settings);
+            await Program.WaitUntilAsync(() => shell.GetVisualDescendants().OfType<SettingsEditor>().Any(editor => editor.IsEffectivelyVisible));
+            SettingsEditor editor = shell.GetVisualDescendants().OfType<SettingsEditor>().Single(candidate => candidate.IsEffectivelyVisible);
+            editor.OpenSectionNavigation();
+            editor.GoToSection("settings.reading-media");
+            ToggleSwitch toggle = editor.FindControl<ToggleSwitch>("TileHoverPreviewInput")!;
+            await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsChecked == false);
+            toggle.BringIntoView();
+            await Program.WaitUntilAsync(() => toggle.IsArrangeValid && toggle.Bounds.Width > 0);
+            await native.ClickAsync(toggle);
+            await Program.WaitUntilAsync(() => toggle.IsChecked == true);
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            await Program.WaitUntilAsync(() => save.IsEffectivelyEnabled && save.IsEffectivelyVisible);
+            await native.ClickButtonAsync(save);
+            await Program.WaitUntilAsync(() => session.Config.TileHoverPreview);
+            Require(Config.LoadConfig(profile).TileHoverPreview, "Saving the native Settings control did not persist tile hover.");
+
+            await native.ClickButtonAsync(media);
+            picture = await MediaPictureAsync(shell);
+            await native.MoveAsync(picture);
+            await Program.WaitUntilAsync(() => Overlay(picture) is { IsArrangeValid: true, IsEffectivelyVisible: true });
+            CheckBorrowedPicture(picture);
+            Program.CaptureWindow(shell, "smoke-media-hover-visible.png");
+            await native.KeyAsync(MediaNativeInput.Escape);
+            await Program.WaitUntilAsync(() => Overlay(picture) == null);
+        }
+        finally { Directory.Delete(profile, recursive: true); }
+    }
+
+    private static async Task CheckBooruAsync(MainWindow owner)
+    {
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 2);
+        BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, string.Empty, []);
+        BooruWorkspaceContent privacy = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        { Content = privacy };
+        using BooruPage page = new(services);
+        page.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+        page.View.ConfigureTileHoverPreview(true);
+        Window window = new() { Content = page, Width = 1000, Height = 750 };
+        try
+        {
+            window.Show(owner);
+            await Program.WaitUntilAsync(() => window.IsActive);
+            await page.ActivateAsync();
+            TextBox query = page.GetVisualDescendants().OfType<TextBox>().Single(text => text.Name == BooruWorkbenchView.InputName);
+            query.Text = "cat";
+            await page.View.SubmitSearchAsync();
+            await Program.WaitUntilAsync(() => NamedFrame() is not null && harness.Previews.Requests == 2);
+            Border picture = NamedFrame()!;
+            using MediaNativeInput native = new(window);
+            int previewCount = harness.Previews.Requests;
+            await native.MoveAsync(picture);
+            await Program.WaitUntilAsync(() => Overlay(picture) is { IsArrangeValid: true, IsEffectivelyVisible: true });
+            Image borrowed = CheckBorrowedPicture(picture);
+            Program.CaptureWindow(window, "smoke-booru-hover-visible.png");
+            privacy.SetPreviewPrivacy(true);
+            Require(Overlay(picture) == null && borrowed.Source == null, "Privacy left the already visible Booru hover on screen.");
+            await native.MoveAsync(picture, new Point(picture.Bounds.Width * .55, picture.Bounds.Height * .5));
+            await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
+            Require(Overlay(picture) == null, "A privacy-protected thumbnail opened an unprotected hover.");
+            Require(previewCount == harness.Previews.Requests && harness.Previews.SampleRequests.Count == 0 && harness.Queue.Loads.Count == 0,
+                "Hover issued an additional preview, sample or original request.");
+            Program.CaptureWindow(window, "smoke-booru-hover-privacy.png");
+        }
+        finally { window.Close(); }
+
+        Border? NamedFrame() => page.GetVisualDescendants().OfType<Border>().FirstOrDefault(frame =>
+            frame.Name == "BooruPreviewFrame:101" && frame.IsEffectivelyVisible && frame.IsArrangeValid
+            && frame.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
+    }
+
+    private static async Task<Control> MediaPictureAsync(MainWindow shell)
+    {
+        MediaTileView? tile = null;
+        await Program.WaitUntilAsync(() => (tile = shell.MediaPageForTests?.GetVisualDescendants().OfType<MediaTileView>()
+            .FirstOrDefault(candidate => candidate.IsEffectivelyVisible && candidate.PictureSlot.IsArrangeValid
+                && candidate.PictureSlot.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap))) != null);
+        return tile!.PictureSlot;
+    }
+
+    private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
+        .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+    private static Image CheckBorrowedPicture(Control picture)
+    {
+        Canvas overlay = Overlay(picture) ?? throw new InvalidOperationException("The tile preview overlay is absent.");
+        Image enlarged = overlay.GetVisualDescendants().OfType<Image>().Single();
+        Require(!overlay.IsHitTestVisible && enlarged.Source is Bitmap bitmap
+            && picture.GetVisualDescendants().OfType<Image>().Any(image => ReferenceEquals(image.Source, bitmap))
+            && Math.Max(enlarged.Bounds.Width, enlarged.Bounds.Height) > Math.Max(picture.Bounds.Width, picture.Bounds.Height),
+            "The native overlay did not enlarge the existing tile bitmap passively.");
+        return enlarged;
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}
