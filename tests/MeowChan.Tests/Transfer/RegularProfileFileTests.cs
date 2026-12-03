@@ -34,9 +34,71 @@ public sealed class RegularProfileFileTests
     [Fact]
     public void WindowsPathNotFoundIsAReadFailureAndFileNotFoundIsAbsence()
     {
-        Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(3)); // ERROR_PATH_NOT_FOUND
+        Assert.Equal(unchecked((int)0x80070003),
+            Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(3)).HResult); // ERROR_PATH_NOT_FOUND
         Assert.IsType<FileNotFoundException>(RegularProfileFile.WindowsOpenError(2)); // ERROR_FILE_NOT_FOUND
         Assert.IsType<UnauthorizedAccessException>(RegularProfileFile.WindowsOpenError(5)); // ERROR_ACCESS_DENIED
+    }
+
+    [Theory]
+    [InlineData(32)] // ERROR_SHARING_VIOLATION
+    [InlineData(206)] // ERROR_FILENAME_EXCED_RANGE
+    public void WindowsReadFailurePreservesItsNumericCause(int code)
+    {
+        IOException error = Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(code));
+        Assert.Equal(unchecked((int)0x80070000) | code, error.HResult);
+        Assert.Null(error.InnerException);
+    }
+
+    [Fact]
+    public void WindowsNativeReadSpellingNormalizesDriveAndUncPathsBeforePrefixing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string folder = new('d', 200);
+        string name = new('n', 56);
+        string local = $@"C:\{folder}\{name}";
+        Assert.Equal(260, local.Length);
+        Assert.Equal($@"\\?\{local}", RegularProfileFile.WindowsReadPath($"C:/{folder}/discard/../{name}"));
+        Assert.Equal($@"\\?\{local}", RegularProfileFile.WindowsReadPath(local));
+        Assert.Equal(local[..^1], RegularProfileFile.WindowsReadPath(local[..^1]));
+        Assert.Equal($@"\\?\UNC\server\share\{folder}\{name}",
+            RegularProfileFile.WindowsReadPath($"//server/share/{folder}/./{name}"));
+        Assert.Equal(@"C:\file", RegularProfileFile.WindowsReadPath($@"C:\{folder}\{folder}\..\..\file"));
+    }
+
+    [Theory]
+    [InlineData(@"\\?\C:\")]
+    [InlineData(@"\\?\UnC\server\share\")]
+    [InlineData(@"\\.\C:\")]
+    [InlineData(@"\??\C:\")]
+    public void WindowsNativeReadSpellingLeavesExistingNamespacesAlone(string prefix)
+    {
+        string path = prefix + new string('d', 200) + @"\as-written\..\" + new string('n', 80);
+        Assert.Equal(path, RegularProfileFile.WindowsReadPath(path));
+    }
+
+    [Fact]
+    public void WindowsLongReadAndNameProbeObserveTheSameHandleIdentity()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string directory = Directory.CreateDirectory(Path.Combine(folder.Path, new string('d', 160))).FullName;
+        string path = Path.Combine(directory, new string('n', 100));
+        Assert.True(path.Length >= 260);
+        File.WriteAllBytes(path, [1, 2, 3]);
+        using (FileStream opened = RegularProfileFile.OpenRead(path))
+        {
+            Assert.Equal(1, opened.ReadByte());
+            RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(opened);
+            Assert.NotNull(identity);
+            Assert.Equal(identity, RegularProfileFile.TryGetIdentity(path));
+        }
+
+        using FileStream writer = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        IOException error = Assert.Throws<IOException>(() => RegularProfileFile.OpenRead(path));
+        Assert.Equal(unchecked((int)0x80070020), error.HResult);
+        Assert.DoesNotContain(path, error.ToString());
+        Assert.Null(error.InnerException);
     }
 
     [Fact]
