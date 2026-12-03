@@ -24,7 +24,7 @@ public sealed class MediaAlbumKeyboardTests
             MediaLibraryEntry[] entries = [MediaTagCountsTests.Entry(1), MediaTagCountsTests.Entry(2), MediaTagCountsTests.Entry(3)];
             MediaAlbumMemberKey[] keys = entries.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray();
             await store.CreateAsync(await store.ReadAsync(), "Album", keys);
-            MediaAlbumsDialog dialog = new(store, [], (album, _) => Task.FromResult(MediaAlbumResolver.Resolve(album, entries)),
+            MediaAlbumsDialog dialog = new(store, [], (album, token) => Task.FromResult(MediaAlbumResolver.Resolve(album, entries, token: token)),
                 CancellationToken.None);
             Window owner = new();
             owner.Show();
