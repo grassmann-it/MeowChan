@@ -81,10 +81,10 @@ public sealed partial class MediaPage
     }
 
     /// <summary>Ends a pending second restore, e.g. when a gallery opened from this page now owns selection and focus.</summary>
-    internal void EndPendingReturn()
+    internal void EndPendingReturn(bool supersedeBooruHandoff = true)
     {
         _returnRun = null;
-        NoteBooruHandoffInteraction();
+        if (supersedeBooruHandoff) NoteBooruHandoffInteraction();
     }
 
     /// <summary>Focuses exactly one already-present tile, without falling back to an ID substring or a neighbouring tile.</summary>

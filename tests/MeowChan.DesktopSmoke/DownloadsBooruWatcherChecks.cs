@@ -299,7 +299,9 @@ internal static class DownloadsBooruWatcherChecks
             await ClickAsync(Find<Button>("DownloadsWatcherOpenLatestLocal"));
             ContentControl galleryHost = Find<ContentControl>("GalleryHost");
             await Program.WaitUntilAsync(() => galleryHost.IsEffectivelyVisible && galleryHost.Content is GalleryViewer gallery
-                && gallery.CurrentEntry?.Asset.OriginalFileName == latest + ".png");
+                && gallery.CurrentEntry?.Asset.OriginalFileName == latest + ".png",
+                () => $"Latest watcher original {latest}: gallery visible={galleryHost.IsEffectivelyVisible}, "
+                    + $"actual file={(galleryHost.Content as GalleryViewer)?.CurrentEntry?.Asset.OriginalFileName ?? "(none)"}.");
             Require(search.Requests == 2 && fixture.ProviderRequests == priorProviderRequests,
                 "The watcher-wide local shortcut contacted the provider.");
             await GalleryViewerChecksAccess.WaitForLayoutAsync(window);

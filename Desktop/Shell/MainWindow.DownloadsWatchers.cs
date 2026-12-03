@@ -1001,7 +1001,7 @@ public partial class MainWindow
         if (!Current() || !await page.ShowBooruPostAsync(original.Post, Current) || !Current()
             || !await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post) || !Current()) return;
         if (page.ShownEntries.FirstOrDefault(entry => MediaPage.IsSavedBooruEntry(entry, original.Post)) is { } entry)
-            await OpenMediaLibraryGalleryAsync([entry], 0, Current, useThreadCount: false);
+            await OpenMediaLibraryGalleryAsync([entry], 0, Current, useThreadCount: false, continuesBooruHandoff: true);
     }
 
     private async Task OpenDownloadsWatcherOriginalAsync(WatcherRow target, DownloadsWatcherFinding original)

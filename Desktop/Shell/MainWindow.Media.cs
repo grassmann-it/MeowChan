@@ -268,7 +268,8 @@ public partial class MainWindow
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
-        bool useThreadCount = true, bool fromAlbum = false, CancellationToken cancellationToken = default)
+        bool useThreadCount = true, bool fromAlbum = false, CancellationToken cancellationToken = default,
+        bool continuesBooruHandoff = false)
     {
         // Direct tile/selection opens have no menu guard of their own. Keep the host's
         // navigation revision and any caller's stricter frozen-menu guard throughout admission.
@@ -307,7 +308,8 @@ public partial class MainWindow
             if (!Current()) return;
             // The grid is the origin: closing the gallery returns focus to the selected tile, not to the page shell.
             // A still pending second restore of an earlier "Back to media" must not move selection and focus under the gallery.
-            page.EndPendingReturn();
+            // A gallery opened by the watcher continues its own guarded media handoff.
+            page.EndPendingReturn(supersedeBooruHandoff: !continuesBooruHandoff);
             if (!Current()) return;
             // A bounded gallery window owns its own scope. If it contains the full filtered view,
             // keep that view's unavailable count alongside the saved entries it can open.
