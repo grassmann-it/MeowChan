@@ -284,7 +284,10 @@ internal sealed partial class MediaPersonStore
             }
             bool changed = added.Count + removed.Count > 0;
             var next = changed ? CommitChanges(prior, persons, assignments, new LocalMediaRegistry(registry.Occurrences), token) : prior;
-            return new MediaPersonCommit(next, added.AsReadOnly(), removed.AsReadOnly(), changed);
+            return new MediaPersonCommit(next, added.AsReadOnly(), removed.AsReadOnly(), changed)
+            {
+                Handovers = removed.Count > 0 && handovers != null ? Array.AsReadOnly(handovers.ToArray()) : []
+            };
         });
 
     internal MediaPersonCommit UpdateAdmitted(MediaPerson person, long expectedRevision, ProfileAdmissionToken admission,
