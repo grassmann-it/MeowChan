@@ -332,6 +332,8 @@
     "budgets.boardArchiveCacheLimitHint": "ソースごとにメモリに保持する板アーカイブの最大件数です。既定値は {0}、範囲は {1}～{2} です。",
     "budgets.trayHostProbeMinutes": "トレイホストの確認間隔（分）",
     "budgets.trayHostProbeMinutesHint": "Linux のみ：ウィンドウがトレイにある間、MeowChan はデスクトップのトレイサービスへの接続を 1 本保持し、パネルの再起動や消失にすぐ反応します。変更を通知しないパネルのために、この確認も追加で行います。既定値は {0} 分、範囲は {1}～{2} 分です。",
+    "budgets.dirtyResourceBudget": "更新ごとに変更された監視対象",
+    "budgets.dirtyResourceBudgetHint": "作業リストの 2 回の更新の間に変更できる、異なる監視対象スレッドの数です。これを超えると MeowChan はリスト全体を 1 回読み直します。同じスレッドの繰り返しの変更は 1 回と数えます。値を大きくすると大きなプロファイルで全体の読み直しを避けられますが、メモリを少し多く使います。既定値は {0}、範囲は {1}～{2} です。",
     "budgets.booruHiddenTagTooltipLimit": "ツールチップに表示する非表示の Booru タグ",
     "budgets.booruHiddenTagTooltipLimitHint": "Booru の検索結果一覧のツールチップに名前を表示する非表示タグの最大数です。既定値は {0}、範囲は {1}～{2} です。",
     "downloads.searchClearQuery": "検索テキストを消去",

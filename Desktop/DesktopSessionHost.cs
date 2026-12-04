@@ -64,6 +64,14 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private volatile bool _disposed;
 
     public Config Config { get; }
+    // The journal coordinator of this profile's work store (P-072 dirty budget).
+    private WorkStateAccess? _workStateAccess;
+    internal int WorkStateDirtyBudget => _workStateAccess?.DirtyResourceBudget ?? 0;
+
+    private void ApplyWorkStateLimits(Config config)
+    {
+        if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
+    }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
@@ -156,6 +164,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             IWorkStateStore workStore = workStoreFactory?.Invoke(_profileLease.ProfileDirectory, _profileLease)
                 ?? new WorkStateStore(_profileLease.ProfileDirectory, _profileLease, _profileStartupAdmission);
             _booruWatcherVisits = workStore as WorkStateStore;
+            _workStateAccess = WorkStateAccess.For(workStore);
+            ApplyWorkStateLimits(Config);
             if (readOnlyStartupSource != null)
                 ValidateReadOnlyStartupSource(readOnlyStartupSource, store, workStore);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
@@ -722,6 +732,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyBooruCatalogLimit();
+            ApplyWorkStateLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             ApplyArchivePersistenceLimits();

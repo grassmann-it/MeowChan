@@ -1,4 +1,9 @@
 using System.Text.Json;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using Microsoft.Extensions.Time.Testing;
@@ -173,36 +178,118 @@ public sealed class BackgroundPolicySettingsTests
     public void ProbeIntervalStaysWithinTheVisibleRange(int minutes, int expected) =>
         Assert.Equal(TimeSpan.FromMinutes(expected), LinuxTrayHostMonitor.ProbeInterval(minutes));
 
-    [Fact]
-    public void TrayProbeSettingDefaultsRoundTripsAndClamps()
+    // Shared --------------------------------------------------------------------------------------------------------------
+
+    private sealed record IntSetting(Func<Config, int> Get, Action<Config, int> Set, int Default, int Minimum, int Maximum);
+
+    private static readonly Dictionary<string, IntSetting> IntSettings = new()
     {
-        Config legacy = JsonSerializer.Deserialize<Config>("{}")!;
-        Assert.Equal(Config.TrayHostProbeMinutesDefault, legacy.TrayHostProbeMinutes);
-        Assert.Equal((5, 1, 60), (Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum));
+        [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
+            Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
+        [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
+            Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
+    };
 
-        Config original = new() { TrayHostProbeMinutes = 17 };
-        Config imported = SettingsTransfer.Export(original, "1.2.0").Deserialize<Config>()!;
-        Config applied = new();
-        applied.CopySettingsFieldsFrom(imported);
-        Config copied = new();
-        copied.CopyFrom(applied);
-        foreach (Config config in new[] { imported, applied, copied, copied.Clone() })
-            Assert.Equal(17, config.TrayHostProbeMinutes);
+    public static TheoryData<string, int, int, int> PlannedRanges => new()
+    {
+        { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
+        { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
+    };
 
-        foreach ((int value, int clamped) in new[] { (0, 1), (61, 60) })
+    [Theory]
+    [MemberData(nameof(PlannedRanges))]
+    public void VisibleLimitsUseThePlannedDefaultsAndRanges(string name, int defaultValue, int minimum, int maximum)
+    {
+        IntSetting setting = IntSettings[name];
+        Assert.Equal((defaultValue, minimum, maximum), (setting.Default, setting.Minimum, setting.Maximum));
+        // An old profile without the field starts with the default.
+        Assert.Equal(defaultValue, setting.Get(JsonSerializer.Deserialize<Config>("{}")!));
+        Assert.Equal(defaultValue, setting.Get(new Config()));
+    }
+
+    [Theory]
+    [MemberData(nameof(PlannedRanges))]
+    public void VisibleLimitsSurviveExportImportCopyAndClone(string name, int defaultValue, int minimum, int maximum)
+    {
+        IntSetting setting = IntSettings[name];
+        foreach (int value in new[] { minimum, maximum, defaultValue == maximum ? minimum + 1 : defaultValue + 1 })
         {
-            Config draft = new() { TrayHostProbeMinutes = value };
-            Assert.Equal(nameof(Config.TrayHostProbeMinutes), Assert.Throws<ArgumentOutOfRangeException>(draft.Validate).ParamName);
-            Config read = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(draft))!;
-            Assert.Equal(clamped, read.TrayHostProbeMinutes);
+            Config original = new();
+            setting.Set(original, value);
+            original.Validate();
+            Config imported = SettingsTransfer.Export(original, "1.2.0").Deserialize<Config>()!;
+            Config applied = new();
+            applied.CopySettingsFieldsFrom(imported);
+            Config copied = new();
+            copied.CopyFrom(applied);
+            foreach (Config config in new[] { imported, applied, copied, copied.Clone() })
+                Assert.Equal(value, setting.Get(config));
         }
     }
 
-    // Shared --------------------------------------------------------------------------------------------------------------
+    [Theory]
+    [MemberData(nameof(PlannedRanges))]
+    public void InvalidLimitsAreRejectedInDraftsAndClampedWhenRead(string name, int defaultValue, int minimum, int maximum)
+    {
+        IntSetting setting = IntSettings[name];
+        Assert.InRange(defaultValue, minimum, maximum);
+        foreach ((int value, int clamped) in new[] { (minimum - 1, minimum), (maximum + 1, maximum), (int.MinValue, minimum) })
+        {
+            Config draft = new();
+            setting.Set(draft, value);
+            Assert.Equal(name, Assert.Throws<ArgumentOutOfRangeException>(draft.Validate).ParamName);
+            Config read = JsonSerializer.Deserialize<Config>(JsonSerializer.Serialize(draft))!;
+            Assert.Equal(clamped, setting.Get(read));
+            read.Validate();
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PlannedRanges))]
+    public void EditorShowsValidatesAndResetsTheVisibleLimit(string name, int defaultValue, int minimum, int maximum) =>
+        BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        IntSetting setting = IntSettings[name];
+        Config? saved = null;
+        Config config = new() { DownloadPath = Path.Combine(directory.Path, "media") };
+        setting.Set(config, maximum);
+        SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+        try
+        {
+            NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+                control => AutomationProperties.GetAutomationId(control) == name + "Input");
+            Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));
+            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(input)));
+
+            input.Text = (maximum + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ClickSave(editor);
+            Assert.True(editor.HasError);
+            Assert.Null(saved);
+
+            editor.ComposeRowMenu(input)!.ToModel().Entries.Single(entry => entry.CommandId == "settings.reset-default").Invoke!();
+            Assert.Equal(defaultValue, input.Value);
+            ClickSave(editor);
+            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => !editor.IsBusy, "the V3 limit to save"));
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            Assert.Equal(defaultValue, setting.Get(Assert.IsType<Config>(saved)));
+        }
+        finally { editor.EndLifetime(); }
+    });
+
+    private static void ClickSave(SettingsEditor editor)
+    {
+        Button save = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(), button =>
+            ControlAutomationPeer.CreatePeerForElement(button)?.GetAutomationId() == "SaveSettingsButton");
+        save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
 
     [Theory]
     [InlineData("budgets.trayHostProbeMinutes")]
     [InlineData("budgets.trayHostProbeMinutesHint")]
+    [InlineData("budgets.dirtyResourceBudget")]
+    [InlineData("budgets.dirtyResourceBudgetHint")]
     public void NewTextsExistInEnglishAndGerman(string key)
     {
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));

@@ -332,6 +332,8 @@
     "budgets.boardArchiveCacheLimitHint": "每个来源在内存中缓存的版面存档数量上限。默认值为 {0}，范围为 {1}–{2}。",
     "budgets.trayHostProbeMinutes": "托盘宿主检查间隔（分钟）",
     "budgets.trayHostProbeMinutesHint": "仅限 Linux：窗口位于托盘时，MeowChan 会与桌面托盘服务保持一个连接，并在面板重启或消失时立即响应。对于不报告变化的面板，还会额外运行此检查。默认值为 {0} 分钟，范围为 {1}–{2} 分钟。",
+    "budgets.dirtyResourceBudget": "每次刷新已更改的关注串",
+    "budgets.dirtyResourceBudgetHint": "在工作列表两次刷新之间允许更改的不同关注串数量，超过后 MeowChan 会完整重新读取一次列表。同一串的重复更改只计一次。较高的值可避免大型配置文件中的完整重读，但会多占用一些内存。默认值为 {0}，范围为 {1}–{2}。",
     "budgets.booruHiddenTagTooltipLimit": "工具提示中的隐藏 Booru 标签",
     "budgets.booruHiddenTagTooltipLimitHint": "Booru 结果列表的工具提示中最多列出的隐藏标签名称数量。默认值为 {0}，范围为 {1}–{2}。",
     "downloads.searchClearQuery": "清除搜索文本",

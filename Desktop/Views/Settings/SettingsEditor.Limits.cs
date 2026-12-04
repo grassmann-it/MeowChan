@@ -30,6 +30,9 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
             config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
+            Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
+            config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
         UpdateCatalogLimitTexts();
     }
 

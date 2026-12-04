@@ -343,6 +343,8 @@
     "budgets.boardArchiveCacheLimitHint": "Maksymalna liczba archiwów tablic przechowywanych w pamięci dla każdego źródła. Wartość domyślna: {0}. Zakres: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Kontrola hosta zasobnika (minuty)",
     "budgets.trayHostProbeMinutesHint": "Tylko Linux: gdy okno jest w zasobniku, MeowChan utrzymuje jedno połączenie z usługą zasobnika pulpitu i reaguje natychmiast, gdy panel uruchomi się ponownie lub zniknie. Ta kontrola działa dodatkowo dla paneli, które nie zgłaszają zmian. Wartość domyślna: {0} min. Zakres: {1}–{2} min.",
+    "budgets.dirtyResourceBudget": "Zmienione obserwowane wątki na odświeżenie",
+    "budgets.dirtyResourceBudgetHint": "Ile różnych obserwowanych wątków może się zmienić między dwoma odświeżeniami listy pracy, zanim MeowChan raz ponownie odczyta całą listę. Powtarzane zmiany tego samego wątku liczą się raz. Wyższe wartości pozwalają uniknąć pełnego odczytu w dużych profilach i zużywają nieco więcej pamięci. Wartość domyślna: {0}. Zakres: {1}–{2}.",
     "budgets.booruHiddenTagTooltipLimit": "Ukryte tagi Booru w podpowiedzi",
     "budgets.booruHiddenTagTooltipLimitHint": "Maksymalna liczba nazw ukrytych tagów w podpowiedzi na liście wyników Booru. Wartość domyślna: {0}. Zakres: {1}–{2}.",
     "downloads.searchClearQuery": "Wyczyść tekst wyszukiwania",

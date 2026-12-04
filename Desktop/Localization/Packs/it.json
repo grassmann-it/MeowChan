@@ -339,6 +339,8 @@
     "budgets.boardArchiveCacheLimitHint": "Numero massimo di archivi delle bacheche tenuti in memoria per fonte. Valore predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Controllo dell’host dell’area di notifica (minuti)",
     "budgets.trayHostProbeMinutesHint": "Solo Linux: finché la finestra è nell’area di notifica, MeowChan mantiene una connessione al servizio dell’area di notifica del desktop e reagisce subito se il pannello si riavvia o scompare. Questo controllo viene eseguito in aggiunta per i pannelli che non segnalano le modifiche. Valore predefinito: {0} min. Intervallo: {1}–{2} min.",
+    "budgets.dirtyResourceBudget": "Thread monitorati modificati per aggiornamento",
+    "budgets.dirtyResourceBudgetHint": "Quanti thread monitorati diversi possono cambiare tra due aggiornamenti dell’elenco di lavoro prima che MeowChan rilegga una volta l’intero elenco. Le modifiche ripetute dello stesso thread contano una volta. Valori più alti evitano riletture complete nei profili grandi e usano un po’ più di memoria. Valore predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.booruHiddenTagTooltipLimit": "Tag Booru nascosti nel suggerimento",
     "budgets.booruHiddenTagTooltipLimitHint": "Numero massimo di tag nascosti elencati nel suggerimento della lista dei risultati di Booru. Valore predefinito: {0}. Intervallo: {1}–{2}.",
     "downloads.searchClearQuery": "Cancella il testo di ricerca",
