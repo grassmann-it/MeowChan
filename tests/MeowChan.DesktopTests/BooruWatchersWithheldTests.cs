@@ -4,7 +4,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.Views.Booru;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;

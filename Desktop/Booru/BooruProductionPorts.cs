@@ -410,7 +410,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
 internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 {
     private volatile DanbooruWatcherScheduler _scheduler;
+    // Reads (list, open a stored finding, change notices) follow the source's availability; commands follow
+    // _commandAvailability, which is permanently closed for a source whose watchers are withheld.
     private readonly BooruPortAvailabilityGate _availability;
+    private readonly BooruPortAvailabilityGate _commandAvailability;
     private readonly BooruCatalogStore? _catalog;
     private readonly string _sourceId;
     private readonly Func<BooruHostHttp.CooldownReset?>? _beginTransportCooldownReset;
@@ -423,11 +426,12 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     internal BooruSchedulerWatcherPort(DanbooruWatcherScheduler scheduler, BooruCatalogStore? catalog = null,
         string sourceId = DanbooruPostReference.ProviderId, BooruPortAvailabilityGate? availability = null,
         Func<BooruHostHttp.CooldownReset?>? beginTransportCooldownReset = null, BooruWorkspaceContent? content = null,
-        bool withheld = false)
+        bool withheld = false, BooruPortAvailabilityGate? commandAvailability = null)
     {
         IsWithheld = withheld;
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _availability = availability ?? new BooruPortAvailabilityGate();
+        _commandAvailability = withheld ? new BooruPortAvailabilityGate(static () => false) : commandAvailability ?? _availability;
         _catalog = catalog;
         _sourceId = sourceId;
         _beginTransportCooldownReset = beginTransportCooldownReset;
@@ -586,13 +590,14 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     }
 
     public Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery, CancellationToken cancellationToken) =>
-        BooruMd5Lookup.IsMd5Query(canonicalQuery)
+        IsWithheld ? Task.FromResult(Withheld()) : BooruMd5Lookup.IsMd5Query(canonicalQuery)
             ? Task.FromResult(new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected))
             : Mutate(scheduler => scheduler.AddWatcher(canonicalQuery), cancellationToken);
 
     public async Task<BooruWatcherCommandResult> CheckNowAsync(string watcherId, CancellationToken cancellationToken)
     {
-        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (IsWithheld) return Withheld();
+        using BooruPortAvailabilityGate.Lease? operation = _commandAvailability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
         try
         {
@@ -637,7 +642,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         // until that persistence has succeeded, so no request can enter the gap between the two fences.
         if (_beginTransportCooldownReset is not { } beginTransportReset)
             return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "transport_reset_unavailable");
-        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (IsWithheld) return Withheld();
+        using BooruPortAvailabilityGate.Lease? operation = _commandAvailability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
         try
         {
@@ -686,7 +692,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     private async Task<BooruWatcherCommandResult> Mutate(Func<DanbooruWatcherScheduler, DanbooruWatcherCommandResult> command,
         CancellationToken cancellationToken)
     {
-        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (IsWithheld) return Withheld();
+        using BooruPortAvailabilityGate.Lease? operation = _commandAvailability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
         try
         {
@@ -698,6 +705,9 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && !operation.IsCurrent)
         { return Unavailable(); }
     }
+
+    private static BooruWatcherCommandResult Withheld() =>
+        new(BooruWatcherCommandStatus.Rejected, "source-withheld");
 
     private static BooruWatcherCommandResult Unavailable() =>
         new(BooruWatcherCommandStatus.Failed, BooruCodes.SourceUnavailable);

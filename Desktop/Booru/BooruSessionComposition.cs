@@ -53,12 +53,15 @@ internal sealed class BooruProviderBinding
             && Source.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia));
 
     /// <summary>
-    /// The plugin withholds automatic watchers: the source needs an account but declares no Watcher operation for it
-    /// (gelbooru.com in 1.2.0, operator approval open). Existing watchers stay stored and visible, nothing is created,
-    /// scheduled or checked, and the user is told why.
+    /// The source's automatic watchers are withheld (gelbooru.com in 1.2.0, operator approval open). The host enforces
+    /// this itself for the official gelbooru.com binding, whatever revision of the plugin is running: an older, still
+    /// present candidate may still declare a Watcher operation. Any other source that needs an account but declares no
+    /// Watcher operation is withheld as well. Existing watchers stay stored and visible, nothing is created, scheduled or
+    /// checked, and the user is told why.
     /// </summary>
-    internal bool WatchersWithheld => SupportsWatchers && Source.Account is { Access: BooruAccountAccess.Required } account
-        && !account.Operations.HasFlag(BooruAccountOperations.Watcher);
+    internal bool WatchersWithheld => SupportsWatchers && (BooruEndpointPolicy.IsGelbooru(Source)
+        || Source.Account is { Access: BooruAccountAccess.Required } account
+        && !account.Operations.HasFlag(BooruAccountOperations.Watcher));
 
     /// <summary>Watchers may be created, scheduled and checked for this source.</summary>
     internal bool RunsWatchers => SupportsWatchers && !WatchersWithheld;
@@ -190,9 +193,12 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             _watcherHost = CreateWatcherHost();
             _previewHttp = binding.CreatePreviewHttp(clock);
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
-            var watcherAvailability = binding.RunsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
-            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
-                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content, withheld: binding.WatchersWithheld);
+            // Watcher commands need a source that runs watchers. Reads (the stored watchers, opening a stored finding)
+            // only need the source to be available, so a withheld source keeps its local findings usable.
+            var commandAvailability = binding.RunsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
+            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, _availability,
+                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content, withheld: binding.WatchersWithheld,
+                commandAvailability: commandAvailability);
             Services = new BooruWorkbenchServices(
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
