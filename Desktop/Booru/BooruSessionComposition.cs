@@ -53,12 +53,15 @@ internal sealed class BooruProviderBinding
             && Source.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia));
 
     /// <summary>
-    /// The plugin withholds automatic watchers: the source needs an account but declares no Watcher operation for it
-    /// (gelbooru.com in 1.2.0, operator approval open). Existing watchers stay stored and visible, nothing is created,
-    /// scheduled or checked, and the user is told why.
+    /// The source's automatic watchers are withheld (gelbooru.com in 1.2.0, operator approval open). The host enforces
+    /// this itself for the official gelbooru.com binding, whatever revision of the plugin is running: an older, still
+    /// present candidate may still declare a Watcher operation. Any other source that needs an account but declares no
+    /// Watcher operation is withheld as well. Existing watchers stay stored and visible, nothing is created, scheduled or
+    /// checked, and the user is told why.
     /// </summary>
-    internal bool WatchersWithheld => SupportsWatchers && Source.Account is { Access: BooruAccountAccess.Required } account
-        && !account.Operations.HasFlag(BooruAccountOperations.Watcher);
+    internal bool WatchersWithheld => SupportsWatchers && (BooruEndpointPolicy.IsGelbooru(Source)
+        || Source.Account is { Access: BooruAccountAccess.Required } account
+        && !account.Operations.HasFlag(BooruAccountOperations.Watcher));
 
     /// <summary>Watchers may be created, scheduled and checked for this source.</summary>
     internal bool RunsWatchers => SupportsWatchers && !WatchersWithheld;
