@@ -275,6 +275,7 @@ public static class SettingsTransfer
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab,
             BooruGallerySampleMiB = source.BooruGallerySampleMiB,
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB,
+            BooruPreviewCacheMiB = source.BooruPreviewCacheMiB,
             BooruGalleryMaximumPixels = source.BooruGalleryMaximumPixels,
             BooruGalleryMaximumWidth = source.BooruGalleryMaximumWidth,
             BooruGalleryTimeoutSeconds = source.BooruGalleryTimeoutSeconds,

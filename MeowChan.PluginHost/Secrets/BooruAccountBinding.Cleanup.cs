@@ -45,14 +45,16 @@ internal sealed partial class BooruAccountBinding
             {
                 if (!_active || !_lease.IsHeld)
                     throw new InvalidOperationException("The profile account is unavailable.");
-                selection = BooruAccountSelection.Read(_lease, _slot!);
+                ForgetSelection();
+                if (!TryReadReference(out selection))
+                    throw new InvalidOperationException("The profile account is unavailable.");
             }
 
             if (selection.PendingDeletion.Length == 0) return false;
             // A previous session may have stopped between recording the deletion and removing the legacy reference.
             if (_slot == BooruAccountScope.LegacyDanbooruSlot && BooruSecretReference.Read(_lease) is Guid legacy
                 && selection.PendingDeletion.Contains(legacy))
-                BooruSecretReference.Change(_lease, legacy, null);
+                ChangeLegacyReference(legacy, null);
             return Clean(selection) is not null;
         }
     }

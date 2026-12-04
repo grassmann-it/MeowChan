@@ -521,6 +521,14 @@ namespace MeowChan
         internal const int BooruGalleryCacheMiBDefault = 32;
         internal const int BooruGalleryCacheMiBMinimum = 8;
         internal const int BooruGalleryCacheMiBMaximum = 256;
+        /// <summary>
+        /// P-081: how many MiB of Booru search thumbnails (previews) stay in memory per source, in addition to the limit of
+        /// 120 thumbnails; 0 keeps none. Profiles from before 1.2.0 have no value and start with the default.
+        /// </summary>
+        public int BooruPreviewCacheMiB { get; set; } = BooruPreviewCacheMiBDefault;
+        internal const int BooruPreviewCacheMiBDefault = 32;
+        internal const int BooruPreviewCacheMiBMinimum = 0;
+        internal const int BooruPreviewCacheMiBMaximum = 120;
         /// <summary>MP5: the width of the media page's tag list in dip, set by dragging its edge (kept in <see cref="MediaLayout"/>, brought into this range when read).</summary>
         internal const int MediaTagListWidthDefault = 256;
         internal const int MediaTagListWidthMinimum = 180;
@@ -2092,6 +2100,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruGallerySampleMiB), "BooruGallerySampleMiB is outside its supported range (" + BooruGallerySampleMiBMinimum + " to " + BooruGallerySampleMiBMaximum + ").");
             if (BooruGalleryCacheMiB is < BooruGalleryCacheMiBMinimum or > BooruGalleryCacheMiBMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruGalleryCacheMiB), "BooruGalleryCacheMiB is outside its supported range (" + BooruGalleryCacheMiBMinimum + " to " + BooruGalleryCacheMiBMaximum + ").");
+            if (BooruPreviewCacheMiB is < BooruPreviewCacheMiBMinimum or > BooruPreviewCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(BooruPreviewCacheMiB), "BooruPreviewCacheMiB is outside its supported range (" + BooruPreviewCacheMiBMinimum + " to " + BooruPreviewCacheMiBMaximum + ").");
             ValidateBooruGalleryLimits();
             ValidateBooruListLayout();
             if (MediaPanelMinimumPageWidth is < MediaPanelMinimumPageWidthMinimum or > MediaPanelMinimumPageWidthMaximum)
@@ -2409,6 +2419,7 @@ namespace MeowChan
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
                 BooruGallerySampleMiB = BooruGallerySampleMiB,
                 BooruGalleryCacheMiB = BooruGalleryCacheMiB,
+                BooruPreviewCacheMiB = BooruPreviewCacheMiB,
                 BooruGalleryMaximumPixels = BooruGalleryMaximumPixels,
                 BooruGalleryMaximumWidth = BooruGalleryMaximumWidth,
                 BooruGalleryTimeoutSeconds = BooruGalleryTimeoutSeconds,
@@ -2756,6 +2767,7 @@ namespace MeowChan
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
+            BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             ProfileRegistryLimit = source.ProfileRegistryLimit;
@@ -3050,6 +3062,7 @@ namespace MeowChan
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
             BooruGallerySampleMiB = source.BooruGallerySampleMiB;
             BooruGalleryCacheMiB = source.BooruGalleryCacheMiB;
+            BooruPreviewCacheMiB = source.BooruPreviewCacheMiB;
             CopyBooruGalleryLimitsFrom(source);
             MediaPanelMinimumPageWidth = source.MediaPanelMinimumPageWidth;
             ProfileRegistryLimit = source.ProfileRegistryLimit;

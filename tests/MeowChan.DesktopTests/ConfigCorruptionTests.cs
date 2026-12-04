@@ -51,6 +51,7 @@ public sealed class ConfigCorruptionTests
         (nameof(Config.BooruSearchTabs), Config.BooruSearchTabsMinimum - 1, Config.BooruSearchTabsMaximum - 1),
         (nameof(Config.BooruGallerySampleMiB), Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum),
         (nameof(Config.BooruGalleryCacheMiB), Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum),
+        (nameof(Config.BooruPreviewCacheMiB), Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum),
         (nameof(Config.MediaPanelMinimumPageWidth), Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum),
         (nameof(Config.FolderSourceMaxFiles), Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum),
         (nameof(Config.FolderSourceMaxRoots), Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum),

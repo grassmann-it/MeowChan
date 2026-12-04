@@ -82,9 +82,9 @@ public sealed class DanbooruWatcherPersistenceAdmissionTests
         string watcherId = scheduler.AddWatcher("cat").Watcher!.WatcherId;
         Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
 
-        // Arm the catalog failure when the second page is requested. The next write is its first finding and
-        // write-ahead intent. Accepted jobs on page one also persist a destination in the queue, so their
-        // number of writes cannot identify this boundary. The paused queue never contacts the CDN.
+        // Arm the catalog failure when the second page is requested. The next write is that page's single
+        // commit of findings and write-ahead intents (P-066). Accepted jobs on page one also persist a destination
+        // in the queue, so their number of writes cannot identify this boundary. The paused queue never contacts the CDN.
         search.Publish("cat", Enumerable.Range(0, 40).Select(index => (long)(200 - index)).ToArray());
         bool observationRejected = false;
         search.Hold = (_, before, _) =>
@@ -109,7 +109,7 @@ public sealed class DanbooruWatcherPersistenceAdmissionTests
         Assert.Equal(DanbooruWatcherCheckKind.Failed, failed.Kind);
         Assert.Equal("persist_failed", failed.Code);
         Assert.Equal(2, failed.PagesRead);
-        Assert.Equal(21, failed.NewPosts); // 20 durable findings, then the rejected first finding of page two.
+        Assert.Equal(40, failed.NewPosts); // 20 durable findings, then page two's 20 staged findings whose commit failed.
         Assert.Equal(20, failed.Queued);
         Assert.Equal(0, failed.NotAdmitted);
         Assert.Equal((0, 20, 0), queue.GetCapacitySnapshot());

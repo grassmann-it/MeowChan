@@ -117,6 +117,7 @@ internal static class SettingsSearchAliases
         ["BooruSavedResultsPerTab"] = "booru danbooru save search results preview cache maximum suchergebnisse vorschau speichern limit",
         ["BooruSearchTabs"] = "booru danbooru search tabs open limit total tabs session booru-suche tabs offen begrenzung maximal reiter",
         ["BooruGallerySampleMiB"] = "booru danbooru gallery inline image sample larger largest size limit mib megabytes reduced booru-galerie bild größe größtes limit verkleinert",
+        ["BooruPreviewCacheMiB"] = "booru danbooru search thumbnails previews memory cache keep paging back mib vorschau vorschaubilder suche speicher zwischenspeicher",
         ["BooruGalleryCacheMiB"] = "booru danbooru gallery inline image cache memory samples keep paging back mib booru-galerie bild speicher zwischenspeicher blättern zurück",
         ["MediaTagListWidth"] = "tag list width sidebar handle resize wide narrow booru layout breite tag-liste seitenleiste layout schmal breit",
         ["MediaPanelWidth"] = "media panel width sidebar preview large medium split view handle resize wide narrow medienleiste breite vorschau groß seitenleiste schmal breit",

@@ -321,6 +321,36 @@ internal readonly record struct BooruCatalogStoreCounters(long FullReads, long W
 /// existing catalog unreadable; it only stops further growth.
 /// </para>
 /// </summary>
+/// <summary>
+/// One watcher page's observations and original intents (P-066). Records are staged in the store's cache by
+/// <see cref="BooruCatalogStore.RecordObservation"/> and become durable together with
+/// <see cref="BooruCatalogStore.CommitPageBatch"/>, before any of them is handed to the download queue and before the
+/// watcher cursor moves past the page. A batch is used by one page of one check and is not thread-safe on its own;
+/// the store's write lock orders every access.
+/// </summary>
+internal sealed class BooruCatalogPageBatch
+{
+    internal BooruCatalogPageBatch(BooruCatalogStore store) => Store = store ?? throw new ArgumentNullException(nameof(store));
+
+    internal BooruCatalogStore Store { get; }
+    internal int StagedRecords { get; private set; }
+    internal bool IsClosed { get; private set; }
+    /// <summary>The store's discard epoch when the first record was staged; a change means staged records were lost.</summary>
+    internal long DiscardEpoch { get; private set; }
+    /// <summary>The store's durable epoch at the last staged record; a change means a later write published them.</summary>
+    internal long DurableEpoch { get; private set; }
+
+    internal void Begin(long discardEpoch) => DiscardEpoch = discardEpoch;
+
+    internal void Staged(long durableEpoch)
+    {
+        StagedRecords++;
+        DurableEpoch = durableEpoch;
+    }
+
+    internal void Close() => IsClosed = true;
+}
+
 internal sealed class BooruCatalogStore
 {
     internal const string FileName = "booru-catalog.json";
@@ -383,6 +413,10 @@ internal sealed class BooruCatalogStore
     private long _writes;
     private long _cachedReads;
     private bool _sweptTemporaries;
+    // P-066: the cached snapshot may run ahead of the file by records a page batch staged in memory.
+    private bool _cacheHasStaged;
+    private long _durableEpoch;
+    private long _discardEpoch;
 
     internal BooruCatalogStore(string profileDirectory, ProfileLease lease)
     {
@@ -397,6 +431,9 @@ internal sealed class BooruCatalogStore
 
     internal string FilePath => _path;
     internal ProfileLease ProfileLease => _lease;
+
+    /// <summary>Starts staging one watcher page (P-066); see <see cref="BooruCatalogPageBatch"/>.</summary>
+    internal BooruCatalogPageBatch BeginPageBatch() => new(this);
 
     // Observers schedule refreshes without reading the catalog under its write lock.
     internal event Action? LocalRatingChanged
@@ -662,10 +699,17 @@ internal sealed class BooruCatalogStore
     /// the store's write lock: it must be fast, must not take other locks and must not call the store. A crash
     /// leaves either the previous document or all three changes, never a claim whose request is missing.
     /// </summary>
+    /// <remarks>
+    /// With a <paramref name="batch"/> the merged record is staged in memory only (P-066). It becomes durable with
+    /// <see cref="CommitPageBatch"/> (or any earlier successful write of this store) together with every other record
+    /// the page staged; nothing may be handed to the download queue before that commit.
+    /// </remarks>
     internal BooruPostRecord RecordObservation(BooruPostClaim post, DateTimeOffset observedAtUtc, BooruFindingKind kind,
         string? watcherId, string? query, Func<BooruPostRecord, BooruOriginalIntentUpdate?>? decideIntent = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, BooruCatalogPageBatch? batch = null)
     {
+        if (batch is not null && !ReferenceEquals(batch.Store, this))
+            throw new ArgumentException("The page batch belongs to a different catalog store.", nameof(batch));
         ArgumentNullException.ThrowIfNull(post);
         ValidatePostClaim(post);
         ValidateFindingArguments(post.Identity, kind, watcherId, query);
@@ -681,6 +725,9 @@ internal sealed class BooruCatalogStore
                 BooruPostRecord next = WithFinding(Merged(cache, index, FreezeClaim(post), observed), kind, watcherId, query, observed);
                 if (decideIntent?.Invoke(next) is BooruOriginalIntentUpdate update)
                     next = WithOriginalIntent(next, update);
+                // A catalog without a stable file identity cannot carry staged records in its cache; write directly.
+                if (batch is not null && cache.Identity is not null && ReferenceEquals(cache, _cache))
+                    return StagePostLocked(cache, index, next, batch);
                 return WritePostLocked(cache, index, next, admission, cancellationToken);
             }
         });
@@ -933,7 +980,9 @@ internal sealed class BooruCatalogStore
             // added later (the watcher restart fields, the original intent) have defaults and stay optional.
             // Repeated keys are refused before deserialization (JsonDuplicateProperties in Parse).
             RespectRequiredConstructorParameters = true,
-            WriteIndented = true
+            // P-066: compact documents. Indented catalogs from older versions read unchanged and are rewritten
+            // compactly by their first real commit.
+            WriteIndented = false
         };
         options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
         return options;
@@ -1004,6 +1053,14 @@ internal sealed class BooruCatalogStore
         }
     }
 
+    /// <summary>Forgets the cached entry; staged page records that were not yet durable are lost with it.</summary>
+    private void DropCacheLocked()
+    {
+        if (_cacheHasStaged) _discardEpoch++;
+        _cacheHasStaged = false;
+        _cache = null;
+    }
+
     /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
     private Cache LoadLocked(bool sweepTemporaries = true)
     {
@@ -1019,7 +1076,7 @@ internal sealed class BooruCatalogStore
             return hit;
         }
 
-        _cache = null;
+        DropCacheLocked();
         byte[] bytes;
         try { bytes = ReadBounded(_path); }
         catch (FileNotFoundException) { return new Cache(BooruCatalogSnapshot.Empty, 0, null); }
@@ -1130,6 +1187,74 @@ internal sealed class BooruCatalogStore
         return frozen;
     }
 
+    /// <summary>
+    /// Replaces (or appends) one post in the cached snapshot without writing (P-066). The cache keeps the file's
+    /// identity and size, so later reads and writes build on the staged record and the size limit is checked against
+    /// the durable document when the batch commits. Caller holds the write lock.
+    /// </summary>
+    private BooruPostRecord StagePostLocked(Cache cache, int index, BooruPostRecord next, BooruCatalogPageBatch batch)
+    {
+        BooruPostRecord frozen = FreezePostRecord(next);
+        ValidatePostRecord(frozen);
+        BooruPostRecord[] posts = CopyWith(cache.Snapshot.Posts, index, frozen);
+        int schema = frozen.Identity.IsLegacyDanbooru ? cache.Snapshot.SchemaVersion : BooruCatalogSnapshot.ScopedIdentitySchemaVersion;
+        BooruCatalogSnapshot snapshot = cache.Snapshot with { SchemaVersion = schema, Posts = Array.AsReadOnly(posts) };
+        if (batch.IsClosed) throw new InvalidOperationException("The Booru page batch was already committed.");
+        if (batch.StagedRecords == 0) batch.Begin(_discardEpoch);
+        _cache = cache.Next(snapshot, cache.DocumentBytes, cache.Identity, index < 0 ? frozen.Identity : null, null,
+            cache.TimedPauses);
+        _cacheHasStaged = true;
+        batch.Staged(_durableEpoch);
+        BooruPostRecord? previous = index >= 0 ? cache.Snapshot.Posts[index] : null;
+        if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
+            && (previous is null || AffectsWatcherFindings(previous, frozen)))
+            _changes.PublishWatcherFindings(frozen.Identity);
+        if (previous is { LocalAssetId: not null } && RatingChanged(previous.Post, frozen.Post))
+            _changes.PublishLocalRating();
+        return frozen;
+    }
+
+    /// <summary>
+    /// Makes every record the page staged durable in one compact write (P-066). Returns false when nothing had to be
+    /// written because a later successful write of this store already published the staged records. Throws a store
+    /// write failure (nothing durable, staged records dropped) when the write fails or when the staged records were
+    /// discarded with the cache meanwhile; the caller then replays the page instead of handing anything to the queue.
+    /// </summary>
+    internal bool CommitPageBatch(BooruCatalogPageBatch batch, ProfileAdmissionToken? admission,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (!ReferenceEquals(batch.Store, this))
+            throw new ArgumentException("The page batch belongs to a different catalog store.", nameof(batch));
+        if (batch.StagedRecords == 0) return false;
+        using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(cancellationToken) : null;
+        return _lease.RunStoreWrite(admission ?? entered!, () =>
+        {
+            lock (_sync)
+            {
+                try
+                {
+                    if (_discardEpoch != batch.DiscardEpoch)
+                        throw new IOException("The staged Booru page was discarded before it became durable.");
+                    if (_durableEpoch != batch.DurableEpoch || !_cacheHasStaged) return false;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Cache cache = LoadLocked();
+                    if (!_cacheHasStaged || _discardEpoch != batch.DiscardEpoch)
+                        throw new IOException("The staged Booru page was discarded before it became durable.");
+                    WriteLocked(cache, cache.Snapshot, null, null, admission ?? entered!, cancellationToken);
+                    return true;
+                }
+                catch
+                {
+                    // Never keep records in memory that the file does not have once their page failed.
+                    if (_cacheHasStaged) DropCacheLocked();
+                    throw;
+                }
+                finally { batch.Close(); }
+            }
+        });
+    }
+
     private static bool RatingChanged(BooruPostClaim previous, BooruPostClaim next) =>
         previous.Rating != next.Rating || previous.RawRating != next.RawRating
         || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating);
@@ -1212,7 +1337,10 @@ internal sealed class BooruCatalogStore
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, $".{FileName}.{Guid.NewGuid():N}.tmp");
         // Whatever happens from here, the cached entry may no longer describe the file.
+        bool hadStaged = _cacheHasStaged;
+        bool published = false;
         _cache = null;
+        _cacheHasStaged = false;
         try
         {
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
@@ -1231,9 +1359,13 @@ internal sealed class BooruCatalogStore
             if (timedPauses is null && previous.TimedPauses is not null) BooruWatcherPauseFile.Remove(_path);
             AfterAdmittedMutationForTests?.Invoke(admission);
             _cache = previous.Next(snapshot, bytes.Length, RegularProfileFile.TryGetIdentity(_path), addedPostKey, addedWatcherId, timedPauses);
+            // Every record staged into the published snapshot is durable now.
+            published = true;
+            _durableEpoch++;
         }
         finally
         {
+            if (!published && hadStaged) _discardEpoch++;
             try { if (File.Exists(temporary)) File.Delete(temporary); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }

@@ -958,6 +958,12 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
             }
 
+            // P-066: the page's claims, findings and intents are staged and become durable in one catalog write
+            // before any queue offer and before the cursor moves. A staged owner that is never released (cancel,
+            // failure, superseded) is abandoned without a write; the page replays idempotently from the stored cursor.
+            BooruCatalogPageBatch pageBatch = _catalog.BeginPageBatch();
+            List<(string PostId, DanbooruWatcherStagedAdmission Admission)> staged = new();
+            int released = 0;
             try
             {
                 // Baselines and already-seen posts also carry evidence for existing downloads.
@@ -966,13 +972,34 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                     check.Token.ThrowIfCancellationRequested();
                     await _admission.ObserveAsync(post, received.ObservationStamp, check.Token).ConfigureAwait(false);
                 }
+                Dictionary<string, BooruPostClaim>? byId = applied.AddedPostIds.Count == 0 ? null
+                    : received.Posts.GroupBy(item => item.PostId, StringComparer.Ordinal)
+                        .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
                 foreach (string postId in applied.AddedPostIds.Reverse())
                 {
-                    BooruPostClaim claim = received.Posts.First(item => item.PostId == postId);
+                    BooruPostClaim claim = byId![postId];
                     counters.NewPosts++;
                     check.Token.ThrowIfCancellationRequested();
-                    var result = await _admission.AdmitAsync(claim, watcherId, current.CanonicalQuery,
-                        received.ObservationStamp, check.Token).ConfigureAwait(false);
+                    DanbooruWatcherStagedAdmission admission = await _admission.StageAsync(claim, watcherId,
+                        current.CanonicalQuery, received.ObservationStamp, pageBatch, check.Token).ConfigureAwait(false);
+                    staged.Add((postId, admission));
+                    if (admission.Release is null && admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
+                        return CancelRun(watcherId, current, started, counters, manual, running);
+                }
+                check.Token.ThrowIfCancellationRequested();
+                try { _catalog.CommitPageBatch(pageBatch, running.Use?.Admission, check.Token); }
+                catch (Exception exception) when (exception is not OperationCanceledException
+                    && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+                {
+                    throw new BooruCatalogPersistenceException(exception);
+                }
+                for (int item = 0; item < staged.Count; item++)
+                {
+                    (string postId, DanbooruWatcherStagedAdmission admission) = staged[item];
+                    released = item + 1;
+                    DanbooruWatcherAdmissionResult result = admission.Release is { } release
+                        ? await release(check.Token).ConfigureAwait(false)
+                        : admission.Result;
                     if (result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                         return CancelRun(watcherId, current, started, counters, manual, running);
                     counters.Count(postId, result);
@@ -1015,6 +1042,14 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                         CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "admission_failed", _time.GetUtcNow()).Watcher, running);
                 }
                 return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "admission_failed", manual);
+            }
+            finally
+            {
+                for (int item = released; item < staged.Count; item++)
+                {
+                    try { staged[item].Admission.Abandon?.Invoke(); }
+                    catch (Exception) { /* An abandoned owner only ends its in-memory admission. */ }
+                }
             }
 
             lock (_sync)
