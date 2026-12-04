@@ -4411,6 +4411,8 @@
     "booru.ui.original.integrity": "El original requiere el tamaño del archivo y el MD5 de Derpibooru.",
     "booru.ui.attribution.artist": "Artista: {0}",
     "booru.ui.attribution.source": "Fuente original",
+    "booru.ui.attribution.copy": "Copiar la atribución de la imagen",
+    "booru.ui.attribution.copied": "Atribución de la imagen copiada.",
     "booru.ui.original.Withdrawn": "Publicación eliminada o prohibida en {0}; sin original",
     "booru.ui.tags.label": "Etiquetas de la fuente",
     "booru.ui.tags.none": "La fuente no proporcionó etiquetas",

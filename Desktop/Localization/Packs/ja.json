@@ -4212,6 +4212,8 @@
     "booru.ui.original.integrity": "オリジナルの取得には、Derpibooru が提供するファイルサイズと MD5 が必要です。",
     "booru.ui.attribution.artist": "作者: {0}",
     "booru.ui.attribution.source": "オリジナルの出典",
+    "booru.ui.attribution.copy": "画像のクレジットをコピー",
+    "booru.ui.attribution.copied": "画像のクレジットをコピーしました。",
     "booru.ui.original.Withdrawn": "{0}で投稿が削除またはBANされています。オリジナルはありません",
     "booru.ui.tags.label": "ソースのタグ",
     "booru.ui.tags.none": "ソースからタグが提供されていません",

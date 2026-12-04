@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -33,21 +34,42 @@ internal sealed class BooruAttribution : StackPanel
 
     internal void Present(BooruPostView? post)
     {
-        bool credited = post is { SourceId: DerpibooruRules.SourceId, IsDeleted: false, IsBanned: false };
+        var (artist, sourceLink) = ProjectDerpibooru(post);
         bool szurubooru = post is { IsDeleted: false, IsBanned: false } && SzurubooruSource.Host(post.SourceId) is not null;
-        string artists = credited ? string.Join(", ", post!.Tags
-            .Where(tag => tag.Category == BooruTagCategory.Artist && tag.Name.StartsWith("artist:", StringComparison.OrdinalIgnoreCase))
-            .Select(tag => tag.Name["artist:".Length..].Replace('_', ' '))) : string.Empty;
         _artist.Text = szurubooru && post!.Post.SourceClaim is { Length: > 0 } claim
-            ? Texts.T("booru.media.provider.source", claim)
-            : artists.Length > 0 ? Texts.T("booru.ui.attribution.artist", artists) : null;
+            ? Texts.T("booru.media.provider.source", claim) : artist;
         _artist.IsVisible = _artist.Text is not null;
-        _url = credited && post!.Post.SourceClaim is { } source && source.StartsWith("https://", StringComparison.Ordinal)
-            ? MediaSourceMenu.PublicUrl(source) : null;
+        _url = sourceLink;
         _source.IsVisible = _url is not null;
         _source.Content = Texts.T("booru.ui.attribution.source");
         ToolTip.SetTip(_source, _url);
         AutomationProperties.SetHelpText(_source, _url);
         IsVisible = _artist.IsVisible || _source.IsVisible;
+    }
+
+    internal static string? Citation(BooruPostView post, string? postLink)
+    {
+        if (postLink is null) return null;
+        var (artist, source) = ProjectDerpibooru(post);
+        if (artist is null && source is null) return null;
+
+        List<string> lines = [];
+        if (artist is not null) lines.Add(artist);
+        if (source is not null) lines.Add(Texts.T("booru.media.provider.source", source));
+        lines.Add(Texts.T("booru.media.detail.title", post.PostId, BooruText.ProviderDisplayName(post.Identity)));
+        lines.Add(postLink);
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static (string? Artist, string? SourceLink) ProjectDerpibooru(BooruPostView? post)
+    {
+        if (post is not { SourceId: DerpibooruRules.SourceId, IsDeleted: false, IsBanned: false }) return default;
+
+        string artists = string.Join(", ", post.Tags
+            .Where(tag => tag.Category == BooruTagCategory.Artist && tag.Name.StartsWith("artist:", StringComparison.OrdinalIgnoreCase))
+            .Select(tag => tag.Name["artist:".Length..].Replace('_', ' ')));
+        string? source = post.Post.SourceClaim is { } url && url.StartsWith("https://", StringComparison.Ordinal)
+            ? MediaSourceMenu.PublicUrl(url) : null;
+        return (artists.Length > 0 ? Texts.T("booru.ui.attribution.artist", artists) : null, source);
     }
 }

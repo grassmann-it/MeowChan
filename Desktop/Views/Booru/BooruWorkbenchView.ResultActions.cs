@@ -65,6 +65,15 @@ internal sealed partial class BooruWorkbenchView
         internal Task CopyTagTextAsync(string text) => owner._model.Services.Links.Copy?.Invoke(text)
             ?? MenuClipboard.CopyAsync(owner, text);
 
+        internal string? AttributionText(BooruResultRowView row) => BooruAttribution.Citation(row.Post, _url);
+
+        internal void CopyAttribution()
+        {
+            if (CurrentRow() is not { } row || AttributionText(row) is not { } text) return;
+            OpenActions.Start(() => owner.CopyBooruTextAsync(text, target,
+                ("booru.ui.attribution.copied", string.Empty, false), "ctxmenu.copyFailed"), "booru.attribution.copy");
+        }
+
         internal Task OpenImageSearchAsync(string address) => owner._model.Services.Links.Open(address);
 
         internal bool CanRun(ResultAction action) => CurrentRow() is { } row && IsAvailable(action, row);

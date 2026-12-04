@@ -4027,6 +4027,8 @@
     "booru.ui.original.integrity": "O original exige o tamanho do arquivo e o MD5 fornecidos pelo Derpibooru.",
     "booru.ui.attribution.artist": "Artista: {0}",
     "booru.ui.attribution.source": "Fonte original",
+    "booru.ui.attribution.copy": "Copiar os créditos da imagem",
+    "booru.ui.attribution.copied": "Créditos da imagem copiados.",
     "booru.ui.original.Withdrawn": "Postagem excluída ou banida no {0}; sem original",
     "booru.ui.tags.label": "Tags da fonte",
     "booru.ui.tags.none": "A fonte não forneceu tags",
