@@ -159,7 +159,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
             _registry = new Registry(sources, queue, Config.CanonicalDownloadPath,
                 TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore)
-            { ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot };
+            {
+                ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
+                // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
+                RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
+            };
             _registry.PrepareProfileProducers(_profileLease);
             ApplyBooruCatalogLimit();
             _booruProducers = new MeowChan.Booru.BooruProducerLifecycle(_profileLease.Admission);

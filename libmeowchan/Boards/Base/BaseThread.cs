@@ -175,6 +175,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
             {
                 Content = _content?.Snapshot,
+                NextCheckAtUtc = _nextCheckAtUtc,
                 Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
                     && Volatile.Read(ref _monitoringQueue)?.AdaptiveRecheck != null ? Volatile.Read(ref _endgame) : null
             };
@@ -562,6 +563,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 cancellation?.Dispose();
             }
         }
+        SetNextCheck(null);
     }
 
     private ProfileAdmissionToken? ContentAdmissionFor(CancellationToken cancellationToken)
@@ -647,6 +649,18 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     {
         try
         {
+            TimeSpan firstDelay;
+            lock (_monitoringLock)
+            {
+                firstDelay = _firstCheckDelay;
+                _firstCheckDelay = TimeSpan.Zero;
+            }
+            if (firstDelay > TimeSpan.Zero)
+            {
+                SetNextCheck(queue.UtcNow + firstDelay);
+                await _checkTrigger.WaitOrDelayAsync(token => Task.Delay(firstDelay, queue.Clock, token), cancellationToken)
+                    .ConfigureAwait(false);
+            }
             while (!cancellationToken.IsCancellationRequested)
             {
                 _checkTrigger.Consume();
@@ -699,6 +713,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 {
                     // No polling while the source is off: wait for its availability signal (an explicit check request
                     // only re-tests it) instead of re-checking every cycle.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitOrDelayAsync(WaitForSourceAvailableAsync, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -706,6 +721,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 if (SourceState != ThreadSourceState.Active && !(_content?.NeedsRetry ?? false))
                 {
                     // Keep the owned lifetime available for explicit retry of known terminal media.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitForRequestAsync(cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -723,6 +739,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     TimeSpan due = deferredCheck.Remaining(queue.UtcNow);
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
+                // Once per check end; the shell counts down from it with its own visible-only timer.
+                SetNextCheck(queue.UtcNow + interval);
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
                     token => succeeded && deferredCheck == null && currentAdaptive != null
                         && CatalogEndgameSource.Supports(Board.ImageBoard.Name)
@@ -1220,9 +1238,39 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
 
     protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
-        // Request progress and routine activity flips are projection-only; the Activity setter counts the others.
-        if (propertyName is not (nameof(RequestProgress) or nameof(Activity))) Interlocked.Increment(ref _stateVersion);
+        // Request progress, the next automatic check time and routine activity flips are projection-only;
+        // the Activity setter counts the others.
+        if (propertyName is not (nameof(RequestProgress) or nameof(Activity) or nameof(NextCheckAtUtc)))
+            Interlocked.Increment(ref _stateVersion);
         _propertyChanges.Signal();
+    }
+
+    private DateTimeOffset? _nextCheckAtUtc;
+    private TimeSpan _firstCheckDelay;
+
+    /// <summary>
+    /// When the monitor checks automatically next; null while it waits for a request, a source signal or is not running.
+    /// Written once when a check ends (or the staggered first check is scheduled), never per second.
+    /// </summary>
+    internal DateTimeOffset? NextCheckAtUtc { get { lock (_stateLock) return _nextCheckAtUtc; } }
+
+    private void SetNextCheck(DateTimeOffset? next)
+    {
+        lock (_stateLock)
+        {
+            if (_nextCheckAtUtc == next) return;
+            _nextCheckAtUtc = next;
+        }
+        OnPropertyChanged(nameof(NextCheckAtUtc));
+    }
+
+    /// <summary>
+    /// Delays the first automatic check of the next monitor start (restored watches start staggered). An explicit
+    /// check request still starts it at once.
+    /// </summary>
+    internal void DelayFirstCheck(TimeSpan delay)
+    {
+        lock (_monitoringLock) _firstCheckDelay = delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
     }
 
     private long _stateVersion;

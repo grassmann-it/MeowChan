@@ -501,6 +501,8 @@ public sealed partial class Registry : IAsyncDisposable
             RefreshWorkCache(warnings);
             _restored = true;
             _restoreRequired = false;
+            _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
+                .Where(resource => resource.Thread != null && !_suppressed.Contains(resource.Key)).Select(resource => resource.Key));
             foreach (Resource resource in resources.Values)
             {
                 if (resource.Thread != null && _suppressed.Contains(resource.Key)) continue;

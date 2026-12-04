@@ -164,7 +164,7 @@ namespace MeowChan
         [JsonInclude]
         internal int AdaptiveRecheckMinimumSeconds { get; set; } = AdaptiveRecheckSettings.MinimumSeconds;
         [JsonInclude]
-        internal int AdaptiveRecheckMaximumSeconds { get; set; } = AdaptiveRecheckSettings.MaximumSeconds;
+        internal int AdaptiveRecheckMaximumSeconds { get; set; } = AdaptiveRecheckSettings.DefaultMaximumSeconds;
 
         internal AdaptiveRecheckSettings? GetAdaptiveRecheckSettings() => AdaptiveRecheckEnabled
             ? new(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds)

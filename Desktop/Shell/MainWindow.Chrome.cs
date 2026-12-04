@@ -110,7 +110,10 @@ public partial class MainWindow
         }
         if (e.Property == IsVisibleProperty) UpdateInspectorPreviewVisibility();
         if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+        {
             _session.SetProjectionWindowVisible(IsVisible && WindowState != WindowState.Minimized);
+            UpdateNextCheckTimer();
+        }
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)) CompleteCaptionRestore();
         else if (e.Property == BoundsProperty || e.Property == WidthProperty || e.Property == HeightProperty)
             ContinueCaptionRestore();

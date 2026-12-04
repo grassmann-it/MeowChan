@@ -1449,6 +1449,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="RecheckFieldLabel" Text="{Binding RecheckLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock x:Name="RecheckFallbackNote" Text="{Binding RecheckFallbackHint}" Classes="workspace-help" TextWrapping="Wrap" IsVisible="{Binding AdaptiveRecheckEnabled}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="RecheckTimerInput" AutomationProperties.LabeledBy="{Binding ElementName=RecheckFieldLabel}" AutomationProperties.Name="{Binding RecheckLabel}" AutomationProperties.HelpText="{Binding RecheckTimerHelp}" Value="{Binding RecheckTimer, Mode=TwoWay}" Minimum="10" Maximum="4294967" Increment="1" />
