@@ -1,9 +1,12 @@
 namespace MeowChan.Storage;
 
+using System;
 using System.IO;
 using MeowChan.Persistence;
 
-/// <summary>In-memory evidence for the exact original and manifest file verified by the media writer.</summary>
+internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string Volume, DateTimeOffset VerifiedAt);
+
+/// <summary>Evidence for the exact original and manifest file verified by the media writer.</summary>
 internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfileFileIdentity File, RegularProfileFileIdentity Manifest)
 {
     internal static VerifiedOriginalStamp? Create(string path, RegularProfileFileIdentity? file, RegularProfileFileIdentity? manifest)
@@ -13,6 +16,10 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
         return verified.Matches() ? verified : null;
     }
 
-    internal bool Matches() => RegularProfileFile.TryGetIdentity(OriginalPath) == File
-        && RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName)) == Manifest;
+    internal bool Matches() => OriginalMatches() && ManifestMatches();
+
+    internal bool OriginalMatches() => RegularProfileFile.TryGetIdentity(OriginalPath) == File;
+
+    internal bool ManifestMatches() =>
+        RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName)) == Manifest;
 }

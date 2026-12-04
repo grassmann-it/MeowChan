@@ -562,6 +562,7 @@ public partial class DownloadQueue
         IWorkStateStore store = _workStore ?? throw new InvalidOperationException("Configure durable work before binding watches.");
         using IDisposable transition = BeginTransition(executing: false);
         IReadOnlyList<MediaWork> saved;
+        bool restoreVerification;
         using (IDisposable fence = WorkStateAccess.For(store).Enter(resource.Url))
         {
             lock (_stateLock)
@@ -577,7 +578,8 @@ public partial class DownloadQueue
             lock (_stateLock)
             {
                 if (_stopping || _cancelledThreads.TryGetValue(thread, out _)) return;
-                if (_workOwners.TryGetValue(thread, out WorkResource? old) && old.Generation != resource.Generation)
+                restoreVerification = !_workOwners.TryGetValue(thread, out WorkResource? old);
+                if (old != null && old.Generation != resource.Generation)
                     throw new InvalidOperationException("A bound watch instance cannot change generation.");
                 if (_cleanupReservations.Any(reservation => reservation.Matches(thread)
                     || saved.Any(media => reservation.MatchesPath(media.DestinationPath)
@@ -588,7 +590,7 @@ public partial class DownloadQueue
             }
         }
         // Provider notifications run outside the resource fence and queue lock.
-        if (thread is Boards.Base.BaseThread baseThread) baseThread.RestoreDurableMedia(saved);
+        if (thread is BaseThread baseThread) baseThread.RestoreDurableMedia(saved, restoreVerification);
         lock (_stateLock) if (OwnerStillCurrentLocked(thread, resource)) SignalScheduleLocked();
     }
 
@@ -702,7 +704,9 @@ public partial class DownloadQueue
             BeforeSchedulePass?.Invoke();
             Transition? pass = null;
             ScheduledWork? due = null;
+            ScheduledWork? verificationDue = null;
             Task changed;
+            Task? capacityChanged = null;
             TimeSpan? delay = null;
             List<ScheduledWork> expired = new();
             bool profileBlocked = false;
@@ -714,12 +718,32 @@ public partial class DownloadQueue
                     if (_producerSuspended) continue;
                     pass = BeginTransition();
                     DateTimeOffset now = _timeProvider.GetUtcNow();
+                    bool? canStartVerification = null;
+                    TimeSpan? verificationWait = null;
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
                         if (_quarantined.Contains(entry.Key)) continue;
                         if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
                             || owner.Generation != candidate.Work.Generation) continue;
+                        if (candidate.VerifyCompleted)
+                        {
+                            if (verificationDue != null) continue;
+                            canStartVerification ??= CanStartCompletedMediaVerificationLocked;
+                            if (!canStartVerification.Value)
+                            {
+                                capacityChanged = _capacityChanged.Task;
+                                continue;
+                            }
+                            verificationWait ??= CompletedMediaVerificationDelayLocked();
+                            TimeSpan wait = verificationWait.Value;
+                            if (wait > TimeSpan.Zero)
+                            {
+                                if (delay == null || wait < delay) delay = wait;
+                            }
+                            else if (!IsTargetBlocked(candidate.Item)) verificationDue = candidate;
+                            continue;
+                        }
                         DateTimeOffset at = candidate.Work.DueAt ?? now;
                         if (!candidate.Work.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && candidate.Work.HttpStatus == 404)
                         {
@@ -733,6 +757,7 @@ public partial class DownloadQueue
                         if (at <= now && due == null) due = candidate;
                         else if (at > now && (delay == null || at - now < delay)) delay = at - now;
                     }
+                    due ??= verificationDue;
                     foreach (ScheduledWork item in expired) _cleanupTransits.Add(item.Item);
                     if (due != null) _cleanupTransits.Add(due.Item);
                     changed = _scheduleChanged.Task;
@@ -757,11 +782,16 @@ public partial class DownloadQueue
                         pass = null;
                         if (BeforeScheduledAdmission is { } beforeAdmission)
                             await beforeAdmission(due.Item).ConfigureAwait(false);
-                        // Admission rechecks the exact scheduled row under its own resource fence.
-                        await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
-                        ReleaseScheduledWork(due);
+                        if (due.VerifyCompleted) TryStartCompletedMediaVerification(due);
+                        else
+                        {
+                            // Admission rechecks the exact scheduled row under its own resource fence.
+                            await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
+                            ReleaseScheduledWork(due);
+                        }
                     }
                     catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+                    catch (ProducerSuspendedException) { }
                     catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
                     catch (Exception error) { Quarantine(due.Item, error, due); }
                     finally { lock (_stateLock) _cleanupTransits.Remove(due.Item); }
@@ -770,6 +800,7 @@ public partial class DownloadQueue
                 pass?.Dispose();
                 pass = null;
                 lock (_stateLock) _scheduleFailures = 0;
+                if (capacityChanged != null && !profileBlocked) changed = Task.WhenAny(changed, capacityChanged);
                 // A profile rejection is not a storage failure. Leave the exact
                 // entry in place and wait for a change (including epoch replacement).
                 if (profileBlocked || delay == null) await changed.ConfigureAwait(false);
@@ -1099,7 +1130,9 @@ public partial class DownloadQueue
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentReferences = item.AttachmentReferences,
             Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
-            CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId
+            CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId,
+            VerificationReceipt = !legacyEvidenceUpgrade && Equals(previous.AttachmentReferences, item.AttachmentReferences)
+                ? previous.VerificationReceipt : null
         };
         if (next.RequiresTargetConfirmation)
         {
@@ -1126,9 +1159,15 @@ public partial class DownloadQueue
         }
         else if (!work.TryCommitMedia(next, previous, admission)) return false;
         route?.RememberJournalDestination(item);
-        if (allowVerifiedReceipt && unchanged && next.Status == MediaWorkStatus.Succeeded
-            && HasVerifiedMediaReceipt(item, owner, next)) return false;
-        ForgetVerifiedMediaReceipt(item, next);
+        if (allowVerifiedReceipt && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
+        {
+            if (HasVerifiedMediaReceipt(item, owner, next, now, out bool repairNeeded)) return false;
+            if (!repairNeeded)
+            {
+                ScheduleCompletedMediaVerification(item, owner, next, prepared.Job);
+                return false;
+            }
+        }
         if (next.DueAt is DateTimeOffset due && due > now)
         {
             lock (_stateLock)
@@ -1182,7 +1221,7 @@ public partial class DownloadQueue
     }
 
     private bool TryEnqueuePrepared(DownloadItem item, PreparedDownload prepared, out bool full, bool fromWaiter,
-        AdmissionWaiter? expectedWaiter = null, ProfileAdmissionToken? admission = null)
+        AdmissionWaiter? expectedWaiter = null, ProfileAdmissionToken? admission = null, ScheduledWork? verification = null)
     {
         if (item.Thread is IExternalMediaWorkOwner external)
             return TryEnqueueExternalPrepared(item, prepared, external, out full, fromWaiter, expectedWaiter, admission);
@@ -1194,11 +1233,17 @@ public partial class DownloadQueue
         lock (_stateLock)
         {
             if (expectedWaiter != null && !ReferenceEquals(NextWaiterLocked(), expectedWaiter)) { full = true; return false; }
-            if (CleanupWaitLocked(item) != null) { full = true; return false; }
+            if (CleanupWaitLocked(item) != null) { full = verification == null; return false; }
             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)
                 || JournalFor(item) != null && (!_workOwners.TryGetValue(item.Thread, out WorkResource? itemOwner) || !ItemOwnerCurrentLocked(item, itemOwner)))
             {
                 return false;
+            }
+            if (verification != null)
+            {
+                if (!ReferenceEquals(_scheduled.GetValueOrDefault(jobIdentity), verification)) return false;
+                if (!CanStartCompletedMediaVerificationLocked)
+                { full = true; return false; }
             }
 
             if (_jobs.TryGetValue(jobIdentity, out QueuedDownload? existing))
@@ -1228,6 +1273,7 @@ public partial class DownloadQueue
                     ReviseBlockedDemandLocked(existing.Item, item);
                     DetachFilter(existing);
                     existing.Item = item;
+                    existing.Verification = null;
                     AttachFilter(existing);
                 }
                 ready = new List<QueuedDownload>();
@@ -1262,7 +1308,8 @@ public partial class DownloadQueue
                     _idleCompletion = CreateCompletionSource();
                 }
 
-                QueuedDownload job = new QueuedDownload(jobIdentity, url, item, threadState);
+                QueuedDownload job = new QueuedDownload(jobIdentity, url, item, threadState) { Verification = verification };
+                if (verification != null) _scheduled.Remove(jobIdentity);
                 _jobs.Add(jobIdentity, job);
                 AttachFilter(job);
                 _pendingDownloads.AddLast(job);
@@ -1411,7 +1458,6 @@ public partial class DownloadQueue
             _cancelledThreads.GetValue(thread, static (IThread _) => new object());
             waiters = _admissionWaiters.Where(waiter => ReferenceEquals(waiter.Thread, thread)).ToArray();
             _workOwners.Remove(thread);
-            _verifiedMediaReceipts.Remove(thread);
             foreach (JobIdentity key in _scheduled.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
                 .Select(entry => entry.Key).ToArray()) _scheduled.Remove(key);
             if (_workStore != null) SignalScheduleLocked();
@@ -1616,6 +1662,7 @@ public partial class DownloadQueue
         {
             DownloadPriority preferred = _preferManualDispatch ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
             var eligible = new List<(LinkedListNode<QueuedDownload> Node, UserDownloadPriority Group)>();
+            LinkedListNode<QueuedDownload>? verification = null;
             bool high = false, normal = false;
             foreach (LinkedList<QueuedDownload> list in new[] { _interruptedDownloads, _pendingDownloads })
             for (LinkedListNode<QueuedDownload>? node = list.First; node != null; node = node.Next)
@@ -1624,12 +1671,17 @@ public partial class DownloadQueue
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item)) continue;
                 if (candidate.Item.Filter != null && (_activeFilteredDownloads >= Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1))
                     || !candidate.Item.Filter.CanStart)) continue;
+                if (candidate.Verification != null)
+                {
+                    if (_activeDownloads == 0 && _admissionWaiters.Count == 0) verification ??= node;
+                    continue;
+                }
                 UserDownloadPriority priority = GetDispatchPriorityLocked(candidate.Item.Thread);
                 eligible.Add((node, priority));
                 if (priority == UserDownloadPriority.High) high = true;
                 else normal = true;
             }
-            if (PreferredUserGroupLocked(high, normal, admission: false) is not { } group) break;
+            UserDownloadPriority? group = PreferredUserGroupLocked(high, normal, admission: false);
             LinkedListNode<QueuedDownload>? chosen = null;
             foreach (var (node, priority) in eligible)
             {
@@ -1648,15 +1700,19 @@ public partial class DownloadQueue
                             : node.Value.ThreadState.LastDispatch < chosen!.Value.ThreadState.LastDispatch);
                 if (better) chosen = node;
             }
+            chosen ??= verification;
             if (chosen == null) break;
             QueuedDownload job = chosen.Value;
             // Admission can refuse (e.g. a standalone queue's first execution).
             // Acquire before altering logical reservations or active accounting.
             ProfileProducerEpoch.Use? producerUse = EnterProducerLocked();
             chosen.List!.Remove(chosen);
-            _userHighDispatchStreak = UserPriorityPolicy.Advance(_userHighDispatchStreak, group);
+            if (job.Verification == null)
+            {
+                _userHighDispatchStreak = UserPriorityPolicy.Advance(_userHighDispatchStreak, group!.Value);
+                _preferManualDispatch = GetPriorityLocked(job.Item.Thread) != DownloadPriority.Manual;
+            }
             if (job.Item.Filter != null) _activeFilteredDownloads++;
-            _preferManualDispatch = GetPriorityLocked(job.Item.Thread) != DownloadPriority.Manual;
             job.ThreadState.LastDispatch = ++_dispatchSequence;
             job.IsActive = true;
             job.EpochToken = _transferEpoch.Token;
@@ -1763,7 +1819,8 @@ public partial class DownloadQueue
             if (expectedLease != null)
                 job.Item.WithProfileWriteAdmission(producerAdmission!, expectedLease)
                     .RequireProfileWriteAdmission(expectedLease);
-            if (!CanRunDurable(job.Item, producerAdmission)) return;
+            using (EnterDurable(job.Item, producerAdmission, continuation: true))
+                if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
             if (!await _targets.CheckAsync(TargetPath(job.Item), job.Item.ExpectedSize, cancellation.Token,
                     volume: job.Item.ExpectedTargetVolume, profile: expectedLease).ConfigureAwait(false))
             { targetBlocked = true; return; }
@@ -1861,14 +1918,22 @@ public partial class DownloadQueue
             Cleanup cleanup = new Cleanup();
             List<QueuedDownload> ready;
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.
-            MediaWork? preservedDeadline = targetBlocked ? LoadBlockedDeadline(job.Item, producerAdmission) : null;
+            MediaWork? preservedDeadline = targetBlocked && job.Verification == null ? LoadBlockedDeadline(job.Item, producerAdmission) : null;
             ExternalMediaCancellation? externalEnd = null;
             lock (_stateLock)
             {
                 _activeDownloads--;
+                if (job.Verification is { } verification)
+                {
+                    _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
+                    if ((interrupted || targetBlocked) && !_stopping && job.Replacement == null
+                        && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
+                        _scheduled.TryAdd(job.Identity, verification);
+                    SignalScheduleLocked();
+                }
                 if (job.Item.Filter != null) _activeFilteredDownloads--;
                 if (_activeDownloads == 0) _workersDrained.TrySetResult();
-                if ((interrupted || targetBlocked) && !_stopping && !job.ThreadState.Token.IsCancellationRequested
+                if (job.Verification == null && (interrupted || targetBlocked) && !_stopping && !job.ThreadState.Token.IsCancellationRequested
                     && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                 {
                     job.IsActive = false;
@@ -1999,6 +2064,7 @@ public partial class DownloadQueue
             if (!WorkStateAccess.For(store).TryCommitMedia(previous with
             {
                 Status = omission.IsNoMatch ? MediaWorkStatus.Excluded : MediaWorkStatus.NeedsIntervention,
+                VerificationReceipt = null,
                 Failure = omission.ReasonCode, DueAt = null, ManualAttempt = false
             }, previous, admission)) return false;
             lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return false;
@@ -2041,11 +2107,6 @@ public partial class DownloadQueue
     {
         try { PersistenceFailed?.Invoke(warning); }
         catch (Exception observer) { _logger.Error(observer, "Download queue failure observer failed"); }
-    }
-
-    private bool CanRunDurable(DownloadItem item, ProfileAdmissionToken? admission = null)
-    {
-        using (EnterDurable(item, admission, continuation: true)) return CanRunDurableLocked(item, admission);
     }
 
     private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null, MediaWork? expected = null)
@@ -2113,6 +2174,8 @@ public partial class DownloadQueue
                 CommittedAssetId = committed.AssetId,
                 LocalOriginal = committed.LocalOriginal ?? RetainedLocalOriginal(previous, committed) };
             if (!WorkStateComparison.Equal(next, previous)) next = next with { LastAttemptAt = now };
+            next = next with { VerificationReceipt = committed.Verification is { } stamp && previous.TargetVolume is { } volume
+                ? new(stamp, volume, now) : null };
         }
         else
         {
@@ -2127,11 +2190,12 @@ public partial class DownloadQueue
             next = previous with { Status = intervention ? MediaWorkStatus.NeedsIntervention
                     : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                 Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
-                DueAt = expired ? null : due, Failure = failure.Message, HttpStatus = status, ManualAttempt = false };
+                DueAt = expired ? null : due, Failure = failure.Message, HttpStatus = status, ManualAttempt = false,
+                VerificationReceipt = null };
         }
         if (WorkStateComparison.Equal(next, previous))
         {
-            return RememberVerifiedMediaReceipt(item, owner, next, committed);
+            lock (_stateLock) return ItemOwnerCurrentLocked(item, owner);
         }
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
         PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
@@ -2144,7 +2208,7 @@ public partial class DownloadQueue
                 if (OwnerStillCurrentLocked(item.Thread, owner)) { _scheduled[Prepare(item).Job] = new ScheduledWork(item, next); SignalScheduleLocked(); }
             }
         }
-        if (!RememberVerifiedMediaReceipt(item, owner, next, committed)) return false;
+        lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return false;
         _changes.Signal();
         return true;
     }
@@ -2350,7 +2414,7 @@ public partial class DownloadQueue
     }
 
     private sealed class PriorityState { public DownloadPriority Priority { get; set; } }
-    private sealed record ScheduledWork(DownloadItem Item, MediaWork Work);
+    private sealed record ScheduledWork(DownloadItem Item, MediaWork Work, bool VerifyCompleted = false);
     private sealed class AdmissionWaiter(DownloadItem item, bool parkBlocked)
     {
         private TaskCompletionSource _woken = CreateCompletionSource();
@@ -2382,6 +2446,7 @@ public partial class DownloadQueue
         public string Url => Item.DownloadUri.ToString();
         public DownloadItem Item { get; set; }
         public DownloadItem? Replacement { get; set; }
+        public ScheduledWork? Verification { get; set; }
         public ThreadState ThreadState { get; }
         public bool IsActive { get; set; }
         public IOriginalMediaFilter? SubscribedFilter { get; set; }

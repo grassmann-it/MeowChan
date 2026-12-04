@@ -74,6 +74,9 @@ public sealed record MediaWork
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal LocalOriginalReceipt? LocalOriginal { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal VerifiedMediaReceipt? VerificationReceipt { get; init; }
     public long? ExpectedSize { get; init; }
     public string? OriginalFileName { get; init; }
     public string? LegacyPath { get; init; }
@@ -630,7 +633,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 SET target=relocated_work_path(target),
                     payload=json_patch(json_set(
                         CASE WHEN target IS NOT relocated_work_path(target)
-                            THEN json_remove(payload,'$.localOriginal') ELSE payload END,
+                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt') ELSE payload END,
                         '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
                         CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)

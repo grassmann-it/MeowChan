@@ -130,6 +130,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, timeProvider: downloadClock, logger: _logger);
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
+            queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
@@ -719,6 +720,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 }, admission).ConfigureAwait(false);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
+            _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);

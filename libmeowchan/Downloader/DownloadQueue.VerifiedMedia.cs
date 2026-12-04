@@ -1,11 +1,10 @@
 namespace MeowChan.Downloader;
 
 using System;
-using System.Collections.Generic;
-using System.Runtime.CompilerServices;
+using System.IO;
+using System.Linq;
 using System.Threading;
 using MeowChan.Boards.Base;
-using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -14,6 +13,8 @@ public partial class DownloadQueue
     internal const int CompletedMediaVerificationMinHours = 1;
     internal const int CompletedMediaVerificationDefaultHours = 24;
     internal const int CompletedMediaVerificationMaxHours = 168;
+    internal const int CompletedMediaVerificationsDefaultPerMinute = 60;
+    internal const int CompletedMediaVerificationsMaxPerMinute = 600;
 
     private int _completedMediaVerificationHours = CompletedMediaVerificationDefaultHours;
     internal int CompletedMediaVerificationHours
@@ -27,51 +28,81 @@ public partial class DownloadQueue
         }
     }
 
-    private sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string AssetId,
-        string? AcquisitionKey, IReadOnlyList<AttachmentRevisionReference> References, long VerifiedAt);
-
-    // Per live watch and generation. Only access the dictionaries with _stateLock held.
-    private readonly ConditionalWeakTable<IThread, Dictionary<MediaWorkKey, VerifiedMediaReceipt>> _verifiedMediaReceipts = new();
+    private int _completedMediaVerificationsPerMinute = CompletedMediaVerificationsDefaultPerMinute;
+    private long? _lastCompletedMediaVerification;
+    internal int CompletedMediaVerificationsPerMinute
+    {
+        get { lock (_stateLock) return _completedMediaVerificationsPerMinute; }
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, CompletedMediaVerificationsMaxPerMinute);
+            lock (_stateLock)
+            {
+                _completedMediaVerificationsPerMinute = value;
+                if (_scheduleTask != null) SignalScheduleLocked();
+            }
+        }
+    }
 
     // Called with the resource fence and after the authoritative owner's generation and intent were checked.
-    private bool HasVerifiedMediaReceipt(DownloadItem item, WorkResource owner, MediaWork saved)
+    private bool HasVerifiedMediaReceipt(DownloadItem item, WorkResource owner, MediaWork saved, DateTimeOffset now,
+        out bool repairNeeded)
     {
-        if (saved.TargetVolume == null || saved.ManualAttempt || saved.DueAt != null) return false;
-        VerifiedMediaReceipt? receipt;
+        repairNeeded = false;
+        if (saved.VerificationReceipt is not { Stamp: { } stamp } receipt || saved.CommittedAssetId == null
+            || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume) return false;
         lock (_stateLock)
-        {
-            if (!ItemOwnerCurrentLocked(item, owner) || !_verifiedMediaReceipts.TryGetValue(item.Thread, out var savedReceipts)
-                || !savedReceipts.TryGetValue(MediaWorkKey.Of(saved), out receipt)) return false;
-        }
-
-        TimeSpan age = _timeProvider.GetElapsedTime(receipt.VerifiedAt);
-        if (age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)
-            || receipt.AssetId != saved.CommittedAssetId || receipt.AcquisitionKey != saved.AcquisitionRevisionKey
-            || !Equals(receipt.References, saved.AttachmentReferences)
-            || item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath)
-            || !receipt.Stamp.Matches() || _targets.ReadVolume(TargetPath(item)) != saved.TargetVolume)
-            return false;
-        return !LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, receipt.Stamp.OriginalPath);
-    }
-
-    private void ForgetVerifiedMediaReceipt(DownloadItem item, MediaWork row)
-    {
-        lock (_stateLock)
-            if (_verifiedMediaReceipts.TryGetValue(item.Thread, out var savedReceipts))
-                savedReceipts.Remove(MediaWorkKey.Of(row));
-    }
-
-    private bool RememberVerifiedMediaReceipt(DownloadItem item, WorkResource owner, MediaWork row, MediaCommitResult? committed)
-    {
-        lock (_stateLock)
-        {
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
-            if (row.Status == MediaWorkStatus.Succeeded && committed is { Verification: { } proof, AssetId: { } asset })
-                _verifiedMediaReceipts.GetOrCreateValue(item.Thread)[MediaWorkKey.Of(row)] =
-                    new(proof, asset, row.AcquisitionRevisionKey, row.AttachmentReferences, _timeProvider.GetTimestamp());
-            else if (_verifiedMediaReceipts.TryGetValue(item.Thread, out var savedReceipts))
-                savedReceipts.Remove(MediaWorkKey.Of(row));
-            return true;
+
+        TimeSpan age = now - receipt.VerifiedAt;
+        string directory = TargetPath(item);
+        if (age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)
+            || !Path.IsPathFullyQualified(stamp.OriginalPath ?? string.Empty)
+            || !ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(stamp.OriginalPath), directory)
+            || _targets.ReadVolume(directory) != receipt.Volume
+            || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, stamp.OriginalPath))
+            return false;
+        // A known changed original is a repair. Ordinary renewal or a changed manifest uses the background lane.
+        repairNeeded = !stamp.OriginalMatches()
+            || item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
+        return !repairNeeded && stamp.ManifestMatches();
+    }
+
+    private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)
+    {
+        lock (_stateLock)
+        {
+            if (!ItemOwnerCurrentLocked(item, owner) || _jobs.ContainsKey(key)) return;
+            if (_scheduled.TryGetValue(key, out ScheduledWork? scheduled) && scheduled.Work == row) return;
+            _scheduled[key] = new ScheduledWork(item, row, VerifyCompleted: true);
+            SignalScheduleLocked();
         }
+    }
+
+    private bool CanStartCompletedMediaVerificationLocked =>
+        !_paused && _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0
+        && _reservedExternalAdmissions == 0 && _reservedSuccessors == 0
+        && !_interruptedDownloads.Any(job => job.Verification != null || !IsTargetBlocked(job.Item));
+
+    private TimeSpan CompletedMediaVerificationDelayLocked() => _lastCompletedMediaVerification is long last
+        ? TimeSpan.FromTicks((TimeSpan.TicksPerMinute + _completedMediaVerificationsPerMinute - 1)
+            / _completedMediaVerificationsPerMinute) - _timeProvider.GetElapsedTime(last)
+        : TimeSpan.Zero;
+
+    private void TryStartCompletedMediaVerification(ScheduledWork scheduled)
+    {
+        DownloadItem item = scheduled.Item;
+        using Transition transition = EnterDurable(item);
+        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
+            || !CanRunDurableLocked(item, transition.Admission, scheduled.Work))
+        {
+            ReleaseScheduledWork(scheduled);
+            return;
+        }
+
+        if (!TryEnqueuePrepared(item, Prepare(item), out bool busy, fromWaiter: false,
+                admission: transition.Admission, verification: scheduled) && !busy)
+            ReleaseScheduledWork(scheduled);
     }
 }

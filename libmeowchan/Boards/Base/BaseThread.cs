@@ -139,7 +139,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         OnPropertyChanged();
     }
 
-    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media)
+    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media, bool restoreVerification)
     {
         lock (_stateLock)
         {
@@ -147,7 +147,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             foreach (MediaWork item in media)
             {
                 _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
-                if (item.Status == MediaWorkStatus.Succeeded) AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                if (item.Status == MediaWorkStatus.Succeeded)
+                {
+                    AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                    if (restoreVerification && item.VerificationReceipt != null)
+                        RememberVerifiedDestinationLocked(item.MediaIdentifier, item.Variant, GetDestinationKey(item.DestinationPath));
+                }
                 else if (item.Status != MediaWorkStatus.Excluded && item.Failure != null)
                 {
                     if (!_destinationFailures.TryGetValue(item.MediaIdentifier, out Dictionary<string, FailureInfo>? failures))
@@ -1083,12 +1088,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         bool statusChanged;
         lock (_stateLock)
         {
-            if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-            {
-                destinations = new HashSet<string>(DestinationComparer);
-                _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
-            }
-            destinations.Add(destinationKey);
+            RememberVerifiedDestinationLocked(mediaIdentifier, variant, destinationKey);
             mediaChanged = AddCompletedLocked(mediaIdentifier, variant);
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
@@ -1103,6 +1103,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             _activity = nextStatus;
         }
         NotifyMediaStateChanged(mediaChanged, failuresChanged, statusChanged);
+    }
+
+    private void RememberVerifiedDestinationLocked(string mediaIdentifier, string variant, string destinationKey)
+    {
+        if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
+        {
+            destinations = new HashSet<string>(DestinationComparer);
+            _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
+        }
+        destinations.Add(destinationKey);
     }
 
     public void MarkMediaPending(string mediaIdentifier, string? destinationPath = null) => MarkMediaPending(mediaIdentifier, destinationPath, "original");
