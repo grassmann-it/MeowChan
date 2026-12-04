@@ -91,7 +91,20 @@ internal static partial class MediaPageChecks
     private static async Task InIsolatedMediaShellAsync(MainWindow owner, string profile, Func<MainWindow, MediaPage, Task> exercise,
         int expectedEntries = 7, Func<DesktopSessionHost>? sessionFactory = null)
     {
-        await using DesktopSessionHost host = sessionFactory?.Invoke() ?? new(profile, Array.Empty<IImageBoard>());
+        if (sessionFactory == null)
+        {
+            await using DesktopSessionHost defaultHost = new(profile, Array.Empty<IImageBoard>());
+            await InIsolatedMediaShellAsync(owner, defaultHost, exercise, expectedEntries);
+            return;
+        }
+
+        await using DesktopSessionHost host = sessionFactory();
+        await InIsolatedMediaShellAsync(owner, host, exercise, expectedEntries);
+    }
+
+    private static async Task InIsolatedMediaShellAsync(MainWindow owner, DesktopSessionHost host,
+        Func<MainWindow, MediaPage, Task> exercise, int expectedEntries)
+    {
         await using MainWindow shell = new(host) { Width = 1350, Height = 880 };
         Exception? failure = null;
         try
