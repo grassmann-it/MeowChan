@@ -122,6 +122,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _surface.List.Toggled += OnToggled;
         // Own tags as suggestions while typing; a tag every chosen file already carries is not offered again.
         TagSuggestionInput.Attach(_input, () => _session.Busy ? null : _session.Snapshot, CarriedByAllChosen, () => OnAdd(null, new RoutedEventArgs()), _sources);
+        _input.TextChanged += OnInputTextChanged;
         _input.AddHandler(KeyDownEvent, OnInputKey, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
         DialogEscape.Attach(this);
@@ -132,6 +133,8 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
     }
 
     private void OnOpened(object? sender, EventArgs e) { _sources.Load(); _input.Focus(); }
+    private void OnInputTextChanged(object? sender, EventArgs e) => UpdateAddEmphasis();
+    private void UpdateAddEmphasis() => _add.Classes.Set("primary", _add.IsEnabled && !string.IsNullOrWhiteSpace(_input.Text));
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (!_closed) { Localize(); Refresh(); } });
 
@@ -274,6 +277,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         _performers.IsEnabled = !_session.Busy;
 
         _input.IsEnabled = _add.IsEnabled = ready && chosen;
+        UpdateAddEmphasis();
         if (!_input.IsEnabled) _input.Dismiss();
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
             : _session.MessageKey != null ? Texts.T(_session.MessageKey) : string.Empty;
@@ -285,6 +289,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         if (_closed) return;
         _closed = true;
         _session.Updated -= OnSessionUpdated; Texts.Changed -= OnLanguageChanged;
+        _input.TextChanged -= OnInputTextChanged;
         _input.Dispose(); _sources.End(); _surface.Dispose();
         _add.Click -= OnAdd; _close.Click -= OnClose; _surface.Undo.Click -= OnUndo;
         _surface.List.Toggled -= OnToggled;

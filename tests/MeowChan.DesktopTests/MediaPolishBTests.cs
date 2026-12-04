@@ -2,7 +2,13 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -103,6 +109,59 @@ public sealed class MediaPolishBUiTests
         {
             window.Close();
             page.EndLifetime();
+        }
+    });
+
+    [Fact]
+    public void MediaSelectionTagDialogMakesAddPrimaryOnlyWhileInputHasText() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        DateTimeOffset day = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
+        MediaLibraryEntry entry = new(new ResourceId("s", "b", "a"), "Ta", 1, day, day, "1", 1, null, 0,
+            "att-v1:" + new string('a', 64), "/dir/a", "asset-a", new string('a', 64), 1, "m1", "original", "fa.png",
+            SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+        IReadOnlyList<MediaLibraryTile> tiles = MediaLibraryGrouping.Build([entry], [entry], MediaLibrarySort.ByThread, includeMissing: true);
+        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles),
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects.ToArray(), revision, token)),
+            (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects.ToArray(), assigned, revision, token)));
+        using MediaSelectionTagDialog dialog = new(session, 1);
+        try
+        {
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dialog.AddButton.Classes.Contains("primary"));
+
+            dialog.Input.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dialog.AddButton.Classes.Contains("primary"));
+
+            dialog.Input.Text = "landscape";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(dialog.AddButton.Classes.Contains("primary"));
+
+            session.ChooseAll(false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dialog.AddButton.IsEnabled);
+            Assert.False(dialog.AddButton.Classes.Contains("primary"));
+
+            session.ChooseAll(true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(dialog.AddButton.IsEnabled);
+            Assert.True(dialog.AddButton.Classes.Contains("primary"));
+
+            dialog.Input.Text = string.Empty;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dialog.AddButton.Classes.Contains("primary"));
+        }
+        finally
+        {
+            dialog.Close();
         }
     });
 }
