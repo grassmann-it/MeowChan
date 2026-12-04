@@ -209,9 +209,12 @@ public sealed class TaggingPageShellTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     public void QueueCommandReturnSelectsOnlyVisibleEntries(bool palette, bool hidden)
-        => WithTaggingPage(false, async (window, _, _) =>
+        => WithTaggingPage(false, async (window, session, _) =>
         {
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await session.SetTagQueueStatesAsync([new(page.Rows[1].Key, TagQueueState.Done)]);
+            await WaitAsync(window, () => page.Queue.Items.Count(item => item.State == TagQueueState.Done) == 2,
+                "two finished entries beside the still open one");
             TagQueueKey lastShown = page.Rows[0].Key;
             page.Filter = hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All;
             TaggingQueueRow previous = page.Rows[^1];
@@ -250,8 +253,17 @@ public sealed class TaggingPageShellTests
             Assert.Equal(expected, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
             Assert.Equal(hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All, page.Filter);
             Press(window, PhysicalKey.A, RawInputModifiers.Control);
-            Assert.Equal(page.Rows.Select(row => row.Key), page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>().Select(row => row.Key));
-        }, extraDecidedState: TagQueueState.Done);
+            IEnumerable<TagQueueKey> expectedSelection = hidden
+                ? page.Queue.Items.Where(item => item.State == TagQueueState.Done).Select(item => item.Key)
+                : page.Rows.Select(row => row.Key);
+            Assert.Equal(expectedSelection, page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>().Select(row => row.Key));
+            if (hidden)
+            {
+                Assert.Equal(2, page.ShownList.Selection.SelectedItems.Count);
+                Assert.DoesNotContain(page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>(), row => row.Item.State == TagQueueState.Open);
+            }
+            else Assert.Equal(3, page.ShownList.Selection.SelectedItems.Count);
+        }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
     [Theory]
     [InlineData(false)]
