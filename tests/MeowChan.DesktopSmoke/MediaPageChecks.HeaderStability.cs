@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Avalonia;
@@ -24,10 +25,10 @@ using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 namespace MeowChan.DesktopSmoke;
 
 // Inside the registered "media-page" journey (MEOWCHAN_MEDIA_PAGE_ONLY), Tom's screencast 17.11.2026 ("switching to the Media page is buggy; at
-// full width Filters is too close to Sort; things must not jump around"). Over a library of 1100 tiles in a private window:
+// full width Filters is too close to Sort; things must not jump around"). In native windows with offline media:
 //  (a) the search, the filter toggle and the order keep their bounds whatever the selection line says (nothing, 1, 12 selected, the index
 //      being built), (b) the filter toggle keeps at least MediaToolbarLayout's group gap (24 dip) from the order at every row width from 616
-//      to 1920 in all 12 languages, (c) the buttons of the selection line keep their x with and without the "index is being built" reason,
+//      to 1896 in all 12 languages, (c) the buttons of the selection line keep their x with and without the "index is being built" reason,
 //  (d) a re-present caused by data (own state, a rebuilt index) keeps the scroll anchor, the selected tile's place on screen and the
 //      thumbnails it already shows (no "Loading image…" over a cached preview).
 // MEOWCHAN_MEDIA_HEADER_CAPTURES=<directory> runs the header and filtered gallery checks and writes the header images (Light/Dark, EN/DE, 760 to 1920 dip) and a
@@ -69,8 +70,136 @@ internal static partial class MediaPageChecks
         internal double Gap => SortLeft - (FiltersX + FiltersW);
     }
 
+    private static async Task ToolbarWidthSweepAsync(MainWindow owner, List<string> failures, List<string> table)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-header-toolbar-");
+        new Config().SaveConfig(profile);
+        await SeedAsync(profile);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync().WaitAsync(Deadline);
+        Require(host.GetPrivateTagSnapshot().State == PrivateTagLoadState.Ready, "The toolbar fixture needs its private tag store.");
+        MediaPage page = new(host.OpenArchiveReaderAsync)
+        {
+            ReadUserData = () => new(null, [], []), TagServices = host.SelectionTagServices(),
+            AddToTagQueue = _ => Task.FromResult(string.Empty), OpenGallery = (_, _) => Task.CompletedTask,
+            ExportOriginals = (_, _, _) => Task.CompletedTask
+        };
+        page.AttachAlbums(host.MediaAlbums, (_, _, _, _) => Task.CompletedTask, () => { });
+        Window window = new()
+        {
+            Width = 1440, Height = 760, Content = page, Title = "Media toolbar width sweep — diagnostic",
+            ShowInTaskbar = false, RequestedThemeVariant = ThemeVariant.Light
+        };
+        string language = Texts.Language;
+        try
+        {
+            Texts.SetLanguage("en");
+            window.Show(owner);
+            page.IsAvailable = true;
+            await page.ActivateAsync().WaitAsync(Deadline);
+            Require(page.Tiles.Count == 3 && page.Grid.Selection.Count == 0,
+                "The toolbar sweep needs a populated grid with three tiles and no selection.");
+
+            Control row = page.ToolbarRow;
+            Control search = C<Control>(page, "MediaNameFilter"), filters = C<Control>(page, "MediaFilters"), direction = C<Control>(page, "MediaSortDirection");
+            Control sort = C<Control>(page, "MediaSort"), tags = C<Control>(page, "MediaBooruMode");
+            Control media = C<Control>(page, "MediaPanelToggle"), more = C<Control>(page, "MediaMore");
+            Panel order = C<Panel>(page, "MediaToolbarSort");
+            Button[] buttons = HeaderProbeButtons(page);
+
+            // (b): change the native window once per target width. A language that changes the measured row may still need a correction.
+            foreach (double target in SweepRowWidths)
+            {
+                await SetToolbarRowWidthAsync(window, page, target);
+                foreach (LanguageInfo info in Texts.Languages)
+                {
+                    Texts.SetLanguage(info.Code);
+                    await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
+                    await UntilAsync(() => AutomationName(sort) == Texts.T("media.sort"));
+                    await SetToolbarRowWidthAsync(window, page, target);
+                    HeaderBounds bounds = MeasureHeaderBounds(page, search, filters, order, direction, buttons);
+                    Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
+                        info.Code + ": the measured toolbar width " + F(bounds.Row) + " must match the target " + F(target) + ".");
+                    RecordHeaderBounds(table, info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
+                    if (bounds.Gap < MediaToolbarLayoutGroupGap - 0.5)
+                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): filters to order gap " + F(bounds.Gap) + " < " + MediaToolbarLayoutGroupGap);
+                    if (bounds.SortRight > bounds.Row + 0.5)
+                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the order runs out of the row at " + F(bounds.SortRight));
+                    if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
+                        || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
+                        || group.Parent is not StackPanel right || !ReferenceEquals(more.Parent, right)
+                        || Math.Abs(X(media, row) - X(tags, row) - tags.Bounds.Width - group.Spacing) > 1
+                        || Math.Abs(X(more, row) - X(group, row) - group.Bounds.Width - right.Spacing) > 1
+                        || Math.Abs(X(more, row) + more.Bounds.Width - bounds.Row) > 1)
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": Tag list and Media sidebar must keep the group spacing and sit directly before right-aligned More.");
+                }
+            }
+            Console.WriteLine($"SMOKE media toolbar width sweep measured {table.Count} language/width cells over {page.Tiles.Count} tiles in {elapsed.Elapsed.TotalSeconds:F1}s.");
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+            Texts.SetLanguage(language);
+        }
+    }
+
+    private static Button[] HeaderProbeButtons(MediaPage page) =>
+        new[] { "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaSelectionExport", "MediaSelectionClear" }
+            .Select(name => C<Button>(page, name)).ToArray();
+
+    private static double X(Control control, Visual to) => control.TranslatePoint(default, to)!.Value.X;
+
+    private static HeaderBounds MeasureHeaderBounds(MediaPage page, Control search, Control filters, Panel order, Control direction, IReadOnlyList<Button> buttons)
+    {
+        page.UpdateLayout();
+        Control row = page.ToolbarRow;
+        Control first = order.Children.First(child => child.IsVisible);
+        return new(row.Bounds.Width, X(search, row), search.Bounds.Width, X(filters, row), filters.Bounds.Width, X(first, row), X(direction, row) + direction.Bounds.Width,
+            buttons.Select(button => button.IsEffectivelyVisible ? Math.Round(X(button, page), 1) : double.NaN).ToArray(), page.ToolbarLevel.ToString());
+    }
+
+    private static void RecordHeaderBounds(List<string> table, string cell, string state, HeaderBounds bounds) =>
+        table.Add(string.Join(",", cell, state, F(bounds.Row), bounds.Level, F(bounds.SearchX), F(bounds.SearchX + bounds.SearchW),
+            F(bounds.FiltersX), F(bounds.FiltersX + bounds.FiltersW), F(bounds.SortLeft), F(bounds.SortRight), F(bounds.Gap), string.Join(" ", bounds.Buttons.Select(F))));
+
+    private static async Task SettleHeaderAsync(MediaPage page)
+    {
+        for (int turn = 0; turn < 3; turn++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            page.UpdateLayout();
+        }
+    }
+
+    private static async Task SetHeaderWindowWidthAsync(Window window, MediaPage page, double width)
+    {
+        if (Math.Abs(window.Width - width) >= 0.5 || Math.Abs(window.Bounds.Width - width) >= 1)
+        {
+            window.Width = width;
+            await UntilAsync(() => Math.Abs(window.Bounds.Width - width) < 1);
+        }
+        await SettleHeaderAsync(page);
+    }
+
+    private static async Task SetToolbarRowWidthAsync(Window window, MediaPage page, double target)
+    {
+        Control row = page.ToolbarRow;
+        if (Same(row.Bounds.Width, target)) return;
+        await SetHeaderWindowWidthAsync(window, page, target + 24);
+        for (int attempt = 0; attempt < 4 && Math.Abs(row.Bounds.Width - target) > 0.5; attempt++)
+            await SetHeaderWindowWidthAsync(window, page, window.Width + target - row.Bounds.Width);
+        await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.For(row.Bounds.Width));
+        await SettleHeaderAsync(page);
+    }
+
     private static async Task HeaderStabilityAsync(MainWindow owner, string? captures)
     {
+        List<string> failures = new(), table = new(), sweepTable = new();
+        // Sweep with a small, populated grid before opening the large page. Each language change re-presents the live grid.
+        await ToolbarWidthSweepAsync(owner, failures, sweepTable);
+
         string profile = TemporaryWorkspacePaths.CreateDirectory("media-page-header-stability-");
         new Config().SaveConfig(profile);
         (string hiddenThread, string shownThread) = await SeedStabilityAsync(profile);
@@ -93,7 +222,6 @@ internal static partial class MediaPageChecks
         };
         page.AttachAlbums(host.MediaAlbums, (_, _, _, _) => Task.CompletedTask, () => { });
         Window window = new() { Width = 1440, Height = 760, Content = page, Title = "Media header stability — diagnostic", ShowInTaskbar = false };
-        List<string> failures = new(), table = new();
         if (captures != null) Directory.CreateDirectory(captures);
         try
         {
@@ -105,48 +233,16 @@ internal static partial class MediaPageChecks
             Control row = page.ToolbarRow;
             Control header = row.GetVisualAncestors().OfType<StackPanel>().First(panel => panel.Classes.Contains("workspace-page-header"));
             Control search = C<Control>(page, "MediaNameFilter"), filters = C<Control>(page, "MediaFilters"), direction = C<Control>(page, "MediaSortDirection");
-            Control tags = C<Control>(page, "MediaBooruMode"), media = C<Control>(page, "MediaPanelToggle"), more = C<Control>(page, "MediaMore");
+            Control more = C<Control>(page, "MediaMore");
             Panel order = C<Panel>(page, "MediaToolbarSort");
-            Button[] buttons = new[] { "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaSelectionExport", "MediaSelectionClear" }.Select(name => C<Button>(page, name)).ToArray();
+            Button[] buttons = HeaderProbeButtons(page);
             Button tagMatches = C<Button>(page, "MediaStampTagAll");
             TextBlock matchScope = C<TextBlock>(page, "MediaMatchesScope");
             Control statusRow = C<Control>(page, "MediaStatusRow"), chipRow = C<Control>(page, "MediaFilterChipRow");
-            double X(Control control, Visual to) => control.TranslatePoint(default, to)!.Value.X;
 
-            async Task SettleAsync()
-            {
-                for (int turn = 0; turn < 3; turn++)
-                {
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-                    page.UpdateLayout();
-                }
-            }
-
-            async Task SetWindowWidthAsync(double width)
-            {
-                if (Math.Abs(window.Width - width) < 0.5 && Math.Abs(window.Bounds.Width - width) < 1) { await SettleAsync(); return; }
-                window.Width = width;
-                await UntilAsync(() => Math.Abs(window.Bounds.Width - width) < 1);
-                await SettleAsync();
-            }
-
-            async Task SetRowWidthAsync(double target)
-            {
-                if (Same(row.Bounds.Width, target)) return;
-                await SetWindowWidthAsync(target + 24);
-                for (int attempt = 0; attempt < 4 && Math.Abs(row.Bounds.Width - target) > 0.5; attempt++)
-                    await SetWindowWidthAsync(window.Width + target - row.Bounds.Width);
-                await UntilAsync(() => page.ToolbarLevel == MediaToolbarLayout.For(row.Bounds.Width));
-                await SettleAsync();
-            }
-
-            HeaderBounds Measure()
-            {
-                page.UpdateLayout();
-                Control first = order.Children.First(child => child.IsVisible);
-                return new(row.Bounds.Width, X(search, row), search.Bounds.Width, X(filters, row), filters.Bounds.Width, X(first, row), X(direction, row) + direction.Bounds.Width,
-                    buttons.Select(button => button.IsEffectivelyVisible ? Math.Round(X(button, page), 1) : double.NaN).ToArray(), page.ToolbarLevel.ToString());
-            }
+            Task SettleAsync() => SettleHeaderAsync(page);
+            Task SetWindowWidthAsync(double width) => SetHeaderWindowWidthAsync(window, page, width);
+            HeaderBounds Measure() => MeasureHeaderBounds(page, search, filters, order, direction, buttons);
 
             // (e) The selection line is one line (counter and actions share one y) and the grid does not move when the selection starts: its card's top
             // is where it was with nothing selected (coordinator 17.11.: a wrap at the first selection is exactly the jump being removed).
@@ -189,8 +285,7 @@ internal static partial class MediaPageChecks
                 SaveRegion(header, Path.Combine(captures, name + ".png"));
             }
 
-            void Record(string cell, string state, HeaderBounds bounds) => table.Add(string.Join(",", cell, state, F(bounds.Row), bounds.Level, F(bounds.SearchX), F(bounds.SearchX + bounds.SearchW),
-                F(bounds.FiltersX), F(bounds.FiltersX + bounds.FiltersW), F(bounds.SortLeft), F(bounds.SortRight), F(bounds.Gap), string.Join(" ", bounds.Buttons.Select(F))));
+            void Record(string cell, string state, HeaderBounds bounds) => RecordHeaderBounds(table, cell, state, bounds);
 
             async Task SelectAsync(int count)
             {
@@ -506,33 +601,7 @@ internal static partial class MediaPageChecks
             page.ApplyLayout(originalLayout, save: false);
             await SettleAsync();
 
-            // (b): change the native window once per target width. A language that changes the measured row may still need a correction.
-            foreach (double target in SweepRowWidths)
-            {
-                await SetRowWidthAsync(target);
-                foreach (LanguageInfo info in Texts.Languages)
-                {
-                    Texts.SetLanguage(info.Code);
-                    await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
-                    await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
-                    await SetRowWidthAsync(target);
-                    HeaderBounds bounds = Measure();
-                    Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
-                        info.Code + ": the measured toolbar width " + F(bounds.Row) + " must match the target " + F(target) + ".");
-                    Record(info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
-                    if (bounds.Gap < MediaToolbarLayoutGroupGap - 0.5)
-                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): filters to order gap " + F(bounds.Gap) + " < " + MediaToolbarLayoutGroupGap);
-                    if (bounds.SortRight > bounds.Row + 0.5)
-                        failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the order runs out of the row at " + F(bounds.SortRight));
-                    if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
-                        || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
-                        || group.Parent is not StackPanel right || !ReferenceEquals(more.Parent, right)
-                        || Math.Abs(X(media, row) - X(tags, row) - tags.Bounds.Width - group.Spacing) > 1
-                        || Math.Abs(X(more, row) - X(group, row) - group.Bounds.Width - right.Spacing) > 1
-                        || Math.Abs(X(more, row) + more.Bounds.Width - bounds.Row) > 1)
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": Tag list and Media sidebar must keep the group spacing and sit directly before right-aligned More.");
-                }
-            }
+            table.AddRange(sweepTable);
             Texts.SetLanguage("en");
             await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
 
