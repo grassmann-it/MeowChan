@@ -127,7 +127,10 @@ internal static class MediaContactSheet
             }
             catch (IOException) when (Path.Exists(path)) { return false; }
             directory.EnsureMatches(parent);
-            if (RegularProfileFile.TryGetIdentity(path) != identity)
+            // Renaming can change ctime. Compare the destination with the fresh identity of our open file.
+            if (RegularProfileFile.TryGetIdentity(output) is not { } published
+                || (published with { ChangedSeconds = identity.ChangedSeconds, ChangedNanoseconds = identity.ChangedNanoseconds }) != identity
+                || RegularProfileFile.TryGetIdentity(path) != published)
                 throw new IOException("The published contact sheet changed.");
             return true;
         }
