@@ -69,6 +69,44 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Equal(inFlight ? 1 : 0, cdn.Requests.Count);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CombinedTagAndScoreObservationBlocksAPausedOriginal(bool restart)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        BooruWorkspaceContent content = GeneralOnly("cat score:<5");
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn, content);
+            using BooruSearchModel search = target.Workbench();
+            BooruPost general = GeneralPost(target);
+            target.Answer = general with { Fields = general.Fields | BooruFieldPresence.Score,
+                Tags = [new("dog", BooruTagCategory.General)], Score = 10 };
+            await first.Queue.SetPausedAsync(true);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            target.Answer = target.Answer with { Tags = general.Tags, Score = 3 };
+            await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+            Assert.Empty(search.View.Rows);
+            Assert.Equal(3, first.Catalog.TryGetPost(key)!.Post.Score);
+            if (!restart)
+            {
+                await first.Queue.SetPausedAsync(false);
+                await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+                Assert.Equal(BooruOriginalDownloadState.ContentBlocked, target.Originals.Snapshot()["42"].State);
+            }
+            AssertNoPublication(first, key);
+        }
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn, content);
+        Assert.Equal(BooruOriginalAdmissionStatus.ContentBlocked,
+            Assert.Single(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline)).Status);
+        AssertNoPublication(reopened, key);
+        Assert.Empty(cdn.Requests);
+    }
+
     [Fact]
     public async Task NewExplicitRatingBlocksTheOlderSearchTabBeforeFirstOriginalRequest()
     {

@@ -53,7 +53,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     {
         if (post.ObservationStamp == 0
             || (!post.WithdrawsOriginal && (post.Post.Fields & (BooruFieldPresence.Rating | BooruFieldPresence.Tags
-                | BooruFieldPresence.Media)) == 0))
+                | BooruFieldPresence.Score | BooruFieldPresence.Media)) == 0))
             return Task.FromResult<string?>(null);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }

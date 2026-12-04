@@ -126,7 +126,8 @@ internal sealed class BooruOriginalQueue
     private readonly long _startupStamp = BooruObservationClock.Next();
     private readonly Dictionary<BooruMediaKey, long> _unavailableStamps = new();
     private readonly Dictionary<BooruMediaKey, long> _originalObservationStamps = new();
-    private const BooruPostClaimPresence ContentFields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags;
+    private const BooruPostClaimPresence ContentFields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags
+        | BooruPostClaimPresence.Score;
     // Writes are ordered by _admissionGate. Transfer authorization can also read evidence that is not yet durable.
     private readonly ConcurrentDictionary<BooruPostKey, ContentObservation> _contentObservations = new();
     private readonly Dictionary<BooruMediaKey, PostOwner> _active = new();
@@ -328,14 +329,14 @@ internal sealed class BooruOriginalQueue
             }
             if (record is null)
                 return previous.Known is { } unstored
-                    ? RatingChanged(unstored, known) || TagsChanged(unstored, known)
+                    ? ContentChanged(unstored, known)
                     : !AllowsContent(known);
 
             BooruPostClaim update = previous.NeedsPersistence ? known : WithContent(ContentIdentity(post), known, fresh);
             var current = record.Post;
             bool ratingChanged = RatingChanged(current, update);
-            bool tagsChanged = TagsChanged(current, update);
-            if (ratingChanged || tagsChanged)
+            bool changed = ContentChanged(current, update);
+            if (changed)
             {
                 try { _catalog.UpsertPost(update, _timeProvider.GetUtcNow(), cancellationToken); }
                 catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
@@ -347,7 +348,7 @@ internal sealed class BooruOriginalQueue
             }
             _contentObservations[key] = next with { NeedsPersistence = false };
             _catalog.ConfirmLocalRating(key);
-            return ratingChanged || tagsChanged;
+            return changed;
         }
     }
 
@@ -360,7 +361,12 @@ internal sealed class BooruOriginalQueue
         update.Fields.HasFlag(BooruPostClaimPresence.Tags)
         && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || !current.Tags.SequenceEqual(update.Tags));
 
-    private sealed record ContentObservation(long RatingStamp, long TagsStamp, BooruPostClaim? Known = null,
+    private static bool ContentChanged(BooruPostClaim current, BooruPostClaim update) =>
+        RatingChanged(current, update) || TagsChanged(current, update)
+        || (update.Fields.HasFlag(BooruPostClaimPresence.Score)
+            && (!current.Fields.HasFlag(BooruPostClaimPresence.Score) || current.Score != update.Score));
+
+    private sealed record ContentObservation(long RatingStamp, long TagsStamp, long ScoreStamp, BooruPostClaim? Known = null,
         bool NeedsPersistence = false)
     {
         internal ContentObservation Advance(BooruPostClaim post, BooruPostClaimPresence fields, long stamp)
@@ -368,12 +374,13 @@ internal sealed class BooruOriginalQueue
             if (fields == 0) return this;
             BooruPostClaim known = WithContent(Known ?? ContentIdentity(post), post, fields);
             return new(fields.HasFlag(BooruPostClaimPresence.Rating) ? stamp : RatingStamp,
-                fields.HasFlag(BooruPostClaimPresence.Tags) ? stamp : TagsStamp, known, NeedsPersistence);
+                fields.HasFlag(BooruPostClaimPresence.Tags) ? stamp : TagsStamp,
+                fields.HasFlag(BooruPostClaimPresence.Score) ? stamp : ScoreStamp, known, NeedsPersistence);
         }
     }
 
     private ContentObservation ContentEvidence(BooruPostKey key) =>
-        _contentObservations.GetValueOrDefault(key) ?? new(_startupStamp, _startupStamp);
+        _contentObservations.GetValueOrDefault(key) ?? new(_startupStamp, _startupStamp, _startupStamp);
 
     private static BooruPostClaim ContentIdentity(BooruPostClaim post) =>
         new(post.SourceId, post.PostId, BooruPostClaimPresence.None, InstanceId: post.InstanceId);
@@ -383,6 +390,7 @@ internal sealed class BooruOriginalQueue
         BooruPostClaimPresence fields = post.Fields & ContentFields;
         if (stamp <= evidence.RatingStamp) fields &= ~BooruPostClaimPresence.Rating;
         if (stamp <= evidence.TagsStamp) fields &= ~BooruPostClaimPresence.Tags;
+        if (stamp <= evidence.ScoreStamp) fields &= ~BooruPostClaimPresence.Score;
         return fields;
     }
 
@@ -393,6 +401,8 @@ internal sealed class BooruOriginalQueue
             target = target with { Rating = source.Rating, RawRating = source.RawRating };
         if (fields.HasFlag(BooruPostClaimPresence.Tags))
             target = target with { Tags = source.Tags };
+        if (fields.HasFlag(BooruPostClaimPresence.Score))
+            target = target with { Score = source.Score };
         return target with { Fields = target.Fields | fields };
     }
 
