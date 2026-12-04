@@ -264,7 +264,10 @@ public sealed partial class MediaPage
         _selectionReason.IsVisible = buildingReason != null;
         ToolTip.SetTip(_selectionReason, buildingReason);
         bool ready = reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested;
-        SetAction(_selTag, ready && TagServices != null, reason, TagServices != null, count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", Texts.T("media.selection.howTo"));
+        string? tagReason = reason ?? (HasField(MediaFilterField.Person) && !MatchProjectionReady
+            ? Texts.T("media.selection.reason.building") : null);
+        SetAction(_selTag, ready && tagReason == null && TagServices != null, tagReason, TagServices != null,
+            count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", Texts.T("media.selection.howTo"));
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
@@ -413,8 +416,12 @@ public sealed partial class MediaPage
             await OpenRateAndTagAsync(row.Entry, row, anchor ?? (_selTag.IsEffectivelyVisible ? _selTag : _grid), Current, initialFocus);
             return;
         }
-        await OpenSelectionTagPopoverAsync(SelectedTiles, anchor, initialFocus, services);
+        await OpenSelectionTagPopoverAsync(SelectedTagTiles(), anchor, initialFocus, services);
     }
+
+    // The raster keeps the complete duplicate group; a person-filtered selection edits only the matching occurrences.
+    private IReadOnlyList<MediaLibraryTile> SelectedTagTiles() => HasField(MediaFilterField.Person)
+        ? SelectedTiles.Select(MatchingTagTile).ToArray() : SelectedTiles;
 
     private MediaLibraryTile MatchingTagTile(MediaLibraryTile tile) => _passingTagOccurrences is { } passing && tile.IsGroup
         ? tile with { Occurrences = tile.Occurrences.Where(passing.Contains).ToArray() } : tile;
@@ -580,7 +587,7 @@ public sealed partial class MediaPage
     internal async Task TagSelectionDialogAsync()
     {
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
-        await OpenSelectionTagDialogAsync(SelectedTiles, services);
+        await OpenSelectionTagDialogAsync(SelectedTagTiles(), services);
     }
 
     private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
