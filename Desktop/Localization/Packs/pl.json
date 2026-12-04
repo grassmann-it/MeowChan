@@ -1151,6 +1151,7 @@
     "admission.status.duplicate.one": "Już obserwowane: {0}",
     "admission.status.rejected.one": "Odrzucono: {0}",
     "downloads.inputHint": "Wklej adresy URL wątków lub tablic. Puste „Dodaj” importuje ze schowka.",
+    "downloads.noSessionResults": "W tej sesji nie ma jeszcze wyników.",
     "downloads.threadsCount": "Wątki ({0})",
     "downloads.boardsCount": "Tablice ({0})",
     "downloads.statusSummary": "Wątki: {0} · Tablice: {1} · W kolejce: {2} · Pobierane: {3}",

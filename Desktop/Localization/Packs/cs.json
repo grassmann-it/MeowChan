@@ -1152,6 +1152,7 @@
     "admission.status.duplicate.one": "Již sledováno: {0}",
     "admission.status.rejected.one": "Odmítnuto: {0}",
     "downloads.inputHint": "Vložte adresy URL vláken nebo boardů. Přidat bez zadání načte schránku.",
+    "downloads.noSessionResults": "V této relaci zatím nejsou žádné výsledky.",
     "downloads.threadsCount": "Vlákna ({0})",
     "downloads.boardsCount": "Boardy ({0})",
     "downloads.statusSummary": "Vlákna: {0} · Boardy: {1} · Ve frontě: {2} · Stahuje se: {3}",

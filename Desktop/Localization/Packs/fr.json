@@ -1370,6 +1370,7 @@
     "admission.status.duplicate.one": "{0} déjà suivie",
     "admission.status.rejected.one": "{0} refusée",
     "downloads.inputHint": "Collez des URL de fils ou de tableaux. Si le champ est vide, Ajouter importe le presse-papiers.",
+    "downloads.noSessionResults": "Il n’y a encore aucun résultat dans cette session.",
     "downloads.threadsCount": "Fils ({0})",
     "downloads.boardsCount": "Tableaux ({0})",
     "downloads.statusSummary": "Fils : {0} · Tableaux : {1} · En attente : {2} · En téléchargement : {3}",

@@ -225,6 +225,7 @@ internal static class BuiltInCatalog
         ("admission.details.last", "Show last results", "Letzte Ergebnisse anzeigen"),
         ("admission.details.copy", "Copy report", "Bericht kopieren"),
         ("downloads.inputHint", "Paste thread or board URLs. Empty Add imports from the clipboard.", "Thread- oder Board-URLs einfügen. Hinzufügen ohne Eingabe liest die Zwischenablage."),
+        ("downloads.noSessionResults", "No results yet in this session.", "In dieser Sitzung gibt es noch keine Ergebnisse."),
         ("downloads.threadsCount", "Threads ({0})", "Threads ({0})"),
         ("downloads.boardsCount", "Boards ({0})", "Boards ({0})"),
         ("downloads.statusSummary", "Threads: {0} · Boards: {1} · Queued: {2} · Downloading: {3}", "Threads: {0} · Boards: {1} · Wartend: {2} · Aktive Downloads: {3}"),

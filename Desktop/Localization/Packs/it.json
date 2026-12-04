@@ -1134,6 +1134,7 @@
     "admission.status.duplicate.one": "{0} già seguito",
     "admission.status.rejected.one": "{0} rifiutato",
     "downloads.inputHint": "Incolla URL di thread o board. «Aggiungi» a campo vuoto importa dagli appunti.",
+    "downloads.noSessionResults": "Non ci sono ancora risultati in questa sessione.",
     "downloads.threadsCount": "Thread ({0})",
     "downloads.boardsCount": "Board ({0})",
     "downloads.statusSummary": "Thread: {0} · Board: {1} · In coda: {2} · In download: {3}",

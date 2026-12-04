@@ -1370,6 +1370,7 @@
     "admission.status.duplicate.one": "{0} ya en seguimiento",
     "admission.status.rejected.one": "{0} rechazada",
     "downloads.inputHint": "Pegue URL de hilos o tablones. Añadir con el campo vacío importa desde el portapapeles.",
+    "downloads.noSessionResults": "Todavía no hay resultados en esta sesión.",
     "downloads.threadsCount": "Hilos ({0})",
     "downloads.boardsCount": "Tablones ({0})",
     "downloads.statusSummary": "Hilos: {0} · Tablones: {1} · En cola: {2} · Descargando: {3}",

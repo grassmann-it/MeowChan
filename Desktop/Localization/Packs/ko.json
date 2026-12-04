@@ -1349,6 +1349,7 @@
     "admission.details.last": "최근 결과 표시",
     "admission.details.copy": "보고서 복사",
     "downloads.inputHint": "스레드나 게시판 URL을 붙여 넣으세요. 비어 있는 상태로 추가하면 클립보드에서 가져옵니다.",
+    "downloads.noSessionResults": "이 세션에는 아직 결과가 없습니다.",
     "downloads.threadsCount": "스레드({0})",
     "downloads.boardsCount": "게시판({0})",
     "downloads.statusSummary": "스레드: {0} · 게시판: {1} · 대기 중: {2} · 다운로드 중: {3}",

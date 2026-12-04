@@ -1349,6 +1349,7 @@
     "admission.details.last": "显示上次结果",
     "admission.details.copy": "复制报告",
     "downloads.inputHint": "粘贴串或版块 URL。输入为空时点“添加”会从剪贴板导入。",
+    "downloads.noSessionResults": "本次会话还没有结果。",
     "downloads.threadsCount": "串（{0}）",
     "downloads.boardsCount": "版块（{0}）",
     "downloads.statusSummary": "串：{0} · 版块：{1} · 排队：{2} · 下载中：{3}",

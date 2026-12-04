@@ -1349,6 +1349,7 @@
     "admission.details.last": "直近の結果を表示",
     "admission.details.copy": "レポートをコピー",
     "downloads.inputHint": "スレッドまたは板のURLを貼り付けてください。空のまま「追加」するとクリップボードから取り込みます。",
+    "downloads.noSessionResults": "このセッションにはまだ結果がありません。",
     "downloads.threadsCount": "スレッド（{0}）",
     "downloads.boardsCount": "板（{0}）",
     "downloads.statusSummary": "スレッド: {0} · 板: {1} · キュー待ち: {2} · ダウンロード中: {3}",

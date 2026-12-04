@@ -106,6 +106,21 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     public void DownloadsAdmissionEscapeClosesFlyoutThenStatusThenClearsDraft() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
+        Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
+        menu.ShowAt(menuButton);
+        MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
+        Assert.False(lastResults.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(lastResults));
+        Assert.Equal(Texts.T("downloads.noSessionResults"), ToolTip.GetTip(lastResults));
+        Assert.Equal(ToolTip.GetTip(lastResults), AutomationProperties.GetHelpText(lastResults));
+        MenuItem archiveOnce = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsArchiveThreadOnce");
+        Assert.Equal(Texts.T("downloads.archiveOnce.menu"), archiveOnce.Header);
+        Assert.DoesNotContain("…", Assert.IsType<string>(archiveOnce.Header));
+        menu.Hide();
+
         TextBox url = ById<TextBox>(window, "UrlInput");
         const string draft = "https://admission.invalid/a/thread/123";
         url.Text = draft;
@@ -160,12 +175,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(string.IsNullOrEmpty(url.Text));
         Assert.True(field.IsEffectivelyVisible);
 
-        Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
-        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
         menu.ShowAt(menuButton);
-        MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
-            AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
         Assert.True(lastResults.IsEnabled);
+        Assert.Null(ToolTip.GetTip(lastResults));
         lastResults.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.Hide();
         fixture.Layout();

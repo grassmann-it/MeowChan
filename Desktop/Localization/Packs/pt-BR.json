@@ -1134,6 +1134,7 @@
     "admission.status.duplicate.one": "{0} já monitorada",
     "admission.status.rejected.one": "{0} rejeitada",
     "downloads.inputHint": "Cole URLs de tópicos ou boards. Adicionar sem texto importa da área de transferência.",
+    "downloads.noSessionResults": "Ainda não há resultados nesta sessão.",
     "downloads.threadsCount": "Tópicos ({0})",
     "downloads.boardsCount": "Boards ({0})",
     "downloads.statusSummary": "Tópicos: {0} · Boards: {1} · Na fila: {2} · Baixando: {3}",

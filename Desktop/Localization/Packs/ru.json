@@ -1385,6 +1385,7 @@
     "admission.status.duplicate.one": "Уже отслеживается: {0}",
     "admission.status.rejected.one": "Отклонено: {0}",
     "downloads.inputHint": "Вставьте URL тредов или досок. «Добавить» с пустым полем берёт URL из буфера обмена.",
+    "downloads.noSessionResults": "В этом сеансе пока нет результатов.",
     "downloads.threadsCount": "Треды ({0})",
     "downloads.boardsCount": "Доски ({0})",
     "downloads.statusSummary": "Треды: {0} · Доски: {1} · В очереди: {2} · Загружается: {3}",
