@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using MeowChan.Admission;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -34,9 +35,9 @@ public sealed class MakabaUboachanWaveIntegrationTests
         using TempDirectory profile = new();
         Configure(profile.Path);
         using MakabaUboachanWaveFixtures fixture = new();
-        DesktopSessionHost host = Create(profile.Path, fixture);
-        try
+        await using (FixtureSession session = new(profile.Path, fixture))
         {
+            DesktopSessionHost host = session.Host;
             await StartAsync(host, fixture, fresh: true);
             await ActivateStrictAsync(host, fixture, source);
             // Catalog reads share the ordinary paused metadata queue.
@@ -64,12 +65,11 @@ public sealed class MakabaUboachanWaveIntegrationTests
             Assert.Equal(0, fixture.Unexpected);
             await host.SetPausedAsync(true);
         }
-        finally { await StopAsync(host); }
 
         using MakabaUboachanWaveFixtures offline = new() { RejectAll = true };
-        DesktopSessionHost restored = Create(profile.Path, offline);
-        try
+        await using (FixtureSession session = new(profile.Path, offline))
         {
+            DesktopSessionHost restored = session.Host;
             await StartAsync(restored, offline, fresh: false);
             Assert.True(restored.IsPaused);
             Assert.True(Assert.Single(restored.Plugins!.Sources, row => row.Name == source).Enabled);
@@ -79,7 +79,6 @@ public sealed class MakabaUboachanWaveIntegrationTests
             Assert.Empty(restored.Plugins!.Runtime.GetSnapshots());
             Assert.Empty(restored.Config.SourceMediaIntegrityPermissions);
         }
-        finally { await StopAsync(restored); }
     }
 
     [Fact]
@@ -88,9 +87,9 @@ public sealed class MakabaUboachanWaveIntegrationTests
         using TempDirectory profile = new();
         Configure(profile.Path);
         using MakabaUboachanWaveFixtures fixture = new() { CorruptExpectedHash = true };
-        DesktopSessionHost host = Create(profile.Path, fixture);
-        try
+        await using (FixtureSession session = new(profile.Path, fixture))
         {
+            DesktopSessionHost host = session.Host;
             await StartAsync(host, fixture, fresh: true);
             await ActivateStrictAsync(host, fixture, "2ch");
             Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl("2ch"))).Status);
@@ -109,7 +108,6 @@ public sealed class MakabaUboachanWaveIntegrationTests
             Assert.Empty(host.Config.SourceMediaIntegrityPermissions);
             Assert.Equal(0, fixture.Unexpected);
         }
-        finally { await StopAsync(host); }
     }
 
     [Theory]
@@ -119,9 +117,9 @@ public sealed class MakabaUboachanWaveIntegrationTests
         using TempDirectory profile = new();
         Configure(profile.Path);
         using MakabaUboachanWaveFixtures fixture = new() { CorruptExpectedHash = true };
-        DesktopSessionHost host = Create(profile.Path, fixture);
-        try
+        await using (FixtureSession session = new(profile.Path, fixture))
         {
+            DesktopSessionHost host = session.Host;
             await StartAsync(host, fixture, fresh: true);
             await ActivateStrictAsync(host, fixture, source);
             Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl(source))).Status);
@@ -140,7 +138,52 @@ public sealed class MakabaUboachanWaveIntegrationTests
             Assert.Empty(host.Config.SourceMediaIntegrityPermissions);
             Assert.Equal(0, fixture.Unexpected);
         }
-        finally { await StopAsync(host); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MakabaInterruptedOriginalIsUnboundUntilTheRangeOrFullRetryCompletes(bool ignoreRange)
+    {
+        using TempDirectory profile = new();
+        Configure(profile.Path);
+        FakeTimeProvider clock = new();
+        using MakabaUboachanWaveFixtures fixture = new()
+        {
+            CorruptExpectedHash = true, InterruptMakabaOriginal = true, IgnoreMakabaRange = ignoreRange
+        };
+        await using (FixtureSession session = new(profile.Path, fixture, new TransferClock(clock)))
+        {
+            DesktopSessionHost host = session.Host;
+            await StartAsync(host, fixture, fresh: true);
+            await ActivateStrictAsync(host, fixture, "2ch");
+            Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl("2ch"))).Status);
+            await host.SetPausedAsync(false);
+            await WaitAsync(() => Settled(host, "2ch", expectedFailure: true), host);
+            await host.SetPausedAsync(true);
+            MediaWork waiting = Assert.Single(host.GetThreadWorkSnapshots().Single().Media, row => row.MediaIdentifier == "123-1");
+            Assert.Equal(MediaWorkStatus.Waiting, waiting.Status);
+            Assert.Equal(TimeSpan.FromMinutes(1), waiting.DueAt - waiting.LastAttemptAt);
+            Assert.Null(waiting.CommittedAssetId);
+            Assert.False(File.Exists(waiting.DestinationPath));
+            await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
+            {
+                var view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(new("2ch", "demo", "123")));
+                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(view.Summary.MediaDirectory);
+                Assert.Equal("123-0", Assert.Single(manifest.GetPage()).MediaIdentifier);
+                CapturedAttachment attachment = Assert.Single(view.GetPosts()[0].Attachments!, row => row.Position == 1);
+                Assert.Null(MediaAttachmentResolver.Resolve(manifest, view.Summary.Id, "123", attachment));
+            }
+
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await host.SetPausedAsync(false);
+            await WaitAsync(() => Settled(host, "2ch", expectedFailure: false), host);
+            await AssertArchiveAsync(host, fixture, "2ch");
+            Assert.Equal(new (string?, string?)[] { (null, null), ($"bytes={fixture.Originals[1].Length / 2}-", "\"makaba-original\"") },
+                fixture.MakabaOriginalHeaders.ToArray());
+            Assert.Empty(host.Config.SourceMediaIntegrityPermissions);
+            Assert.Equal(0, fixture.Unexpected);
+        }
     }
 
     [Fact]
@@ -149,9 +192,9 @@ public sealed class MakabaUboachanWaveIntegrationTests
         using TempDirectory profile = new();
         Configure(profile.Path);
         using MakabaUboachanWaveFixtures fixture = new() { OriginalRedirectHost = "foreign.invalid" };
-        DesktopSessionHost host = Create(profile.Path, fixture);
-        try
+        await using (FixtureSession session = new(profile.Path, fixture))
         {
+            DesktopSessionHost host = session.Host;
             await StartAsync(host, fixture, fresh: true);
             await ActivateStrictAsync(host, fixture, "2ch");
             Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl("2ch"))).Status);
@@ -165,7 +208,6 @@ public sealed class MakabaUboachanWaveIntegrationTests
             var view = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(new("2ch", "demo", "123")));
             Assert.Empty((await MediaAssetReader.OpenAsync(view.Summary.MediaDirectory)).GetPage());
         }
-        finally { await StopAsync(host); }
     }
 
     [Fact]
@@ -174,9 +216,9 @@ public sealed class MakabaUboachanWaveIntegrationTests
         using TempDirectory profile = new();
         Configure(profile.Path);
         using MakabaUboachanWaveFixtures fixture = new() { RedirectMetadataToOriginalOnlyHost = true };
-        DesktopSessionHost host = Create(profile.Path, fixture);
-        try
+        await using (FixtureSession session = new(profile.Path, fixture))
         {
+            DesktopSessionHost host = session.Host;
             await StartAsync(host, fixture, fresh: true);
             await ActivateStrictAsync(host, fixture, "2ch");
             await host.SetPausedAsync(false);
@@ -187,7 +229,6 @@ public sealed class MakabaUboachanWaveIntegrationTests
             Assert.Empty(host.GetView().Threads);
             Assert.Empty(host.GetThreadWorkSnapshots());
         }
-        finally { await StopAsync(host); }
     }
 
     private static async Task StartAsync(DesktopSessionHost host, MakabaUboachanWaveFixtures fixture, bool fresh)
@@ -291,24 +332,38 @@ public sealed class MakabaUboachanWaveIntegrationTests
         DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = true, SaveUrlsOnExit = true,
         AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0, MaxParallelDownloads = 2, RecheckTimer = 3600
     }.SaveConfig(profile);
-    private static DesktopSessionHost Create(string profile, MakabaUboachanWaveFixtures fixture) => new(profile,
-        updateSessionFactory: (path, config) => new UpdateSession(path, config, fixture.Client(), disableEnvironment: () => "1"),
-        pluginTransportFactory: fixture.Client);
     private static async Task WaitAsync(Func<bool> condition, DesktopSessionHost host)
     {
         using CancellationTokenSource deadline = new(Deadline);
         try { while (!condition()) await Task.Delay(25, deadline.Token); }
         catch (OperationCanceledException) { Assert.Fail("Makaba/Uboachan workflow did not settle: " + JsonSerializer.Serialize(host.GetThreadWorkSnapshots())); }
     }
-    private static async Task StopAsync(DesktopSessionHost host)
+
+    // The small fixture transfers use real bandwidth timers. The media retry still runs on the controlled clock.
+    private sealed class TransferClock(FakeTimeProvider retryClock) : TimeProvider
     {
-        int[] pids = host.Plugins?.Runtime.GetSnapshots().Where(row => row.ProcessId.HasValue).Select(row => row.ProcessId!.Value).ToArray() ?? [];
-        await host.DisposeAsync().AsTask().WaitAsync(Deadline);
-        Assert.Equal(DesktopSessionState.Stopped, host.State);
-        foreach (int pid in pids)
+        public override DateTimeOffset GetUtcNow() => retryClock.GetUtcNow();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            => (dueTime >= TimeSpan.Zero && dueTime < TimeSpan.FromSeconds(1) ? TimeProvider.System : retryClock)
+                .CreateTimer(callback, state, dueTime, period);
+    }
+
+    private sealed class FixtureSession(string profile, MakabaUboachanWaveFixtures fixture, TimeProvider? clock = null) : IAsyncDisposable
+    {
+        internal DesktopSessionHost Host { get; } = new(profile,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, fixture.Client(), disableEnvironment: () => "1"),
+            pluginTransportFactory: fixture.Client, downloadClock: clock);
+
+        public async ValueTask DisposeAsync()
         {
-            try { using Process process = Process.GetProcessById(pid); Assert.True(process.HasExited, "Owned source worker survived shutdown: " + pid); }
-            catch (ArgumentException) { }
+            int[] pids = Host.Plugins?.Runtime.GetSnapshots().Where(row => row.ProcessId.HasValue).Select(row => row.ProcessId!.Value).ToArray() ?? [];
+            await Host.DisposeAsync().AsTask().WaitAsync(Deadline);
+            Assert.Equal(DesktopSessionState.Stopped, Host.State);
+            foreach (int pid in pids)
+            {
+                try { using Process process = Process.GetProcessById(pid); Assert.True(process.HasExited, "Owned source worker survived shutdown: " + pid); }
+                catch (ArgumentException) { }
+            }
         }
     }
 }

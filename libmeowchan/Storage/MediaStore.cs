@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -257,6 +258,32 @@ public sealed partial class MediaStore
         Action authorizeCommit, CancellationToken cancellationToken, Func<int, CancellationToken, Task> throttle)
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, authorizeCommit, null);
 
+    internal Task<MediaCommitResult> CommitDownloadAsync(DownloadItem item, Stream source,
+        CancellationToken cancellationToken, Func<int, CancellationToken, Task> throttle,
+        MediaRangeValidator validator, MediaDownloadPartial? prefix, Action<MediaDownloadPartial> retain)
+        => CommitCoreAsync(item, source, cancellationToken, throttle, null, null, null,
+            validator: validator, prefix: prefix, retain: retain);
+
+    internal bool CanResumeDownload(DownloadItem item, MediaDownloadPartial partial)
+        => PathsEqual(Path.GetFullPath(item.DestinationPath), Path.GetFullPath(partial.Item.DestinationPath))
+            && item.ExpectedTargetVolume == partial.Item.ExpectedTargetVolume
+            && ReferenceEquals(item.ContentProfileLease, partial.Item.ContentProfileLease)
+            && ReferenceEquals(item.Thread, partial.Item.Thread)
+            && item.WorkGeneration == partial.Item.WorkGeneration
+            && MediaIntegrityValidation.Acquisition(item) == partial.Revision
+            && (item.MaximumActualBytes == null || partial.Validator.Length <= item.MaximumActualBytes)
+            && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, item)
+            && RegularProfileFile.TryGetIdentity(partial.Path) == partial.Identity;
+
+    internal void DiscardDownloadPartial(MediaDownloadPartial partial)
+    {
+        if (partial.Item.ContentProfileLease is not { IsHeld: false }
+            && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, partial.Item)
+            && RegularProfileFile.TryGetIdentity(partial.Path) is { } current
+            && NamesSameLocalFile(partial.Identity, current))
+            DeleteOwnTemporaryFile(partial.Path);
+    }
+
     internal Task<MediaCommitResult> CommitVerifiedAsync(DownloadItem item, Stream source, string sha256,
         Action authorizeCommit, CancellationToken cancellationToken, Func<string, CancellationToken, Task>? recordTemporary = null)
         => CommitCoreAsync(item, source, cancellationToken, null, sha256, authorizeCommit, recordTemporary);
@@ -264,7 +291,8 @@ public sealed partial class MediaStore
     private async Task<MediaCommitResult> CommitCoreAsync(DownloadItem item, Stream source,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync,
         string? expectedSha256, Action? authorizeCommit, Func<string, CancellationToken, Task>? recordTemporary,
-        LocalOriginalSource? localSource = null)
+        LocalOriginalSource? localSource = null, MediaRangeValidator? validator = null,
+        MediaDownloadPartial? prefix = null, Action<MediaDownloadPartial>? retain = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         SourceMediaIntegrityPolicySnapshot? startedPolicy = item.MediaIntegrityPolicy?.GetSnapshot();
@@ -275,8 +303,9 @@ public sealed partial class MediaStore
         string directory = Path.GetDirectoryName(destination)!;
         PrepareDownloadDirectory(item, cancellationToken, createForCommit: true);
         localSource?.BindStagingDirectory();
-        string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        string temporaryPath = prefix?.Path ?? Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
+        RegularProfileFileIdentity? interruptedFile = null;
         RegularProfileFileIdentity? localTemporaryIdentity = null;
         RegularProfileFileIdentity? localFlushedIdentity = null;
 
@@ -288,12 +317,25 @@ public sealed partial class MediaStore
             RegularProfileFileIdentity? localOriginalWritten = null;
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
-            await using (FileStream temporaryStream = OpenDownloadTemporary(temporaryPath, recordLocalOriginal, ref ownsTemporary))
+            await using (FileStream temporaryStream = prefix == null
+                ? OpenDownloadTemporary(temporaryPath, recordLocalOriginal || validator != null, ref ownsTemporary)
+                : OpenDownloadPrefix(item, prefix))
             {
                 ownsTemporary = true;
                 if (localSource != null)
                     localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
-                digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync, item.MaximumActualBytes, counters).ConfigureAwait(false);
+                try
+                {
+                    digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync,
+                        item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length).ConfigureAwait(false);
+                }
+                catch (Exception error) when (validator != null && retain != null && !cancellationToken.IsCancellationRequested
+                    && error is HttpIOException or HttpRequestException or TimeoutException)
+                {
+                    await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    interruptedFile = RegularProfileFile.TryGetIdentity(temporaryStream);
+                    throw;
+                }
                 localSource?.EnsureDigest(item, digest);
                 policy = MediaIntegrityValidation.AuthorizeAssessment(item, Actual(digest));
                 if (policy != null && policy != startedPolicy) throw new InvalidDataException("Source permission changed during transfer.");
@@ -476,6 +518,19 @@ public sealed partial class MediaStore
             ownsTemporary = false;
             throw;
         }
+        catch (Exception error) when (interruptedFile != null && error is HttpIOException or HttpRequestException or TimeoutException)
+        {
+            // Some filesystems settle timestamps when the last write handle closes.
+            if (validator != null && retain != null && interruptedFile is { } written
+                && written.Size > 0 && written.Size < validator.Length
+                && MatchesTargetVolume(directory, item) && RegularProfileFile.TryGetIdentity(temporaryPath) is { } named
+                && written.Size == named.Size && NamesSameLocalFile(written, named))
+            {
+                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item), validator, named));
+                ownsTemporary = false;
+            }
+            throw;
+        }
         finally
         {
             // A refused local attempt may have found that this spelling now reaches another
@@ -488,9 +543,9 @@ public sealed partial class MediaStore
         }
     }
 
-    private static FileStream OpenDownloadTemporary(string path, bool recordLocalOriginal, ref bool ownsTemporary)
+    private static FileStream OpenDownloadTemporary(string path, bool captureIdentity, ref bool ownsTemporary)
     {
-        if (recordLocalOriginal && OperatingSystem.IsWindows()
+        if (captureIdentity && OperatingSystem.IsWindows()
             && RegularProfileFile.TryCreateWindowsWriteWithIdentity(path) is { } handle)
         {
             ownsTemporary = true;
@@ -499,6 +554,18 @@ public sealed partial class MediaStore
         }
         return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+    }
+
+    private FileStream OpenDownloadPrefix(DownloadItem item, MediaDownloadPartial prefix)
+    {
+        if (!CanResumeDownload(item, prefix)) throw new ResumeMediaFromStartException();
+        FileStream stream;
+        try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous); }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        { throw new ResumeMediaFromStartException(); }
+        if (RegularProfileFile.TryGetIdentity(stream) == prefix.Identity) return stream;
+        stream.Dispose();
+        throw new ResumeMediaFromStartException();
     }
 
     private bool MatchesTargetVolume(string directory, DownloadItem? item)
@@ -610,7 +677,7 @@ public sealed partial class MediaStore
     /// </summary>
     private static async Task<FileDigest> CopyAndHashAsync(Stream source, Stream? destination,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync = null, long? maximumBytes = null,
-        SourceCounters? counters = null)
+        SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -618,6 +685,13 @@ public sealed partial class MediaStore
         using IncrementalHash sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
         byte[] buffer = new byte[81920];
         long length = 0;
+        while (length < prefixLength)
+        {
+            int count = (int)Math.Min(buffer.Length, prefixLength - length);
+            await destination!.ReadExactlyAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            Interlocked.Add(ref counters.DiskRead, count);
+            Append(count);
+        }
         int bytesRead;
         while ((bytesRead = await source.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
         {
@@ -626,7 +700,13 @@ public sealed partial class MediaStore
                 await throttleAsync(bytesRead, cancellationToken).ConfigureAwait(false);
             }
 
-            if (maximumBytes is long maximum && checked(length + bytesRead) > maximum)
+            long nextLength = checked(length + bytesRead);
+            if (downloadLength is long advertisedLength && nextLength > advertisedLength)
+            {
+                if (prefixLength > 0) throw new ResumeMediaFromStartException();
+                throw new InvalidDataException("The media body exceeds its transport length.");
+            }
+            if (maximumBytes is long maximum && nextLength > maximum)
                 throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
             if (destination != null)
             {
@@ -638,14 +718,21 @@ public sealed partial class MediaStore
                 Interlocked.Add(ref counters.DiskRead, bytesRead);
             }
 
-            sha256.AppendData(buffer, 0, bytesRead);
-            md5.AppendData(buffer, 0, bytesRead);
-            sha1.AppendData(buffer, 0, bytesRead);
-            length = checked(length + bytesRead);
+            Append(bytesRead);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (downloadLength is long total && length < total)
+            throw new HttpIOException(HttpRequestError.ResponseEnded, "The media response ended before its advertised length.");
         return new FileDigest(length, Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant(), md5.GetHashAndReset(), sha1.GetHashAndReset());
+
+        void Append(int count)
+        {
+            sha256.AppendData(buffer, 0, count);
+            md5.AppendData(buffer, 0, count);
+            sha1.AppendData(buffer, 0, count);
+            length = checked(length + count);
+        }
     }
 
     private static FileStream OpenRead(string path)
@@ -1278,7 +1365,7 @@ public sealed partial class MediaStore
         {
             File.Delete(path);
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // An unremovable .part is never a completion marker. Do not mask the original failure.
         }

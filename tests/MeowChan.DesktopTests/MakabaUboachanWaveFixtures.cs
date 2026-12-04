@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,10 +18,14 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
     internal bool RejectAll { get; init; }
     internal bool CorruptExpectedHash { get; init; }
     internal bool RedirectMetadataToOriginalOnlyHost { get; init; }
+    internal bool InterruptMakabaOriginal { get; init; }
+    internal bool IgnoreMakabaRange { get; init; }
     internal string OriginalRedirectHost { get; init; } = "2ch.su";
     private int _unexpected;
+    private int _makabaTransfers;
     internal int Unexpected => Volatile.Read(ref _unexpected);
     internal byte[][] Originals { get; }
+    internal ConcurrentQueue<(string? Range, string? IfRange)> MakabaOriginalHeaders { get; } = new();
 
     internal MakabaUboachanWaveFixtures()
     {
@@ -50,12 +55,54 @@ internal sealed class MakabaUboachanWaveFixtures : HttpMessageHandler
                 string path = "/demo/src/123/file-" + slot + ".png";
                 if (uri == "https://2ch.hk" + path)
                     return Task.FromResult(Redirect(request, "https://" + OriginalRedirectHost + path));
+                if (InterruptMakabaOriginal && slot == 1 && uri == "https://2ch.su" + path)
+                    return Task.FromResult(InterruptedMakabaResponse(request, Originals[slot]));
                 if (uri == "https://2ch.su" + path || uri == "https://uboachan.net/demo/src/file-" + slot + ".png")
                     return Task.FromResult(Response(request, Originals[slot], "image/png"));
             }
         }
         Interlocked.Increment(ref _unexpected);
         throw new InvalidOperationException("Network blocked outside Makaba/Uboachan fixture: " + uri);
+    }
+
+    private HttpResponseMessage InterruptedMakabaResponse(HttpRequestMessage request, byte[] bytes)
+    {
+        const string tag = "\"makaba-original\"";
+        int offset = bytes.Length / 2;
+        MakabaOriginalHeaders.Enqueue((request.Headers.Range?.ToString(), request.Headers.IfRange?.ToString()));
+        if (Interlocked.Increment(ref _makabaTransfers) == 1)
+        {
+            var interrupted = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new StreamContent(new InterruptedBody(bytes[..offset]))
+            };
+            interrupted.Content.Headers.ContentLength = bytes.Length;
+            interrupted.Content.Headers.ContentType = new("image/png");
+            interrupted.Headers.ETag = new(tag);
+            return interrupted;
+        }
+        bool partial = !IgnoreMakabaRange && request.Headers.Range?.Ranges.Single().From == offset
+            && request.Headers.IfRange?.EntityTag?.Tag == tag;
+        HttpResponseMessage response = Response(request, partial ? bytes[offset..] : bytes, "image/png");
+        response.Headers.ETag = new(tag);
+        if (partial)
+        {
+            response.StatusCode = HttpStatusCode.PartialContent;
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(offset, bytes.Length - 1, bytes.Length);
+        }
+        return response;
+    }
+
+    private sealed class InterruptedBody(byte[] prefix) : MemoryStream(prefix)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int count = await base.ReadAsync(buffer, cancellationToken);
+            if (count > 0) return count;
+            await Task.Yield();
+            throw new HttpIOException(HttpRequestError.ResponseEnded, "Synthetic Makaba body ended early.");
+        }
     }
 
     private string Makaba() => JsonSerializer.Serialize(new { current_thread = 123, threads = new[] { new { posts = new object[]
