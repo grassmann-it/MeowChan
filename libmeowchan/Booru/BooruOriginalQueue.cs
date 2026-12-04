@@ -115,6 +115,7 @@ internal sealed class BooruOriginalQueue
     private readonly BooruAsyncPermits _admissionGate = new(1);
     private readonly DownloadQueue _queue;
     private readonly BooruCatalogStore _catalog;
+    private readonly BooruPendingContentStore.Session _observationSession;
     private readonly Func<(string Path, string? Volume)?> _getOutputTarget;
     private readonly HashSet<string> _allowedMediaHosts;
     private readonly TimeProvider _timeProvider;
@@ -204,6 +205,7 @@ internal sealed class BooruOriginalQueue
         _allowedMediaHosts = new HashSet<string>(allowedMediaHosts ?? [ProviderMediaHost], StringComparer.OrdinalIgnoreCase);
         if (_allowedMediaHosts.Count == 0 || _allowedMediaHosts.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("At least one explicit provider media host is required.", nameof(allowedMediaHosts));
+        _observationSession = _catalog.BeginObservationSession(sourceId, instanceId);
         _timeProvider = timeProvider ?? TimeProvider.System;
         // The existing media transport: no redirects, shared provider admission and cooldown.
         _provider = new OwnerProvider(mediaClient ?? ProviderHttpClientFactory.GetDefaultClient("danbooru-media"), sourceId, legacy);
@@ -293,6 +295,7 @@ internal sealed class BooruOriginalQueue
         withdrawOriginal |= WithdrawsOriginal(post);
         PostOwner? withdrawn = null;
         bool changed;
+        _observationSession.Enter();
         try
         {
             using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
@@ -302,9 +305,10 @@ internal sealed class BooruOriginalQueue
                 if (!withdrawOriginal) RecordAvailableObservation(post, observationStamp);
                 ContentObservation previous = ContentEvidence(post.Identity);
                 BooruPostClaimPresence fresh = FreshContentFields(post, observationStamp, previous);
+                BooruPostClaim? observedMedia = post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp > _startupStamp
+                    && observationStamp >= _originalObservationStamps.GetValueOrDefault(key, _startupStamp) ? post : null;
                 if (fresh == 0 && !withdraw && !previous.NeedsPersistence
-                    && !(post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp > _startupStamp
-                        && _catalog.NeedsContentConfirmation(post.Identity))) return false;
+                    && !(observedMedia is not null && _catalog.NeedsContentConfirmation(post.Identity))) return false;
 
                 PostOwner? owner = FindOwner(key);
                 using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
@@ -320,8 +324,7 @@ internal sealed class BooruOriginalQueue
                     && _originalObservationStamps.GetValueOrDefault(key) == UnavailableSince(key, false));
                 _contentObservations[post.Identity] = next with { NeedsPersistence = true, PendingWithdrawal = pendingWithdrawal };
                 changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken,
-                    post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp >= _originalObservationStamps.GetValueOrDefault(key, _startupStamp)
-                        ? post : null);
+                    observedMedia);
                 _contentObservations[post.Identity] = next with { NeedsPersistence = false, PendingWithdrawal = false };
             }
         }
@@ -332,6 +335,7 @@ internal sealed class BooruOriginalQueue
         }
         finally
         {
+            _observationSession.Leave();
             if (withdrawn != null) _queue.CancelDownloadsForThread(withdrawn);
         }
         if (changed) ContentChangedForResults?.Invoke();

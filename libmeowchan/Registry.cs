@@ -383,7 +383,9 @@ public sealed partial class Registry : IAsyncDisposable
                 warnings.Add(pruneWarning);
             WorkResourceLoad journal = _workStore == null ? new WorkResourceLoad(Array.Empty<WorkResource>(), Array.Empty<UnreadableWorkRow>())
                 : WorkStateAccess.For(_workStore).LoadReadableResources();
-            IReadOnlyList<WorkResource> durable = journal.Resources;
+            RefreshWorkCache(warnings);
+            IReadOnlyList<WorkResource> durable = journal.Resources.Select(saved =>
+                RecoverInterruptedRepair(saved, admission)).ToArray();
             HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
             foreach (UnreadableWorkRow row in journal.Unreadable)
                 warnings.Add($"Could not read durable watch '{row.Url}' ({row.Reason}); it was not restored and its journal entry was retained.");
@@ -398,7 +400,8 @@ public sealed partial class Registry : IAsyncDisposable
                 // The journal is authoritative; the JSON document is an idempotent projection.
                 foreach (WorkResource saved in durable)
                 {
-                    if (saved.Intent is not (WorkIntent.Watching or WorkIntent.Repairing) || !(_persistSession || saved.ArchiveOnce)) continue;
+                    if (saved.Intent != WorkIntent.Repairing
+                        && (saved.Intent != WorkIntent.Watching || !(_persistSession || saved.ArchiveOnce))) continue;
                     AdmissionStatus status = Resolve(saved.Url, out Resource? resource);
                     if (resource == null) { warnings.Add($"Could not restore durable watch '{saved.Url}' ({status})."); continue; }
                     resources[resource.Key] = resource;
@@ -509,6 +512,24 @@ public sealed partial class Registry : IAsyncDisposable
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
         if (added.Count > 0 || warnings.Count > 0) SignalChanged();
+    }
+
+    private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
+    {
+        if (saved.Intent != WorkIntent.Completed || !saved.IsThread || _workStore == null
+            || !_workCacheEntries.TryGetValue(saved.Url, out var cached) || cached.Resource != saved
+            || !cached.Snapshot.Media.Any(IsPendingRepair)) return saved;
+
+        // A crash can separate the accepted media row from the thread intent commit.
+        // Recheck this generation under its normal writer fence before binding the queue.
+        var access = WorkStateAccess.For(_workStore);
+        using var fence = access.Enter(saved.Url);
+        if (access.FindResource(saved.Url) != saved || !_workStore.LoadMedia(saved.Url, saved.Generation).Any(IsPendingRepair))
+            return saved;
+        return access.CommitStateUnderFence(saved with { Intent = WorkIntent.Repairing }, admission) ?? saved;
+
+        static bool IsPendingRepair(MediaWork row) => row.ManualAttempt && !row.RequiresTargetConfirmation
+            && row.Status is MediaWorkStatus.Ready or MediaWorkStatus.Waiting;
     }
 
     public async Task ApplyOptionsAsync(SessionOptions options, bool persistSession, Action? commitSettings = null)

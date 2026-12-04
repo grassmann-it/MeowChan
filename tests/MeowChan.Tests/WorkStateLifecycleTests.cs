@@ -381,8 +381,10 @@ public sealed class WorkStateLifecycleTests
         Assert.Equal(0, Volatile.Read(ref requests));
     }
 
-    [Fact]
-    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint(bool interruptedIntent)
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -405,6 +407,16 @@ public sealed class WorkStateLifecycleTests
             Assert.Equal(1, await first.RetryCompletedMediaAsync(ThreadUrl));
             Assert.Equal(0, Volatile.Read(ref requests));
             Assert.Equal(WorkIntent.Repairing, work.LoadResources().Single().Intent);
+        }
+        if (interruptedIntent)
+        {
+            // Recreate the two durable records at the crash boundary: the accepted
+            // queue row has reached disk, while the thread still has its prior intent.
+            var accepted = Assert.Single(work.LoadMedia(ThreadUrl, 1));
+            Assert.True(accepted.ManualAttempt);
+            Assert.Equal(MediaWorkStatus.Ready, accepted.Status);
+            var repairing = Assert.Single(work.LoadResources());
+            Assert.NotNull(work.CommitState(repairing with { Intent = WorkIntent.Completed }));
         }
         await using (Registry second = new([provider], new DownloadQueue(1, 1L << 30),
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work))

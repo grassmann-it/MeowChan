@@ -500,11 +500,22 @@ internal sealed class BooruCatalogStore
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
     }
 
+    internal BooruPendingContentStore.Session BeginObservationSession(string source, string instance)
+    {
+        using var admission = _lease.Admission.EnterStoreWriter();
+        return _lease.RunStoreWrite(admission, () => _changes.PendingContent.BeginSession(source, instance, () =>
+            ReadStorageRelocationSnapshot().Posts));
+    }
+
     internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
     {
-        if (_changes.FailedContentWrites.TryAdd(key, 0)) PublishContentConfirmationChanged(key);
         // Preserve the request marker even if the admission domain refuses the following writer.
-        _lease.RunExclusive(() => { _changes.PendingContent.RequireDurability(key); return true; });
+        bool firstFailure = _lease.RunExclusive(() =>
+        {
+            _changes.PendingContent.RequireDurability(key);
+            return _changes.FailedContentWrites.TryAdd(key, 0);
+        });
+        if (firstFailure) PublishContentConfirmationChanged(key);
         // A catalog read can itself fail before the normal write-ahead fence is installed.
         using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
         _lease.RunStoreWrite(admission, () =>

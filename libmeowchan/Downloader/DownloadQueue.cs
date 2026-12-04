@@ -1802,6 +1802,25 @@ public partial class DownloadQueue
                 cancellation.Token, volume: job.Item.ExpectedTargetVolume, profile: expectedLease,
                 allowSmallerReserveProbe: initialPartial != null).ConfigureAwait(false)).Ready;
             if (targetBlocked) return;
+            if (initialPartial is { PrefixSha256: null } legacy)
+            {
+                // Older profiles have exact file evidence but no digest for the confirmed
+                // prefix. Upgrade that receipt before an append can invalidate its stamp.
+                using var input = RegularProfileFile.OpenRead(legacy.Path);
+                if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
+                string sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(input,
+                    cancellation.Token).ConfigureAwait(false));
+                if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
+                var upgraded = legacy with { PrefixSha256 = sha };
+                using var transition = EnterDurable(job.Item, producerAdmission, continuation: true);
+                var access = WorkStateAccess.For(JournalFor(job.Item)!);
+                var saved = access.FindMedia(new(ResourceUrl(job.Item), legacy.Item.WorkGeneration!.Value,
+                    job.Item.MediaIdentifier, job.Item.Variant, job.Item.DestinationPath));
+                if (saved == null || saved.ResumeReceipt != legacy.ToReceipt()
+                    || !access.TryCommitMedia(saved with { ResumeReceipt = upgraded.ToReceipt() }, saved, producerAdmission))
+                    throw new StaleMediaWorkException();
+                worker.PartialDownload = initialPartial = upgraded;
+            }
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
             await worker.ExecuteAdmittedAsync(expectedLease, producerAdmission, cancellation.Token).ConfigureAwait(false);
@@ -1812,6 +1831,7 @@ public partial class DownloadQueue
                 return;
             }
             committed = worker.CompletedResult ?? throw new InvalidDataException("Media worker returned without a committed asset receipt.");
+            committed.RequirePublishedFile();
             succeeded = true;
         }
         catch (LegacyTrashMediaUnavailableException)
@@ -2211,6 +2231,7 @@ public partial class DownloadQueue
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
+            committed.RequirePublishedFile();
             bool sameAsset = previous.Status == MediaWorkStatus.Succeeded && previous.CommittedAssetId == committed.AssetId;
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
                 DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,

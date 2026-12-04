@@ -51,19 +51,20 @@ internal sealed record MediaRangeValidator(Uri Uri, long Length, EntityTagHeader
 }
 
 internal sealed record MediaDownloadPartial(string Path, DownloadItem Item, string Revision,
-    MediaRangeValidator Validator, RegularProfileFileIdentity Identity)
+    MediaRangeValidator Validator, RegularProfileFileIdentity Identity, string? PrefixSha256 = null)
 {
     internal long Offset => Identity.Size;
     internal long Remaining => Validator.Length - Offset;
 
     internal MediaDownloadResumeReceipt ToReceipt() => new(System.IO.Path.GetFileName(Path), Revision,
         Item.ExpectedTargetVolume!, Validator.Uri.AbsoluteUri, Validator.Length, Validator.ETag?.ToString(),
-        Validator.LastModified, Identity);
+        Validator.LastModified, Identity, PrefixSha256);
 }
 
 // Store the private filename relative to the journal destination, never an independent path.
 internal sealed record MediaDownloadResumeReceipt(string FileName, string Revision, string TargetVolume,
-    string ResponseUri, long Length, string? ETag, DateTimeOffset? LastModified, RegularProfileFileIdentity Identity)
+    string ResponseUri, long Length, string? ETag, DateTimeOffset? LastModified, RegularProfileFileIdentity Identity,
+    string? PrefixSha256 = null)
 {
     internal MediaRangeValidator? ReadValidator()
     {

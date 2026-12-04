@@ -65,6 +65,39 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse"));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DownloadReappliesItsBindingToTheGenerationInstalledDuringPublication(int replacementAt)
+    {
+        using TempDirectory live = new(), sync = new();
+        using StubImageBoard board = new();
+        var store = new MediaStore();
+        await Commit(store, Item(board, live.Path, 0, true));
+        await Commit(store, Item(board, sync.Path, 0, true));
+        var external = await Commit(store, Item(board, sync.Path, 1, true));
+        File.Copy(external.Path, Path.Combine(live.Path, Path.GetFileName(external.Path)));
+        string manifest = Path.Combine(live.Path, MediaStore.ManifestFileName);
+        string replacement = manifest + ".sync";
+        File.Copy(Path.Combine(sync.Path, MediaStore.ManifestFileName), replacement);
+        var writer = new MediaStore((from, to, overwrite) =>
+        {
+            if (File.Exists(replacement) && replacementAt == (to == manifest ? 1 : 0))
+                File.Move(replacement, manifest, overwrite: true);
+            File.Move(from, to, overwrite);
+            if (File.Exists(replacement) && replacementAt == 2 && to == manifest)
+                File.Move(replacement, manifest, overwrite: true);
+        });
+        DownloadItem local = Item(board, live.Path, 2, true);
+        await Commit(writer, local);
+        var snapshot = await MediaAssetReader.OpenAsync(live.Path);
+        Assert.Equal(3, snapshot.Count);
+        Assert.Equal(3, snapshot.AttachmentBindings.Count);
+        for (int index = 0; index < 3; index++)
+            Assert.NotNull(await new MediaStore().TryRestoreAsync(Item(board, live.Path, index, true), default));
+    }
+
     [Fact]
     public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
     {

@@ -125,10 +125,15 @@ public sealed partial class MediaStore
                     }
                     try
                     {
-                        DetachWriterManifest(directory);
-                        manifestRead.Manifest.Entries[requestedFileName] = entry;
-                        AddAsset(manifestRead.Manifest, requestedFileName, entry);
-                        await SaveManifestAsync(directory, manifestRead, CancellationToken.None, targetVolume).ConfigureAwait(false);
+                        await SaveManifestEditAsync(directory, manifestRead, current =>
+                        {
+                            ValidateOriginalPublicationPath(current, publishedPath);
+                            if (current.Entries.TryGetValue(requestedFileName, out var saved) && saved != entry)
+                                throw new ManagedImportFolderException("The replacement manifest records another item under this name.");
+                            current.Entries[requestedFileName] = entry;
+                            AddAsset(current, requestedFileName, entry);
+                            return true;
+                        }, targetVolume).ConfigureAwait(false);
                         committed = true;
                         return new MediaCommitResult(publishedPath, digest.Length, digest.Sha256, reused) { AssetId = GetAssetId(requestedFileName, entry) };
                     }

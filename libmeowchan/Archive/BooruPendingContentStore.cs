@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using MeowChan.Booru;
@@ -15,8 +18,10 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 {
     internal const BooruPostClaimPresence Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags
         | BooruPostClaimPresence.Score | BooruPostClaimPresence.Media;
-    // Only used in this journal. A prior interrupted request may have changed the original.
+    // Only used in this journal. An interrupted observation may have changed the original.
     internal const BooruPostClaimPresence RecheckOriginal = (BooruPostClaimPresence)(1 << 16);
+    private const BooruPostClaimPresence LegacyUnknownMedia = (BooruPostClaimPresence)(1 << 29);
+    private const BooruPostClaimPresence ContentFields = Fields & ~BooruPostClaimPresence.Media;
     internal const string ProcessingFile = "booru-content-processing.json";
     private const string FileName = "booru-content-pending.json";
     internal const string TemporaryFileName = "." + FileName + ".tmp";
@@ -68,12 +73,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         {
             var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
             foreach (var post in posts())
-            {
-                var fields = post.Post.Fields & (Fields & ~BooruPostClaimPresence.Media);
-                if (post.HasPendingOriginal || post.Post.Media.Any(media => media.Role == BooruPostClaimMediaRole.Original))
-                    fields |= RecheckOriginal;
-                next[post.Identity] = next.GetValueOrDefault(post.Identity) | fields | BooruPostClaimPresence.Rating;
-            }
+                next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
             foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
                 next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
             Replace(next);
@@ -97,17 +97,109 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     internal void RequireDurability(BooruPostKey key) => _undurable.Add(key);
     internal void ConfirmDurability(BooruPostKey key) => _undurable.Remove(key);
 
+    private static BooruPostClaimPresence FieldsToRecheck(BooruPostRecord post)
+    {
+        var fields = (post.Post.Fields & ContentFields) | BooruPostClaimPresence.Rating;
+        if (post.HasPendingOriginal || post.Post.Media.Any(media => media.Role == BooruPostClaimMediaRole.Original))
+            fields |= RecheckOriginal;
+        return fields;
+    }
+
     private sealed record Entry(BooruPostKey Post, BooruPostClaimPresence Fields);
     private Dictionary<BooruPostKey, BooruPostClaimPresence>? _pending;
 
-    internal BooruPostClaimPresence For(BooruPostKey key) =>
-        (Volatile.Read(ref _pending) ?? lease.RunExclusive(Load)).GetValueOrDefault(key);
+    private readonly Dictionary<(string Source, string Instance), Session> _sessions = new();
+    private readonly ConcurrentDictionary<(string Source, string Instance), byte> _checkedScopes = new();
+    private bool _mapNeedsSave;
+
+    internal sealed class Session(ProfileLease owner, string marker)
+    {
+        internal string Marker { get; } = marker;
+        private int _active;
+        internal bool HasObservations => Volatile.Read(ref _active) != 0;
+        internal void Enter() => owner.RunExclusive(() => Interlocked.Increment(ref _active));
+        internal void Leave() => Interlocked.Decrement(ref _active);
+    }
+
+    private string Marker(string source, string instance)
+    {
+        string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source + "\0" + instance)));
+        return Path.Combine(lease.ProfileDirectory, ".booru-observations-" + id);
+    }
+
+    // Arm the scope before its provider can deliver a response. Even an ENOSPC on the
+    // first per-post write leaves evidence on disk. A passive reader also honors an
+    // interrupted scope before any provider queues have been constructed.
+    internal Session BeginSession(string source, string instance, Func<IReadOnlyList<BooruPostRecord>> storedPosts)
+    {
+        var scope = (source, instance);
+        if (_sessions.TryGetValue(scope, out var active)) return active;
+        string marker = Marker(source, instance);
+        if (RegularProfileFile.ReadBoundedText(marker, 8) != null)
+        {
+            var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
+            foreach (var post in storedPosts().Where(post => post.Identity.SourceId == source && post.Identity.InstanceId == instance))
+                next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
+            if (next.Count != 0)
+            {
+                try { Replace(next); }
+                catch (IOException)
+                {
+                    // The marker is already durable. Keep its expansion in memory
+                    // until a later confirmation can save the whole map.
+                    Volatile.Write(ref _pending, next);
+                    _mapNeedsSave = true;
+                }
+            }
+        }
+        else AtomicJsonFile.ReplaceUnderLease(marker, "open"u8.ToArray(), lease.EnsureDirectoryIdentity,
+            CancellationToken.None, flushDirectory: true);
+        var session = new Session(lease, marker);
+        _sessions.Add(scope, session);
+        _checkedScopes.TryAdd(scope, 0);
+        if (_sessions.Count == 1) lease.Closing += CloseSessions;
+        return session;
+    }
+
+    private void CloseSessions()
+    {
+        foreach (var (scope, session) in _sessions)
+        {
+            if (_mapNeedsSave || session.HasObservations
+                || _undurable.Any(post => post.SourceId == scope.Source && post.InstanceId == scope.Instance)) continue;
+            try
+            {
+                lease.EnsureDirectoryIdentity();
+                File.Delete(session.Marker);
+            }
+            catch (Exception error) when (BooruCatalogPersistenceException.IsStoreWriteFailure(error))
+            { /* An uncertain session stays fenced across restart. */ }
+        }
+    }
+
+    internal BooruPostClaimPresence For(BooruPostKey key)
+    {
+        var scope = (key.SourceId, key.InstanceId);
+        if (_checkedScopes.ContainsKey(scope) && Volatile.Read(ref _pending) is { } known)
+            return known.GetValueOrDefault(key);
+        return lease.RunExclusive(() =>
+        {
+            if (!_checkedScopes.ContainsKey(scope))
+            {
+                if (RegularProfileFile.ReadBoundedText(Marker(scope.SourceId, scope.InstanceId), 8) != null)
+                    return Load().GetValueOrDefault(key) | ContentFields | RecheckOriginal;
+                _checkedScopes.TryAdd(scope, 0);
+            }
+            return Load().GetValueOrDefault(key);
+        });
+    }
 
     // All changes to the map and its file run under the same profile lease as the catalog replacement.
     internal void Set(BooruPostKey key, BooruPostClaimPresence fields)
     {
         var current = Load();
-        if (current.GetValueOrDefault(key) == fields) return;
+        if (!_mapNeedsSave && current.GetValueOrDefault(key) == fields) return;
+        RequireDurability(key);
         var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(current);
         if (fields == 0) next.Remove(key);
         else next[key] = fields;
@@ -124,6 +216,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             AtomicJsonFile.ReplaceUnderLease(_path, data, lease.EnsureDirectoryIdentity, CancellationToken.None, flushDirectory: true);
         }
         Volatile.Write(ref _pending, next);
+        _mapNeedsSave = false;
     }
 
     private Dictionary<BooruPostKey, BooruPostClaimPresence> Load()
@@ -136,7 +229,9 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             {
                 var entries = JsonSerializer.Deserialize<Entry[]>(json);
                 if (entries is null || entries.Any(entry => entry is null || !entry.Post.IsValid
-                    || entry.Fields == 0 || (entry.Fields & ~(Fields | RecheckOriginal)) != 0 || !result.TryAdd(entry.Post, entry.Fields)))
+                    || entry.Fields == 0 || (entry.Fields & ~(Fields | RecheckOriginal | LegacyUnknownMedia)) != 0
+                    || !result.TryAdd(entry.Post, entry.Fields.HasFlag(LegacyUnknownMedia)
+                        ? (entry.Fields & ~LegacyUnknownMedia) | RecheckOriginal : entry.Fields)))
                     throw new InvalidDataException("Invalid pending Booru content observations.");
             }
             catch (JsonException error) { throw new InvalidDataException("Invalid pending Booru content observations.", error); }

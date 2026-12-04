@@ -370,8 +370,20 @@ public sealed partial class BooruOriginalWithdrawalTests
         }
 
         await using Session reopened = new(root.Path);
+        if (entry != null) await AssertGalleryBlocked(reopened, entry);
         using Source restarted = new(reopened, key, cdn, content);
-        if (entry is not null) await AssertGalleryBlocked(reopened, entry);
+        if (entry is not null)
+        {
+            await AssertGalleryBlocked(reopened, entry);
+            if (firstFenceFails)
+            {
+                using var search = restarted.Workbench();
+                restarted.Answer = initial with { Fields = initial.Fields | BooruFieldPresence.Score, Score = 2 };
+                await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.False(reopened.Catalog.NeedsContentConfirmation(key));
+                Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, reopened.Catalog.Read(), MediaAssetReader.OpenAsync));
+            }
+        }
         else
         {
             using BooruSearchModel search = restarted.Workbench();

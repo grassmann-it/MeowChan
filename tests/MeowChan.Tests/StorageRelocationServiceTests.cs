@@ -749,6 +749,78 @@ public sealed class StorageRelocationServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("contents")]
+    [InlineData("parent")]
+    [InlineData("journal")]
+    public async Task DirectoryFlushFailureStopsBeforeTheFirstCatalogSwitch(string interrupt)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        bool interrupted = false;
+        f.Service.BeforeDirectoryFlushForTests = path =>
+        {
+            string boundary = path == f.Target ? "parent" : path != f.Profile ? "contents"
+                : new StorageRelocationJournal(f.Lease).Read()?.Current?.Switching == true ? "journal" : "checkpoint";
+            if (!interrupted && boundary == interrupt)
+            {
+                interrupted = true;
+                throw new IOException("Directory fsync interrupted");
+            }
+        };
+        Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+        Assert.True(interrupted);
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine((await f.DirectoryOfAsync(First))!, Path.GetFileName(source))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SwitchingAfterDeviceRenumberingRequiresTheRecordedVolume(bool sameVolume)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string source;
+        string target;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            source = await f.SeedAsync(First);
+            f.PutWork(First, source, MediaWorkStatus.Succeeded);
+            f.CurrentRoot = f.Target;
+            f.Service.AfterSwitchMarkerForTests = () => throw new IOException("Interrupted after Switching");
+            Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+            var store = new StorageRelocationJournal(f.Lease);
+            var journal = Assert.IsType<RelocationJournal>(store.Read());
+            var stage = Assert.IsType<RelocationStage>(journal.Current);
+            target = stage.Target(f.Target);
+            Assert.Equal(DownloadVolumeIdentity.Read(f.Target, true), journal.TargetVolume);
+            Assert.NotNull(journal.TargetVolume);
+            using var writer = f.Lease.Admission.EnterStoreWriter();
+            store.Write(journal with {
+                TargetIdentity = OldDevice(journal.TargetIdentity),
+                Current = stage with { TargetIdentity = OldDevice(stage.TargetIdentity) },
+                TargetVolume = sameVolume ? journal.TargetVolume : "fixture:other"
+            }, writer);
+        }
+
+        if (sameVolume)
+        {
+            await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+            Assert.Equal(target, await reopened.DirectoryOfAsync(First));
+            Assert.Equal(StorageRelocationState.Completed, (await reopened.Service.ResumeAsync()).State);
+        }
+        else await Assert.ThrowsAsync<StorageRelocationTargetRecoveryException>(() => Fixture.OpenAsync(temp.Path, configuredTarget: true));
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(target, Path.GetFileName(source))));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+
+        static string OldDevice(string token) => "ffffffffffffffff" + token[16..];
+    }
+
     [Fact]
     public async Task CurrentAndFreshlySelectedDestinationPreviewsRequireTheVerifiedVolume()
     {
