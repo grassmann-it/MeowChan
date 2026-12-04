@@ -648,7 +648,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             try
             {
-                if ((RegularProfileFile.GetEntryAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                // A missing entry ends the walk without an exception (P53-PERF-V8 / P-020: absent sidecars).
+                if (!RegularProfileFile.TryGetEntryAttributes(entry, out FileAttributes attributes)) return null;
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
                     return entry;
             }
             catch (FileNotFoundException) { return null; }
