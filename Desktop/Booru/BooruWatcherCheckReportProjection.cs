@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -30,9 +32,10 @@ internal sealed record BooruWatcherCheckReportView(DateTimeOffset FinishedAtUtc,
 internal static class BooruWatcherCheckReportProjection
 {
     internal static BooruWatcherCheckReportView? Read(BooruCatalogSnapshot catalog, BooruWatcherRecord watcher,
-        BooruContentFilter? filter)
+        BooruContentFilter? filter, Func<BooruPostRecord, MediaAssetSnapshot?>? openManifest = null)
     {
         if (filter is null || watcher.LastCheckReport is not { } report) return null;
+        openManifest ??= post => MediaAssetReader.OpenAsync(Path.GetDirectoryName(post.LocalPath!)!).GetAwaiter().GetResult();
         List<BooruWatcherCheckRowView> rows = new();
         foreach (BooruWatcherCheckPost item in report.Posts)
         {
@@ -41,8 +44,8 @@ internal static class BooruWatcherCheckReportProjection
             BooruWatcherCheckRowState? state = item.Admission switch
             {
                 DanbooruWatcherAdmissionResult.Queued or DanbooruWatcherAdmissionResult.AlreadyQueued =>
-                    QueuedState(item.Admission, post),
-                DanbooruWatcherAdmissionResult.AlreadyLinked => HasLocalFile(post)
+                    QueuedState(item.Admission, post, openManifest),
+                DanbooruWatcherAdmissionResult.AlreadyLinked => HasLocalFile(post, openManifest)
                     ? BooruWatcherCheckRowState.AlreadyLocal : BooruWatcherCheckRowState.LocalUnavailable,
                 DanbooruWatcherAdmissionResult.Unavailable => BooruWatcherCheckRowState.OriginalUnavailable,
                 DanbooruWatcherAdmissionResult.NotAdmitted => BooruWatcherCheckRowState.NotAdmitted,
@@ -56,19 +59,33 @@ internal static class BooruWatcherCheckReportProjection
         return new(report.FinishedAtUtc, report.Kind, rows.AsReadOnly());
     }
 
-    private static BooruWatcherCheckRowState QueuedState(DanbooruWatcherAdmissionResult admission, BooruPostRecord post)
+    private static BooruWatcherCheckRowState QueuedState(DanbooruWatcherAdmissionResult admission, BooruPostRecord post,
+        Func<BooruPostRecord, MediaAssetSnapshot?> openManifest)
     {
         bool newlyQueued = admission == DanbooruWatcherAdmissionResult.Queued;
         if (post.OriginalIntent == BooruOriginalIntent.Cancelled) return BooruWatcherCheckRowState.CancelledAfterQueue;
         if (post.LocalAssetId is not null)
         {
-            if (!HasLocalFile(post)) return BooruWatcherCheckRowState.LocalUnavailable;
+            if (!HasLocalFile(post, openManifest)) return BooruWatcherCheckRowState.LocalUnavailable;
             return newlyQueued ? BooruWatcherCheckRowState.Saved : BooruWatcherCheckRowState.AlreadyQueuedSaved;
         }
         return newlyQueued ? BooruWatcherCheckRowState.Queued : BooruWatcherCheckRowState.AlreadyQueued;
     }
 
-    // Only the original queue's committed catalog link can establish storage for this post.
-    private static bool HasLocalFile(BooruPostRecord post) => post.LocalAssetId is { Length: > 0 }
-        && post.LocalPath is { } path && Path.IsPathFullyQualified(path) && File.Exists(path);
+    // Resolve each report candidate in report order against the current manifest. An existing newest
+    // file is not evidence: the exact catalog asset must still be this post's secured original identity.
+    private static bool HasLocalFile(BooruPostRecord post, Func<BooruPostRecord, MediaAssetSnapshot?> openManifest)
+    {
+        if (post.LocalAssetId is not { Length: > 0 } assetId || post.LocalPath is not { } path
+            || !Path.IsPathFullyQualified(path) || Path.GetDirectoryName(path) is not { } directory) return false;
+        try
+        {
+            return openManifest(post) is { Status: MediaManifestStatus.Available } manifest
+                && manifest.FindById(assetId) is { } asset
+                && BooruMediaProjection.IsTheOriginalOf(asset, post.Identity)
+                && File.Exists(asset.Path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException) { return false; }
+    }
 }

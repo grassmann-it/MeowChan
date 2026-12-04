@@ -109,7 +109,7 @@ public sealed partial class MediaPage
         _selContactSheet.Click += (_, _) => OpenActions.Start(ExportContactSheetAsync, "media.selection.contactSheet");
         _selClear.Click += (_, _) => ClearSelection();
         AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);
-        return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
+        return new StackPanel { Spacing = 2, Children = { _selectionRow, BuildQueueAsk() } };
     }
 
     private void BuildSelectionEnd()
@@ -280,7 +280,6 @@ public sealed partial class MediaPage
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
         _selClear.IsEnabled = count > 0;
         UpdateExportAll();
-        if (count == 0 && !_selectionBusy) { _folderNoteShown = false; ShowSelectionNote(null); }
         UpdateFolderVersionNote(count);
         UpdateMediaStampBar(notSaved);
         RefreshWorkView();

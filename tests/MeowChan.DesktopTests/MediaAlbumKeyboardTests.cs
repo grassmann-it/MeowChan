@@ -37,18 +37,19 @@ public sealed class MediaAlbumKeyboardTests
                 await BooruTestSupport.WaitAsync(() => members.IsEffectivelyEnabled && members.ItemCount == 2,
                     "album members");
 
-                PressEnterOnMember(1);
+                // The focused row, not a still-selected different member, owns Enter.
+                PressEnterOnMember(1, select: false);
                 Assert.True(dialog.IsVisible);
                 Assert.False(closed.IsCompleted);
-                Assert.Equal(missingKey, Assert.IsType<MediaAlbumResolvedMember>(members.SelectedItem).Key);
+                Assert.Equal(availableKey, Assert.IsType<MediaAlbumResolvedMember>(members.SelectedItem).Key);
 
                 PressEnterOnMember(0);
                 var opened = Assert.IsType<MediaAlbumOpenRequest>(await closed.WaitAsync(TimeSpan.FromSeconds(5)));
                 Assert.Equal(availableKey, opened.StartMember);
 
-                void PressEnterOnMember(int index)
+                void PressEnterOnMember(int index, bool select = true)
                 {
-                    members.SelectedIndex = index;
+                    if (select) members.SelectedIndex = index;
                     var row = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(index));
                     Assert.True(row.Focus(NavigationMethod.Tab));
                     dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);

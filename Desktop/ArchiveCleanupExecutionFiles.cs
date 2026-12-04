@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Storage;
 using MeowChan.Persistence;
+using MeowChan.Downloader;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Desktop;
@@ -48,7 +49,8 @@ internal static class ArchiveCleanupExecutionFiles
                 directoryIdentity = ProfileDirectoryIdentity.Capture(evidence.Directory).RelocationToken;
                 if (evidence.Journal is { } journal)
                 {
-                    if (journal.DirectoryIdentity != directoryIdentity)
+                    if (!journal.MatchesDirectory(ProfileDirectoryIdentity.Capture(evidence.Directory),
+                        DownloadVolumeIdentity.Read(evidence.Directory, requireExistingDirectory: true)))
                         throw new InvalidDataException("The media directory changed since cleanup began.");
                     files.AddRange(journal.Files.Where(file => evidence.IsPresent(file.Path)));
                 }
@@ -149,8 +151,9 @@ internal static class ArchiveCleanupExecutionFiles
             {
                 MediaAssetSnapshot manifest = directory.Evidence.Manifest
                     ?? throw new InvalidDataException("The cleanup journal requires a verified media manifest.");
-                journal = new(1, journalBinding, ProfileDirectoryIdentity.Capture(profile).RelocationToken,
-                    directory.DirectoryIdentity!, directory.Files.OrderBy(file => file.Manifest).ToArray(), 0, manifest.ManifestVersion,
+                journal = new(2, journalBinding, ProfileDirectoryIdentity.Capture(profile).RelocationToken,
+                    directory.DirectoryIdentity!, DownloadVolumeIdentity.Read(directory.Evidence.Directory, requireExistingDirectory: true),
+                    directory.Files.OrderBy(file => file.Manifest).ToArray(), 0, manifest.ManifestVersion,
                     directory.Evidence.Assets.ToArray(), manifest.AttachmentBindings, manifest.Supersedes.ToArray());
             }
             string? stagedFile = StagedFile(directory.Evidence);
@@ -189,33 +192,44 @@ internal static class ArchiveCleanupExecutionFiles
                 {
                     token.ThrowIfCancellationRequested();
                     RequireCurrentFiles();
-                    if (journal != null)
+                    try
                     {
                         // A prior run may have unlinked its staged file and stopped before the
                         // directory flush. Make that removal durable while the old step still owns it.
-                        if (resuming && journal.PendingFile != file && !OperatingSystem.IsWindows())
-                            ArchiveCleanupPosixStage.Finish(media, journal.StageName);
-                        journal = journal.StartDeletion(file);
-                        journal.Write(profile, directory.Evidence.Directory, checkAuthority!, token, beforeJournalFlushForTests);
-                        RequireCurrentFiles();
+                        if (journal != null)
+                        {
+                            if (resuming && journal.PendingFile != file && !OperatingSystem.IsWindows())
+                                ArchiveCleanupPosixStage.Finish(media, journal.StageName);
+                            journal = journal.StartDeletion(file);
+                            journal.Write(profile, directory.Evidence.Directory, checkAuthority!, token, beforeJournalFlushForTests);
+                            RequireCurrentFiles();
+                        }
+                        if (OperatingSystem.IsWindows())
+                        {
+                            atDeletionBoundaryForTests?.Invoke();
+                            checkAuthority?.Invoke();
+                            if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
+                                throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                            byte delete = 1;
+                            if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                                throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+                            held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
+                            removed = true;
+                        }
+                        else
+                        {
+                            string stageName = journal?.StageName ?? ".meowchan-cleanup-" + Guid.NewGuid().ToString("N");
+                            ArchiveCleanupPosixStage.Delete(media, stageName, file, held, identity, alreadyStaged,
+                                atDeletionBoundaryForTests, afterStagingForTests, checkAuthority, afterUnlinkForTests, ref removed);
+                        }
                     }
-                    if (OperatingSystem.IsWindows())
+                    catch
                     {
-                        atDeletionBoundaryForTests?.Invoke();
-                        checkAuthority?.Invoke();
-                        if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
-                            throw new InvalidDataException("Owned media changed at the deletion boundary.");
-                        byte delete = 1;
-                        if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
-                            throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
-                        held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
-                        removed = true;
-                    }
-                    else
-                    {
-                        string stageName = journal?.StageName ?? ".meowchan-cleanup-" + Guid.NewGuid().ToString("N");
-                        ArchiveCleanupPosixStage.Delete(media, stageName, file, held, identity, alreadyStaged,
-                            atDeletionBoundaryForTests, afterStagingForTests, checkAuthority, afterUnlinkForTests, ref removed);
+                        // In a fresh operation, Started == 1 with removed == false proves that this
+                        // call did not consume the first original. Do not infer this for a resumed stage.
+                        if (!resuming && !removed && journal is { Started: 1 } && journalBinding != null)
+                            ArchiveCleanupJournal.RetireBeforeFirstDeletion(profile, directory.Evidence.Directory, journalBinding);
+                        throw;
                     }
                 }
                 try
@@ -378,7 +392,10 @@ internal static class ArchiveCleanupExecutionFiles
         string path = directory.Evidence.Directory;
         EnsureSafeDirectory(path, profile);
         ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(path);
-        if (identity.RelocationToken != directory.DirectoryIdentity)
+        bool matches = directory.Evidence.Journal is { } journal
+            ? journal.MatchesDirectory(identity, DownloadVolumeIdentity.Read(path, requireExistingDirectory: true))
+            : identity.RelocationToken == directory.DirectoryIdentity;
+        if (!matches)
             throw new InvalidDataException("The owned media directory changed after confirmation.");
         return identity;
     }

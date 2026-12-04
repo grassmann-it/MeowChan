@@ -25,6 +25,7 @@ public sealed partial class MediaPage
     private int _unavailableAlbumMembers;
     private MediaAlbumStore? _albumStore;
     private CancellationTokenSource? _albumLifetime;
+    private MediaAlbumsDialog? _activeAlbumDialog;
     private Func<IReadOnlyList<MediaLibraryEntry>, int, Func<bool>, CancellationToken, Task>? _openAlbumGallery;
     private Action? _showAlbumGalleryUnavailable;
 
@@ -142,6 +143,7 @@ public sealed partial class MediaPage
         try
         {
             var dialog = new MediaAlbumsDialog(store, selection, ResolveAlbumAsync, lifetime.Token);
+            _activeAlbumDialog = dialog;
             using CancellationTokenRegistration close = lifetime.Token.Register(() => Dispatcher.UIThread.Post(() =>
             {
                 if (dialog.IsVisible) dialog.Close();
@@ -178,7 +180,11 @@ public sealed partial class MediaPage
             }
             if (Current() && (!origin.IsEffectivelyVisible || !origin.Focus())) FocusGrid();
         }
-        finally { _albumLifetime = null; }
+        finally
+        {
+            _activeAlbumDialog = null;
+            _albumLifetime = null;
+        }
     }
 
     internal async Task<IReadOnlyList<MediaAlbumResolvedMember>> ResolveAlbumAsync(SavedMediaAlbum album, CancellationToken token)

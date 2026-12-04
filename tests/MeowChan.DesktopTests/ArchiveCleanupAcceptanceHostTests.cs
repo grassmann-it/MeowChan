@@ -172,23 +172,32 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         string moved = Path.Combine(fixture.Output, "moved.bin");
         byte[] expected = await File.ReadAllBytesAsync(original);
         byte[] replacement = [9, 8, 7];
-        await using DesktopSessionHost host = await fixture.StartAsync();
-        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
-        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
-        host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+        await using (DesktopSessionHost host = await fixture.StartAsync())
         {
-            File.Move(original, moved);
-            File.WriteAllBytes(original, replacement);
-        };
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+            Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+            host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+            {
+                File.Move(original, moved);
+                File.WriteAllBytes(original, replacement);
+            };
 
-        var result = await host.ExecuteArchiveCleanupAsync(plan);
-        Assert.Empty(result.DeletedThreads);
-        Assert.Equal(0, result.DeletedFileCount);
-        Assert.Contains(result.Errors, error => error.Contains("deletion boundary"));
-        Assert.Equal(expected, await File.ReadAllBytesAsync(moved));
-        Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
-        Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
-        Assert.Empty(Directory.EnumerateDirectories(media));
+            var result = await host.ExecuteArchiveCleanupAsync(plan);
+            Assert.Empty(result.DeletedThreads);
+            Assert.Equal(0, result.DeletedFileCount);
+            Assert.Contains(result.Errors, error => error.Contains("deletion boundary"));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(moved));
+            Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
+            Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
+            Assert.Empty(Directory.EnumerateDirectories(media));
+            Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+        }
+
+        await using DesktopSessionHost restarted = await fixture.StartAsync();
+        await restarted.ScheduleProfileBackupAsync();
+        ProfileSnapshotStatus backup = await restarted.ReadProfileBackupsAsync();
+        Assert.False(backup.Pending);
+        Assert.Single(backup.Entries);
     }
 
     [Fact]

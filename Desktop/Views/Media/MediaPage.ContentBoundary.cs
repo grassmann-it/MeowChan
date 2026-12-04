@@ -49,7 +49,7 @@ namespace MeowChan
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
-            _albumLifetime?.Cancel();
+            if (_activeAlbumDialog?.HasOnlyLocalDraft != true) _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);

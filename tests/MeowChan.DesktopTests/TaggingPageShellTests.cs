@@ -158,6 +158,32 @@ public sealed class TaggingPageShellTests
     }, extraDecidedState: TagQueueState.Done);
 
     [Fact]
+    public void ANewRowClickAfterClosingCancelsSelectionAndStartFocusRestoration() => WithTaggingPage(false, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        TagQueueKey original = page.Rows[0].Key;
+        TagQueueKey replacement = page.Rows[1].Key;
+        page.ShownList.SelectedIndex = 0;
+        Assert.True(page.StartButton.Focus());
+        Press(window, PhysicalKey.Space);
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true }, "the focus walk");
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+        CloseQueueWithEscape(window, viewer);
+
+        window.UpdateLayout();
+        ListBoxItem clicked = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromIndex(1));
+        ContextGestures.Click(clicked);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+        Assert.Equal(replacement, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
+        Assert.NotEqual(original, replacement);
+        Assert.True(clicked.IsKeyboardFocusWithin);
+        Assert.False(page.StartButton.IsFocused);
+    }, includeSecondImage: true);
+
+    [Fact]
     public void ContinuingAtAQueueRowReturnsSelectionAndFocusToThatRow() => WithTaggingPage(false, async (window, _, _) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
@@ -183,9 +209,12 @@ public sealed class TaggingPageShellTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     public void QueueCommandReturnSelectsOnlyVisibleEntries(bool palette, bool hidden)
-        => WithTaggingPage(false, async (window, _, _) =>
+        => WithTaggingPage(false, async (window, session, _) =>
         {
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            await session.SetTagQueueStatesAsync([new(page.Rows[1].Key, TagQueueState.Done)]);
+            await WaitAsync(window, () => page.Queue.Items.Count(item => item.State == TagQueueState.Done) == 2,
+                "two finished entries beside the still open one");
             TagQueueKey lastShown = page.Rows[0].Key;
             page.Filter = hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All;
             TaggingQueueRow previous = page.Rows[^1];
@@ -224,8 +253,17 @@ public sealed class TaggingPageShellTests
             Assert.Equal(expected, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
             Assert.Equal(hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All, page.Filter);
             Press(window, PhysicalKey.A, RawInputModifiers.Control);
-            Assert.Equal(page.Rows.Select(row => row.Key), page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>().Select(row => row.Key));
-        }, extraDecidedState: TagQueueState.Done);
+            IEnumerable<TagQueueKey> expectedSelection = hidden
+                ? page.Queue.Items.Where(item => item.State == TagQueueState.Done).Select(item => item.Key)
+                : page.Rows.Select(row => row.Key);
+            Assert.Equal(expectedSelection, page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>().Select(row => row.Key));
+            if (hidden)
+            {
+                Assert.Equal(2, page.ShownList.Selection.SelectedItems.Count);
+                Assert.DoesNotContain(page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>(), row => row.Item.State == TagQueueState.Open);
+            }
+            else Assert.Equal(3, page.ShownList.Selection.SelectedItems.Count);
+        }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
     [Theory]
     [InlineData(false)]
@@ -247,8 +285,11 @@ public sealed class TaggingPageShellTests
                 window.KeyTextInput(prior);
                 await WaitAsync(window, () => media.ShownEntries.Count == 1, "the Media filter hiding the target");
             }
-            media.Grid.SelectedIndex = media.ShownEntries.ToList().FindIndex(entry => entry.Name == prior);
-            Assert.Equal(prior, Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry.Name);
+            else
+            {
+                media.Grid.SelectedIndex = media.ShownEntries.ToList().FindIndex(entry => entry.Name == prior);
+                Assert.Equal(prior, Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry.Name);
+            }
 
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
@@ -264,17 +305,74 @@ public sealed class TaggingPageShellTests
                 await WaitAsync(window, () => note.IsEffectivelyVisible && note.Text == Texts.T("tagging.page.showInMedia.missing"), "a visible explanation for the hidden target");
                 Assert.Equal(prior, search.Text);
                 Assert.Equal(prior, Assert.Single(media.ShownEntries).Name);
+                media.RefreshUserData();
+                await media.PresentTask;
+                window.UpdateLayout();
+                Assert.Empty(media.Grid.Selection.SelectedItems);
+                Assert.True(note.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("tagging.page.showInMedia.missing"), note.Text);
             }
             else
             {
-                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Entry.Name == target.Item.Name,
-                    "the target selected in Media");
+                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Tile.Occurrences.Any(entry => entry.Name == target.Item.Name),
+                    "the target occurrence selected in its duplicate tile");
                 Assert.Single(media.Grid.Selection.SelectedItems);
                 Assert.Same(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex), window.FocusManager!.GetFocusedElement());
                 Assert.False(note.IsEffectivelyVisible);
             }
         }, secondImage: Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAABMAAAANCAIAAADE7sJwAAAAFklEQVR4nGMwdgklDzGM6hzVOQR1AgDPR8TVSHrz+wAAAABJRU5ErkJggg=="));
+            // Identical bytes: the queue key belongs to the second occurrence, not the main entry of the grouped tile.
+            "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
+
+    [Fact]
+    public void ShowInMediaWaitsForABuildThatReplacesTheAwaitedOne() => WithTaggingPage(false, async (_, session, _) =>
+    {
+        TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int readers = 0;
+        async Task<ArchiveReader> OpenReader(CancellationToken token)
+        {
+            int call = Interlocked.Increment(ref readers);
+            if (call == 2) { firstEntered.SetResult(); await releaseFirst.Task; }
+            if (call == 3) { secondEntered.SetResult(); await releaseSecond.Task; }
+            return await session.OpenArchiveReaderAsync(token);
+        }
+
+        MediaPage media = new(OpenReader) { BackgroundPresentEntries = 0 };
+        Window mediaWindow = new() { Width = 1000, Height = 700, Content = media };
+        try
+        {
+            mediaWindow.Show();
+            await media.ActivateAsync();
+            await media.PresentTask;
+            MediaLibraryEntry target = Assert.Single(media.ShownEntries);
+            Task first = media.RebuildAsync();
+            await firstEntered.Task;
+            Task jump = media.SelectExactEntryAsync(entry => ReferenceEquals(entry, target), "missing", () => true);
+            Task second = media.RebuildAsync();
+            await secondEntered.Task;
+
+            releaseFirst.SetResult();
+            await first;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(jump.IsCompleted);
+
+            releaseSecond.SetResult();
+            await second;
+            await jump;
+            MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(Assert.Single(media.Grid.Selection.SelectedItems));
+            Assert.Same(target, selected.Entry);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            media.EndLifetime();
+            mediaWindow.Close();
+        }
+    });
 
     [Theory]
     [InlineData(false)]

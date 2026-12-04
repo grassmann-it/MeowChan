@@ -5,9 +5,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -34,54 +36,62 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
-    public void ModalKeyboardSelectionReturnsToTheOwnerAndRevalidatesTheAction() => BooruComponentDispatcher.Run(async () =>
+    public void ShellOpensResultsByTabAndEscapeRestoresTheOrigin() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
-        var actionFocus = new Button();
-        var origin = new Button();
-        var owner = new Window { Content = new StackPanel { Children = { origin, actionFocus } } };
-        using var router = new CommandRouter(owner);
-        bool enabled = true;
-        router.RegisterOwned(new("navigation.settings", actionFocus, () => true, () => enabled, () => actionFocus.Focus()));
-        owner.Show();
-        owner.PlatformImpl!.Activated?.Invoke();
-        try
+        using TempDirectory profile = new();
+        new Config
         {
-            Assert.True(origin.Focus());
-            CommandRegistration approved = Assert.Single(router.AvailableActions());
-            Window dialog = CommandPaletteDialog.Create([approved.CommandId]);
-            try
-            {
-                Task<string?> returned = dialog.ShowDialog<string?>(owner);
-                owner.PlatformImpl!.Deactivated?.Invoke();
-                dialog.PlatformImpl!.Activated?.Invoke();
-                var search = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
-                Assert.True(search.Focus());
-                await BooruTestSupport.WaitAsync(() => dialog.GetVisualDescendants().OfType<ListBoxItem>()
-                    .Any(item => AutomationProperties.GetName(item) == CommandCatalog.Label(approved.CommandId)),
-                    "a realized palette result with the localized accessible name");
-                Assert.Empty(router.AvailableActions());
-                dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
-                await BooruTestSupport.WaitAsync(() => returned.IsCompleted, "closing the palette on Enter");
-                Assert.Equal(approved.CommandId, await returned);
-            }
-            finally
-            {
-                if (dialog.IsVisible) dialog.Close();
-            }
+            FirstRunSetupVersion = 1,
+            DownloadPath = Path.Combine(profile.Path, "downloads"),
+            AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session);
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        window.PlatformImpl!.Activated?.Invoke();
+        Button origin = window.FindControl<Button>("DownloadsNavigationButton")!;
+        Assert.True(origin.Focus(NavigationMethod.Tab));
 
-            owner.PlatformImpl!.Activated?.Invoke();
-            Assert.True(origin.Focus());
-            enabled = false;
-            Assert.False(router.TryExecuteAvailable(approved));
-            Assert.True(origin.IsFocused);
-            enabled = true;
-            Assert.True(router.TryExecuteAvailable(approved));
-            Assert.True(actionFocus.IsFocused);
-        }
-        finally
+        Window palette = await OpenFromShellAsync();
+        Press(palette, PhysicalKey.Escape);
+        await BooruTestSupport.WaitAsync(() => !palette.IsVisible, "Escape to close the palette");
+        window.PlatformImpl!.Activated?.Invoke();
+        await BooruTestSupport.WaitAsync(() => origin.IsFocused, "Escape to restore the shell origin without an explicit Focus call");
+
+        palette = await OpenFromShellAsync();
+        TextBox search = Assert.Single(palette.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
+        search.Text = CommandCatalog.Label("navigation.settings");
+        await BooruTestSupport.WaitAsync(() => palette.GetVisualDescendants().OfType<ListBoxItem>()
+            .Any(item => AutomationProperties.GetName(item) == CommandCatalog.Label("navigation.settings")), "the realized settings result");
+        Press(palette, PhysicalKey.Tab);
+        ListBoxItem result = Assert.Single(palette.GetVisualDescendants().OfType<ListBoxItem>(),
+            item => AutomationProperties.GetName(item) == CommandCatalog.Label("navigation.settings"));
+        Assert.True(result.IsFocused);
+        Press(palette, PhysicalKey.Enter);
+        await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Settings && !palette.IsVisible,
+            "Enter on the palette result to run the shell command");
+
+        async Task<Window> OpenFromShellAsync()
         {
-            owner.Close();
+            Press(window, PhysicalKey.K, RawInputModifiers.Control);
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible
+                && AutomationProperties.GetAutomationId(dialog) == "CommandPalette"), "the shell to open the palette");
+            Window opened = window.OwnedWindows.Single(dialog => dialog.IsVisible
+                && AutomationProperties.GetAutomationId(dialog) == "CommandPalette");
+            window.PlatformImpl!.Deactivated?.Invoke();
+            opened.PlatformImpl!.Activated?.Invoke();
+            await BooruTestSupport.WaitAsync(() => opened.GetVisualDescendants().OfType<TextBox>()
+                .Any(control => control.Name == "CommandPaletteSearch" && control.IsFocused), "automatic search focus");
+            return opened;
+        }
+
+        static void Press(Window target, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            target.KeyPressQwerty(key, modifiers);
+            target.KeyReleaseQwerty(key, modifiers);
         }
     });
 

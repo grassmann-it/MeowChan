@@ -103,10 +103,17 @@ public sealed partial class MediaPage
         _returnRun = run;
         Func<bool> interaction = CaptureBooruHandoffInteraction();
         bool Current() => ReferenceEquals(_returnRun, run) && stillRequested() && interaction();
-        await BuildTask;
-        if (!Current()) return;
-        await WaitForPresentAsync(run);
-        if (!Current()) return;
+        while (Current())
+        {
+            Task build = BuildTask;
+            await build;
+            if (!Current()) return;
+            await WaitForPresentAsync(run);
+            if (!Current()) return;
+            // A completed build can have been cancelled and replaced while it was awaited. Follow the replacement
+            // (and a presentation started by it) instead of treating the cancelled predecessor as the final index.
+            if (ReferenceEquals(build, BuildTask) && _building == null) break;
+        }
         Func<bool> presentationCurrent = CaptureNavigationContext(run, awaitingPresent: false);
         ExactEntryFocusResult result = await FocusExactEntryAsync(match, missingText, run, Current);
         if (!Current() || !presentationCurrent()) return;
@@ -114,7 +121,7 @@ public sealed partial class MediaPage
             ShowSelectionNote(missingText);
         else if (result == ExactEntryFocusResult.Focused
             && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is ListBoxItem { DataContext: MediaLibraryTileRow row } item
-            && ReferenceEquals(_grid.ContainerFromIndex(row.Index), item) && match(row.Entry))
+            && ReferenceEquals(_grid.ContainerFromIndex(row.Index), item) && row.Tile.Occurrences.Any(match))
         {
             _grid.SelectedIndex = row.Index;
             ShowSelectionNote(null);
@@ -148,7 +155,8 @@ public sealed partial class MediaPage
     {
         Func<bool> context = CaptureNavigationContext(run, awaitingPresent: false);
         if (!context() || !IsEffectivelyVisible || stillRequested?.Invoke() == false) return ExactEntryFocusResult.Cancelled;
-        int[] matches = _shown.Select((entry, index) => (entry, index)).Where(item => match(item.entry)).Select(item => item.index).ToArray();
+        // The main tile entry can be another post with identical bytes. Match every filter-passing occurrence.
+        int[] matches = _tiles.Select((tile, index) => (tile, index)).Where(item => item.tile.Occurrences.Any(match)).Select(item => item.index).ToArray();
         if (matches.Length != 1)
         {
             // Absence from a filtered/partial presentation and duplicate identity are not proof
@@ -171,7 +179,7 @@ public sealed partial class MediaPage
         bool Current() => context() && IsEffectivelyVisible && (stillRequested?.Invoke() ?? true)
             && ReferenceEquals(shown, _shown) && ReferenceEquals(tiles, _tiles) && ReferenceEquals(rows, _grid.ItemsSource)
             && index < _shown.Count && index < _tiles.Count && index < _grid.ItemCount
-            && ReferenceEquals(exact, _shown[index]) && ReferenceEquals(exact, _tiles[index].Entry) && match(_shown[index]);
+            && ReferenceEquals(exact, _shown[index]) && ReferenceEquals(exact, _tiles[index].Entry) && _tiles[index].Occurrences.Any(match);
         if (!Current()) return ExactEntryFocusResult.Cancelled;
         for (int attempt = 0; attempt < 2 && _grid.ContainerFromIndex(index) is not Control; attempt++)
         {

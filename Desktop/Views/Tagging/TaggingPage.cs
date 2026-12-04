@@ -210,8 +210,19 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TaggingHeader.InvalidateGroupMeasure(label);
     }
 
+    private long _focusWalkInputRevision;
+
     private Grid BuildLayout()
     {
+        void NoteFocusWalkInput()
+        {
+            if (!_rendering) ++_focusWalkInputRevision;
+        }
+        _list.SelectionChanged += (_, _) => NoteFocusWalkInput();
+        _grid.SelectionChanged += (_, _) => NoteFocusWalkInput();
+        AddHandler(PointerPressedEvent, (_, _) => NoteFocusWalkInput(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => NoteFocusWalkInput(), RoutingStrategies.Tunnel, handledEventsToo: true);
+
         _error.Child = new StackPanel { [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"), Children = { _errorText, _errorSource, _retryLoad } };
         AutomationProperties.SetLiveSetting(_errorText, AutomationLiveSetting.Assertive);
         AutomationProperties.SetLiveSetting(_errorSource, AutomationLiveSetting.Polite);
@@ -473,7 +484,10 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TagQueueKey? focusedKey = FocusedResultKey();
         HashSet<TagQueueKey> selected = SelectedKeys().ToHashSet();
         TagQueueKey? lead = Lead?.Key;
-        bool Current() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible;
+        long inputRevision = 0, queueRevision = 0;
+        bool closing = false;
+        bool Current() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible
+            && (!closing || inputRevision == _focusWalkInputRevision && queueRevision == _queueWork.Queue.Revision);
 
         void RestoreSelection()
         {
@@ -495,6 +509,12 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         return () =>
         {
             if (!Current()) return;
+            // Capture before Refresh or the dispatcher can yield: a click on another row after closing owns both focus
+            // and selection, and a changed queue revision also retires this restoration.
+            inputRevision = _focusWalkInputRevision;
+            queueRevision = _queueWork.Queue.Revision;
+            IInputElement? waitingFocus = ReferenceEquals(origin, _start) ? focus?.GetFocusedElement() : null;
+            closing = true;
             Refresh(refreshTags: true); // retain surviving selections by key after queue or tag changes
             Dispatcher.UIThread.Post(() =>
             {
@@ -502,7 +522,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
                 if (ReferenceEquals(origin, _start))
                 {
-                    RestoreStart(focus?.GetFocusedElement());
+                    RestoreStart(waitingFocus);
                     return;
                 }
                 RestoreSelection();

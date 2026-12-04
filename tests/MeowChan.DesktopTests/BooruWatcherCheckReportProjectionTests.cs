@@ -1,6 +1,8 @@
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -55,7 +57,7 @@ public sealed class BooruWatcherCheckReportProjectionTests
         ], [watcher]);
 
         BooruWatcherCheckReportView report = Assert.IsType<BooruWatcherCheckReportView>(
-            BooruWatcherCheckReportProjection.Read(catalog, watcher, Filter()));
+            BooruWatcherCheckReportProjection.Read(catalog, watcher, Filter(), post => Manifest(post)));
         Assert.Equal(new BooruWatcherCheckRowView[]
         {
             new("101", BooruWatcherCheckRowState.AlreadyLocal),
@@ -70,9 +72,39 @@ public sealed class BooruWatcherCheckReportProjectionTests
         Assert.Empty(BooruWatcherCheckReportProjection.Read(catalog, watcher, blacklist)!.Rows);
 
         File.Delete(file);
-        BooruWatcherCheckReportView unavailable = BooruWatcherCheckReportProjection.Read(catalog, watcher, Filter())!;
+        BooruWatcherCheckReportView unavailable = BooruWatcherCheckReportProjection.Read(catalog, watcher, Filter(),
+            post => Manifest(post))!;
         Assert.Equal(BooruWatcherCheckRowState.LocalUnavailable, unavailable.Rows[0].State);
         Assert.Equal(BooruWatcherCheckRowState.LocalUnavailable, unavailable.Rows[2].State);
+    }
+
+    [Fact]
+    public void AnExistingLinkedFileIsNotLocalWhenTheCurrentManifestNamesAnotherOriginal()
+    {
+        using TempDirectory folder = new();
+        string file = Path.Combine(folder.Path, "newest.bin");
+        File.WriteAllBytes(file, [1, 2, 3]);
+        BooruWatcherRecord watcher = Watcher(new("101", DanbooruWatcherAdmissionResult.AlreadyLinked));
+        BooruPostRecord post = Post("101", "saved-asset", file);
+        BooruPostKey other = new("danbooru", BooruPostKey.DefaultInstance, "999");
+        MediaAssetReference wrongOriginal = new("saved-asset", BooruMediaKey.Original(other).StorageId,
+            BooruOriginalDownloadPlan.Variant, "newest.bin", file, 3, new string('a', 64),
+            "https://downloads.invalid/999.bin", null, true);
+        MediaAssetSnapshot current = new(folder.Path, MediaManifestStatus.Available, 1, "current", [wrongOriginal]);
+
+        BooruWatcherCheckReportView report = BooruWatcherCheckReportProjection.Read(
+            new(1, [post], [watcher]), watcher, Filter(), _ => current)!;
+
+        Assert.Equal(BooruWatcherCheckRowState.LocalUnavailable, Assert.Single(report.Rows).State);
+    }
+
+    private static MediaAssetSnapshot Manifest(BooruPostRecord post)
+    {
+        string directory = Path.GetDirectoryName(post.LocalPath!)!;
+        MediaAssetReference asset = new(post.LocalAssetId!, post.OriginalIdentity.StorageId,
+            BooruOriginalDownloadPlan.Variant, Path.GetFileName(post.LocalPath!), post.LocalPath!, 1, new string('a', 64),
+            "https://downloads.invalid/" + post.PostId + ".bin", null, true);
+        return new(directory, MediaManifestStatus.Available, 1, "current", [asset]);
     }
 
     private static BooruWatcherRecord Watcher(params BooruWatcherCheckPost[] posts) =>

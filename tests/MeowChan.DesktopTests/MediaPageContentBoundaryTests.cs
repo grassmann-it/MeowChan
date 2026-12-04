@@ -591,6 +591,11 @@ public sealed class MediaPageContentBoundaryTests
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 ListBox grid = ById<ListBox>(page, "MediaGrid");
                 Assert.Empty(grid.Items);
+                await page.SelectExactEntryAsync(_ => true, "Target hidden by the content boundary", () => true);
+                TextBlock navigationNote = ById<TextBlock>(page, "MediaSelectionNote");
+                Assert.True(navigationNote.IsEffectivelyVisible);
+                Assert.Equal("Target hidden by the content boundary", navigationNote.Text);
+                Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(navigationNote));
                 Assert.Equal(0, Volatile.Read(ref decodes));
                 TextBlock empty = ById<TextBlock>(page, "MediaEmpty");
                 Assert.True(empty.IsEffectivelyVisible);
@@ -695,6 +700,48 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Null(protectedAlbum[0].Tile);
         Assert.Equal("101", protectedAlbum[1].Tile?.Entry.BooruPostId);
         Assert.Equal("no matching png", page.CurrentFilter().NameContains);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ContentBoundaryKeepsOnlyAProvenLocalAlbumDraft(bool mixed) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.General, BooruPostClaimRating.General);
+        ResourceId thread = new("4chan", "g", "42");
+        string directory = Path.Combine(temporary.Path, "downloads", "local");
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset("local", "original", "local.png", "local.png", BooruUiFixtures.Png(41)));
+        await ArchiveCleanupFixtures.RegisterAsync(temporary.Path, Path.Combine(temporary.Path, "downloads"), thread);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryEntry local = Assert.Single(page.ShownEntries, entry => entry.Name == "local.png");
+        MediaLibraryEntry booru = Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "101");
+        MediaAlbumMemberKey[] members = mixed
+            ? [MediaAlbumMemberKey.Of(local)!.Value, MediaAlbumMemberKey.Of(booru)!.Value]
+            : [MediaAlbumMemberKey.Of(local)!.Value];
+        MediaAlbumStore store = new(session.ProfileLeaseForTests);
+        await store.CreateAsync(await store.ReadAsync(), "Draft", members);
+
+        Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaAlbumsOverflow");
+        open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<MediaAlbumsDialog>().Any(dialog => dialog.IsVisible),
+            "the album draft");
+        MediaAlbumsDialog dialog = window.OwnedWindows.OfType<MediaAlbumsDialog>().Single(item => item.IsVisible);
+        ListBox albumMembers = dialog.FindControl<ListBox>("MediaAlbumsMembers")!;
+        await BooruTestSupport.WaitAsync(() => albumMembers.ItemCount == members.Length && dialog.HasOnlyLocalDraft == !mixed,
+            "the resolved album draft");
+
+        SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.Sensitive);
+        if (mixed) await BooruTestSupport.WaitAsync(() => !dialog.IsVisible, "the mixed draft to close");
+        else Assert.True(dialog.IsVisible);
     });
 
     private static T ById<T>(Visual view, string id) where T : Control =>
