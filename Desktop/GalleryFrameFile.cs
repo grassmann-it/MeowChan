@@ -15,6 +15,7 @@ internal static class GalleryFrameFile
 {
     internal const int MaximumStemLength = 80;
     private const int MaximumNumberedNames = 1000;
+    private const int MaximumFileNameBytes = 255;
 
     /// <summary>A temporary name in <paramref name="directory"/> for the frame being written (a PNG, as the encoder picks the format by extension).</summary>
     internal static string TemporaryPath(string directory) =>
@@ -97,7 +98,7 @@ internal static class GalleryFrameFile
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    internal static string Stem(string? fileName)
+    internal static string Stem(string? fileName, int byteBudget = MaximumFileNameBytes)
     {
         string stem = System.IO.Path.GetFileNameWithoutExtension(fileName ?? string.Empty);
         var builder = new StringBuilder(stem.Length);
@@ -117,15 +118,18 @@ internal static class GalleryFrameFile
         }
         stem = builder.ToString().Trim().Trim('.');
         if (stem.Length == 0) return "frame";
-        if (stem.Length <= MaximumStemLength) return stem;
+        if (stem.Length <= MaximumStemLength && Encoding.UTF8.GetByteCount(stem) <= byteBudget) return stem;
         // Cut between text elements so a surrogate pair or a letter with its combining marks is never split.
         int end = 0;
+        int bytes = 0;
         TextElementEnumerator elements = StringInfo.GetTextElementEnumerator(stem);
         while (elements.MoveNext())
         {
             string element = elements.GetTextElement();
-            if (end + element.Length > MaximumStemLength) break;
+            int elementBytes = Encoding.UTF8.GetByteCount(element);
+            if (end + element.Length > MaximumStemLength || bytes + elementBytes > byteBudget) break;
             end += element.Length;
+            bytes += elementBytes;
         }
         stem = stem[..end].TrimEnd().TrimEnd('.');
         return stem.Length == 0 ? "frame" : stem;
@@ -135,9 +139,14 @@ internal static class GalleryFrameFile
     {
         TimeSpan at = TimeSpan.FromMilliseconds(Math.Max(0, positionMs));
         string stamp = (at.TotalHours >= 1 ? at.ToString(@"h\-mm\-ss") : at.ToString(@"m\-ss")) + "-" + at.Milliseconds.ToString("000");
-        return (Stem(fileName), stamp);
+        // Keep the stem stable across collisions, including the last numbered candidate.
+        int byteBudget = MaximumFileNameBytes - Encoding.UTF8.GetByteCount(Suffix(stamp, MaximumNumberedNames - 1));
+        return (Stem(fileName, byteBudget), stamp);
     }
 
     private static string Candidate(string directory, string stem, string stamp, int number) =>
-        System.IO.Path.Combine(directory, stem + "-" + stamp + (number > 1 ? " (" + number + ")" : string.Empty) + ".png");
+        System.IO.Path.Combine(directory, stem + Suffix(stamp, number));
+
+    private static string Suffix(string stamp, int number) =>
+        "-" + stamp + (number > 1 ? " (" + number + ")" : string.Empty) + ".png";
 }
