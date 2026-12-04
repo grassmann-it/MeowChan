@@ -36,10 +36,10 @@ internal sealed partial class GalleryViewer
             [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Text")
         };
         _openExternalButton = CommandBindings.CreateButton("media.open-external",
-            () => { if (_entry != null) OpenExternalRequested?.Invoke(_entry); }, CanOpenExternal);
+            () => { if (_entry != null) OpenExternalRequested?.Invoke(_entry); }, CanOpenExternal, iconWithLabel: true);
         _openExternalButton.Name = "GalleryOpenExternal";
         _fileOnlyFolderButton = CommandBindings.CreateButton("media.show-in-folder",
-            () => { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }, () => _entry != null && ShowInFolderRequested != null);
+            () => { if (_entry != null) ShowInFolderRequested?.Invoke(_entry); }, () => _entry != null && ShowInFolderRequested != null, iconWithLabel: true);
         _fileOnlyFolderButton.Name = "GalleryFileOnlyFolder";
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         buttons.Children.Add(_openExternalButton);

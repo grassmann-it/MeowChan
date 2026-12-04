@@ -283,7 +283,7 @@ public partial class App : Application
 
     private static void InstallProfileReturn(MainWindow main, string snapshot)
     {
-        MenuItem action = new();
+        MenuItem action = new() { Icon = MeowChan.Desktop.Commands.CommandBindings.Icon("plugins.rollback") };
         AutomationProperties.SetAutomationId(action, "ProfileUpgradeReturnAction");
         NativeMenuItem? nativeAction = null;
         nativeAction = main.AddMacProfileReturnAction(ShowReturnAsync);

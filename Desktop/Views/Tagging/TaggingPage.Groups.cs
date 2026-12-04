@@ -228,7 +228,7 @@ public sealed partial class TaggingPage
             .Item("tagging.group.delete", Texts.T("tagging.page.group.delete"), () => _ = RunGroupAction(DeleteGroupAsync),
                 named, icon: CommandCatalog.Get("reader-groups.delete").Icon)
             .Item("tagging.group.checklist", Texts.T("tagging.checklist.edit", _queueWork.ActiveGroup?.Name ?? Texts.T("tagging.page.group.ungrouped")),
-                () => _ = RunGroupAction(EditChecklistAsync), CanChange);
+                () => _ = RunGroupAction(EditChecklistAsync), CanChange, icon: "check-square");
     }
 
     private Task AssignSelectionToGroupAsync(string? groupId) => AfterAsync(_queueWork.AssignGroupAsync(Selected.Select(row => row.Key).ToArray(), groupId));

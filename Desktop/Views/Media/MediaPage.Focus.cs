@@ -188,6 +188,7 @@ public sealed partial class MediaPage
         _focusSeparator.IsVisible = _focusFilters.IsVisible = count > 0;
         if (count == 0) return;
         _focusFilters.Content = Texts.T("media.filters.count", count);
+        IconButtons.WithText(_focusFilters, "filter");
         string name = Texts.Count("media.filters.countName", count);
         AutomationProperties.SetName(_focusFilters, name);
         ToolTip.SetTip(_focusFilters, MediaFocusMode.FilterList(_renderedChips));

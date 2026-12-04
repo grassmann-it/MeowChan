@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
@@ -71,6 +72,7 @@ internal sealed class TrayStatsPresenter : IDisposable
     /// <summary>Line two: "Disk y" (written) while rates show, else today's network total.</summary>
     internal NativeMenuItem DiskItem => _items[1];
     internal NativeMenuItem DetailItem => _items[2];
+    internal IReadOnlyList<NativeMenuItem> Items => _items;
     internal bool ClaimHeld => _claim.Held;
 
     /// <summary>The tray's own refresh: claim, menu visibility and tooltip. Cheap when nothing changed for less than a second.</summary>

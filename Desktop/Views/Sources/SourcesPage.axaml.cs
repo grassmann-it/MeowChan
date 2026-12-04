@@ -181,6 +181,7 @@ public partial class SourcesPage : UserControl
         }
         CommandBindings.ApplyLabeled(back, "sources.back", CommandCatalog.Label("sources.back"));
         overview.Content = Texts.T("sources.overview.title");
+        CommandBindings.EnsureIconBeforeText(overview, "list");
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceRulesButton")!, "rules.edit-scope", Texts.T("sources.rules"));
         CommandBindings.ApplyLabeled(this.FindControl<Button>("SourceDiagnosticsButton")!, "navigation.diagnostics", Texts.T("sources.diagnostics"));
         Button addToDownloads = this.FindControl<Button>("SourceAddToDownloadsButton")!;

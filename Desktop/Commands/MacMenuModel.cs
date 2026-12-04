@@ -11,12 +11,14 @@ public enum MacMenuKind { Command, Separator, Submenu }
 /// is the one menu entry for several context-dependent commands that share a gesture (Find, Back, page navigation): it
 /// presses that gesture and the window's routing picks the command that applies where the focus is.</summary>
 public sealed record MacMenuNode(MacMenuKind Kind, string? CommandId = null, string? TitleKey = null,
-    IReadOnlyList<string>? Resolves = null, IReadOnlyList<MacMenuNode>? Items = null)
+    IReadOnlyList<string>? Resolves = null, IReadOnlyList<MacMenuNode>? Items = null, string? IconCommandId = null)
 {
     public static readonly MacMenuNode Separator = new(MacMenuKind.Separator);
     public static MacMenuNode Command(string id) => new(MacMenuKind.Command, id);
     public static MacMenuNode Resolving(string titleKey, params string[] ids) => new(MacMenuKind.Command, ids[0], titleKey, ids);
     public static MacMenuNode Submenu(string titleKey, params MacMenuNode[] items) => new(MacMenuKind.Submenu, null, titleKey, null, items);
+    public static MacMenuNode Submenu(string titleKey, string iconCommandId, params MacMenuNode[] items) =>
+        new(MacMenuKind.Submenu, null, titleKey, null, items, iconCommandId);
     /// <summary>The commands whose gestures this entry stands for.</summary>
     public IReadOnlyList<string> Commands => Resolves ?? (CommandId is null ? Array.Empty<string>() : new[] { CommandId });
 }
@@ -33,7 +35,7 @@ public static class MacMenuModel
         new MacTopMenu(null, "app", new[]
         {
             MacMenuNode.Command("navigation.about"), MacMenuNode.Command("updates.check"), MacMenuNode.Separator,
-            MacMenuNode.Submenu("profile.menu", MacMenuNode.Command("profile.new"), MacMenuNode.Command("profile.switch"),
+            MacMenuNode.Submenu("profile.menu", "profile.open-folder", MacMenuNode.Command("profile.new"), MacMenuNode.Command("profile.switch"),
                 MacMenuNode.Separator, MacMenuNode.Command("profile.open-folder")),
             MacMenuNode.Command("navigation.settings"), MacMenuNode.Separator,
             MacMenuNode.Command("app.quit")
@@ -49,12 +51,10 @@ public static class MacMenuModel
         {
             MacMenuNode.Command("selection.select-all"), MacMenuNode.Command("selection.copy-links"),
             MacMenuNode.Command("watch.import-clipboard"), MacMenuNode.Separator,
-            MacMenuNode.Submenu("macmenu.find", new[]
-            {
+            MacMenuNode.Submenu("macmenu.find", "input.focus-search",
                 MacMenuNode.Resolving("macmenu.find.entry", "input.focus-search", "input.focus-media-search",
                     "input.focus-download-search", "input.focus-settings-search", "input.focus-diagnostics-search", "reader.find"),
-                MacMenuNode.Command("reader.find-next"), MacMenuNode.Command("reader.find-previous")
-            })
+                MacMenuNode.Command("reader.find-next"), MacMenuNode.Command("reader.find-previous"))
         }),
         new MacTopMenu("macmenu.view", "view", MainPageOrder.CommandIds.Select(MacMenuNode.Command)
             .Append(MacMenuNode.Separator).Append(MacMenuNode.Command("workspace.view-cycle"))

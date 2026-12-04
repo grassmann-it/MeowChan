@@ -60,6 +60,11 @@ public sealed class CommandPaletteTests
                 await BooruTestSupport.WaitAsync(() => dialog.GetVisualDescendants().OfType<ListBoxItem>()
                     .Any(item => AutomationProperties.GetName(item) == CommandCatalog.Label(approved.CommandId)),
                     "a realized palette result with the localized accessible name");
+                ListBoxItem realized = Assert.Single(dialog.GetVisualDescendants().OfType<ListBoxItem>(),
+                    item => AutomationProperties.GetName(item) == CommandCatalog.Label(approved.CommandId));
+                string? rowIcon = realized.GetVisualDescendants().OfType<Control>()
+                    .Select(MenuIcons.KeyOf).FirstOrDefault(key => key != null);
+                Assert.Equal(CommandCatalog.Get(approved.CommandId).Icon, rowIcon);
                 Assert.Empty(router.AvailableActions());
                 dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, "\r");
                 await BooruTestSupport.WaitAsync(() => returned.IsCompleted, "closing the palette on Enter");

@@ -2,6 +2,7 @@ using System;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
@@ -27,6 +28,7 @@ public partial class SourcesPage
         manage.IsVisible = hint.IsVisible && scope != null && OpenBooruAccount != null;
         manage.IsEnabled = !IsBusy && _available;
         manage.Content = Texts.T("plugins.list.accountManage");
+        CommandBindings.EnsureIconBeforeText(manage, CommandCatalog.Get("navigation.settings").Icon);
         AutomationProperties.SetName(manage, Texts.T("plugins.list.accountFor", row.Name));
     }
 

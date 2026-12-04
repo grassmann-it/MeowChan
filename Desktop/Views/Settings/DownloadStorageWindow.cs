@@ -40,20 +40,20 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly StackPanel _choices = new() { Spacing = 8 };
     private readonly TextBlock _target = TextLine();
     private readonly TextBlock _volumeStatus = TextLine("DownloadStorageVolumeStatus");
-    private readonly Button _checkVolume = Action("CheckVolume", "downloadStorage.checkVolume");
+    private readonly Button _checkVolume = IconButtons.WithText(Action("CheckVolume", "downloadStorage.checkVolume"), "hard-drive");
     private readonly TextBlock _previewText = TextLine("DownloadStoragePreview");
     private readonly TextBlock _statusText = TextLine("DownloadStorageStatus");
     private readonly TextBlock _error = TextLine("DownloadStorageError");
     private readonly TextBlock _working = TextLine();
     private readonly TextBlock _destinationBlocked = TextLine();
-    private readonly Button _previewButton = Action("Preview", "downloadStorage.preview");
-    private readonly Button _save = Action("Save", "downloadStorage.save");
-    private readonly Button _copy = Action("Copy", "downloadStorage.copy");
-    private readonly Button _move = Action("Move", "downloadStorage.move");
-    private readonly Button _resume = Action("Resume", "downloadStorage.resume");
-    private readonly Button _pause = Action("Pause", "downloadStorage.pause");
-    private readonly Button _end = Action("End", "downloadStorage.end");
-    private readonly Button _release = Action("Release", "downloadStorage.release");
+    private readonly Button _previewButton = IconButtons.WithText(Action("Preview", "downloadStorage.preview"), "eye");
+    private readonly Button _save = IconButtons.WithText(Action("Save", "downloadStorage.save"), "save");
+    private readonly Button _copy = IconButtons.WithText(Action("Copy", "downloadStorage.copy"), "copy");
+    private readonly Button _move = IconButtons.WithText(Action("Move", "downloadStorage.move"), "arrow-right");
+    private readonly Button _resume = IconButtons.WithText(Action("Resume", "downloadStorage.resume"), "play");
+    private readonly Button _pause = IconButtons.WithText(Action("Pause", "downloadStorage.pause"), "pause");
+    private readonly Button _end = IconButtons.WithText(Action("End", "downloadStorage.end"), "square");
+    private readonly Button _release = IconButtons.WithText(Action("Release", "downloadStorage.release"), "minus");
     private DownloadStoragePreview? _preview;
     private DownloadStorageStatus? _status;
     private DownloadStorageThread[]? _candidates;
@@ -190,7 +190,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         };
         AutomationProperties.SetAutomationId(choose, $"DownloadStorageThread:{row.Id.Source}/{row.Id.Board}/{row.Id.Thread}");
         AutomationProperties.SetName(choose, $"{name} · {row.Url}");
-        var first = Action("Prioritize", "downloadStorage.prioritize");
+        var first = IconButtons.WithText(Action("Prioritize", "downloadStorage.prioritize"), "trending-up");
         first.IsEnabled = choose.IsChecked == true;
         AutomationProperties.SetName(first, $"{first.Content} · {name}");
         choose.IsCheckedChanged += (_, _) =>

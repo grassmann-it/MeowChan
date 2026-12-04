@@ -31,6 +31,10 @@ public sealed class MacMenuModelTests
     {
         var app = MacMenuModel.Build().Single(menu => menu.Id == "app").Items;
         var profile = Assert.Single(app, node => node.TitleKey == "profile.menu");
+        Assert.Equal("folder", CommandCatalog.Get(profile.IconCommandId!).Icon);
+        var edit = MacMenuModel.Build().Single(menu => menu.Id == "edit").Items;
+        var find = Assert.Single(edit, node => node.TitleKey == "macmenu.find");
+        Assert.Equal("search", CommandCatalog.Get(find.IconCommandId!).Icon);
         Assert.Equal(new[] { "profile.new", "profile.switch", "profile.open-folder" }, Entries(profile.Items!).Select(node => node.CommandId));
         Assert.All(Entries(profile.Items!).Append(Assert.Single(app, node => node.CommandId == "updates.check")),
             node => Assert.Null(MacMenuModel.Gesture(Mac, node)));

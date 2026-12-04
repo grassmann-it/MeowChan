@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
@@ -15,7 +16,7 @@ internal sealed class MediaSidebarFacts : Grid
     {
         internal TextBlock Label { get; } = new() { Classes = { "workspace-meta" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly SelectableTextBlock _value = new() { Classes = { "media-fact-value" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly MenuItem _copy = new() { Name = "MediaFactCopy" };
+        private readonly MenuItem _copy = new() { Name = "MediaFactCopy", Icon = CommandBindings.IconFromKey(CommandCatalog.Get("diagnostics.copy").Icon, deferMask: true) };
 
         internal Field(string id)
         {

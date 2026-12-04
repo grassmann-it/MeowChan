@@ -167,7 +167,7 @@ public partial class ArchivePage
                     if (CanSaveAnchor())
                         OpenActions.Start(() => SaveTextAnchorAsync(new PostBookmarkKey(thread, row.Id), textAnchor!), "reader.saveTextBookmark");
                 },
-                available: CanSaveAnchor(), availableWhen: CanSaveAnchor, icon: "bookmark",
+                available: CanSaveAnchor(), availableWhen: CanSaveAnchor, icon: CommandCatalog.Get("post-bookmarks.save").Icon,
                 reason: textAnchor == null ? Texts.T("bookmarks.textSelectionUnavailable") : null);
         }
         AddPostFilterMenuItems(builder, row);

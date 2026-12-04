@@ -110,12 +110,18 @@ internal static class CommandPaletteDialog
 
     private static Control BuildRow(Entry entry)
     {
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        row.Children.Add(new TextBlock { Text = entry.Label, TextWrapping = TextWrapping.Wrap });
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        Control icon = CommandBindings.Icon(entry.Id);
+        icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        row.Children.Add(icon);
+        TextBlock label = new() { Text = entry.Label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        Grid.SetColumn(label, 1);
+        row.Children.Add(label);
         if (entry.Shortcut != null)
         {
-            TextBlock shortcut = new() { Text = entry.Shortcut, Margin = new Thickness(12, 0, 0, 0) };
-            Grid.SetColumn(shortcut, 1);
+            TextBlock shortcut = new() { Text = entry.Shortcut, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            Grid.SetColumn(shortcut, 2);
             row.Children.Add(shortcut);
         }
         return row;

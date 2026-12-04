@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
@@ -48,12 +49,12 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     {
         _localAccounts = accounts;
         Spacing = 12;
-        AddAction(_save, "Save");
-        AddAction(_test, "Test");
-        AddAction(_foreground, "Grant");
-        AddAction(_watcher, "GrantWatcher");
-        AddAction(_revoke, "Revoke");
-        AddAction(_help, "Help");
+        AddAction(_save, "Save", "save");
+        AddAction(_test, "Test", "check-square");
+        AddAction(_foreground, "Grant", "check");
+        AddAction(_watcher, "GrantWatcher", "check");
+        AddAction(_revoke, "Revoke", "x");
+        AddAction(_help, "Help", "help");
         Children.AddRange([_sources, _origin, _status, _fields, _actions, _result, _feedback]);
         AddCleanupControls();
         AutomationProperties.SetAutomationId(_sources, "BooruAccountSource");
@@ -73,10 +74,11 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
         UpdateActions();
     }
 
-    private void AddAction(Button button, string id)
+    private void AddAction(Button button, string id, string icon)
     {
         button.Margin = new Thickness(0, 0, 8, 8);
         button.MaxWidth = 320;
+        CommandBindings.EnsureIconBeforeText(button, icon, wrapLabel: true);
         AutomationProperties.SetAutomationId(button, "BooruAccount" + id);
         _actions.Children.Add(button);
     }
@@ -84,7 +86,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     private static void Label(Button button, string key)
     {
         string label = T(key);
-        button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-body-text" } };
+        button.Content = label;
         AutomationProperties.SetName(button, label);
     }
 

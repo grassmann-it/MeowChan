@@ -63,7 +63,7 @@ public sealed class ToolbarVisualIconAuditTests
             Assert.Equal(CommandCatalog.Get(TaggingCommands.Tag).Icon, IconButtons.KeyOf(page.SelectionTagButton));
             (string Id, string? Icon)[] groupCommands = [
                 ("tagging.group.new", "plus"), ("tagging.group.rename", "edit-2"),
-                ("tagging.group.delete", "x-circle"), ("tagging.group.checklist", null)
+                ("tagging.group.delete", "x-circle"), ("tagging.group.checklist", "check-square")
             ];
             Assert.Equal(groupCommands, page.GroupManageMenuModel()!.Entries.Select(item => (item.Id, item.Icon)));
             for (int change = 0; change < 2; change++)

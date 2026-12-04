@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
 
@@ -21,6 +22,7 @@ internal sealed partial class BooruAccountsPanel
     {
         AutomationProperties.SetAutomationId(_cleanupStatus, "BooruKeyringCleanupStatus");
         AutomationProperties.SetAutomationId(_retryCleanup, "BooruRetryKeyringCleanup");
+        CommandBindings.EnsureIconBeforeText(_retryCleanup, "refresh-cw", wrapLabel: true);
         AutomationProperties.SetLiveSetting(_cleanupStatus, AutomationLiveSetting.Polite);
         _retryCleanup.Click += (_, _) => OpenActions.Start(RetryCleanupAsync, "booru.accounts.retry-cleanup");
         _cleanup.Children.AddRange([_cleanupStatus, _retryCleanup]);

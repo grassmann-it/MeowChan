@@ -199,22 +199,29 @@ public sealed class BuiltMenuIconAuditTests
                 [Item("_trayExitItem")] = "app.quit",
                 [stats.RatesItem] = "rate"
             };
-            List<MenuIconAudit.Exception> exceptions =
-            [
-                new("tray", "rate", OperatingSystem.IsLinux()
-                    ? "The Linux tray uses one statistics shortcut."
-                    : "Live rate summary and a link to statistics.")
-            ];
             if (!OperatingSystem.IsLinux())
             {
                 ids.Add(stats.DiskItem, "disk");
                 ids.Add(stats.DetailItem, "detail");
-                exceptions.Add(new("tray", "disk", "Live disk summary and a link to statistics."));
-                exceptions.Add(new("tray", "detail", "Live activity summary and a link to statistics."));
             }
             MenuIconAudit.VerifyNative("tray", tray.Menu!.Items.OfType<NativeMenuItem>()
-                    .Select((item, index) => (ids.GetValueOrDefault(item, "row." + index), item)),
-                exceptions.ToArray());
+                .Select((item, index) => (ids.GetValueOrDefault(item, "row." + index), item)));
+
+            // Downloads "⋯" intake menu: checkboxes keep their toggle state; every action item carries a valid catalog mask.
+            Button intakeButton = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "DownloadsIntakeMenuButton");
+            MenuFlyout intakeFlyout = Assert.IsType<MenuFlyout>(intakeButton.Flyout);
+            Control[] intakeItems = intakeFlyout.Items.OfType<Control>().ToArray();
+            MenuItem[] intakeCheckboxes = intakeItems.OfType<MenuItem>()
+                .Where(row => row.ToggleType == MenuItemToggleType.CheckBox).ToArray();
+            Assert.Equal(2, intakeCheckboxes.Length);
+            MenuItem[] intakeActions = intakeItems.OfType<MenuItem>()
+                .Where(row => row.ToggleType == MenuItemToggleType.None).ToArray();
+            Assert.Equal(7, intakeActions.Length);
+            MenuIconAudit.Verify("downloads-intake", intakeActions);
+            Assert.Equal(
+                new[] { "clipboard", "link", "archive", "download-cloud", "list", "sliders", "hard-drive" },
+                intakeActions.Select(MenuIcons.KeyOf).ToArray());
         }
         finally
         {
