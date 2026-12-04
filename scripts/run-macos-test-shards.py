@@ -252,6 +252,26 @@ def trx_coverage(results, inventory, assigned):
                 methods=sorted(set(case['method'] for case in expected.values())))
 
 
+def failed_method_outcomes(results, inventory, assigned):
+    """Emit only bounded, discovery-bound method identities and outcome labels."""
+    files = list(results.glob('*.trx'))
+    if len(files) != 1:
+        return []
+    try:
+        root = ET.parse(files[0]).getroot()
+    except (OSError, ET.ParseError):
+        return []
+    methods = {case['id']: case['method'] for case in inventory if case['method'] in assigned}
+    failure_labels = {'Failed', 'Error', 'Timeout', 'Aborted', 'NotRunnable', 'Disconnected', 'Inconclusive'}
+    failures = set()
+    for row in root.findall('./{*}Results/{*}UnitTestResult'):
+        method = methods.get(row.get('testId'))
+        outcome = row.get('outcome')
+        if method and outcome in failure_labels and re.fullmatch(r'[A-Za-z0-9_.+`]{1,256}', method):
+            failures.add((method, outcome))
+    return [dict(method=method, outcome=outcome) for method, outcome in sorted(failures)[:25]]
+
+
 def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
     started = time.monotonic()
     report = dict(name=name, budget_seconds=budget, passed=False)
@@ -277,6 +297,8 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
         command = watchdog.build_test_command(str(project), target) + ['--settings', str(settings)]
         report['run'] = watchdog.run_one(name, command, target, remaining)
         # A post-cleanup exit 0 is NEVER acceptance after a timeout.
+        if not process_passed(report['run']):
+            report['failed_methods'] = failed_method_outcomes(target / 'results', inventory, assigned)
         require(process_passed(report['run']), 'Test process failed/timed out/left children')
         report['coverage'] = trx_coverage(target / 'results', inventory, assigned)
         report['passed'] = True
