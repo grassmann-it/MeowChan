@@ -133,13 +133,14 @@ internal sealed class TaggingHeader : Panel
     private readonly Control _walk, _addAndHelp, _stamp, _filters, _more, _presentation;
     private readonly Action<bool> _setStampCompact, _setViewCompact;
     private readonly Action<double> _trimStartLabel;
+    private readonly Action<bool>? _setWalkStacked;
     private readonly List<Line> _lines = new();
     private Compact _compact;
 
     private sealed record Line(Control[] Groups, double Width, double Height, double WalkWidth);
 
     internal TaggingHeader(Control walk, Control addAndHelp, Control stamp, Control filters, Control more, Control presentation,
-        Action<bool> setStampCompact, Action<bool> setViewCompact, Action<double> trimStartLabel)
+        Action<bool> setStampCompact, Action<bool> setViewCompact, Action<double> trimStartLabel, Action<bool>? setWalkStacked = null)
     {
         _walk = walk;
         _addAndHelp = addAndHelp;
@@ -150,6 +151,7 @@ internal sealed class TaggingHeader : Panel
         _setStampCompact = setStampCompact;
         _setViewCompact = setViewCompact;
         _trimStartLabel = trimStartLabel;
+        _setWalkStacked = setWalkStacked;
         Children.AddRange([walk, addAndHelp, stamp, filters, more, presentation]);
     }
 
@@ -166,6 +168,7 @@ internal sealed class TaggingHeader : Panel
         double width = availableSize.Width;
         _lines.Clear();
 
+        _setWalkStacked?.Invoke(false);
         MeasureFullWalk();
         Control[] tools = Visible(_stamp, _filters, _more, _presentation);
         Control[] all = [_walk, _addAndHelp, ..tools];
@@ -186,6 +189,14 @@ internal sealed class TaggingHeader : Panel
                 // Keep the full resume label when the actions need their own line anyway.
                 MeasureFullWalk();
                 TrimWalk(_walk.DesiredSize.Width - width);
+                if (_walk.DesiredSize.Width > width && _setWalkStacked != null)
+                {
+                    // The title, button chrome and progress can exceed the
+                    // line even after the resume text has yielded its space.
+                    _setWalkStacked(true);
+                    MeasureFullWalk();
+                    TrimWalk(_walk.DesiredSize.Width - width);
+                }
                 upper = [_walk];
                 lower = [_addAndHelp, ..tools];
             }
