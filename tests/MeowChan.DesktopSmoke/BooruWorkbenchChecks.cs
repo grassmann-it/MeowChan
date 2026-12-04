@@ -285,7 +285,10 @@ internal static partial class BooruWorkbenchChecks
             await CheckGalleryToolbarAsync(owner, page, shots);
 
             // ---- load original: one explicit handover ----------------------------------------------------------------
-            Click(Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101"));
+            Button load101 = Find<Button>(page, BooruWorkbenchView.LoadPrefix + "101");
+            load101.BringIntoView();
+            await SettleAsync(owner);
+            using (MediaNativeInput native = new(owner)) await native.ClickButtonAsync(load101);
             await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () => "queued state not shown");
             Require(h.Queue.Loads.Count == 1 && h.Queue.Loads[0] == ("101", BooruLoadOrigin.Search), "Load original did not hand over exactly once.");
             Button queuedAction = ResultAction(page, "101");
@@ -1111,6 +1114,16 @@ internal static partial class BooruWorkbenchChecks
             CaptureState("load-all");
 
             ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
+            TextBlock notice = Find<TextBlock>(page, BooruWorkbenchView.NoticeName);
+            Require(Find<Border>(page, "BooruResult:104").Focus(), "The result receiving a load notice could not take focus.");
+            fixture.Queue.States["104"] = BooruLocalState.Loaded;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => notice.IsEffectivelyVisible && notice.Text == "Post #104: Already in your library.");
+            Require(Find<Border>(page, "BooruResult:101").Focus(), "A different result could not take focus.");
+            Require(!notice.IsEffectivelyVisible, "A notice from post #104 stayed visible when focus moved to #101.");
+            fixture.Queue.States["104"] = BooruLocalState.Queued;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => page.Model.Search.View.Rows.Any(row => row.Post.PostId == "104" && row.Load == BooruRowLoad.AlreadyQueued));
             await MarkAsync("101");
             await MarkAsync("102");
             await SelectFilterAsync(BooruLoadFilter.Saved, "102");
@@ -1147,6 +1160,9 @@ internal static partial class BooruWorkbenchChecks
             page.View.SetResultView(BooruResultView.Gallery, save: false);
             await SettleAsync(window);
             Require(page.View.Gallery.CurrentPostId == "101", "The gallery lost the filter.");
+            var resultSummary = (TextBlock)Find<Border>(page, "BooruResultsLine").Child!;
+            Require(resultSummary.IsEffectivelyVisible && resultSummary.Text == LoadSummary(1)
+                && !notice.IsEffectivelyVisible, "The gallery hid the filter explanation or showed another post’s notice.");
             CaptureState("load-gallery");
             page.View.SetResultView(BooruResultView.List, save: false);
             await SettleAsync(window);
@@ -1167,7 +1183,7 @@ internal static partial class BooruWorkbenchChecks
             fixture.Queue.States["101"] = BooruLocalState.Queued;
             fixture.Queue.RaiseLocalStatesChanged();
             await Program.WaitUntilAsync(() => filter.IsEffectivelyVisible && Cards(page, "BooruResult:").Count == 0
-                && Text(page).Contains(Texts.T("booru.ui.loadFilter.empty")));
+                && Text(page).Contains(LoadSummary(0)));
             Require(page.Model.Search.View.HasNextPage && fixture.Search.Requests == 1,
                 "A local state transition affected the source paging.");
             CaptureState("load-empty-filter");
@@ -1182,12 +1198,14 @@ internal static partial class BooruWorkbenchChecks
             jump.Text = "2";
             Press(jump, Key.Enter);
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0 && filter.IsEffectivelyVisible
-                && !Text(page).Contains(Texts.T("booru.ui.loadFilter.empty")));
+                && !Text(page).Contains(LoadSummary(0)));
             Require(page.Model.Search.View.Status == BooruSearchStatus.Empty && filter.SelectedIndex == (int)BooruLoadFilter.ToLoad,
                 "The actual empty page lost the filter or the source's empty result.");
             CaptureState("load-empty-page");
 
             bool Selected(string id) => Find<CheckBox>(page, "BooruSelect:" + id).IsChecked == true;
+            static string LoadSummary(int shown) => Texts.T("booru.ui.loadFilter.count",
+                shown, 6, Texts.T("booru.ui.loadFilter.toLoad"), 6 - shown);
 
             async Task MarkAsync(string id)
             {

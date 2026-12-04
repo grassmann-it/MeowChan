@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
@@ -110,8 +111,13 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
     {
         if (_closed || _sources.Items.OfType<SourceChoice>().FirstOrDefault(choice => choice.Entry.Scope == scope) is not { } choice) return;
         _sources.SelectedItem = choice;
-        _sources.BringIntoView();
-        _sources.Focus();
+        // The first reveal creates the panel. Wait for its content presenter to attach the picker.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closed || !_sources.IsEffectivelyVisible || !ReferenceEquals(_sources.SelectedItem, choice)) return;
+            _sources.BringIntoView();
+            _sources.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     internal void RefreshText()

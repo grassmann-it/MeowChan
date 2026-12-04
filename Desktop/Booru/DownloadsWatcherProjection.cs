@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
-using MeowChan.PluginHost.Secrets;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -21,16 +20,17 @@ internal enum DownloadsWatcherFindingState { Found, Pending, Cancelled, Local, L
 
 internal sealed record DownloadsWatcherFinding(BooruPostKey Post, DateTimeOffset FoundAtUtc, DownloadsWatcherFindingState State);
 
-internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int Pending, int Cancelled, int Local)
+internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int[] StateCounts)
 {
     internal int Hits => Rows.Length;
+    internal int Count(DownloadsWatcherFindingState state) => StateCounts[(int)state];
     internal DownloadsWatcherFinding? LatestLocal => Array.Find(Rows, row => row.State == DownloadsWatcherFindingState.Local);
 }
 
 internal static class DownloadsWatcherProjection
 {
     internal static DownloadsWatcherFilter State(BooruWatcherView watcher, DateTimeOffset? retry,
-        bool blocked) => watcher.Status switch
+        bool blocked, bool sessionPaused = false) => BooruWatcherPresentation.Status(watcher.Status, blocked, sessionPaused) switch
     {
         BooruWatcherStatus.Checking => DownloadsWatcherFilter.Checking,
         BooruWatcherStatus.Paused => DownloadsWatcherFilter.Paused,
@@ -70,39 +70,11 @@ internal static class DownloadsWatcherProjection
         return retry > now ? retry : null;
     }
 
-    internal static string? AccountProblem(BooruAccountStatus? status, string? errorCode)
-    {
-        if (status is { } account)
-        {
-            switch (account.State)
-            {
-                case BooruAccountState.StoreLocked:
-                    return "booru.accounts.locked";
-                case BooruAccountState.StoreUnavailable:
-                case BooruAccountState.StoreDisabled:
-                    return "booru.accounts.storeUnavailable";
-                case BooruAccountState.ProfileUnavailable:
-                    return "booru.accounts.unavailable";
-                case BooruAccountState.Ready when account.Grants.HasFlag(BooruAccountGrant.Watcher):
-                    break;
-                default:
-                    return "downloads.watcher.accountRequired";
-            }
-        }
-        return errorCode switch
-        {
-            "account_required" => "downloads.watcher.accountRequired",
-            BooruCodes.AccountUnavailable => "booru.failure.booru-account-unavailable",
-            "http-401" or "http-403" => "booru.accounts.rejected",
-            _ => null
-        };
-    }
-
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,
         BooruContentFilter? filter = null, CancellationToken token = default, Storage.LegacyTrashReservations? reserved = null)
     {
         if (catalog is null) return null;
-        int pending = 0, cancelled = 0, local = 0;
+        int[] counts = new int[Enum.GetValues<DownloadsWatcherFindingState>().Length];
         List<DownloadsWatcherFinding> rows = new();
         foreach (BooruPostRecord post in catalog.Posts)
         {
@@ -116,13 +88,11 @@ internal static class DownloadsWatcherProjection
             if (found is null) continue;
             if (filter?.Evaluate(post.Post).IsAllowed == false) continue;
             DownloadsWatcherFindingState state = FindingState(post, reserved);
-            if (state == DownloadsWatcherFindingState.Local) local++;
-            if (state == DownloadsWatcherFindingState.Pending) pending++;
-            if (state == DownloadsWatcherFindingState.Cancelled) cancelled++;
+            counts[(int)state]++;
             rows.Add(new(identity, found.Value, state));
         }
         return new(rows.OrderByDescending(row => row.FoundAtUtc)
-            .ThenBy(row => row.Post.PostId, StringComparer.Ordinal).ToArray(), pending, cancelled, local);
+            .ThenBy(row => row.Post.PostId, StringComparer.Ordinal).ToArray(), counts);
     }
 
     // The catalog link is a committed receipt. Its path must still exist to offer local media navigation,

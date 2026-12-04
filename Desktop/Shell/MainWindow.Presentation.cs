@@ -44,6 +44,7 @@ public partial class MainWindow
         Texts.Changed += OnWorkspaceLanguageChanged;
         SizeChanged += OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged += OnWorkspaceBodySizeChanged;
+        DownloadsListHeader.SizeChanged += OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged += OnShellFeedbackVisibilityChanged;
         ApplyWindowChrome();
         PropertyChanged += OnWindowChromePropertyChanged;
@@ -73,8 +74,11 @@ public partial class MainWindow
         CloseGallery(restoreOrigin: false);
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
+        EndWatcherAccountVisit();
         EndDownloadsWatcherVisit();
+        foreach (var services in _downloadsWatcherSources.Keys.ToArray()) RemoveDownloadsWatcherSource(services);
         _downloadsWatcherMenu?.Dispose();
+        _downloadsWatcherDetailsMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorPreviews();
@@ -89,6 +93,7 @@ public partial class MainWindow
         Texts.Changed -= OnWorkspaceLanguageChanged;
         SizeChanged -= OnWorkspaceSizeChanged;
         WorkspaceBody.SizeChanged -= OnWorkspaceBodySizeChanged;
+        DownloadsListHeader.SizeChanged -= OnDownloadsWatcherHeaderSizeChanged;
         ShellActionErrorBanner.PropertyChanged -= OnShellFeedbackVisibilityChanged;
         PropertyChanged -= OnWindowChromePropertyChanged;
         DisposeShellPresentation();
@@ -109,6 +114,12 @@ public partial class MainWindow
     {
         UpdateWorkspaceLayout();
         KeepSelectedDownloadVisible();
+    }
+
+    private void OnDownloadsWatcherHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_workspaceNarrowLayout && IsDownloadsWatcherTab)
+            WorkspaceInspector.Margin = new Thickness(0, e.NewSize.Height, 0, 0);
     }
 
     private void KeepSelectedDownloadVisible()
@@ -368,7 +379,7 @@ public partial class MainWindow
     private void RefreshWorkspace()
     {
         if (!_workspaceInitialized) return;
-        RefreshDownloadsWatcherVisit();
+        RefreshWatcherVisits();
         if (_galleryCoversWorkspace || _sessionRowsApplying)
         {
             // Covered by the gallery: only the small always-visible shell state stays current. Filtering,
@@ -432,7 +443,7 @@ public partial class MainWindow
         DetailsToggleButton.IsChecked = visible;
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · Esc" : tip);
-        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact);
+        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
         if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
     }
 
@@ -476,6 +487,8 @@ public partial class MainWindow
             RenderDownloadsWatcherInspector();
             return;
         }
+        InspectorHeading.IsVisible = true;
+        DownloadsWatcherHeading.IsVisible = false;
         DownloadsWatcherInspector.IsVisible = false;
         if (_sessionRowsApplying) return;
         RefreshInspectorRemoveLabel();
@@ -658,6 +671,8 @@ public partial class MainWindow
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
             inspector.Width = narrow ? Math.Clamp(Bounds.Width - 2 * WorkspacePageInset, 0, 320) : double.NaN;
+            // Watcher Details stays clickable in the tabs row when its inspector is open.
+            inspector.Margin = narrow && IsDownloadsWatcherTab ? new Thickness(0, DownloadsListHeader.Bounds.Height, 0, 0) : default;
             content.ColumnDefinitions[1].Width = new GridLength(docked ? splitter.Width : 0);
             inspectorColumn.MinWidth = docked ? Config.DownloadsInspectorDockWidthMinimum : 0;
             inspectorColumn.MaxWidth = docked ? Config.DownloadsInspectorDockWidthMaximum : double.PositiveInfinity;
@@ -692,6 +707,8 @@ public partial class MainWindow
             if (!closing) ShowDownloadsWatcherDetails();
             else
             {
+                CancelDownloadsWatcherRemoval();
+                _downloadsWatcherDetailsMenu?.Close();
                 _downloadsWatcherDetailsOpen = false;
                 ResetDownloadsWatcherFindingsVisit();
                 UpdateWorkspaceLayout();

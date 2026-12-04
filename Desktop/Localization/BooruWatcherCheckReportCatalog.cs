@@ -4,7 +4,7 @@ internal static class BooruWatcherCheckReportCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("booru.ui.watcher.checkReport.title", "Last check results", "Funde der letzten Prüfung"),
+        ("booru.ui.watcher.checkReport.title", "Last check report", "Bericht der letzten Prüfung"),
         ("booru.ui.watcher.checkReport.finished", "{0} · {1}", "{0} · {1}"),
         ("booru.ui.watcher.checkReport.empty", "No visible new findings in this check.", "Keine sichtbaren neuen Funde in dieser Prüfung."),
         ("booru.ui.watcher.checkReport.missing", "No report has been saved for this watcher yet.", "Für diese Suchbeobachtung wurde noch keine Fundbilanz gespeichert."),

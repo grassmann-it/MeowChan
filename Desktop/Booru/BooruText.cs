@@ -1,6 +1,7 @@
 using MeowChan.Booru;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -64,6 +65,12 @@ internal static class BooruText
 
     internal static string Time(DateTimeOffset? value, string fallbackKey) =>
         value is { } time ? Time(time) : Texts.T(fallbackKey);
+
+    internal static string ShortFindingTime(DateTimeOffset value, DateTimeOffset now)
+    {
+        DateTimeOffset local = value.ToLocalTime();
+        return local.ToString(local.Date == now.ToLocalTime().Date ? "t" : "M", CultureInfo.CurrentCulture);
+    }
 
     internal static string Cooldown(string? reason, DateTimeOffset retryAt, string providerName) =>
         reason == BooruMessages.ProviderChallengeReason ? BooruMessages.Deferred(reason, retryAt)
@@ -216,12 +223,10 @@ internal static class BooruText
 
     // ---- watchers -----------------------------------------------------------------------------------
 
-    internal static string WatcherStatus(BooruWatcherRowView row, bool coolingDown) => row.Watcher.Status == BooruWatcherStatus.Cooldown && !coolingDown
-        ? Texts.T(Prefix + "watcher.status.CooldownOver")
-        : Texts.T(Prefix + "watcher.status." + row.Watcher.Status);
-
-    internal static string WatcherCheckLabel(BooruWatcherView watcher) => watcher.Status == BooruWatcherStatus.Paused
-        ? "downloads.watcher.checkWhilePaused" : "booru.ui.watcher.checkNow";
+    internal static string WatcherStatus(BooruWatcherStatus status, bool coolingDown) =>
+        status == BooruWatcherStatus.Cooldown && !coolingDown
+            ? Texts.T(Prefix + "watcher.status.CooldownOver")
+            : Texts.T(Prefix + "watcher.status." + status);
 
     internal static string WatcherCheckName(BooruWatcherView watcher) => watcher.Status == BooruWatcherStatus.Paused
         ? "downloads.watcher.checkWhilePausedFor" : "booru.ui.watcher.checkNowFor";
@@ -249,7 +254,7 @@ internal static class BooruText
             "booru.ui.query.hint.philomena", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
             "booru.ui.page.info", "booru.ui.page.current", "booru.ui.page.jump", "booru.ui.page.providerLimit", "booru.ui.page.previous", "booru.ui.page.next", "booru.ui.page.limit",
             "booru.ui.loadFilter.name", "booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved",
-            "booru.ui.loadFilter.count", "booru.ui.loadFilter.empty", "booru.ui.loadFilter.unknown",
+            "booru.ui.loadFilter.count", "booru.ui.loadFilter.unknown",
             "booru.ui.status.idle", "booru.ui.status.idlePost", "booru.ui.status.searching", "booru.ui.status.lookingUp",
             "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.postFound", "booru.ui.status.empty", "booru.ui.status.offline",
             "booru.ui.status.rateLimited", "booru.ui.status.cooldown", "booru.ui.status.pauseOver", "booru.ui.status.denied",

@@ -367,20 +367,13 @@ public sealed class BooruListLayoutTests
         Assert.Empty(fixture.Harness.Queue.Loads);
     });
 
-    [Fact]
-    public void FrenchLoadFilterRendersOneTwoAndZeroMatchingResults() =>
-        AssertLoadFilterStatus("fr", "Résultats affichés sur cette page : {0} sur 3.",
-            "Aucun résultat de cette page ne correspond au filtre de téléchargement.");
-
     [Theory]
-    [InlineData("en", "Results shown on this page: {0} of 3.")]
-    [InlineData("cs", "Výsledky zobrazené na této stránce: {0} z 3.")]
-    [InlineData("pl", "Wyniki widoczne na tej stronie: {0} z 3.")]
-    [InlineData("ru", "Результаты на этой странице: показано {0} из 3.")]
-    public void LoadFilterRendersTheShownAndTotalCountsInTheResultsLine(string language, string countFormat) =>
-        AssertLoadFilterStatus(language, countFormat, expectedEmpty: null);
-
-    private static void AssertLoadFilterStatus(string language, string countFormat, string? expectedEmpty) => Run(() =>
+    [InlineData("en", "{0} of {1} results shown · “{2}” hides {3}.")]
+    [InlineData("fr", "{0} résultats affichés sur {1} · le filtre « {2} » en masque {3}.")]
+    [InlineData("cs", "Zobrazeno {0} z {1} výsledků · filtr „{2}“ skrývá {3}.")]
+    [InlineData("pl", "Widoczne wyniki: {0} z {1} · filtr „{2}” ukrywa {3}.")]
+    [InlineData("ru", "Показано {0} из {1} результатов · фильтр «{2}» скрывает {3}.")]
+    public void LoadFilterRendersTheShownAndHiddenCountsWithTheActiveFilter(string language, string countFormat) => Run(() =>
     {
         Texts.SetLanguage(language);
         BooruUiHarness harness = new();
@@ -400,25 +393,26 @@ public sealed class BooruListLayoutTests
             ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
 
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus(["101"], string.Format(Texts.Culture, countFormat, 1));
+            AssertStatus(["101"], 3, "booru.ui.loadFilter.saved");
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
             filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
-            AssertStatus(["102", "103"], string.Format(Texts.Culture, countFormat, 2));
+            AssertStatus(["102", "103"], 3, "booru.ui.loadFilter.toLoad");
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus([], expectedEmpty ?? Texts.T("booru.ui.loadFilter.empty"));
+            AssertStatus([], 2, "booru.ui.loadFilter.saved");
         }
         finally { window.Close(); }
 
-        void AssertStatus(string[] visibleIds, string expected)
+        void AssertStatus(string[] visibleIds, int total, string filterKey)
         {
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
             Border resultLine = Find<Border>(page, "BooruResultsLine");
             Assert.True(resultLine.IsEffectivelyVisible);
             TextBlock status = Assert.IsType<TextBlock>(resultLine.Child);
-            Assert.Equal(expected, status.Text!.Split(Environment.NewLine)[^1]);
+            Assert.Equal(string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length),
+                status.Text!.Split(Environment.NewLine)[^1]);
             Assert.Equal(status.Text, AutomationProperties.GetName(status));
         }
     });

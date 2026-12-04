@@ -62,6 +62,34 @@ public sealed class BooruLocalizationTests : IDisposable
         }
     }
 
+    [BooruSharedFact]
+    public void WatcherLabelsAndFilterCountHaveOwnTranslationsInAllTwelveLanguages()
+    {
+        string[] keys =
+        [
+            "downloads.watcher.tabCount", "downloads.watcher.filter", "downloads.watcher.state.All",
+            "downloads.watcher.state.withCount", "downloads.watcher.state.Waiting", "downloads.watcher.setup", "downloads.watcher.setupHint",
+            "downloads.watcher.more", "downloads.watcher.account", "downloads.watcher.fetchPost", "downloads.watcher.openLatestLocal",
+            "downloads.watcher.findingsCount", "downloads.watcher.noFindings", "downloads.watcher.count.Found",
+            "downloads.watcher.count.Local", "downloads.watcher.count.LocalUnavailable", "downloads.watcher.count.Cancelled",
+            "downloads.watcher.count.Pending", "downloads.watcher.visit.newRow", "downloads.watcher.visit.onlyNew",
+            "downloads.watcher.visit.onlyNewHint", "downloads.watcher.openBooru", "booru.ui.watcher.checkReport.title",
+            "booru.ui.watcher.checkNow", "booru.ui.watcher.pause", "booru.ui.watcher.resume", "booru.ui.watcher.remove",
+            "booru.ui.loadFilter.count", "detail.title"
+        ];
+        Assert.Equal(12, Texts.Languages.Count);
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            foreach (string key in keys)
+            {
+                string? translated = Texts.Own(key);
+                Assert.False(string.IsNullOrWhiteSpace(translated), language.Code + " " + key);
+                Assert.Equal(Placeholders(BuiltInCatalog.English[key]), Placeholders(translated!));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(523, "httpOriginUnreachable")]
     [InlineData(400, "httpUnexpected")]
@@ -224,7 +252,7 @@ public sealed class BooruLocalizationTests : IDisposable
             if (BooruText.Load(new BooruResultRowView(post, load, "code")) is { } text) yield return text;
         foreach (BooruWatcherStatus status in Enum.GetValues<BooruWatcherStatus>())
             foreach (bool cooling in new[] { false, true })
-                yield return BooruText.WatcherStatus(new BooruWatcherRowView(BooruUiFixtures.Watcher("w", "cat", status)), cooling);
+                yield return BooruText.WatcherStatus(status, cooling);
         foreach (BooruWatcherBlock block in Enum.GetValues<BooruWatcherBlock>().Where(block => block != BooruWatcherBlock.None))
             yield return BooruText.WatcherBlock(block, now);
         foreach (string code in new[] { "watcher_removed", "watcher_paused", "check_already_running", "cooldown_active",

@@ -246,9 +246,9 @@
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,Auto,*">
                         <Border x:Name="DownloadsListHeader" Padding="8,4">
-                            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
+                            <Grid x:Name="DownloadsTabsHeaderGrid" ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                <TabControl x:Name="DownloadsTabs" Padding="0" VerticalAlignment="Center" SelectionChanged="OnWorkspaceTabChanged">
+                                <TabControl x:Name="DownloadsTabs" Padding="0" VerticalAlignment="Center" HorizontalAlignment="Left" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabControl.Styles>
                                         <Style Selector="TabItem">
                                             <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
@@ -267,7 +267,8 @@
                                     <TabItem x:Name="BooruWatchersTab" AutomationProperties.AutomationId="DownloadsBooruWatchersTab" IsVisible="False" />
                                 </TabControl>
                                 <!-- Search starts the bar; the inspector toggle and overflow sit at its end. -->
-                                <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="1" PrioritizedOverflow="True"
+                                <StackPanel x:Name="DownloadsWatcherHeaderActions" Grid.Column="1" VerticalAlignment="Center" IsVisible="False" />
+                                <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="2" PrioritizedOverflow="True"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                     <desktop:ActionToolBar.Styles>
                                         <Style Selector="Button:not(:in-overflow)">
@@ -280,7 +281,7 @@
                                     <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
                                     <Button x:Name="CopyAllUrlsButton" AutomationProperties.AutomationId="CopyAllUrlsButton" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="downloads.toolbar.copy-urls" Tag="action.copyAllUrls" Classes="localized" Content="Copy URLs" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{StaticResource Workspace.Text.Meta}" />
                                     <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
+                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle details-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>
@@ -450,13 +451,28 @@
                         </controls:HeaderBar>
                         <Grid x:Name="DownloadsWatcherPanel" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
                             <StackPanel Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.4}">
-                                <ComboBox x:Name="DownloadsWatcherFilterPicker" HorizontalAlignment="Left"
-                                          AutomationProperties.AutomationId="DownloadsWatcherFilter" />
+                                <Grid x:Name="DownloadsWatcherFilterBar" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+                                        <TextBlock x:Name="DownloadsWatcherFilterLabel" Classes="localized" Tag="downloads.watcher.filter"
+                                                   VerticalAlignment="Center" />
+                                        <ComboBox x:Name="DownloadsWatcherFilterPicker"
+                                                  AutomationProperties.AutomationId="DownloadsWatcherFilter"
+                                                  AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFilterLabel}" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="DownloadsWatcherFilterActions" Grid.Column="1">
+                                        <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False">
+                                            <Button.Styles>
+                                                <Style Selector="Button /template/ ContentPresenter &gt; TextBlock">
+                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                </Style>
+                                            </Button.Styles>
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
                                 <TextBlock x:Name="DownloadsWatcherListState" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <WrapPanel>
                                     <Button x:Name="DownloadsWatcherReload" Classes="localized" Tag="booru.ui.watchers.retry" IsVisible="False" />
                                     <Button x:Name="DownloadsWatcherContentRules" AutomationProperties.AutomationId="DownloadsWatcherContentRules" Classes="localized primary" Tag="booru.content.title" IsVisible="False" />
-                                    <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False" />
                                 </WrapPanel>
                             </StackPanel>
                             <ListBox x:Name="DownloadsWatcherList" Grid.Row="1" SelectionMode="Single"
@@ -470,7 +486,13 @@
                 <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
                         <controls:HeaderBar Margin="12,8,8,4">
-                            <TextBlock Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
+                            <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
+                            <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <Border Classes="workspace-status-chip" VerticalAlignment="Center">
+                                    <TextBlock x:Name="DownloadsWatcherStatus" TextTrimming="CharacterEllipsis" FontSize="{StaticResource Workspace.Text.Meta}" />
+                                </Border>
+                            </controls:ShrinkRowPanel>
                             <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
                         </controls:HeaderBar>
                         <TextBlock x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Margin="12"
@@ -641,32 +663,46 @@
                         <ScrollViewer x:Name="DownloadsWatcherInspector" Grid.Row="1" Grid.RowSpan="4" IsVisible="False"
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel Margin="12,4,12,12" Spacing="{StaticResource Workspace.Space.8}">
-                                <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="card-title" TextWrapping="Wrap" />
-                                <StackPanel x:Name="DownloadsWatcherVisitSummary" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                    <ToggleButton x:Name="DownloadsWatcherNewFindings" IsVisible="False">
-                                        <TextBlock x:Name="DownloadsWatcherNewFindingsText" TextWrapping="Wrap"
-                                                   AutomationProperties.LiveSetting="Polite" />
-                                    </ToggleButton>
-                                    <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
-                                <ContentControl x:Name="DownloadsWatcherCheckReportHost" HorizontalContentAlignment="Stretch" IsVisible="False" />
-                                <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
-                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                    <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
-                                    <Button x:Name="DownloadsWatcherPause" />
-                                    <Button x:Name="DownloadsWatcherOpenBooru" Classes="localized" Tag="downloads.watcher.returnToCard" />
-                                    <Button x:Name="DownloadsWatcherOpenLatestLocal" />
-                                    <Button x:Name="DownloadsWatcherAccount" Classes="localized" Tag="booru.accounts.title" IsVisible="False" />
+                                <Border x:Name="DownloadsWatcherReasonBlock" Classes="workspace-status-chip" IsVisible="False">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
+                                        <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
+                                    </StackPanel>
+                                </Border>
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                                    <Button x:Name="DownloadsWatcherCheck" Classes="primary" HorizontalAlignment="Stretch" />
+                                    <Button x:Name="DownloadsWatcherPause" Grid.Column="1" />
+                                    <Button x:Name="DownloadsWatcherMore" Grid.Column="2" Classes="subtle icon-square" Content="⋯" />
+                                </Grid>
+                                <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                    <Button x:Name="DownloadsWatcherOpenBooru" Classes="subtle" />
+                                    <Button x:Name="DownloadsWatcherOpenLatestLocal" Classes="subtle" />
+                                </WrapPanel>
+                                <StackPanel x:Name="DownloadsWatcherRemoval" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
+                                    <TextBlock x:Name="DownloadsWatcherRemovePrompt" Classes="workspace-warning" TextWrapping="Wrap" />
+                                    <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                        <Button x:Name="DownloadsWatcherRemoveCancel" Classes="localized" Tag="booru.ui.cancel" />
+                                        <Button x:Name="DownloadsWatcherRemoveConfirm" Classes="localized danger" Tag="booru.ui.watcher.removeConfirm" />
+                                    </WrapPanel>
                                 </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                                    <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title" VerticalAlignment="Center" />
+                                    <StackPanel x:Name="DownloadsWatcherVisitSummary" IsVisible="False">
+                                        <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="surface-toggle" Padding="6,2" MinHeight="24" IsVisible="False">
+                                            <TextBlock x:Name="DownloadsWatcherNewFindingsText" AutomationProperties.LiveSetting="Polite" />
+                                        </ToggleButton>
+                                        <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </WrapPanel>
                                 <TextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta" TextWrapping="Wrap" Focusable="True" />
                                 <StackPanel x:Name="DownloadsWatcherFindingsPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                    <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="localized card-title" Tag="downloads.watcher.findings" />
                                     <TextBlock x:Name="DownloadsWatcherNoNewFindings" Classes="localized workspace-meta" IsVisible="False"
                                                Tag="downloads.watcher.visit.empty" TextWrapping="Wrap" />
                                     <ListBox x:Name="DownloadsWatcherFindingsList" AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFindingsHeading}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                              AutomationProperties.AutomationId="DownloadsWatcherFindingsList" />
                                     <TextBlock x:Name="DownloadsWatcherFindingsPage" Classes="workspace-meta" AutomationProperties.LiveSetting="Polite" />
                                     <WrapPanel ItemSpacing="4" LineSpacing="4">
@@ -678,6 +714,7 @@
                                         <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
                                     </WrapPanel>
                                 </StackPanel>
+                                <ContentControl x:Name="DownloadsWatcherCheckReportHost" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
