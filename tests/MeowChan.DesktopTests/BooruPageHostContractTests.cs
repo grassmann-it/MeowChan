@@ -4,9 +4,12 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -75,7 +78,7 @@ public sealed class BooruPageHostContractTests
             BooruWorkbenchView.SubmitName, BooruWorkbenchView.CancelName, BooruWorkbenchView.RetryName,
             BooruWorkbenchView.StatusName, BooruWorkbenchView.PreviousName,
             BooruWorkbenchView.NextName, BooruWorkbenchView.CreateWatcherName, BooruWorkbenchView.ResultsName,
-            BooruWorkbenchView.WatchersName, BooruWorkbenchView.RemoveNoteName,
+            BooruWorkbenchView.WatchersName,
             BooruWorkbenchView.LinkNoteName, BooruWorkbenchView.InputIssueName, BooruWorkbenchView.NoticeName,
             BooruWorkbenchView.WatcherNoticeName, BooruWorkbenchView.ResetCooldownName, BooruWorkbenchView.CatalogStorageName })
             Assert.Contains(name, names);
@@ -97,6 +100,74 @@ public sealed class BooruPageHostContractTests
         foreach (string property in new[] { nameof(BooruPage.Services), nameof(BooruPage.View), nameof(BooruPage.Model) })
             Assert.Null(typeof(BooruPage).GetProperty(property, BindingFlags.Instance | BindingFlags.NonPublic)!.GetSetMethod(true));
         Assert.Throws<ArgumentNullException>(() => new BooruPage(null!));
+    });
+
+    [Fact]
+    public void CooldownResetSitsBesideTheWatcherHelpAndPauseKeepsItsFrame() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Control[] controls = page.View.Body.GetLogicalDescendants().OfType<Control>().ToArray();
+        Button reset = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.ResetCooldownName);
+        Grid header = Assert.IsType<Grid>(reset.Parent);
+        Assert.Contains(header.Children, child => child is TextBlock && child.Classes.Contains("workspace-help"));
+        Assert.Equal(1, Grid.GetColumn(reset));
+        Assert.Equal(HorizontalAlignment.Right, reset.HorizontalAlignment);
+        Assert.DoesNotContain("primary", reset.Classes);
+        Assert.True(ToolTip.GetShowOnDisabled(reset));
+
+        Button pause = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.PausePrefix + "w1");
+        Assert.DoesNotContain("ghost", pause.Classes);
+    });
+
+    [Fact]
+    public void TheLibraryPreservationNoteOnlyAppearsDuringRemovalConfirmation() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Assert.Empty(RemovalNotes());
+
+        page.Model.Watchers.RequestRemoval("w1");
+        TextBlock note = Assert.Single(RemovalNotes());
+        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("booru.ui.watchers.removeNote"), note.Text);
+
+        page.Model.Watchers.CancelRemoval("w1");
+        Assert.Empty(RemovalNotes());
+
+        TextBlock[] RemovalNotes()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return page.View.Body.GetLogicalDescendants().OfType<TextBlock>()
+                .Where(control => control.Name == BooruWorkbenchView.RemoveNoteName).ToArray();
+        }
+    });
+
+    [Fact]
+    public void TheWatcherScheduleShowsRelativeChecksAndExactTimesInItsTooltip() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        BooruWatcherView watcher = BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock);
+        harness.Watchers.Seed(watcher);
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        string lastCheck = Texts.T("booru.ui.watcher.lastCheck", Texts.T("reader.date.ago", Texts.T("reader.date.unit.min", 20)));
+        string nextCheck = Texts.T("booru.ui.watcher.nextCheck", Texts.T("booru.watcher.time.future", Texts.T("reader.date.unit.min", 40)));
+        TextBlock schedule = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<TextBlock>(),
+            block => block.Text?.StartsWith(lastCheck, StringComparison.Ordinal) == true);
+        Assert.Equal(lastCheck + " · " + nextCheck, schedule.Text);
+        Assert.Equal(Texts.T("booru.ui.watcher.lastCheck", DisplayTime.Exact(watcher.LastCheckedAt!.Value)) + " · "
+            + Texts.T("booru.ui.watcher.nextCheck", DisplayTime.Exact(watcher.NextCheckAt!.Value)), ToolTip.GetTip(schedule));
     });
 
     [Fact]

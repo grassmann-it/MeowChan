@@ -158,8 +158,10 @@ internal static partial class BooruWorkbenchChecks
             Require(!h.Search.Searches[0].Query.Contains("rating"), "A rating term was added to the query.");
             string text = Text(page);
             await SettleAsync(owner);
-            foreach (string expected in new[] { "Post #101", "Page 1+" })
-                Require(text.Contains(expected, StringComparison.Ordinal), "Result card lacks '" + expected + "'.");
+            Require(text.Contains("Post #101", StringComparison.Ordinal), "Result card lacks the post number.");
+            TextBlock pager = FindById<TextBlock>(page, "BooruPageInfo");
+            Require(pager.Text == Texts.T("booru.ui.page.current", 1, searchView.PagerLimits.PostsPerPage),
+                "The pager should show the current page with no suffix when the last page is unknown: " + pager.Text);
             // Astra W112-69 B, high finding 2: compact visible facts, full accessible facts, and source provenance on the tag group.
             TextBlock details = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "101");
             string[] facts = details.Text!.Split(" · ", StringSplitOptions.None);
@@ -900,7 +902,8 @@ internal static partial class BooruWorkbenchChecks
         TabItem first = (TabItem)tabs.SelectedItem!;
         Rect firstBounds = SearchLayoutBounds(first, owner);
         Rect addBounds = SearchLayoutBounds(add, owner);
-        Require(Math.Abs(firstBounds.Height - addBounds.Height) <= 1 && addBounds.Width >= 44 && addBounds.Left > firstBounds.Right,
+        Require(Math.Abs(firstBounds.Center.Y - addBounds.Center.Y) <= 1
+            && addBounds.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && addBounds.Left > firstBounds.Right,
             $"Add-tab button does not line up with the tabs: first={firstBounds}, add={addBounds}");
         Click(add);
         await SettleAsync(owner);
@@ -1182,8 +1185,9 @@ internal static partial class BooruWorkbenchChecks
 
             fixture.Queue.States["101"] = BooruLocalState.Queued;
             fixture.Queue.RaiseLocalStatesChanged();
+            string filterEmpty = Texts.T("booru.ui.loadFilter.empty", Texts.T("booru.ui.loadFilter.toLoad"));
             await Program.WaitUntilAsync(() => filter.IsEffectivelyVisible && Cards(page, "BooruResult:").Count == 0
-                && Text(page).Contains(LoadSummary(0)));
+                && Text(page).Contains(LoadSummary(0)) && Text(page).Contains(filterEmpty, StringComparison.Ordinal));
             Require(page.Model.Search.View.HasNextPage && fixture.Search.Requests == 1,
                 "A local state transition affected the source paging.");
             CaptureState("load-empty-filter");
@@ -1198,7 +1202,7 @@ internal static partial class BooruWorkbenchChecks
             jump.Text = "2";
             Press(jump, Key.Enter);
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0 && filter.IsEffectivelyVisible
-                && !Text(page).Contains(LoadSummary(0)));
+                && !Text(page).Contains(LoadSummary(0)) && !Text(page).Contains(filterEmpty, StringComparison.Ordinal));
             Require(page.Model.Search.View.Status == BooruSearchStatus.Empty && filter.SelectedIndex == (int)BooruLoadFilter.ToLoad,
                 "The actual empty page lost the filter or the source's empty result.");
             CaptureState("load-empty-page");

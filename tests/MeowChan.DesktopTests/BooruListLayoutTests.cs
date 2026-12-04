@@ -413,6 +413,8 @@ public sealed class BooruListLayoutTests
             TextBlock status = Assert.IsType<TextBlock>(resultLine.Child);
             Assert.Equal(string.Format(Texts.Culture, countFormat, visibleIds.Length, total, Texts.T(filterKey), total - visibleIds.Length),
                 status.Text!.Split(Environment.NewLine)[^1]);
+            if (visibleIds.Length == 0 && language == "fr")
+                Assert.Contains($"Aucun résultat sur cette page ne correspond au filtre « {Texts.T(filterKey)} ».", status.Text);
             Assert.Equal(status.Text, AutomationProperties.GetName(status));
         }
     });

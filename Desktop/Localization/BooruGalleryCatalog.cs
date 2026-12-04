@@ -11,7 +11,7 @@ internal static class BooruGalleryCatalog
         ("booru.gallery.name", "Gallery", "Galerie"),
         ("booru.gallery.hint", "Show the results of this page one large image at a time. Esc goes back to the list or grid.", "Zeigt die Treffer dieser Seite als einzelnes großes Bild. Mit Esc geht es zurück zu Liste oder Raster."),
         ("booru.gallery.listName", "Gallery of the results on this page", "Galerie der Treffer dieser Seite"),
-        ("booru.gallery.position", "{0} of {1}", "{0} von {1}"),
+        ("booru.gallery.position", "Post {0} of {1}", "Post {0} von {1}"),
         ("booru.gallery.shown.preview", "Shown: preview", "Angezeigt: Vorschau"),
         ("booru.gallery.shown.sample", "Shown: reduced-size version (sample)", "Angezeigt: verkleinerte Fassung (Sample)"),
         ("booru.gallery.sample.loading", "Larger version loading…", "Größere Fassung wird geladen…"),

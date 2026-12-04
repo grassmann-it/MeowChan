@@ -53,6 +53,7 @@ internal static class BooruStatusCatalog
         ("booru.deferred.unknown", "The request is postponed until {0:g}.", "Die Anfrage ist bis {0:g} zurückgestellt."),
         ("booru.watcher.state.Active", "Active", "Aktiv"),
         ("booru.watcher.state.Paused", "Paused", "Pausiert"),
+        ("booru.watcher.time.future", "in {0}", "in {0}"),
         ("booru.watcher.state.Checking", "Checking", "Wird geprüft"),
         ("booru.watcher.state.Cooldown", "Waiting after a provider limit", "Wartet nach Anbieterlimit"),
         ("booru.watcher.state.Error", "Error", "Fehler"),

@@ -163,7 +163,7 @@ public sealed class BooruGalleryInlineTests
                 Assert.Same(gallery, Results(view).Children.Single());
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 TextBlock position = GalleryPosition(gallery);
-                Assert.Equal("1 of 3", position.Text);
+                Assert.Equal("Post 1 of 3", position.Text);
                 Assert.False(gallery.PreviousButton.IsEnabled);
                 Assert.True(gallery.NextButton.IsEnabled);
 
@@ -179,13 +179,13 @@ public sealed class BooruGalleryInlineTests
                 gallery.Stage.RaiseEvent(right);
                 Assert.True(right.Handled);
                 Assert.Equal("102", gallery.CurrentPostId);
-                Assert.Equal("2 of 3", position.Text);
+                Assert.Equal("Post 2 of 3", position.Text);
                 Assert.Equal(BooruGalleryPicture.Preview, gallery.Picture);
                 await BooruTestSupport.WaitAsync(() => harness.Previews.SampleRequests.Count == 2, "the request of 102");
                 Assert.Equal(BooruGallerySampleState.Loading, gallery.SampleState);
                 gallery.Stage.RaiseEvent(Press(Key.Right, gallery.Stage));
                 Assert.Equal("103", gallery.CurrentPostId);
-                Assert.Equal("3 of 3", position.Text);
+                Assert.Equal("Post 3 of 3", position.Text);
                 await BooruTestSupport.WaitAsync(() => secondCanceled, "the cancellation of the sample of 102");
                 Assert.Equal(BooruGallerySampleState.NotOffered, gallery.SampleState);
                 Assert.Contains("offers no reduced-size version", gallery.StatusText);
@@ -594,6 +594,30 @@ public sealed class BooruGalleryInlineTests
     });
 
     [Fact]
+    public void TheDownloadNoticeFollowsItsPostInTheInlineGallery() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        using (model)
+        using (view)
+        using (WindowScope window = new(view))
+        {
+            await SearchAsync(harness, model, view);
+            Assert.True(view.OpenGallery("101"));
+            TextBlock notice = Assert.Single(view.GetLogicalDescendants().OfType<TextBlock>(),
+                block => block.Name == BooruWorkbenchView.NoticeName);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            await model.Search.RefreshLocalStatesAsync();
+            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible, "the notice for the newly saved post");
+            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), notice.Text);
+
+            BooruResultActionsTests.Click(view.Gallery.NextButton);
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.False(notice.IsEffectivelyVisible);
+        }
+    });
+
+    [Fact]
     public void GalleryToolbarUpdatesThePositionAndSelectionHintWhenTheLanguageChanges() => OnDispatcher(async () =>
     {
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
@@ -610,7 +634,7 @@ public sealed class BooruGalleryInlineTests
             Assert.Contains(KeyCapText.CapClass, keycap.Classes);
             TextBlock key = Assert.IsType<TextBlock>(keycap.Child);
             TextBlock position = GalleryPosition(view.Gallery);
-            Assert.Equal("1 von 3", position.Text);
+            Assert.Equal("Post 1 von 3", position.Text);
             Assert.Equal("Ausgewählt", label.Text);
             Assert.Equal("Leertaste", key.Text);
             Assert.Equal(key.Text, AutomationProperties.GetAcceleratorKey(selection));

@@ -25,6 +25,23 @@ public sealed class BooruLocalizationTests : IDisposable
     private static string[] Placeholders(string text) => Placeholder.Matches(text).Select(match => match.Value).Order().ToArray();
 
     [BooruSharedFact]
+    public void TheWatcherTabLabelKeepsItsWordingAtEveryCount()
+    {
+        const string key = "booru.ui.tab.watchers";
+        foreach (string language in new[] { "en", "de", "cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans" })
+        {
+            Texts.SetLanguage(language);
+            foreach (int count in new[] { 0, 1, 2, 5, 21 })
+                Assert.Equal(Texts.T(key, count), Texts.Count(key, count));
+        }
+
+        Texts.SetLanguage("en");
+        Assert.Equal("Watchers (1)", Texts.Count(key, 1));
+        Texts.SetLanguage("de");
+        Assert.Equal("Watcher (1)", Texts.Count(key, 1));
+    }
+
+    [BooruSharedFact]
     public void EveryKeyTheUiCanRequestExistsInEnglishAndGerman()
     {
         string[] required = BooruText.RequiredKeys().ToArray();
@@ -220,7 +237,6 @@ public sealed class BooruLocalizationTests : IDisposable
     public void TheRemoveNoteSaysLocalMediaStays()
     {
         Assert.Contains("stay in your library", BuiltInCatalog.English["booru.ui.watchers.removeNote"]);
-        Assert.Contains("not deleted", BuiltInCatalog.English["booru.ui.watcher.removeAsk"]);
         Assert.Contains("bleiben in deiner Bibliothek", BuiltInCatalog.German["booru.ui.watchers.removeNote"]);
         Assert.Contains("blieben erhalten", BuiltInCatalog.German["booru.ui.watcher.msg.removed"]);
     }

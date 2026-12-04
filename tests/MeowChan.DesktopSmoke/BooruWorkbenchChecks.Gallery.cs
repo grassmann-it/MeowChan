@@ -194,10 +194,10 @@ internal static partial class BooruWorkbenchChecks
             && AutomationProperties.GetName(pageInfo)!.Contains(result) && (ToolTip.GetTip(pageInfo) as string)?.Contains(result) == true,
             "The gallery pager must keep the result status as accessible help and a polite announcement.");
         TextBlock position = Find<TextBlock>(gallery, "BooruGalleryPosition");
-        Require(position.Text == "1 of 3" && !gallery.PreviousButton.IsEnabled, "The gallery must start at the first result.");
+        Require(position.Text == "Post 1 of 3" && !gallery.PreviousButton.IsEnabled, "The gallery must start at the first result.");
         gallery.Stage.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
         await SettleAsync(owner);
-        Require(position.Text == "2 of 3" && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
+        Require(position.Text == "Post 2 of 3" && gallery.CurrentPostId == "102", "Right on the stage did not advance the gallery.");
 
         Button openPost = Find<Button>(gallery, "BooruGalleryOpenPost");
         Button openWindow = Find<Button>(gallery, "BooruGalleryOpenWindow");
