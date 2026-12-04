@@ -107,5 +107,13 @@ public sealed class DialogFooterLeadingTests
         Assert.IsType<WrapPanel>(DialogFooter.Build(new Button(), leading: []).Child);
     }
 
+    [Fact]
+    public void LeadingActionsHaveTheirOwnWidthInTheStackingThreshold()
+    {
+        Assert.True(DialogFooterRow.Stacks(420, 220, 98, 120));
+        Assert.False(DialogFooterRow.Stacks(420, 180, 80, 120));
+        Assert.False(DialogFooterRow.Stacks(420, 220, 0, 0));
+    }
+
     private static string? FocusedName(Window window) => (window.FocusManager?.GetFocusedElement() as Control)?.Name;
 }
