@@ -1228,7 +1228,7 @@
     <Style Selector="ComboBoxItem:pressed, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):pressed">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ComboBoxItem:selected, ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.inspector-media-grid) > ListBoxItem:not(.chip-item):selected">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" /><Setter Property="Padding" Value="9,8,12,8" />
     </Style>
 
@@ -1423,6 +1423,10 @@
     <Style Selector="ListBox.inspector-media-grid > ListBoxItem">
         <Setter Property="Padding" Value="0,0,4,4" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <!-- A uniform selection outline keeps the thumbnail frame square. -->
+    <Style Selector="ListBox.inspector-media-grid > ListBoxItem:selected">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="Border.inspector-preview-tile">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
