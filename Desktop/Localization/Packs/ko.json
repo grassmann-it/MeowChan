@@ -6724,6 +6724,8 @@
     "media.albums.name": "앨범 이름",
     "media.albums.create": "새 앨범…",
     "media.albums.addSelection": "선택 항목 추가",
+    "media.albums.addNoAlbum": "먼저 앨범을 선택하거나 만드세요.",
+    "media.albums.addAlreadyInAlbum": "선택한 미디어가 모두 이미 이 앨범에 있습니다.",
     "media.albums.createWithSelection": "선택 항목으로 만들기",
     "media.albums.open": "갤러리에서 열기",
     "media.albums.filterInMedia": "미디어에서 필터링",

@@ -6919,6 +6919,8 @@
     "media.albums.name": "Název alba",
     "media.albums.create": "Nové album…",
     "media.albums.addSelection": "Přidat výběr",
+    "media.albums.addNoAlbum": "Nejprve vyberte nebo vytvořte album.",
+    "media.albums.addAlreadyInAlbum": "Všechna vybraná média už v tomto albu jsou.",
     "media.albums.createWithSelection": "Vytvořit z výběru",
     "media.albums.open": "Otevřít v galerii",
     "media.albums.filterInMedia": "Filtrovat v médiích",

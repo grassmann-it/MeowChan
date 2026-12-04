@@ -6724,6 +6724,8 @@
     "media.albums.name": "アルバム名",
     "media.albums.create": "新規アルバム…",
     "media.albums.addSelection": "選択項目を追加",
+    "media.albums.addNoAlbum": "先にアルバムを選択するか作成してください。",
+    "media.albums.addAlreadyInAlbum": "選択したメディアはすべてこのアルバムに入っています。",
     "media.albums.createWithSelection": "選択項目で作成",
     "media.albums.open": "ギャラリーで開く",
     "media.albums.filterInMedia": "メディアで絞り込む",

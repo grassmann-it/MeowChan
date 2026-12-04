@@ -6852,6 +6852,8 @@
     "media.albums.name": "Nom de l’album",
     "media.albums.create": "Nouvel album…",
     "media.albums.addSelection": "Ajouter la sélection",
+    "media.albums.addNoAlbum": "Sélectionnez ou créez d’abord un album.",
+    "media.albums.addAlreadyInAlbum": "Tous les médias sélectionnés sont déjà dans cet album.",
     "media.albums.createWithSelection": "Créer avec la sélection",
     "media.albums.open": "Ouvrir dans la galerie",
     "media.albums.filterInMedia": "Filtrer dans Médias",

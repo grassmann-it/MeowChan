@@ -70,6 +70,8 @@ internal static class MediaLibraryCatalog
         ("media.albums.name", "Album name", "Albumname"),
         ("media.albums.create", "New album…", "Neues Album…"),
         ("media.albums.addSelection", "Add selection", "Auswahl hinzufügen"),
+        ("media.albums.addNoAlbum", "Select or create an album first.", "Wähle oder erstelle zuerst ein Album."),
+        ("media.albums.addAlreadyInAlbum", "All selected media are already in this album.", "Alle ausgewählten Medien sind bereits in diesem Album."),
         ("media.albums.createWithSelection", "Create with selection", "Mit Auswahl erstellen"),
         ("media.albums.open", "Open in gallery", "In Galerie öffnen"),
         ("media.albums.filterInMedia", "Filter in Media", "In Medien filtern"),
