@@ -782,6 +782,7 @@ public partial class ArchivePage : UserControl
         UpdatePrivateTagActions();
         UpdateHashSearchAction();
         UpdateArchiveCleanupAction();
+        ArchivePostLinkOpen.IsEnabled = CanOpenPostLink;
         UpdateTransferPreviewAction();
         UpdateTransferExportAction();
         UpdateArchiveSelectionActions();

@@ -199,7 +199,7 @@ public sealed class ActionToolBarFitTests(ITestOutputHelper output)
         PageHeader.SetRole(bar, PageHeaderRole.Actions);
         header.Children.Add(new TextBlock { Text = "Archive", Width = 120 });
         header.Children.Add(bar);
-        foreach (string id in new[] { "archive.header.transfer-preview", "archive.header.transfer-export", "archive.header.cleanup" })
+        foreach (string id in new[] { "archive.header.post-link", "archive.header.transfer-preview", "archive.header.transfer-export", "archive.header.cleanup" })
         {
             Button tool = new() { Content = id, Width = 140 };
             WorkViewElement.SetId(tool, id);

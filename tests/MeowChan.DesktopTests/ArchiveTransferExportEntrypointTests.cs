@@ -63,7 +63,7 @@ public sealed class ArchiveTransferExportEntrypointTests : IDisposable
         XElement root = XDocument.Load(Source("Desktop/Views/Archive/ArchivePage.axaml")).Root!;
         XElement bar = Assert.Single(root.Descendants().Where(e => (string?)e.Attribute(x + "Name") == "ArchiveHeaderActions"));
         string[] order = bar.Elements().Select(e => (string?)e.Attribute(x + "Name") ?? "").ToArray();
-        Assert.Equal(["ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"], order);
+        Assert.Equal(["ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"], order);
         XElement button = bar.Elements().Single(e => (string?)e.Attribute(x + "Name") == "ArchiveTransferExport");
         Assert.Equal("archive.header.transfer-export", (string?)button.Attributes().Single(a => a.Name.LocalName == "WorkViewElement.Id"));
         string handler = Assert.IsType<string>((string?)button.Attribute("Click"));

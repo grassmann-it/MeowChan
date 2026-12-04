@@ -156,6 +156,8 @@ internal sealed partial class GalleryViewer
             _imageTranslation.X = _panX; _imageTranslation.Y = _panY;
             if (!_manualZoom && geometry.FitScrollPosition(Placement) is { } position) _fitScrollPosition = position;
         }
+        UpdateSpreadStage();
+        UpdateSpreadNavigation();
         UpdateQuality();
     }
 

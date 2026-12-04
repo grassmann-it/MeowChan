@@ -19,9 +19,9 @@ internal sealed partial class GalleryViewer
 
     private int SlideshowStep() => _playbackPreferences.Order switch
     {
-        GallerySlideshowOrder.Reverse => _previous.IsEnabled ? -1 : 0,
+        GallerySlideshowOrder.Reverse => _previous.IsEnabled ? SpreadTurnDelta(-1) : 0,
         GallerySlideshowOrder.Shuffle => ShuffleStep(),
-        _ => _next.IsEnabled ? 1 : 0
+        _ => _next.IsEnabled ? SpreadTurnDelta(1) : 0
     };
 
     private int ShuffleStep()
@@ -29,6 +29,6 @@ internal sealed partial class GalleryViewer
         int position = _filmstrip.CurrentIndex;
         if (position < 0 || _slideshowShuffle.Next(_slideshowEntries, AssociationRevision) is not int next) return 0;
         int offset = next - position;
-        return (offset < 0 ? _previous.IsEnabled : _next.IsEnabled) ? offset : 0;
+        return (offset < 0 ? _galleryPreviousAvailable : _galleryNextAvailable) ? offset : 0;
     }
 }

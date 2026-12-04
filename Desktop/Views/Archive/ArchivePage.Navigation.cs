@@ -267,6 +267,23 @@ public partial class ArchivePage
         return Shown();
     }
 
+    // Explicit jumps reveal the target even when the current reader view conceals it.
+    private async Task<bool> ShowExactArchivedPostAsync(ArchivedThreadView view, string postId,
+        CancellationToken token, MeowChan.Persistence.PostBookmarkTextAnchor? textAnchor = null)
+    {
+        ClearQuoteHistory();
+        CancelReferences();
+        ShowCapturedView(view, postId);
+        int shownRequest = _contentRequest;
+        int interaction = _readerInteractionRevision;
+        bool Current() => !_ended && !token.IsCancellationRequested && shownRequest == _contentRequest
+            && ReferenceEquals(_thread, view) && interaction == _readerInteractionRevision;
+        await RevealPostAsync(postId, Current);
+        await RestoreReaderAnchorAsync(new ReaderAnchor(view.Summary.Id, postId, 0, postId), stillRequested: Current);
+        if (textAnchor != null && Current()) await ShowBookmarkTextAsync(new(view.Summary.Id, postId), textAnchor, Current);
+        return !_ended && shownRequest == _contentRequest && ReferenceEquals(_thread, view);
+    }
+
     private void ShowCapturedView(ArchivedThreadView view, string? postId) => ShowCapturedViewWithReplies(view, postId, null);
 
     private void ShowCapturedViewWithReplies(ArchivedThreadView view, string? postId, InlineRepliesSnapshot? replies)

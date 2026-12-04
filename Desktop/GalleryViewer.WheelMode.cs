@@ -101,7 +101,8 @@ internal sealed partial class GalleryViewer
     private void MoveByWheel(int steps)
     {
         // The next arrow can load another thread. Wheel browsing only moves within the loaded media.
-        if (steps > 0 && _mediaAhead is int mediaAhead) steps = Math.Min(steps, mediaAhead);
-        if (steps != 0) Move(steps);
+        int delta = SpreadTurnDelta(steps, allowContinuation: false);
+        if (delta > 0 && _mediaAhead is int mediaAhead) delta = Math.Min(delta, mediaAhead);
+        RequestGalleryMove(delta);
     }
 }

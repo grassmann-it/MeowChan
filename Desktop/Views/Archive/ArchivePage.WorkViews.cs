@@ -76,6 +76,7 @@ public partial class ArchivePage
         {
             ActionToolBar toolbar = ArchiveHeaderActions;
             WorkViewPresenter.ApplyToolBar(toolbar, view);
+            IconButtons.WithText(ArchivePostLinkOpen, "link");
             CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconOnly: !underMore, iconWithLabel: underMore);
             AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
             toolbar.RefreshOverflowLabel();

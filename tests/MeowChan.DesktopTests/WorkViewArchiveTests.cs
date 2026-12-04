@@ -13,6 +13,7 @@ public sealed class WorkViewArchiveTests
     // The matrix of §1.4 verbatim: id → (Barebones, Simple, Advanced).
     public static TheoryData<string, Presence, Presence, Presence> Matrix => new()
     {
+        { "archive.header.post-link", Presence.Direct, Presence.Direct, Presence.Direct },
         { "archive.header.refresh", Presence.Overflow, Presence.Direct, Presence.Direct },
         { "archive.header.cleanup", Presence.Overflow, Presence.Overflow, Presence.Direct },
         { "archive.header.transfer-preview", Presence.Overflow, Presence.Overflow, Presence.Direct },
@@ -125,7 +126,7 @@ public sealed class WorkViewArchiveTests
         Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.refresh", WorkView.Simple)));
         Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Simple)));
         Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Advanced)));
-        Assert.All(new[] { "refresh", "cleanup", "transfer-preview", "transfer-export" }, name =>
+        Assert.All(new[] { "post-link", "refresh", "cleanup", "transfer-preview", "transfer-export" }, name =>
             Assert.NotNull(WorkViewPolicy.Get("archive.header." + name).CommandId));
     }
 

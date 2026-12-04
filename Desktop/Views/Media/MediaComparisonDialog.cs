@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+
+namespace MeowChan;
+
+internal sealed class MediaComparisonDialog : Window
+{
+    private sealed class Pane
+    {
+        internal readonly Canvas Viewport = new()
+        {
+            ClipToBounds = true, Focusable = true,
+            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background")
+        };
+        internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
+        internal Size OrientedSize;
+        internal MediaComparisonPane Dimensions => new(Viewport.Bounds.Size, OrientedSize);
+    }
+
+    private readonly Pane _left = new();
+    private readonly Pane _right = new();
+    private readonly TextBlock _status = new()
+    {
+        Text = Texts.T("media.compare.loading"), TextWrapping = TextWrapping.Wrap, Name = "MediaCompareStatus"
+    };
+    private readonly Button _fit = Action("MediaCompareFit", "command.gallery.fit");
+    private readonly Button _zoomIn = Action("MediaCompareZoomIn", "command.gallery.zoom-in");
+    private readonly Button _zoomOut = Action("MediaCompareZoomOut", "command.gallery.zoom-out");
+    private MediaComparisonView _view = MediaComparisonView.Fit;
+    private IPointer? _drag;
+    private Point _lastPosition;
+    private bool Ready => _left.Image.Source is not null && _right.Image.Source is not null;
+
+    internal MediaComparisonDialog(IReadOnlyList<MediaLibraryEntry> selected,
+        Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve)
+    {
+        Title = Texts.T("media.compare.title");
+        AutomationProperties.SetAutomationId(this, "MediaComparisonDialog");
+        AutomationProperties.SetName(this, Title);
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        DialogWindow.Configure(this, DialogSize.XL, modal: true);
+
+        Grid panes = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
+        AddPane(panes, _left, selected[0], 0);
+        AddPane(panes, _right, selected[1], 1);
+        Button close = Action("MediaCompareClose", "action.close");
+        close.IsEnabled = true;
+        close.Click += (_, _) => Close();
+        _fit.Click += (_, _) => SetView(MediaComparisonView.Fit);
+        _zoomIn.Click += (_, _) => SetView(_view.ZoomBy(1.25, _left.Dimensions, default));
+        _zoomOut.Click += (_, _) => SetView(_view.ZoomBy(.8, _left.Dimensions, default));
+        Border body = new() { Padding = new Thickness(WorkspaceMetrics.Space16, 0), Child = panes };
+        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(close, [_zoomOut, _zoomIn, _fit], _status), fillBody: true),
+            modal: true);
+        DialogEscape.Attach(this);
+        Opened += async (_, _) =>
+        {
+            close.Focus();
+            await LoadAsync(resolve);
+        };
+        Closed += (_, _) =>
+        {
+            ReleaseImage(_left);
+            ReleaseImage(_right);
+        };
+    }
+
+    private static Button Action(string name, string key)
+    {
+        Button button = new() { Name = name, Content = Texts.T(key), IsEnabled = false };
+        AutomationProperties.SetAutomationId(button, name);
+        AutomationProperties.SetName(button, Texts.T(key));
+        return button;
+    }
+
+    private void AddPane(Grid body, Pane pane, MediaLibraryEntry entry, int column)
+    {
+        string name = entry.Name ?? entry.AssetId ?? string.Empty;
+        TextBlock caption = new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
+        ToolTip.SetTip(caption, name);
+        string viewportId = column == 0 ? "MediaCompareLeft" : "MediaCompareRight";
+        AutomationProperties.SetAutomationId(pane.Viewport, viewportId);
+        AutomationProperties.SetName(pane.Viewport, name);
+        pane.Viewport.Children.Add(pane.Image);
+        pane.Viewport.SizeChanged += (_, _) => SetView(_view);
+        pane.Viewport.PointerWheelChanged += (_, e) =>
+        {
+            if (!Ready || e.Delta.Y == 0) return;
+            Point point = e.GetPosition(pane.Viewport);
+            Size bounds = pane.Viewport.Bounds.Size;
+            Point anchor = new(point.X - bounds.Width / 2, point.Y - bounds.Height / 2);
+            SetView(_view.ZoomBy(Math.Pow(1.25, e.Delta.Y), pane.Dimensions, anchor));
+            e.Handled = true;
+        };
+        pane.Viewport.PointerPressed += (_, e) =>
+        {
+            if (!Ready || _drag != null || !e.GetCurrentPoint(pane.Viewport).Properties.IsLeftButtonPressed) return;
+            pane.Viewport.Focus();
+            _drag = e.Pointer;
+            _lastPosition = e.GetPosition(pane.Viewport);
+            e.Pointer.Capture(pane.Viewport);
+            e.Handled = true;
+        };
+        pane.Viewport.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer != _drag) return;
+            Point position = e.GetPosition(pane.Viewport);
+            SetView(_view.Pan(pane.Dimensions, position - _lastPosition));
+            _lastPosition = position;
+            e.Handled = true;
+        };
+        pane.Viewport.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer != _drag) return;
+            _drag = null;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+        };
+        pane.Viewport.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer == _drag) _drag = null;
+        };
+        pane.Viewport.KeyDown += (_, e) => PanByKey(pane, e);
+        Grid stack = new() { RowDefinitions = new("Auto,*"), RowSpacing = WorkspaceMetrics.Space4 };
+        Grid.SetRow(pane.Viewport, 1);
+        stack.Children.AddRange([caption, pane.Viewport]);
+        Grid.SetColumn(stack, column);
+        body.Children.Add(stack);
+    }
+
+    private void PanByKey(Pane pane, KeyEventArgs e)
+    {
+        if (!Ready || e.KeyModifiers != KeyModifiers.None) return;
+        Vector delta = e.Key switch
+        {
+            Key.Left => new(40, 0),
+            Key.Right => new(-40, 0),
+            Key.Up => new(0, 40),
+            Key.Down => new(0, -40),
+            _ => default
+        };
+        if (delta == default) return;
+        SetView(_view.Pan(pane.Dimensions, delta));
+        e.Handled = true;
+    }
+
+    private async Task LoadAsync(Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve)
+    {
+        using CancellationTokenSource cancellation = new();
+        void Cancel(object? sender, EventArgs args) => cancellation.Cancel();
+        Closed += Cancel;
+        Bitmap? left = null, right = null;
+        CancellationToken token = cancellation.Token;
+        try
+        {
+            IReadOnlyList<GalleryEntry> entries = await resolve(token);
+            token.ThrowIfCancellationRequested();
+            if (entries.Count != 2)
+            {
+                _status.Text = Texts.T("media.compare.failed");
+                return;
+            }
+            GalleryDecodeRequest.Fit decode = new(4096, 4096);
+            GalleryImageInfo leftInfo, rightInfo;
+            (left, leftInfo) = await GalleryImageDecoder.DecodeAsync(entries[0], decode, token);
+            (right, rightInfo) = await GalleryImageDecoder.DecodeAsync(entries[1], decode, token);
+            token.ThrowIfCancellationRequested();
+            _left.OrientedSize = new Size(leftInfo.Width, leftInfo.Height);
+            _right.OrientedSize = new Size(rightInfo.Width, rightInfo.Height);
+            _left.Image.Source = left;
+            _right.Image.Source = right;
+            left = right = null;
+            _status.Text = string.Empty;
+            SetView(MediaComparisonView.Fit);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            if (!token.IsCancellationRequested) _status.Text = Texts.T("media.compare.failed");
+        }
+        finally
+        {
+            Closed -= Cancel;
+            left?.Dispose();
+            right?.Dispose();
+        }
+    }
+
+    private void SetView(MediaComparisonView requested)
+    {
+        if (!Ready) return;
+        _view = requested.Clamp(_left.Dimensions, _right.Dimensions);
+        Place(_left);
+        Place(_right);
+        _fit.IsEnabled = _zoomOut.IsEnabled = _view.Zoom > 1;
+        _zoomIn.IsEnabled = _view.Zoom < MediaComparisonView.MaximumZoom;
+    }
+
+    private void Place(Pane pane)
+    {
+        Rect rect = _view.Place(pane.Dimensions);
+        Canvas.SetLeft(pane.Image, rect.X);
+        Canvas.SetTop(pane.Image, rect.Y);
+        pane.Image.Width = rect.Width;
+        pane.Image.Height = rect.Height;
+    }
+
+    private static void ReleaseImage(Pane pane)
+    {
+        Bitmap? image = pane.Image.Source as Bitmap;
+        pane.Image.Source = null;
+        image?.Dispose();
+    }
+}

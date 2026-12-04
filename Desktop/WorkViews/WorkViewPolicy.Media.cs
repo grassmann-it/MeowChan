@@ -74,6 +74,7 @@ public static partial class WorkViewPolicy
         // The selection layout always shows the count and Clear. Action presence guides which commands yield first at a narrow width.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
+        new("media.selection.compare", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 17),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
         new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
@@ -84,5 +85,6 @@ public static partial class WorkViewPolicy
         new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
         new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
+        new("media.selection.contact-sheet", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 22),
     ];
 }

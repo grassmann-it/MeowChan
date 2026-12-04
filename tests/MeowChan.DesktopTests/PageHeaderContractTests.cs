@@ -256,7 +256,7 @@ public sealed class PageHeaderContractTests
         Assert.Equal("ActionToolBar", bar.Name.LocalName);
         Assert.Contains(bar.Attributes(), a => a.Name.LocalName == "PageHeader.Role" && a.Value == "Actions");
         Assert.Null(bar.Attribute("HorizontalAlignment")); // the header sets Right beside the title and Left under it
-        Assert.Equal(["ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"],
+        Assert.Equal(["ArchivePostLinkOpen", "ArchiveTransferPreview", "ArchiveTransferExport", "ArchiveCleanupOpen", "RefreshArchiveButton"],
             bar.Elements().Select(e => (string?)e.Attribute(X + "Name") ?? "").ToArray());
         string code = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         Assert.Contains("ArchivePageHeader.IsVisible = !(_showReader && narrow);", code);

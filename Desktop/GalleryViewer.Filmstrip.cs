@@ -119,8 +119,11 @@ internal sealed partial class GalleryViewer
 
     internal ThreadGalleryPositions? ThreadPositions { get; set; }
 
-    internal void SetFilmstripContinuation(bool available, bool loading) =>
+    internal void SetFilmstripContinuation(bool available, bool loading)
+    {
+        _galleryHasContinuation = available;
         _filmstrip.SetLoadMoreState(available || loading, loading);
+    }
 
     internal void ReportGalleryContinuationFailure(string diagnosis)
     {
@@ -137,10 +140,12 @@ internal sealed partial class GalleryViewer
     {
         int index = IndexInList(list, entry);
         _slideshowEntries = list;
+        _spreadThreadPositions = ThreadPositions;
         _filmstrip.SetEntries(list, list.Count, ThreadPositions);
         _filmstrip.SetCurrent(index);
         // A newly selected video reports its duration asynchronously. A refreshed list can keep the current one.
         _filmstrip.SetDuration(index, duration);
+        if (_entry?.EntryKey == entry.EntryKey) RefreshSpread();
         UpdateFilmstripPlacement();
     }
 
@@ -340,7 +345,7 @@ internal sealed partial class GalleryViewer
         if (_terminalRetirement || _viewerInteractionStopped || !_interactionAvailable || _filmstrip.CurrentIndex < 0) return;
         int delta = index - _filmstrip.CurrentIndex;
         if (delta == 0) { FocusGallerySurface(); return; }
-        if (!(delta < 0 ? _previous.IsEnabled : _next.IsEnabled)) return;
+        if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
         _navigationPending = true; // No old-media timer while the shell resolves the entry.
         MoveRequested?.Invoke(delta);
     }

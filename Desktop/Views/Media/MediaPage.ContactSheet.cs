@@ -1,0 +1,195 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+
+namespace MeowChan;
+
+public sealed partial class MediaPage
+{
+    private CancellationTokenSource? _contactSheetCancellation;
+
+    internal async Task ExportContactSheetAsync()
+    {
+        if (!_selContactSheet.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner || !owner.StorageProvider.CanSave)
+            return;
+
+        MediaLibraryTile[] tiles = SelectedTiles.ToArray();
+        if (tiles.Length is < 1 or > MediaContactSheet.MaximumTiles) return;
+        Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+        _contactSheetCancellation = cancellation;
+        _selectionBusy = true;
+        UpdateSelectionBar();
+        try
+        {
+            await ShowContactSheetDialogAsync(owner, tiles, cancellation);
+        }
+        finally
+        {
+            _contactSheetCancellation = null;
+            _selectionBusy = false;
+            if (!_lifetime.IsCancellationRequested)
+            {
+                UpdateSelectionBar();
+                if (origin != null && !OwnedWindowOpen()) RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen());
+            }
+        }
+    }
+
+    private async Task<(RenderTargetBitmap? Bitmap, int Missing)> RenderContactSheetAsync(
+        MediaLibraryTile[] tiles, bool includeNames, CancellationToken token)
+    {
+        Bitmap?[] previews = new Bitmap?[tiles.Length];
+        string?[]? names = includeNames ? new string?[tiles.Length] : null;
+        int missing = 0;
+        try
+        {
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                MediaLibraryTile tile = tiles[i];
+                if (BooruPreviewTreatmentForTile(tile) == BooruPreviewTreatment.Show)
+                {
+                    (Bitmap? preview, string? name) = await Task.Run(
+                        () => LoadContactSheetTileAsync(tile, includeNames, token), token);
+                    previews[i] = preview;
+                    if (names != null) names[i] = name;
+                }
+                if (previews[i] == null) missing++;
+            }
+            token.ThrowIfCancellationRequested();
+            return (missing == tiles.Length ? null : MediaContactSheet.Render(previews, names, Texts.Culture), missing);
+        }
+        finally
+        {
+            foreach (Bitmap? preview in previews)
+                if (preview != null) MediaTileThumbnails.Release(preview);
+        }
+    }
+
+    private async Task<(Bitmap? Preview, string? Name)> LoadContactSheetTileAsync(
+        MediaLibraryTile tile, bool includeName, CancellationToken token)
+    {
+        if (AllowsThumbnail(tile, waitForProfile: true) != true) return (null, null);
+        string? name = includeName ? MediaContactSheet.FileName(tile.Entry.Name) : null;
+        if (tile.Entry.Presence != MediaLibraryPresence.Present || tile.Entry.Kind is not (SavedMediaKind.Image or SavedMediaKind.Video))
+            return (null, name);
+        try
+        {
+            // Use the representative for both the caption and preview of a grouped tile.
+            MediaLibraryTile single = tile with { Occurrences = [tile.Entry] };
+            Bitmap? preview = await MediaTileThumbnails.LoadAsync(single, OpenManifestAsync, PosterCacheDirectory, token).ConfigureAwait(false);
+            return (preview, name);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return (null, name);
+        }
+    }
+
+    private async Task ShowContactSheetDialogAsync(Window owner, MediaLibraryTile[] tiles, CancellationTokenSource cancellation)
+    {
+        Window dialog = DialogWindow.Create(Texts.T("media.selection.contactSheet.title"), DialogSize.S, modal: true, heightToContent: true);
+        AutomationProperties.SetAutomationId(dialog, "MediaContactSheetOptions");
+        CheckBox names = new() { Content = Texts.T("media.selection.contactSheet.names"), Margin = new Thickness(16, 0, 16, 16) };
+        AutomationProperties.SetAutomationId(names, "MediaContactSheetNames");
+        TextBlock status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        Button cancel = new() { Content = Texts.T("action.cancel") };
+        Button choose = new() { Content = Texts.T("media.selection.contactSheet.choose"), Classes = { "primary" } };
+        DialogWindow.Frame(dialog, DialogFrame.Build(null, names, DialogFooter.Build(choose, [cancel], status, statusAbove: true)), modal: true);
+
+        Task operation = Task.CompletedTask;
+        string? saved = null;
+        bool closed = false;
+        CancellationToken token = cancellation.Token;
+        choose.Click += (_, _) =>
+        {
+            if (operation.IsCompleted && !token.IsCancellationRequested)
+                operation = OpenActions.RunAsync(SaveAsync, "media.selection.contactSheet.save");
+        };
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Opened += (_, _) => names.Focus();
+        dialog.Closed += (_, _) =>
+        {
+            closed = true;
+            if (saved == null) cancellation.Cancel();
+        };
+        DialogEscape.Attach(dialog);
+        using var dismiss = token.Register(() => Dispatcher.UIThread.Post(() =>
+        {
+            if (!closed) dialog.Close();
+        }));
+
+        await dialog.ShowDialog(owner);
+        await operation;
+        if (!_lifetime.IsCancellationRequested && saved != null) ShowSelectionNote(saved);
+
+        void Report(string? message)
+        {
+            status.Text = message;
+            status.IsVisible = message != null;
+        }
+
+        async Task SaveAsync()
+        {
+            names.IsEnabled = choose.IsEnabled = false;
+            Report(null);
+            try
+            {
+                bool includeNames = names.IsChecked == true;
+                using IStorageFile? destination = await dialog.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+                {
+                    Title = Texts.T("media.selection.contactSheet.save"),
+                    SuggestedFileName = "contact-sheet.png",
+                    DefaultExtension = "png",
+                    FileTypeChoices = [new FilePickerFileType("PNG") { Patterns = ["*.png"] }]
+                });
+                token.ThrowIfCancellationRequested();
+                if (destination == null) return;
+                string path = destination.TryGetLocalPath() ?? throw new IOException("Missing local destination.");
+                if (!Path.IsPathFullyQualified(path) || !string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("The destination is not a local PNG file name.");
+                Report(Texts.T("media.selection.contactSheet.preparing"));
+                var (rendered, missing) = await RenderContactSheetAsync(tiles, includeNames, token);
+                using RenderTargetBitmap? bitmap = rendered;
+                if (bitmap == null)
+                {
+                    Report(Texts.T("media.selection.contactSheet.empty"));
+                    return;
+                }
+                if (!await Task.Run(() => MediaContactSheet.TrySave(bitmap, path, token), token))
+                {
+                    Report(Texts.T("media.selection.contactSheet.existing"));
+                    return;
+                }
+                saved = missing == 0 ? Texts.T("media.selection.contactSheet.saved")
+                    : Texts.T("media.selection.contactSheet.skipped", missing);
+                if (!closed) dialog.Close();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+                or InvalidOperationException or NotSupportedException or ArgumentException)
+            {
+                if (!closed) Report(Texts.T("media.selection.contactSheet.failed"));
+            }
+            finally
+            {
+                if (!closed) names.IsEnabled = choose.IsEnabled = true;
+            }
+        }
+    }
+}

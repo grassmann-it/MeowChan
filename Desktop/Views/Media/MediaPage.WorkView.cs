@@ -99,6 +99,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_untaggedLink, "media.status.untagged");
         WorkViewElement.SetId(_selectionText, "media.selection.status");
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
+        WorkViewElement.SetId(_selCompare, CompareAction);
         WorkViewElement.SetId(_selClear, "media.selection.clear");
         WorkViewElement.SetId(_selMore, "media.selection.more");
         AutomationProperties.SetAutomationId(_selMore, _selMore.Name);
@@ -107,6 +108,7 @@ public sealed partial class MediaPage
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
         WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
+        WorkViewElement.SetId(_selContactSheet, "media.selection.contact-sheet");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
         WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
@@ -227,9 +229,11 @@ public sealed partial class MediaPage
         // An available selection command may stay inline in any work view when the whole row fits.
         SetSelectionAvailability(_selTag, TagServices != null);
         SetSelectionAvailability(_selExport, ExportOriginals != null);
+        SetSelectionAvailability(_selContactSheet, true);
         SetSelectionAvailability(_selCopyTable, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selCompare, ResolveComparisonAsync != null && _grid.Selection.Count == 2);
         SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
         SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
@@ -349,6 +353,11 @@ public sealed partial class MediaPage
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
             if (ReferenceEquals(control, _booruOpen)) item.Name = "MediaBooruOpen";
+            if (ReferenceEquals(control, _selCompare))
+            {
+                item.Name = _selCompare.Name;
+                AutomationProperties.SetAutomationId(item, item.Name);
+            }
             if (ReferenceEquals(control, _collections))
             {
                 item.Name = "MediaCollectionsOverflow";

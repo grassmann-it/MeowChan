@@ -29,16 +29,26 @@ internal static class ReviewFixtureData
         _ => $"synthetic_tag_{n:D5}"
     };
 
-    internal static async Task GenerateAsync(string profile, int count, int seed)
+    internal static async Task GenerateAsync(string profile, int count, int seed, string? demoLanguage = null)
     {
         if (Directory.Exists(profile)) throw new IOException("Refusing existing fixture profile: " + profile);
-        if (count is not (0 or 1 or 100 or 1000 or 10000)) throw new ArgumentException("media must be 0, 1, 100, 1000, 10000");
+        bool demo = demoLanguage != null;
+        if (demo ? count != 8 : count is not (0 or 1 or 100 or 1000 or 10000))
+            throw new ArgumentException("Invalid review fixture media count");
+        bool german = demoLanguage == "de";
+        string[] demoTags = german ? ["formen", "farben", "beispiele"] : ["shapes", "colours", "samples"];
         Directory.CreateDirectory(profile);
-        new Config { DownloadPath = Path.Combine(profile, "Downloads"), Theme = "Dark", Language = "en", WorkspaceMode = "Advanced", DownloadsPaused = true, SaveUrlsOnExit = false }.SaveConfig();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "Downloads"), Theme = "Dark", Language = demoLanguage ?? "en",
+            WorkspaceMode = "Advanced", DownloadsPaused = !demo, SaveUrlsOnExit = false,
+            FirstRunSetupVersion = demo ? 1 : 0
+        }.SaveConfig(profile);
         Stopwatch timer = Stopwatch.StartNew();
         byte[][] images = Enumerable.Range(0, 8).Select(n => Image(seed, n)).ToArray();
         string generatedVideo = Path.Combine(profile, "synthetic-generated.webm");
-        if (count > 1)
+        bool includeVideo = !demo && count > 1;
+        if (includeVideo)
         {
             using Process ffmpeg = Process.Start(new ProcessStartInfo("ffmpeg")
             {
@@ -48,7 +58,8 @@ internal static class ReviewFixtureData
             await ffmpeg.WaitForExitAsync();
             if (ffmpeg.ExitCode != 0) throw new IOException("Generated video failed");
         }
-        byte[]? video = count > 1 ? await File.ReadAllBytesAsync(generatedVideo) : null;
+        byte[]? video = includeVideo ? await File.ReadAllBytesAsync(generatedVideo) : null;
+        int vocabulary = demo ? 3 : count == 0 ? 0 : Vocabulary;
         List<object> assignments = new();
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
@@ -83,28 +94,35 @@ internal static class ReviewFixtureData
                     assets[assetId] = new { RequestedFileName = name, Entry = entry };
                     bindings[key] = new(new(id, postId, 0, key), MediaRevisionKeys.CreateAcquisitionKey(id, provider), assetId, provider,
                         new(bytes.Length, md5, sha), new(MediaAcceptanceKind.Strict, false, false, Epoch));
-                    posts.Add(new CapturedPost(postId, p, PostFieldPresence.All, PostedAt: Epoch.AddSeconds(global),
-                        Html: $"Synthetic post {global}. 合成試験。 Arbeitsplatzdarstellungsgrößenüberprüfung. " + new string('W', global % 7 == 0 ? 600 : 12),
+                    string body = demo
+                        ? (german ? $"Beitrag {global + 1} mit einem generierten Bild aus der Formensammlung."
+                            : $"Post {global + 1} with a generated image from the shape collection.")
+                        : $"Synthetic post {global}. 合成試験。 Arbeitsplatzdarstellungsgrößenüberprüfung. " + new string('W', global % 7 == 0 ? 600 : 12);
+                    posts.Add(new CapturedPost(postId, p, PostFieldPresence.All, PostedAt: Epoch.AddSeconds(global), Html: body,
                         Attachments: [new CapturedAttachment(0, mediaId, "original", url, name, ExpectedSize: bytes.Length, ExpectedMd5: md5) { ExpectedSha256 = sha }]));
-                    for (int t = 0; global < 1000 && t < TagCounts[global % TagCounts.Length]; t++)
-                        assignments.Add(new { Tag = TagId(seed, (global * 31 + t) % Vocabulary), Source = id.Source, Board = id.Board, Thread = id.Thread,
+                    int tagCount = Math.Min(vocabulary, TagCounts[global % TagCounts.Length]);
+                    for (int t = 0; global < 1000 && t < tagCount; t++)
+                        assignments.Add(new { Tag = TagId(seed, (global * 31 + t) % vocabulary), Source = id.Source, Board = id.Board, Thread = id.Thread,
                             Post = postId, Position = 0, RevisionKey = key, MediaId = mediaId, Variant = "original", Role = "original", Sha256 = sha });
                 }
                 await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new { Version = 3, Entries = entries, Assets = assets, AttachmentBindings = bindings }));
-                string title = $"Synthetic thread {thread:D4} 合成試験 — Arbeitsplatzdarstellungsgrößenüberprüfung " + (thread % 3 == 0 ? new string('W', 400) : "short title");
+                string title = demo
+                    ? (german ? $"Formensammlung {thread + 1}" : $"Shape collection {thread + 1}")
+                    : $"Synthetic thread {thread:D4} 合成試験 — Arbeitsplatzdarstellungsgrößenüberprüfung " + (thread % 3 == 0 ? new string('W', 400) : "short title");
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id, $"https://review.invalid/synthetic/{id.Thread}", title, ThreadSourceState.Archived, Epoch.AddMinutes(thread), directory, posts));
                 remaining -= size;
                 thread++;
             }
         }
-        int vocabulary = count == 0 ? 0 : Vocabulary;
         await File.WriteAllTextAsync(Path.Combine(profile, "private-tags.json"), JsonSerializer.Serialize(new { Version = 1, Revision = 1,
-            Tags = Enumerable.Range(0, vocabulary).Select(n => new { Id = TagId(seed, n), Name = TagName(n) }), Threads = Array.Empty<object>(), Media = assignments }));
+            Tags = Enumerable.Range(0, vocabulary).Select(n => new { Id = TagId(seed, n), Name = demo ? demoTags[n] : TagName(n) }),
+            Threads = Array.Empty<object>(), Media = assignments }));
         // The product caps private vocabulary. Preserve the several-thousand probe without writing an invalid live store.
-        await File.WriteAllTextAsync(Path.Combine(profile, "synthetic-vocabulary-probe.json"), JsonSerializer.Serialize(Enumerable.Range(0, 4096).Select(TagName)));
+        if (!demo)
+            await File.WriteAllTextAsync(Path.Combine(profile, "synthetic-vocabulary-probe.json"), JsonSerializer.Serialize(Enumerable.Range(0, 4096).Select(TagName)));
         await File.WriteAllTextAsync(Path.Combine(profile, "fixture.json"), JsonSerializer.Serialize(new { schema_version = 1, seed, media = count, tag_counts = TagCounts,
-            thread_sizes = ThreadSizes, admitted_vocabulary = vocabulary, requested_vocabulary = 4096, vocabulary_limit = PrivateTagStore.MaximumTags,
-            generated_ms = timer.Elapsed.TotalMilliseconds, privacy = "entirely synthetic; no source profile read", video = count > 1 }));
+            thread_sizes = ThreadSizes, admitted_vocabulary = vocabulary, requested_vocabulary = demo ? vocabulary : 4096, vocabulary_limit = PrivateTagStore.MaximumTags,
+            generated_ms = timer.Elapsed.TotalMilliseconds, privacy = "entirely synthetic; no source profile read", video = includeVideo }));
     }
 
     private static byte[] Image(int seed, int variant)

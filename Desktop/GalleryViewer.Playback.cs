@@ -682,7 +682,7 @@ internal sealed partial class GalleryViewer
     {
         int step = SlideshowStep();
         if (!CanRunSlideshow || _navigationPending || step == 0) { StopSlideshow(); return; }
-        Move(step);
+        RequestGalleryMove(step);
     }
 
     // UI interruption API shared with the overlay partial. These methods never issue a native
