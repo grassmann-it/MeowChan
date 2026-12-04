@@ -18,9 +18,13 @@ using MeowChan.Storage;
 
 namespace MeowChan.SourceAdapter.Tests;
 
+[CollectionDefinition("PerformanceDiagnostics", DisableParallelization = true)]
+public sealed class PerformanceDiagnosticsCollection { }
+
 // Real Registry -> PluginSourceThread -> linked source lifetime -> Catalog.
 // Only the worker result is synthetic. No copied admission or provider implementation.
 // Reflection observes/calls existing internal seams; no new friend-assembly grant.
+[Collection("PerformanceDiagnostics")]
 public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
@@ -33,8 +37,11 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
     [InlineData(false)]
     public async Task UnchangedPluginThreadDoesNoDurableMediaWork(bool notModified)
     {
-        ReadGate first = new("same"), second = new("same") { NotModified = notModified };
-        await using Fixture f = await Fixture.OpenAsync(true, first, second);
+        ReadGate first = new("same", false, "777", "778");
+        ReadGate second = new("same", false, "777", "778") { NotModified = notModified };
+        ReadGate added = new("same", false, "777", "778", "779");
+        ReadGate afterAddition = new("same", false, "777", "778", "779") { NotModified = notModified };
+        await using Fixture f = await Fixture.OpenAsync(true, first, second, added, afterAddition);
         await f.Content.Rules.SaveAsync([]);
         f.ServeMedia = true;
         WorkStateStore store = new(f.Lease.ProfileDirectory, f.Lease);
@@ -47,32 +54,55 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         }
         await thread.StopMonitoringAsync().WaitAsync(Deadline);
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
-        Assert.Null(thread.LastCheckFailure);
-        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(store.LoadMedia(Url, Assert.Single(store.LoadResources()).Generation)).Status);
-        Assert.Equal(1, f.HttpRequests);
+        long generation = Assert.Single(store.LoadResources()).Generation;
+        AssertCompleted("777", "778");
+        await AssertNoMediaWorkAsync(second, expectedReads: 2);
+        await CheckAsync(added);
+        AssertCompleted("777", "778", "779");
+        await AssertNoMediaWorkAsync(afterAddition, expectedReads: 4);
 
-        Type diagnostics = typeof(Registry).Assembly.GetType("MeowChan.Diagnostics.PerformanceDiagnostics", throwOnError: true)!;
-        using IDisposable run = (IDisposable)diagnostics.GetMethod("BeginRun", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, ["unchanged-thread", "", "", 1024, true])!;
-        Task check = thread.checkThreadAsync(queue);
-        await second.Entered.Task.WaitAsync(Deadline);
-        await queue.WaitForIdleAsync().WaitAsync(Deadline);
-        second.Release.TrySetResult();
-        await check.WaitAsync(Deadline);
-        await queue.WaitForIdleAsync().WaitAsync(Deadline);
-        Assert.Equal(2, f.Reads);
-        Assert.Equal(1, f.HttpRequests);
-        object snapshot = Call(run, "Snapshot")!;
-        Assert.Equal(0L, Property(snapshot, "Dropped"));
-        var counts = ((IEnumerable)Property(snapshot, "Events")!).Cast<object>()
-            .ToLookup(item => (string)Property(item, "Phase")!);
-        int writes = counts["work.conditional"].Count(item => Equals(Property(item, "Outcome"), "begin"));
-        int workers = counts["queue.worker"].Count(item => Equals(Property(item, "Outcome"), "begin"));
-        int hashes = counts["media.file.hash"].Count();
-        int manifests = counts["media.manifest.parse"].Count();
-        int selections = counts["thread.media.select"].Count();
-        output.WriteLine($"HTTP {(notModified ? 304 : 200)}: writes={writes}, hashes={hashes}, workers={workers}, manifests={manifests}, selections={selections}");
-        Assert.Equal((0, 0, 0, 0, notModified ? 1 : 2), (writes, hashes, workers, manifests, selections));
+        void AssertCompleted(params string[] ids)
+        {
+            Assert.Null(thread.LastCheckFailure);
+            var rows = store.LoadMedia(Url, generation);
+            Assert.Equal(ids.Length, rows.Count);
+            Assert.Equal(ids, rows.Select(row => row.MediaIdentifier).OrderBy(id => id).ToArray());
+            Assert.All(rows, row => Assert.Equal(MediaWorkStatus.Succeeded, row.Status));
+            Assert.Equal(ids.Length, f.HttpRequests);
+        }
+
+        async Task CheckAsync(ReadGate gate)
+        {
+            Task check = thread.checkThreadAsync(queue);
+            await gate.Entered.Task.WaitAsync(Deadline);
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+            gate.Release.TrySetResult();
+            await check.WaitAsync(Deadline);
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+            Assert.Null(thread.LastCheckFailure);
+        }
+
+        async Task AssertNoMediaWorkAsync(ReadGate gate, int expectedReads)
+        {
+            int previousHttpRequests = f.HttpRequests;
+            Type diagnostics = typeof(Registry).Assembly.GetType("MeowChan.Diagnostics.PerformanceDiagnostics", throwOnError: true)!;
+            using IDisposable run = (IDisposable)diagnostics.GetMethod("BeginRun", BindingFlags.Static | BindingFlags.NonPublic)!
+                .Invoke(null, ["unchanged-thread", "", "", 1024, true])!;
+            await CheckAsync(gate);
+            Assert.Equal(expectedReads, f.Reads);
+            Assert.Equal(previousHttpRequests, f.HttpRequests);
+            object snapshot = Call(run, "Snapshot")!;
+            Assert.Equal(0L, Property(snapshot, "Dropped"));
+            var counts = ((IEnumerable)Property(snapshot, "Events")!).Cast<object>()
+                .ToLookup(item => (string)Property(item, "Phase")!);
+            int writes = counts["work.conditional"].Count(item => Equals(Property(item, "Outcome"), "begin"));
+            int workers = counts["queue.worker"].Count(item => Equals(Property(item, "Outcome"), "begin"));
+            int hashes = counts["media.file.hash"].Count();
+            int manifests = counts["media.manifest.parse"].Count();
+            int selections = counts["thread.media.select"].Count();
+            output.WriteLine($"HTTP {(notModified ? 304 : 200)}: writes={writes}, hashes={hashes}, workers={workers}, manifests={manifests}, selections={selections}");
+            Assert.Equal((0, 0, 0, 0, notModified ? 1 : 2), (writes, hashes, workers, manifests, selections));
+        }
     }
 
     [Theory]

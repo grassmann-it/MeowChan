@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -9,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -25,6 +27,21 @@ public sealed partial class MediaStore
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly object _writerManifestSync = new();
     private long _cachedManifestBytes;
+    private readonly ConditionalWeakTable<IThread, Dictionary<string, VerifiedManifestStamp>> _verifiedManifests = new();
+
+    // Receipts outlive eviction of the parsed writer manifest. Keep their generations scoped to the live watch.
+    private VerifiedManifestStamp? GetVerifiedManifest(DownloadItem item, string directory, RegularProfileFileIdentity? identity)
+    {
+        if (item.WorkResourceUrl == null || identity is not { } current || current.Inode == 0 && current.InodeHigh == 0) return null;
+        var manifests = _verifiedManifests.GetValue(item.Thread, static _ => new(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
+        lock (manifests)
+        {
+            if (!manifests.TryGetValue(directory, out VerifiedManifestStamp? stamp) || !stamp.IsCurrent(current))
+                manifests[directory] = stamp = new VerifiedManifestStamp(current);
+            return stamp;
+        }
+    }
 
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
@@ -36,7 +53,8 @@ public sealed partial class MediaStore
         ManifestRead? cached = FindWriterManifest(directory, identity);
         if (cached != null) return cached;
 
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token).ConfigureAwait(false);
+        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
+            readHandleIdentity: _readWriterManifestHandleIdentity).ConfigureAwait(false);
         if (!read.Corrupt) RememberWriterManifest(directory, read);
         return read;
     }
@@ -132,7 +150,8 @@ public sealed partial class MediaStore
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
-        CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true)
+        CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -141,10 +160,11 @@ public sealed partial class MediaStore
         try
         {
             await using FileStream stream = OpenManifestRead(path, root, allowRecall);
-            RegularProfileFileIdentity? opened = RegularProfileFile.TryGetIdentity(stream);
+            readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
+            RegularProfileFileIdentity? opened = readHandleIdentity(stream);
             bytes = await ReadManifestBytesAsync(stream, cancellationToken).ConfigureAwait(false);
             identity = opened is { } before && before.Size == bytes.Length
-                && RegularProfileFile.TryGetIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
+                && readHandleIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
                 ? before : null;
         }
         catch (FileNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
@@ -295,7 +315,7 @@ public sealed partial class MediaStore
 
     private async Task<RegularProfileFileIdentity?> SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
         LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, Action? verifyLocalPublication = null,
-        bool changed = true)
+        bool changed = true, VerifiedManifestStamp? verifiedManifest = null, string? changedAssetId = null)
     {
         RequireTargetVolume(directory, item, localImportTarget);
         string destination = Path.Combine(directory, ManifestFileName);
@@ -320,9 +340,7 @@ public sealed partial class MediaStore
                 verifyLocalPublication();
                 return true;
             });
-            RegularProfileFileIdentity? current = RegularProfileFile.TryGetIdentity(destination);
-            if (current != manifestRead.Identity)
-                throw new InvalidDataException("The media manifest changed during publication.");
+            RegularProfileFileIdentity? current = await ConfirmUnchangedManifestAsync(destination, manifestRead, cancellationToken).ConfigureAwait(false);
             RememberWriterManifest(directory, manifestRead with { Canonical = true });
             return current;
         }
@@ -334,8 +352,7 @@ public sealed partial class MediaStore
         try
         {
             RequireTargetVolume(directory, item, localImportTarget);
-            await using (FileStream stream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 1, FileOptions.Asynchronous))
+            await using (FileStream stream = OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 1, captureIdentity: true))
             {
                 ownsTemporary = true;
                 await stream.WriteAsync(bytes!, cancellationToken).ConfigureAwait(false);
@@ -351,26 +368,57 @@ public sealed partial class MediaStore
             }
 
             RequireTargetVolume(directory, item, localImportTarget);
-            if (verifyLocalPublication == null) _moveFile(temporaryPath, destination, true);
+            bool canAdvanceVerification = false;
+            if (verifyLocalPublication == null) Publish();
             else item!.ContentProfileLease!.RunExclusive(() =>
             {
                 verifyLocalPublication();
-                _moveFile(temporaryPath, destination, true);
+                Publish();
                 return true;
             });
             ownsTemporary = false;
             RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
+            if (canAdvanceVerification && stamp is { } published) verifiedManifest!.Advance(published, changedAssetId);
             RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, null, manifestRead.Manifest.Version)
             {
                 Identity = stamp, Canonical = true
             });
             PerformanceDiagnostics.Record("media.manifest.write", value: bytes!.Length);
             return stamp;
+
+            void Publish()
+            {
+                canAdvanceVerification = verifiedManifest != null && RegularProfileFile.TryGetIdentity(destination) == manifestRead.Identity;
+                _moveFile(temporaryPath, destination, true);
+            }
         }
         finally
         {
             if (ownsTemporary && MatchesTargetVolume(directory, item) && localImportTarget?.Matches(directory) != false)
                 DeleteOwnTemporaryFile(temporaryPath);
+        }
+    }
+
+    private static async Task<RegularProfileFileIdentity?> ConfirmUnchangedManifestAsync(string path, ManifestRead read, CancellationToken token)
+    {
+        const string changed = "The media manifest changed during publication.";
+        if (read.Identity is { } expected && (expected.Inode != 0 || expected.InodeHigh != 0))
+        {
+            if (RegularProfileFile.TryGetIdentity(path) != expected) throw new InvalidDataException(changed);
+            return expected;
+        }
+
+        // A path-only stamp cannot corroborate the open handle. Confirm the original bytes
+        // under the writer lease and leave the manifest uncached on this filesystem.
+        try
+        {
+            byte[] current = await ReadManifestBytesAsync(path, token).ConfigureAwait(false);
+            if (Convert.ToHexStringLower(SHA256.HashData(current)) != read.Generation) throw new InvalidDataException(changed);
+            return null;
+        }
+        catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException(changed, failure);
         }
     }
 

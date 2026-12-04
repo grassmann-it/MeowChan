@@ -66,6 +66,77 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        board.ThreadFactory = _ => thread;
+        DownloadItem first = Item(board, directory.Path, 0, bound: true);
+        DownloadItem second = Item(board, directory.Path, 1, bound: true);
+        DownloadItem third = Item(board, directory.Path, 2, bound: true);
+        first = first.WithWorkAuthority(thread.Url, 1);
+        second = second.WithWorkAuthority(thread.Url, 1);
+        third = third.WithWorkAuthority(thread.Url, 1);
+        MediaStore store = new();
+
+        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
+        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, second)).Verification);
+        Assert.True(previous.Matches());
+        Assert.True(secondProof.Matches());
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(path, "\n");
+        Assert.False(previous.Matches());
+
+        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, third)).Verification);
+        Assert.True(current.Matches());
+        Assert.False(previous.Matches());
+        Assert.False(secondProof.Matches());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdenticalPublicationChecksManifestBytesWhenHandleIdentityIsUnavailable(bool changed)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        await Commit(new MediaStore(), item);
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        byte[] before = await File.ReadAllBytesAsync(path);
+
+        int handleProbes = 0;
+        int publications = 0;
+        MediaStore fallback = new((source, destination, replace) =>
+        {
+            File.Move(source, destination, replace);
+            if (destination == path) publications++;
+        }, readWriterManifestHandleIdentity: _ =>
+        {
+            handleProbes++;
+            return null;
+        });
+
+        // Model the Windows fallback where a probe of the name succeeds but the open handle has no file ID.
+        if (changed)
+        {
+            DownloadItem concurrent = item.WithPublicationAuthorization(() => File.AppendAllText(path, "\n"));
+            await Assert.ThrowsAsync<InvalidDataException>(() => Commit(fallback, concurrent));
+            Assert.Equal(1, handleProbes);
+            Assert.Equal(before.Concat(new byte[] { (byte)'\n' }).ToArray(), await File.ReadAllBytesAsync(path));
+        }
+        else
+        {
+            Assert.True((await Commit(fallback, item)).Reused);
+            Assert.True((await Commit(fallback, item)).Reused);
+            Assert.Equal(2, handleProbes);
+            Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        }
+        Assert.Equal(0, publications);
+    }
+
+    [Fact]
     public async Task PrettyManifestMigratesOnceAndSubsequentIdenticalCommitsKeepItsIdentity()
     {
         using TempDirectory directory = new();
