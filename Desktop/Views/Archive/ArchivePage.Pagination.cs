@@ -111,7 +111,8 @@ public partial class ArchivePage
         origin?.Owner.AddHandler(GotFocusEvent, OnNewFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         try
         {
-            Task<bool> loading = LoadListAsync(new ListLoad(_appliedSearch, offset, _appliedWork));
+            // Paging changes the result list while the open reader keeps its current snapshot.
+            Task<bool> loading = LoadListAsync(new ListLoad(_appliedSearch, offset, _appliedWork, ReloadShownThread: false));
             int request = _contentRequest;
             bool success = await loading;
             if (success && origin != null) await Dispatcher.UIThread.InvokeAsync(() =>
