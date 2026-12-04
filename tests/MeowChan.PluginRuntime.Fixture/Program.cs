@@ -16,7 +16,8 @@ if (args[0] == "child-temp")
     return 0;
 }
 ProcessGroup.InitializeWorker();
-Stream output = Console.OpenStandardOutput();
+if (args[0] == "closed") return 0;
+using Stream output = Console.OpenStandardOutput();
 if (args[0] == "oversize")
 {
     byte[] length = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(length, 17 * 1024 * 1024);
@@ -26,8 +27,8 @@ if (args[0] == "json")
 {
     await output.WriteAsync(new byte[] { 1, 0, 0, 0, (byte)'{' }); await output.FlushAsync(); await Task.Delay(5000); return 0;
 }
-if (args[0] == "closed") return 0;
-using FrameCodec codec = new(Console.OpenStandardInput(), output);
+using Stream input = Console.OpenStandardInput();
+using FrameCodec codec = new(input, output);
 while (await codec.ReadAsync(CancellationToken.None) is WireEnvelope request)
 {
     if (request.Operation == "hello")
