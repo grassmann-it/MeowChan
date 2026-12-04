@@ -308,7 +308,8 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
         Flight flight;
         lock (_gate)
         {
-            if (!_flights.TryGetValue(key, out flight!))
+            if (_flights.TryGetValue(key, out Flight? running)) flight = running;
+            else
             {
                 flight = started = new Flight(key);
                 _flights[key] = flight;
