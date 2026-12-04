@@ -103,9 +103,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         ThreadReadRequest request = new(new SourceThreadId(Source.Name, Board.BoardCode, ThreadId), _validators, _hasSnapshot);
         ThreadReadResult result;
         using (IDisposable admission = await queue.AcquireMetadataAsync(Source.Name, queue.GetThreadPriority(this), token).ConfigureAwait(false))
-            result = await Source.InvokeAsync((worker, cancellation) => worker.ReadThreadAsync(request,
+            result = await Source.InvokeAsync((worker, cancellation) => Source.ReadValidatedThreadAsync(worker, request,
                 operation, cancellation), token).ConfigureAwait(false);
-        PluginSourceImageBoard.Validate(SdkValidation.ValidateThreadResult(request, result, Source.Description));
         token.ThrowIfCancellationRequested();
         switch (result)
         {

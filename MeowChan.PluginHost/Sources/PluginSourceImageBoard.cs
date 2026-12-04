@@ -3,6 +3,7 @@ using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
 using MeowChan.Downloader;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
 using Serilog;
@@ -192,6 +193,20 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
         PluginSourceUnavailableReason.NotActive => "The source plugin is not running" + (string.IsNullOrEmpty(detail) ? "." : ": " + detail),
         _ => "The source plugin is disabled or unavailable."
     };
+
+    internal async Task<ThreadReadResult> ReadValidatedThreadAsync(IPluginWorkerClient worker,
+        ThreadReadRequest request, PluginOperationContext operation, CancellationToken token)
+    {
+        ThreadReadResult result = await worker.ReadThreadAsync(request, operation, token).ConfigureAwait(false);
+        // The production client already validates its result at the protocol boundary.
+        // Alternate clients still need validation before their data reaches the adapter.
+        if (worker is not PluginWorkerClient)
+        {
+            token.ThrowIfCancellationRequested();
+            Validate(SdkValidation.ValidateThreadResult(request, result, Description));
+        }
+        return result;
+    }
 
     internal static void Validate(IReadOnlyList<ValidationIssue> issues)
     {
