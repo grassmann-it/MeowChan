@@ -180,6 +180,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private string? _watchersKey;
     private BooruWorkbenchModel.WatcherBinding? _checkReportBinding;
     private Dictionary<string, BooruWatcherCheckReportExpander> _watcherCheckReports = new(StringComparer.Ordinal);
+    // The relative times of the shown watcher cards ("next check: in 6 h", cooldown); the clock refreshes their text once a minute.
+    private readonly List<Action<DateTimeOffset>> _watcherRelativeTimes = new();
+    private long _watcherTimesMinute;
     private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
     private Func<BooruPostKey, bool>? _isPostSavedInMedia;
     private bool _paused;
@@ -763,6 +766,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         bool paused = _model.Search.IsPaused;
         string cooling = string.Join('|', watchers.View.Rows.Where(row => watchers.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
         if (paused != _paused || cooling != _cooling) Render(force: true);
+        // Relative times age with the clock: refresh only their text once a minute, so focus and expanded reports stay put.
+        DateTimeOffset now = _model.Services.Clock.GetUtcNow();
+        long minute = now.Ticks / TimeSpan.TicksPerMinute;
+        if (minute == _watcherTimesMinute) return;
+        _watcherTimesMinute = minute;
+        foreach (Action<DateTimeOffset> refresh in _watcherRelativeTimes) refresh(now);
     }
 
     /// <summary>Clears only the draft field; never submits, retries or cancels a running search.</summary>
@@ -1076,6 +1085,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             bool sameBinding = ReferenceEquals(_checkReportBinding, binding);
             _checkReportBinding = binding;
             _watcherCheckReports = new(StringComparer.Ordinal);
+            _watcherRelativeTimes.Clear();
+            _watcherTimesMinute = _model.Services.Clock.GetUtcNow().Ticks / TimeSpan.TicksPerMinute;
             RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row,
                 sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList()),
                 moveTo, () => _watchersTab, waitWhileDisabled: true);
@@ -1503,11 +1514,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         panel.Children.Add(head);
 
         DateTimeOffset now = _model.Services.Clock.GetUtcNow();
-        TextBlock schedule = new()
-        {
-            Text = WatcherSchedule(watcher, value => WatcherListTime(value, now), value => DisplayTime.Compact(value, now)),
-            TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" }
-        };
+        TextBlock schedule = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
+        void ShowSchedule(DateTimeOffset at) => schedule.Text = WatcherSchedule(watcher, value => WatcherListTime(value, at),
+            value => DisplayTime.Compact(value, at));
+        ShowSchedule(now);
+        _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
             ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), WatcherSchedule(watcher, DisplayTime.Exact, DisplayTime.Exact));
         panel.Children.Add(schedule);
@@ -1558,6 +1569,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, now)),
                 TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" }
             };
+            _watcherRelativeTimes.Add(at => cooldown.Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, at)));
             ToolTip.SetTip(ViewportToolTip.OpenAbove(cooldown), Texts.T("booru.ui.watcher.cooldown", DisplayTime.Exact(until)));
             panel.Children.Add(cooldown);
         }
