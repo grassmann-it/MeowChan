@@ -78,6 +78,43 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         });
     }
 
+    // ---- P-055 · session and row projection ----
+
+    private static MeowChan.Persistence.MediaWork Work(string id, MeowChan.Persistence.MediaWorkStatus status, DateTimeOffset? due = null) => new()
+    {
+        ResourceUrl = "https://example.invalid/thread/1", Generation = 1, MediaIdentifier = id, DestinationPath = "/tmp/" + id,
+        DownloadUrl = "https://example.invalid/media/" + id, Status = status, DueAt = due
+    };
+
+    [Fact]
+    public void SharedMediaCountsMatchTheItemsAndFollowAReplacedMediaList()
+    {
+        var soon = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
+        MeowChan.Persistence.MediaWork[] media =
+        [
+            Work("a", MeowChan.Persistence.MediaWorkStatus.Succeeded),
+            Work("b", MeowChan.Persistence.MediaWorkStatus.Waiting, soon.AddMinutes(5)),
+            Work("c", MeowChan.Persistence.MediaWorkStatus.Waiting, soon),
+            Work("d", MeowChan.Persistence.MediaWorkStatus.NeedsIntervention),
+            Work("e", MeowChan.Persistence.MediaWorkStatus.Expired),
+            Work("f", MeowChan.Persistence.MediaWorkStatus.Waiting)
+        ];
+        var work = new ThreadWorkSnapshot("https://example.invalid/thread/1", default, default, null, false, Array.AsReadOnly(media));
+        Assert.Equal(1, work.SavedMedia);
+        Assert.Equal(5, work.MissingMedia);
+        Assert.Equal(2, work.ErrorMedia);
+        Assert.Equal(soon, work.NextDueAt);
+
+        // A copy with another list has its own counts; equality is still by value.
+        ThreadWorkSnapshot saved = work with { Media = Array.AsReadOnly(media.Select(item => item with { Status = MeowChan.Persistence.MediaWorkStatus.Succeeded }).ToArray()) };
+        Assert.Equal(6, saved.SavedMedia);
+        Assert.Equal(0, saved.MissingMedia);
+        Assert.Equal(0, saved.ErrorMedia);
+        Assert.Null(saved.NextDueAt);
+        Assert.Equal(1, work.SavedMedia);
+        Assert.Equal(work, work with { });
+    }
+
     // ---- P-090 · inactive UI services ----
 
     [Fact]

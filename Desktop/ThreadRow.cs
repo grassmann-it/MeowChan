@@ -44,8 +44,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public int SelectedMedia => Snapshot.Work?.Media.Count ?? Snapshot.SelectedMedia;
     public int ExcludedMedia => Snapshot.Content?.ExcludedMedia ?? 0;
     public int MissingMedia => Snapshot.Work?.MissingMedia ?? Math.Max(0, SelectedMedia - CompletedMedia);
-    public int MediaErrorCount => Snapshot.Work?.Media.Count(item => item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
-        ?? Snapshot.MediaFailures.Count;
+    public int MediaErrorCount => Snapshot.Work?.ErrorMedia ?? Snapshot.MediaFailures.Count; // P-055: shared snapshot count
     public string MissingMediaText => Texts.Count("work.missingAndErrors", MediaErrorCount, MissingMedia, MediaErrorCount);
     public DateTimeOffset? EarliestRetry => Snapshot.Work?.NextDueAt;
     public string EarliestRetryText => EarliestRetry?.ToLocalTime().ToString("g", Texts.Culture) ?? "—";

@@ -58,10 +58,29 @@ public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSou
 {
     public bool ArchiveOnce { get; init; }
     public DateTimeOffset? Deadline => EndObservedAt?.AddHours(12);
-    public int SavedMedia => Media.Count(item => item.Status == MediaWorkStatus.Succeeded);
-    public int MissingMedia => Media.Count(item => item.Status != MediaWorkStatus.Succeeded);
-    public DateTimeOffset? NextDueAt => Media.Where(item => item.Status == MediaWorkStatus.Waiting)
-        .Select(item => item.DueAt).Where(value => value != null).Min();
+    public int SavedMedia => Counts.Saved;
+    public int MissingMedia => Media.Count - Counts.Saved;
+    /// <summary>Media that need the user (intervention or expired).</summary>
+    public int ErrorMedia => Counts.Errors;
+    public DateTimeOffset? NextDueAt => Counts.NextDue;
+
+    // P-055: rows, sorting, tooltips and the header read these counts many times per frame. They are computed once per
+    // immutable media list. The cache is keyed by the list instance (not a field), so record equality and `with`
+    // copies stay exactly as before: a copy with another media list gets its own counts.
+    private sealed record MediaCounts(int Saved, int Errors, DateTimeOffset? NextDue);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<MediaWork>, MediaCounts> CountCache = new();
+    private MediaCounts Counts => CountCache.GetValue(Media, static media =>
+    {
+        int saved = 0, errors = 0;
+        DateTimeOffset? next = null;
+        foreach (MediaWork item in media)
+        {
+            if (item.Status == MediaWorkStatus.Succeeded) saved++;
+            if (item.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired) errors++;
+            if (item.Status == MediaWorkStatus.Waiting && item.DueAt is { } due && (next == null || due < next)) next = due;
+        }
+        return new MediaCounts(saved, errors, next);
+    });
 }
 
 public sealed record BoardSnapshot(ResourceId Id, string Url, string Name, string DownloadDirectory,

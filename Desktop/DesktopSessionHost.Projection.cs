@@ -46,13 +46,16 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         for (int index = 0; index < current.View.Threads.Count; index++)
         {
             DesktopThreadEntry before = previous.View.Threads[index], after = current.View.Threads[index];
+            // P-055: an unchanged thread keeps its snapshot instance; skip the failure sorting for it.
+            if (before.WatchId == after.WatchId && ReferenceEquals(before.Snapshot, after.Snapshot)) continue;
             if (before.WatchId != after.WatchId || before.Snapshot.Activity != after.Snapshot.Activity
                 || before.Snapshot.SourceState != after.Snapshot.SourceState
                 || before.Snapshot.MediaFailures.Count != after.Snapshot.MediaFailures.Count
                 || before.Snapshot.LastCheckFailure != after.Snapshot.LastCheckFailure
                 || before.Snapshot.MediaFailures.Any(pair => !after.Snapshot.MediaFailures.TryGetValue(pair.Key, out var next) || pair.Value != next)
                 || before.Snapshot.Work?.Intent != after.Snapshot.Work?.Intent
-                || !WorkFailures(before.Snapshot.Work).SequenceEqual(WorkFailures(after.Snapshot.Work))) return true;
+                || (!ReferenceEquals(before.Snapshot.Work, after.Snapshot.Work)
+                    && !WorkFailures(before.Snapshot.Work).SequenceEqual(WorkFailures(after.Snapshot.Work)))) return true;
         }
         for (int index = 0; index < current.View.Boards.Count; index++)
         {
@@ -225,8 +228,7 @@ internal sealed partial class DesktopSessionHost
                             .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Board, pair.Key))).ToArray();
                 KeyValuePair<long, MeowChan.Interfaces.IThread>[] handles;
                 lock (_projection) handles = _threadHandles.ToArray();
-                long[] highPriority = handles.Where(pair => _downloadQueue.GetUserPriority(pair.Value) == MeowChan.Downloader.UserDownloadPriority.High)
-                    .Select(pair => pair.Key).OrderBy(id => id).ToArray();
+                long[] highPriority = _downloadQueue.GetHighUserPriorityWatches(handles); // P-055: one lock for all watches
                 ProviderDescriptor[] providers = _registry.GetProviderDescriptors().Select(provider => provider with
                 { SupportedHosts = Array.AsReadOnly(provider.SupportedHosts.ToArray()) }).ToArray();
                 result = new DesktopSessionProjection(_epoch, 0, view, _registry.IsPaused,
