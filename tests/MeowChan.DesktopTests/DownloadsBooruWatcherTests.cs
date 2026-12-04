@@ -356,6 +356,8 @@ public sealed class DownloadsBooruWatcherTests
             await BooruTestSupport.WaitAsync(() => onlyNew.IsEffectivelyVisible
                 && label.Text == Texts.T("downloads.watcher.visit.onlyNew", 1) && next.IsEffectivelyEnabled,
                 "only the newly observed opaque post is new after reopening");
+            Assert.Equal(label.Text, AutomationProperties.GetName(onlyNew));
+            Assert.Equal(Texts.T("downloads.watcher.visit.onlyNewHint"), AutomationProperties.GetHelpText(onlyNew));
             if (focusDuringArrival is not null)
             {
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
