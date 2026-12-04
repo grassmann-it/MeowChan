@@ -82,12 +82,13 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
             .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
             .ToHashSet();
-        // The caller holds the profile write lock. Check both document changes before
+        // The caller holds the profile write lock. Check document changes before
         // recording Switching or updating the archive. Replay uses the same checks
         // and prepares only the references that still name the source.
         Func<PrivateTagStoreSnapshot>? publishTags = null;
         Func<MediaPersonSnapshot>? publishPersons = null;
         Func<TagQueueSnapshot>? publishQueue = null;
+        Action? publishGalleryMetadata = null;
         if (switchedThreads.Count != 0)
         {
             publishTags = _privateTags.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
@@ -96,6 +97,8 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             publishPersons = _persons.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed)
                 ?? _persons.ReadSnapshot;
             publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
+            publishGalleryMetadata = new GalleryFileMetadataStore(lease)
+                .PrepareStorageDirectorySwitch(stage.Source, target, switchedThreads, stage.Files);
         }
         beforeWrite();
         var (targetVolume, copiedWorkOriginals) = ReadCopiedWorkOriginals(stage, target);
@@ -119,7 +122,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
-        new GalleryFileMetadataStore(lease).SwitchStorageDirectory(stage.Source, target, switchedThreads, stage.Files);
+        publishGalleryMetadata?.Invoke();
         return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke());
     }
 
