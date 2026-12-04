@@ -414,6 +414,7 @@ public partial class MainWindow
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
         _mediaWorkspaceSelected = page == WorkspacePage.Media;
+        UpdateNextCheckTimer();
         RefreshWatcherVisits();
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;

@@ -139,7 +139,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         OnPropertyChanged();
     }
 
-    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media)
+    internal void RestoreDurableMedia(IReadOnlyList<MediaWork> media, bool restoreVerification)
     {
         lock (_stateLock)
         {
@@ -147,7 +147,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             foreach (MediaWork item in media)
             {
                 _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
-                if (item.Status == MediaWorkStatus.Succeeded) AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                if (item.Status == MediaWorkStatus.Succeeded)
+                {
+                    AddCompletedLocked(item.MediaIdentifier, item.Variant);
+                    if (restoreVerification && item.VerificationReceipt != null)
+                        RememberVerifiedDestinationLocked(item.MediaIdentifier, item.Variant, GetDestinationKey(item.DestinationPath));
+                }
                 else if (item.Status != MediaWorkStatus.Excluded && item.HasFailure)
                 {
                     if (!_destinationFailures.TryGetValue(item.MediaIdentifier, out Dictionary<string, FailureInfo>? failures))
@@ -177,6 +182,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 new ReadOnlyDictionary<string, FailureInfo>(failures), _lastCheckFailure, downloads)
             {
                 Content = _content?.Snapshot,
+                NextCheckAtUtc = _nextCheckAtUtc,
                 Endgame = _sourceState == ThreadSourceState.Active && _activity is not (ThreadActivity.SourceUnavailable or ThreadActivity.Stopped)
                     && Volatile.Read(ref _monitoringQueue)?.AdaptiveRecheck != null ? Volatile.Read(ref _endgame) : null
             };
@@ -406,14 +412,22 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 previous = _activity;
                 _activity = value;
             }
+            if (!IsRoutineActivity(previous) || !IsRoutineActivity(value)) Interlocked.Increment(ref _stateVersion);
             OnPropertyChanged();
             // A switched-off source moves every watched thread of it at once; the source itself reports that single
-            // transition, so entering or leaving the state is only a debug detail per thread.
-            Logger.Write(value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
-                ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information,
-                "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
+            // transition, so entering or leaving the state is only a debug detail per thread. Every recheck flips
+            // between the routine states, so only entering or leaving an error, gone or stopped state is information.
+            Logger.Write(ActivityLogLevel(previous, value), "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
         }
     }
+
+    internal static Serilog.Events.LogEventLevel ActivityLogLevel(ThreadActivity previous, ThreadActivity value) =>
+        value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
+            || IsRoutineActivity(previous) && IsRoutineActivity(value)
+            ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
+
+    internal static bool IsRoutineActivity(ThreadActivity activity) => activity is ThreadActivity.Pending
+        or ThreadActivity.Checking or ThreadActivity.Downloading or ThreadActivity.Finished or ThreadActivity.NoMedia;
 
     public int TotalMediaCount
     {
@@ -556,6 +570,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 cancellation?.Dispose();
             }
         }
+        SetNextCheck(null);
     }
 
     private ProfileAdmissionToken? ContentAdmissionFor(CancellationToken cancellationToken)
@@ -641,6 +656,18 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     {
         try
         {
+            TimeSpan firstDelay;
+            lock (_monitoringLock)
+            {
+                firstDelay = _firstCheckDelay;
+                _firstCheckDelay = TimeSpan.Zero;
+            }
+            if (firstDelay > TimeSpan.Zero)
+            {
+                SetNextCheck(queue.UtcNow + firstDelay);
+                await _checkTrigger.WaitOrDelayAsync(token => Task.Delay(firstDelay, queue.Clock, token), cancellationToken)
+                    .ConfigureAwait(false);
+            }
             while (!cancellationToken.IsCancellationRequested)
             {
                 _checkTrigger.Consume();
@@ -693,6 +720,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 {
                     // No polling while the source is off: wait for its availability signal (an explicit check request
                     // only re-tests it) instead of re-checking every cycle.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitOrDelayAsync(WaitForSourceAvailableAsync, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -700,6 +728,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 if (SourceState != ThreadSourceState.Active && !(_content?.NeedsRetry ?? false))
                 {
                     // Keep the owned lifetime available for explicit retry of known terminal media.
+                    SetNextCheck(null);
                     await _checkTrigger.WaitForRequestAsync(cancellationToken).ConfigureAwait(false);
                     continue;
                 }
@@ -717,6 +746,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     TimeSpan due = deferredCheck.Remaining(queue.UtcNow);
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
+                // Once per check end; the shell counts down from it with its own visible-only timer.
+                SetNextCheck(queue.UtcNow + interval);
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
                     token => succeeded && deferredCheck == null && currentAdaptive != null
                         && CatalogEndgameSource.Supports(Board.ImageBoard.Name)
@@ -1059,12 +1090,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         bool statusChanged;
         lock (_stateLock)
         {
-            if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-            {
-                destinations = new HashSet<string>(DestinationComparer);
-                _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
-            }
-            destinations.Add(destinationKey);
+            RememberVerifiedDestinationLocked(mediaIdentifier, variant, destinationKey);
             mediaChanged = AddCompletedLocked(mediaIdentifier, variant);
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
@@ -1079,6 +1105,16 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             _activity = nextStatus;
         }
         NotifyMediaStateChanged(mediaChanged, failuresChanged, statusChanged);
+    }
+
+    private void RememberVerifiedDestinationLocked(string mediaIdentifier, string variant, string destinationKey)
+    {
+        if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
+        {
+            destinations = new HashSet<string>(DestinationComparer);
+            _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
+        }
+        destinations.Add(destinationKey);
     }
 
     public void MarkMediaPending(string mediaIdentifier, string? destinationPath = null) => MarkMediaPending(mediaIdentifier, destinationPath, "original");
@@ -1212,7 +1248,51 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         if (statusChanged) OnPropertyChanged(nameof(Status));
     }
 
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => _propertyChanges.Signal();
+    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        // Request progress, the next automatic check time and routine activity flips are projection-only;
+        // the Activity setter counts the others.
+        if (propertyName is not (nameof(RequestProgress) or nameof(Activity) or nameof(NextCheckAtUtc)))
+            Interlocked.Increment(ref _stateVersion);
+        _propertyChanges.Signal();
+    }
+
+    private DateTimeOffset? _nextCheckAtUtc;
+    private TimeSpan _firstCheckDelay;
+
+    /// <summary>
+    /// When the monitor checks automatically next; null while it waits for a request, a source signal or is not running.
+    /// Written once when a check ends (or the staggered first check is scheduled), never per second.
+    /// </summary>
+    internal DateTimeOffset? NextCheckAtUtc { get { lock (_stateLock) return _nextCheckAtUtc; } }
+
+    private void SetNextCheck(DateTimeOffset? next)
+    {
+        lock (_stateLock)
+        {
+            if (_nextCheckAtUtc == next) return;
+            _nextCheckAtUtc = next;
+        }
+        OnPropertyChanged(nameof(NextCheckAtUtc));
+    }
+
+    /// <summary>
+    /// Delays the first automatic check of the next monitor start (restored watches start staggered). An explicit
+    /// check request still starts it at once.
+    /// </summary>
+    internal void DelayFirstCheck(TimeSpan delay)
+    {
+        lock (_monitoringLock) _firstCheckDelay = delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
+    }
+
+    private long _stateVersion;
+
+    /// <summary>
+    /// Advances with every observable change except request progress and a flip between routine activities
+    /// (checking, downloading, finished, ...). Observers compare it to tell state from progress, because the
+    /// coalesced <see cref="PropertyChanged"/> notification carries no property name.
+    /// </summary>
+    internal long StateVersion => Interlocked.Read(ref _stateVersion);
 
     public void NotifyThreadRemoval(bool abort)
     {

@@ -120,6 +120,9 @@ public sealed class NativeMediaImportOutcomeTests
         {
             var result = await CommitWithExclusiveAsync(admission, catalog, plan, new MediaStore(), ProfileExclusiveDisposition.RecoveryRequired, beforeAdmission: () =>
             {
+                // The catalog keeps its connections for the lease (P53-PERF-3); close them first so the next
+                // operations open whatever database is at the path then, as after a reopen.
+                catalog.DatabaseSession.Quiesce();
                 File.Move(catalog.DatabasePath, parked); moved = true;
                 if (replace) File.Copy(other.DatabasePath, catalog.DatabasePath);
                 else Directory.CreateDirectory(catalog.DatabasePath);
@@ -134,6 +137,7 @@ public sealed class NativeMediaImportOutcomeTests
         {
             if (moved)
             {
+                catalog.DatabaseSession.Quiesce();
                 if (replace) File.Delete(catalog.DatabasePath); else Directory.Delete(catalog.DatabasePath);
                 File.Move(parked, catalog.DatabasePath);
             }

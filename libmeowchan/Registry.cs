@@ -40,6 +40,8 @@ public sealed partial class Registry : IAsyncDisposable
         public PropertyChangedEventHandler? StateHandler { get; set; }
         public int RemovalRequested;
         public ProfileProducerEpoch.Use? ProducerLifetime;
+        /// <summary>Last <see cref="BaseThread.StateVersion"/> that scheduled a completion scan.</summary>
+        public long SeenStateVersion = -1;
     }
 
     private IImageBoard[] _providers;
@@ -499,6 +501,8 @@ public sealed partial class Registry : IAsyncDisposable
             RefreshWorkCache(warnings);
             _restored = true;
             _restoreRequired = false;
+            _restoreRamp = RestoreStartRamp<ResourceKey>.Create(RestoreStartWindow, resources.Values
+                .Where(resource => resource.Thread != null && !_suppressed.Contains(resource.Key)).Select(resource => resource.Key));
             foreach (Resource resource in resources.Values)
             {
                 if (resource.Thread != null && _suppressed.Contains(resource.Key)) continue;
@@ -647,11 +651,17 @@ public sealed partial class Registry : IAsyncDisposable
                 if (durable != null) _queue.BindWork(resource.Thread, durable);
                 if (resource.Thread is BaseThread thread)
                     SeedThreadEndgame(thread);
-                watch.StateHandler = (_, args) =>
-                {
-                    if (args.PropertyName == nameof(BaseThread.RequestProgress)) _stateChanges.Signal();
-                    else SignalChanged();
-                };
+                // Thread notifications are coalesced and carry no property name. Request progress and routine
+                // recheck flips only refresh the projection; a completion scan follows actual state changes (and
+                // every queue change, which reports a drained watch).
+                watch.StateHandler = resource.Thread is BaseThread observed
+                    ? (_, _) =>
+                    {
+                        long version = observed.StateVersion;
+                        if (Interlocked.Exchange(ref watch.SeenStateVersion, version) != version) SignalChanged();
+                        else _stateChanges.Signal();
+                    }
+                    : (_, _) => SignalChanged();
                 resource.Thread.PropertyChanged += watch.StateHandler;
                 _queue.SetThreadPriority(resource.Thread, discovered ? DownloadPriority.BoardDiscovery : DownloadPriority.Manual);
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);

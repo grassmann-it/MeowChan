@@ -164,7 +164,8 @@ public sealed partial class MediaStore
 
             if (item.ExpectedSize.HasValue && expectedMd5 != null)
             {
-                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item),
+                    captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
                 if (digest != null && MatchesExpected(item, expectedMd5, digest))
                 {
                     ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
@@ -177,8 +178,11 @@ public sealed partial class MediaStore
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
                     DetachWriterManifest(directory);
                     bool changed = AddManifestEntry(manifestRead.Manifest, item, destination, digest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
-                    return ToResult(item, destination, digest, true);
+                    MediaCommitResult restored = ToResult(item, destination, digest, true);
+                    RegularProfileFileIdentity? revision = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                        item: item, changed: changed, verifiedManifest: manifestStamp, changedAssetId: restored.AssetId).ConfigureAwait(false);
+                    return restored with
+                    { Verification = VerifiedOriginalStamp.Create(destination, digest.Identity, GetVerifiedManifest(item, directory, revision), restored.AssetId) };
                 }
 
                 // A failed manifest commit can leave a complete file at a conflict path. Recover
@@ -188,7 +192,7 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
-                        item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                        item.ExpectedSize.Value, CountersFor(item), captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
                         || !MatchesExpected(item, expectedMd5, candidateDigest))
                     {
@@ -205,8 +209,11 @@ public sealed partial class MediaStore
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
                     DetachWriterManifest(directory);
                     bool changed = AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
-                    return ToResult(item, candidatePath, candidateDigest, true);
+                    MediaCommitResult recovered = ToResult(item, candidatePath, candidateDigest, true);
+                    RegularProfileFileIdentity? revision = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                        item: item, changed: changed, verifiedManifest: manifestStamp, changedAssetId: recovered.AssetId).ConfigureAwait(false);
+                    return recovered with
+                    { Verification = VerifiedOriginalStamp.Create(candidatePath, candidateDigest.Identity, GetVerifiedManifest(item, directory, revision), recovered.AssetId) };
                 }
             }
         }

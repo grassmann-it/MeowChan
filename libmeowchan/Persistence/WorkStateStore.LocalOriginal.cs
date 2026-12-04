@@ -73,7 +73,7 @@ public sealed partial class WorkStateStore
         {
             _lease.EnsureDirectoryIdentity();
             string owner = ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken;
-            using SqliteConnection db = OpenReadOnly();
+            using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
             using SqliteTransaction read = db.BeginTransaction(deferred: true);
             using SqliteCommand command = db.CreateCommand();
             command.Transaction = read;
@@ -118,7 +118,7 @@ public sealed partial class WorkStateStore
     // second resource fence: another worker may be committing in the opposite direction.
     internal bool IsCurrentLocalOriginal(MediaWork candidate) => _lease.RunExclusive(() =>
     {
-        using SqliteConnection db = OpenReadOnly();
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction read = db.BeginTransaction(deferred: true);
         return FindResource(db, read, candidate.ResourceUrl) is { IsThread: true, Intent: not WorkIntent.Suppressed } owner
             && owner.Generation == candidate.Generation

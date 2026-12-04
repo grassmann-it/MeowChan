@@ -310,6 +310,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(config);
             LoadShutdownLimitDraft(config);
             LoadAdaptiveRecheckDraft(config);
+            LoadMediaVerificationDraft(config);
             LoadFooterDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
@@ -515,6 +516,8 @@ namespace MeowChan
         public string BrowseLabel => Texts.T("settings.browse");
         public string PathHint => Texts.T(HasDownloadStorage ? "downloadStorage.pathHint" : "settings.pathHint");
         public string RecheckLabel => Texts.T("settings.recheckSeconds");
+        /// <summary>Shown under the fixed interval while the adaptive schedule decides instead.</summary>
+        public string RecheckFallbackHint => Texts.T("settings.recheckFallbackHint");
         public string BandwidthLabel => Texts.T("settings.bandwidth");
         public string ParallelLabel => Texts.T("settings.parallelDownloads");
         public string ParallelSafetyLabel => Texts.T("settings.parallelSafetyLimit");
@@ -908,6 +911,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1033,7 +1037,7 @@ namespace MeowChan
                     nameof(GalleryPlaybackModeHelp), nameof(GalleryMediaFocusLabel), nameof(GalleryOverlayControlsLabel),
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
-                    nameof(RecheckLabel), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
+                    nameof(RecheckLabel), nameof(RecheckFallbackHint), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
@@ -1064,6 +1068,7 @@ namespace MeowChan
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseShutdownLimitTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
+                RaiseMediaVerificationTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
@@ -1312,6 +1317,7 @@ namespace MeowChan
                 candidate.DownloadPath = normalizedPath!;
                 candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
                 ApplyAdaptiveRecheckDraft(candidate);
+                ApplyMediaVerificationDraft(candidate);
                 candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
                 candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
                 candidate.SaveUrlsOnExit = SaveUrlsOnExit;
@@ -1513,6 +1519,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);

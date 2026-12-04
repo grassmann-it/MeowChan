@@ -49,6 +49,54 @@ public sealed class ProfileLease : IDisposable
         WasEmptyAtAcquisition = wasEmpty;
         _directoryIdentity = identity;
         _admission = new ProfileAdmission();
+        _admission.ShutdownCompleted = CloseDatabaseSessions;
+    }
+
+    // One session per database file for this lease lifetime (P53-PERF-3). Guarded by its own lock so a session can be
+    // looked up and closed without the lease monitor; lock order is lease monitor -> session list -> session.
+    private readonly System.Collections.Generic.List<ProfileSqliteSession> _databaseSessions = new();
+    private ProfileStorageKind? _storageKind;
+
+    /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>
+    internal ProfileSqliteSession GetDatabaseSession(string path,
+        Func<string, Microsoft.Data.Sqlite.SqliteOpenMode, Microsoft.Data.Sqlite.SqliteConnection>? open = null,
+        Microsoft.Data.Sqlite.SqliteOpenMode writerMode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate)
+    {
+        ObjectDisposedException.ThrowIf(!IsHeld, this);
+        string full = Path.GetFullPath(path);
+        lock (_databaseSessions)
+        {
+            foreach (ProfileSqliteSession existing in _databaseSessions)
+                if (string.Equals(existing.Path, full, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    return existing;
+            ProfileSqliteSession session = new(full, StorageKind, open, writerMode);
+            // A session created after shutdown or disposal only hands out short-lived connections.
+            if (!IsHeld || _admission.Phase == ProfileAdmissionPhase.Stopped) session.Close();
+            _databaseSessions.Add(session);
+            return session;
+        }
+    }
+
+    private ProfileStorageKind StorageKind() => _storageKind ??= ProfileStorageClass.Classify(ProfileDirectory);
+
+    /// <summary>
+    /// Checkpoints and closes every open database connection of this lease (they reopen on next use), so the databases
+    /// are single files without -wal/-shm. Callers copying or inspecting profile files hold the lease monitor, which keeps
+    /// store operations from reopening them meanwhile.
+    /// </summary>
+    internal void QuiesceDatabaseSessions()
+    {
+        foreach (ProfileSqliteSession session in DatabaseSessions()) session.Quiesce();
+    }
+
+    private void CloseDatabaseSessions()
+    {
+        foreach (ProfileSqliteSession session in DatabaseSessions()) session.Close();
+    }
+
+    private ProfileSqliteSession[] DatabaseSessions()
+    {
+        lock (_databaseSessions) return _databaseSessions.ToArray();
     }
 
     /// <summary>
@@ -389,6 +437,9 @@ public sealed class ProfileLease : IDisposable
 
         lock (_sync)
         {
+            // Every database handle closes (and leaves its write-ahead log) before the OS lock is released, so the
+            // profile folder can be moved or deleted at once, also on Windows.
+            CloseDatabaseSessions();
             _lockStream?.Dispose();
             _lockStream = null;
         }

@@ -92,6 +92,8 @@ public static class SettingsTransfer
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds,
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds,
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds,
+            CompletedMediaVerificationHours = source.CompletedMediaVerificationHours,
+            CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute,
             SaveUrlsOnExit = source.SaveUrlsOnExit,
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard,
             RememberReadingPosition = source.RememberReadingPosition,

@@ -1,0 +1,224 @@
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Tests;
+
+/// <summary>
+/// P53-PERF-3 #2: the work journal reuses one writer and one reader per lease, runs in WAL mode while open and is a
+/// single rollback-journal file again whenever the lease, the shutdown or a profile copy closes it.
+/// </summary>
+public sealed class WorkStateSqliteSessionTests
+{
+    private const string Url = "https://stub.test/g/thread/123";
+
+    [Fact]
+    public void HundredsOfOperationsReuseOneWriterAndOneReaderInWalWithNormalSync()
+    {
+        using TempDirectory temp = new();
+        using StorageOverride local = new(temp.Path, ProfileStorageKind.LocalFixed);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        store.CommitIntent(Resource(temp.Path));
+        for (int index = 0; index < 200; index++)
+        {
+            Assert.True(store.CommitMedia(Media(temp.Path, "media-" + (index % 20), attempts: index)));
+            Assert.NotEmpty(store.LoadMedia(Url, 1));
+        }
+        WorkStateStore second = new(temp.Path, lease); // a second store of the same lease shares the session
+        Assert.Equal(20, second.LoadMedia(Url, 1).Count);
+
+        var counters = store.DatabaseSession.Counters;
+        Assert.Same(store.DatabaseSession, second.DatabaseSession);
+        Assert.Equal((1L, 1L, 0L), (counters.WriterOpens, counters.ReaderOpens, counters.TransientOpens));
+        Assert.Equal("wal", store.DatabaseSession.JournalMode);
+        Assert.Equal(1L, store.DatabaseSession.Synchronous);
+    }
+
+    [Theory]
+    [InlineData(ProfileStorageKind.Removable, "wal", 2L)]
+    [InlineData(ProfileStorageKind.Network, "delete", 2L)]
+    public void RemovableDrivesKeepFullSyncAndNetworkDrivesKeepTheRollbackJournal(ProfileStorageKind kind, string mode, long synchronous)
+    {
+        using TempDirectory temp = new();
+        using StorageOverride storage = new(temp.Path, kind);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        store.CommitIntent(Resource(temp.Path));
+        Assert.Equal(mode, store.DatabaseSession.JournalMode);
+        Assert.Equal(synchronous, store.DatabaseSession.Synchronous);
+        if (kind == ProfileStorageKind.Network) Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+    }
+
+    [Fact]
+    public void ANetworkSessionReturnsADatabaseLeftInWalToTheRollbackJournal()
+    {
+        using TempDirectory temp = new();
+        string path = DatabasePath(temp.Path);
+        using (ProfileLease first = ProfileLease.Acquire(temp.Path))
+            new WorkStateStore(temp.Path, first).CommitIntent(Resource(temp.Path));
+        using (SqliteConnection db = new($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using SqliteCommand wal = db.CreateCommand();
+            wal.CommandText = "PRAGMA journal_mode=WAL";
+            Assert.Equal("wal", wal.ExecuteScalar());
+        }
+        using StorageOverride network = new(temp.Path, ProfileStorageKind.Network);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        Assert.True(store.CommitMedia(Media(temp.Path, "media", attempts: 1)));
+        Assert.Equal("delete", store.DatabaseSession.JournalMode);
+        Assert.Equal(2L, store.DatabaseSession.Synchronous);
+    }
+
+    [Fact]
+    public void DisposingTheLeaseLeavesASingleFileThatMovesAtOnceWithEveryCommit()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using (StorageOverride local = new(profile, ProfileStorageKind.LocalFixed))
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            WorkStateStore store = new(profile, lease);
+            store.CommitIntent(Resource(profile));
+            Assert.True(store.CommitMedia(Media(profile, "media", attempts: 3)));
+            Assert.True(File.Exists(DatabasePath(profile) + "-wal"));
+        }
+        Assert.False(File.Exists(DatabasePath(profile) + "-wal"));
+        Assert.False(File.Exists(DatabasePath(profile) + "-shm"));
+        string moved = Path.Combine(temp.Path, "moved");
+        Directory.Move(profile, moved); // no handle survives the lease, also on Windows
+        Assert.Equal("delete", Pragma(DatabasePath(moved), "journal_mode"));
+        using ProfileLease reopened = ProfileLease.Acquire(moved);
+        Assert.Equal(3, Assert.Single(new WorkStateStore(moved, reopened).LoadMedia(Url, 1)).Attempts);
+    }
+
+    [Fact]
+    public void ShutdownClosesTheSessionAndLaterReadsUseShortLivedConnections()
+    {
+        using TempDirectory temp = new();
+        using StorageOverride local = new(temp.Path, ProfileStorageKind.LocalFixed);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        store.CommitIntent(Resource(temp.Path));
+        Assert.True(store.CommitMedia(Media(temp.Path, "media", attempts: 1)));
+        lease.Admission.CompleteStartup();
+        lease.Admission.BeginShutdown();
+        lease.Admission.CompleteShutdown();
+
+        Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+        Assert.Single(store.LoadMedia(Url, 1));
+        Assert.Single(store.LoadMedia(Url, 1));
+        Assert.Equal(2L, store.DatabaseSession.Counters.TransientOpens);
+        Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+    }
+
+    [Fact]
+    public void AManualBackupDuringAWalSessionCopiesASingleFileWithTheLatestCommit()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using StorageOverride local = new(profile, ProfileStorageKind.LocalFixed);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        WorkStateStore store = new(profile, lease);
+        store.CommitIntent(Resource(profile));
+        Assert.True(store.CommitMedia(Media(profile, "media", attempts: 7)));
+        Assert.True(File.Exists(DatabasePath(profile) + "-wal"));
+
+        string backup = Directory.CreateDirectory(Path.Combine(temp.Path, "backup")).FullName;
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(profile), []);
+        ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, temp.Path, _ => long.MaxValue, default);
+
+        Assert.Contains(snapshot.Files, file => file.Name == "work-state.sqlite");
+        Assert.DoesNotContain(snapshot.Files, file => file.Name.StartsWith("work-state.sqlite-", StringComparison.Ordinal));
+        string copied = Path.Combine(backup, ProfileSnapshot.DataName, "work-state.sqlite");
+        Assert.Equal("delete", Pragma(copied, "journal_mode"));
+        Assert.Equal("1", Pragma(copied, "user_version"));
+        Assert.Contains("\"attempts\":7", Scalar(copied, "SELECT payload FROM work_media"));
+
+        // The live session reopens on the next operation and keeps working in WAL.
+        Assert.True(store.CommitMedia(Media(profile, "media", attempts: 8)));
+        Assert.Equal("wal", store.DatabaseSession.JournalMode);
+        Assert.Equal(8, Assert.Single(store.LoadMedia(Url, 1)).Attempts);
+    }
+
+    [Fact]
+    public void ALogLeftByACrashIsFoldedInBeforeInspectionAndRefusedForAnUpgradeSource()
+    {
+        using TempDirectory temp = new();
+        string live = Path.Combine(temp.Path, "live"), crashed = Path.Combine(temp.Path, "crashed");
+        Directory.CreateDirectory(live);
+        Directory.CreateDirectory(crashed);
+        string path = DatabasePath(live);
+        using (SqliteConnection db = new($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using SqliteCommand command = db.CreateCommand();
+            command.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=1;" +
+                "CREATE TABLE t(v TEXT); INSERT INTO t VALUES('committed');";
+            command.ExecuteNonQuery();
+            // A copy taken while the writer is still open has the commit only in its log, like a hard crash leaves it.
+            File.Copy(path, DatabasePath(crashed));
+            File.Copy(path + "-wal", DatabasePath(crashed) + "-wal");
+        }
+        Assert.True(new FileInfo(DatabasePath(crashed) + "-wal").Length > 0);
+
+        Assert.Throws<InvalidDataException>(() => ProfileSqliteMaintenance.PrepareProfileCopy(crashed, recover: false));
+        Assert.True(File.Exists(DatabasePath(crashed) + "-wal")); // an upgrade source is never changed
+
+        ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(crashed);
+        Assert.False(File.Exists(DatabasePath(crashed) + "-wal"));
+        Assert.False(File.Exists(DatabasePath(crashed) + "-shm"));
+        Assert.Equal("delete", Pragma(DatabasePath(crashed), "journal_mode"));
+        Assert.Equal("committed", Scalar(DatabasePath(crashed), "SELECT v FROM t"));
+        ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(crashed); // nothing left to do
+    }
+
+    [Fact]
+    public void ALogNextToAForeignFileIsRefusedWithoutOpeningIt()
+    {
+        using TempDirectory temp = new();
+        File.WriteAllText(DatabasePath(temp.Path), "not a database");
+        File.WriteAllText(DatabasePath(temp.Path) + "-wal", "x");
+        Assert.Throws<InvalidDataException>(() => ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(temp.Path));
+        Assert.Equal("not a database", File.ReadAllText(DatabasePath(temp.Path)));
+    }
+
+    private sealed class StorageOverride : IDisposable
+    {
+        private readonly string _directory;
+
+        internal StorageOverride(string directory, ProfileStorageKind kind)
+        {
+            _directory = ProfileLease.NormalizeDirectory(directory);
+            ProfileStorageClass.OverridesForTests[_directory] = kind;
+        }
+
+        public void Dispose() => ProfileStorageClass.OverridesForTests.TryRemove(_directory, out _);
+    }
+
+    private static string Pragma(string path, string name) => Scalar(path, "PRAGMA " + name);
+
+    private static string Scalar(string path, string sql)
+    {
+        using SqliteConnection db = new(new SqliteConnectionStringBuilder
+            { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        db.Open();
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)!;
+    }
+
+    private static string DatabasePath(string directory) => Path.Combine(directory, "work-state.sqlite");
+
+    private static WorkResource Resource(string directory) => new()
+    {
+        Url = Url, OutputRoot = directory, Generation = 1, Intent = WorkIntent.Watching, IsThread = true
+    };
+
+    private static MediaWork Media(string directory, string id, int attempts) => new()
+    {
+        ResourceUrl = Url, Generation = 1, MediaIdentifier = id, DestinationPath = Path.Combine(directory, id + ".bin"),
+        DownloadUrl = "https://stub.test/" + id + ".bin", Status = MediaWorkStatus.Waiting, Attempts = attempts
+    };
+}

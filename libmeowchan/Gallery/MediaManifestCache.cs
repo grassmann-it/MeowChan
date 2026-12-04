@@ -17,11 +17,28 @@ namespace MeowChan.Gallery;
 internal sealed record MediaManifestRead(MediaAssetSnapshot Snapshot, RegularProfileFileIdentity? Identity);
 
 /// <summary>
+/// How many manifest views the media page keeps, and roughly how much memory they may hold
+/// (<see cref="MediaAssetSnapshot.EstimatedBytes"/>). The least recently used views go first.
+/// </summary>
+internal readonly record struct MediaManifestBudget(int MaximumViews, long MaximumBytes)
+{
+    internal const int DefaultViews = 256;
+    internal const long DefaultBytes = 64L * 1024 * 1024;
+    internal static MediaManifestBudget Default => new(DefaultViews, DefaultBytes);
+
+    /// <summary>A budget from a setting in MiB; out-of-range values fall back to the default.</summary>
+    internal static MediaManifestBudget FromMebibytes(int mebibytes, int views = DefaultViews) =>
+        new(views is >= 1 and <= 100_000 ? views : DefaultViews,
+            mebibytes is >= 1 and <= 4096 ? mebibytes * 1024L * 1024 : DefaultBytes);
+}
+
+/// <summary>
 /// The media page's manifest views, shared by thumbnails, the sound check and the index build. A view read in the
 /// current round (since the last <see cref="Invalidate"/>) is returned as is, like the page always did. A view from an
 /// earlier round is returned again only when its manifest file still has the identity it had while it was read; anything
 /// else is read again. Only views the page itself asked for are kept: the index build looks views up but does not add
-/// its own reads, so building over 200,000 files does not pin every manifest in memory.
+/// its own reads, so building over 200,000 files does not pin every manifest in memory. Kept views are bounded by a
+/// <see cref="MediaManifestBudget"/>: beyond it the least recently used views are dropped and read again when needed.
 /// Identity checks are only used for the real manifest reader; a custom opener (tests, fakes) gets the earlier "until the
 /// next round" behavior and no identity at all. The real reader here is the preview reader
 /// (<see cref="MediaAssetReader.OpenForPreviewAsync"/>): the page's tiles and sound check never read a folder source file in
@@ -51,24 +68,39 @@ internal sealed class MediaManifestCache
     }
 
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
-        new(_open, lifetime, _identity, _profileDirectory);
+        new(_open, lifetime, _identity, _profileDirectory, _budget);
 
     private Lazy<LegacyTrashReservations>? NewReservations() =>
         _profileDirectory is not { } profile ? null : new(() => LegacyTrashStore.ReadReservations(profile));
 
     private readonly CancellationToken _lifetime;
+    private readonly MediaManifestBudget _budget;
     private readonly Dictionary<string, Slot> _slots = new(StringComparer.Ordinal);
+    // Most recently used first; every kept slot has exactly one node.
+    private readonly LinkedList<string> _recency = new();
     private long _round;
+    private long _keptBytes;
+    private long _evictions;
 
-    private sealed record Slot(Task<MediaManifestRead> Read, long Round);
+    private sealed class Slot(long round, LinkedListNode<string> node)
+    {
+        // Set right after construction, under the cache lock, before anyone else can see the slot.
+        internal Task<MediaManifestRead> Read { get; set; } = null!;
+        internal long Round { get; } = round;
+        internal LinkedListNode<string> Node { get; } = node;
+        // Zero until the read completed; then its estimate, counted in _keptBytes while the slot is kept.
+        internal long Bytes { get; set; }
+    }
 
     /// <param name="open">Reads one manifest; null means the real (preview) reader with file identity checks.</param>
     /// <param name="lifetime">Ends the reads the cache keeps; a caller's own token only ends its wait.</param>
     /// <param name="identity">Whether file identities validate views; by default only for the real reader.</param>
     /// <param name="profileDirectory">The profile whose active and purged media names affect this projection.</param>
+    /// <param name="budget">How many views, and how much estimated memory, stay kept (default: <see cref="MediaManifestBudget.Default"/>).</param>
     internal MediaManifestCache(Func<string, CancellationToken, Task<MediaAssetSnapshot>>? open = null, CancellationToken lifetime = default,
-        bool? identity = null, string? profileDirectory = null)
+        bool? identity = null, string? profileDirectory = null, MediaManifestBudget? budget = null)
     {
+        _budget = budget ?? MediaManifestBudget.Default;
         _open = open ?? MediaAssetReader.OpenForPreviewAsync;
         _profileDirectory = profileDirectory;
         _reservations = NewReservations();
@@ -78,6 +110,9 @@ internal sealed class MediaManifestCache
 
     /// <summary>Whether this cache pins views to manifest file identities.</summary>
     internal bool UsesIdentity => _identity;
+
+    /// <summary>Kept views, their estimated memory and how many were dropped for the budget (diagnostics and tests).</summary>
+    internal (int Views, long Bytes, long Evictions) KeptForTests { get { lock (_slots) return (_slots.Count, _keptBytes, _evictions); } }
 
     /// <summary>Files may have changed: earlier views must prove their identity before they are used again.</summary>
     internal void Invalidate()
@@ -112,21 +147,81 @@ internal sealed class MediaManifestCache
 
     private Task<MediaManifestRead> GetAsync(string directory, bool keep, CancellationToken cancellationToken)
     {
+        Slot added;
         lock (_slots)
         {
             if (_slots.TryGetValue(directory, out Slot? slot))
             {
+                _recency.Remove(slot.Node);
+                _recency.AddFirst(slot.Node);
                 if (slot.Round == _round) return slot.Read;
                 // An earlier round's view is checked off the caller's thread (a stat can be slow on a network share).
-                Slot checkedSlot = new(_identity ? RevalidateAsync(directory, slot.Read) : ReadFreshAsync(directory, _lifetime), _round);
-                _slots[directory] = checkedSlot;
-                return checkedSlot.Read;
+                ForgetLocked(slot);
+                Task<MediaManifestRead> earlier = slot.Read;
+                added = KeepLocked(directory, _identity ? RevalidateAsync(directory, earlier) : ReadFreshAsync(directory, _lifetime));
             }
-            if (!keep) return ReadFreshAsync(directory, cancellationToken);
-            Slot fresh = new(ReadFreshAsync(directory, _lifetime), _round);
-            _slots[directory] = fresh;
-            return fresh.Read;
+            else
+            {
+                if (!keep) return ReadFreshAsync(directory, cancellationToken);
+                added = KeepLocked(directory, ReadFreshAsync(directory, _lifetime));
+            }
         }
+        return added.Read;
+    }
+
+    private Slot KeepLocked(string directory, Task<MediaManifestRead> read)
+    {
+        Slot slot = new(_round, _recency.AddFirst(directory));
+        _slots[directory] = slot; // first, so even a read that already completed is counted
+        slot.Read = AccountedAsync(slot, read);
+        EnforceBudgetLocked(slot);
+        return slot;
+    }
+
+    // Counts the view before its readers see it, so the budget already holds when an awaited open returns.
+    private async Task<MediaManifestRead> AccountedAsync(Slot slot, Task<MediaManifestRead> read)
+    {
+        MediaManifestRead result = await read.ConfigureAwait(false);
+        Account(slot, result);
+        return result;
+    }
+
+    private void Account(Slot slot, MediaManifestRead read)
+    {
+        lock (_slots)
+        {
+            // A slot replaced or dropped meanwhile no longer counts.
+            if (!_slots.TryGetValue(slot.Node.Value, out Slot? current) || !ReferenceEquals(current, slot)) return;
+            slot.Bytes = read.Snapshot.EstimatedBytes;
+            _keptBytes += slot.Bytes;
+            EnforceBudgetLocked(slot);
+        }
+    }
+
+    // The slot just used stays; older ones go from the least recently used end.
+    private void EnforceBudgetLocked(Slot protectedSlot)
+    {
+        while (_slots.Count > Math.Max(1, _budget.MaximumViews) || _keptBytes > _budget.MaximumBytes && _slots.Count > 1)
+        {
+            LinkedListNode<string>? oldest = _recency.Last;
+            if (oldest == null) return;
+            Slot victim = _slots[oldest.Value];
+            if (ReferenceEquals(victim, protectedSlot))
+            {
+                if (_recency.Count == 1) return;
+                victim = _slots[oldest.Previous!.Value];
+            }
+            ForgetLocked(victim);
+            _evictions++;
+        }
+    }
+
+    private void ForgetLocked(Slot slot)
+    {
+        _slots.Remove(slot.Node.Value);
+        _recency.Remove(slot.Node);
+        _keptBytes -= slot.Bytes;
+        slot.Bytes = 0;
     }
 
     private async Task<MediaManifestRead> RevalidateAsync(string directory, Task<MediaManifestRead> earlier)

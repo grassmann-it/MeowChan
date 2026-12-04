@@ -8,7 +8,10 @@ internal sealed record AdaptiveRecheckSettings
 {
     internal const int MinimumSeconds = 10;
     internal const int DefaultStartSeconds = 60;
-    internal const int MaximumSeconds = 900;
+    /// <summary>The default longest interval of a quiet thread.</summary>
+    internal const int DefaultMaximumSeconds = 900;
+    /// <summary>The highest longest interval the setting accepts (many quiet watches can poll hourly).</summary>
+    internal const int MaximumSeconds = 3600;
 
     internal AdaptiveRecheckSettings(int minimumSeconds, int startSeconds, int maximumSeconds)
     {

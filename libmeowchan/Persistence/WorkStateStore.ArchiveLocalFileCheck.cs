@@ -15,7 +15,7 @@ public sealed partial class WorkStateStore
             token.ThrowIfCancellationRequested();
             _lease.EnsureDirectoryIdentity();
             ProfileSnapshot.CheckProfileEntry(_databasePath);
-            using SqliteConnection db = OpenReadOnly();
+            using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
             return ReadCompletedArchiveReceipts(db, null, url, null, token);
         });
 

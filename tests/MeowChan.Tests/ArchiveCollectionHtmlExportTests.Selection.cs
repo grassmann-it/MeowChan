@@ -446,6 +446,33 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         public void Report(ArchiveHtmlExportProgress value) => report(value);
     }
 
+    [Fact]
+    public async Task ExportReadsProveExclusiveManifestsAfterTheCatalogReadAndReleaseTheirDirectories()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string media = Path.Combine(dir.Path, "selected");
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, ("authorized-original.png", "selected", Bytes));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, media).Url, "First", media, false));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        ArchiveExportSnapshot single = Assert.IsType<ArchiveExportSnapshot>(await reader.ReadExportAsync(First, default));
+        ArchiveExportSnapshot member = Assert.Single(await reader.ReadCollectionExportAsync([First], includeMedia: true, default));
+        foreach (ArchiveExportSnapshot snapshot in new[] { single, member })
+        {
+            var proof = Assert.Single(snapshot.ExclusiveManifests);
+            Assert.True(proof.Value.Directory.Matches(proof.Key));
+        }
+        Assert.Empty((await reader.ReadExportAsync(First, default, includeMedia: false))!.ExclusiveManifests);
+        Assert.Null(await reader.ReadExportAsync(new ResourceId("4chan", "g", "404"), default));
+
+        // The pinned directory handles are closed once the proofs are done: the folder can be moved right away.
+        Directory.Move(media, Path.Combine(dir.Path, "moved"));
+        Assert.Empty((await reader.ReadExportAsync(First, default))!.ExclusiveManifests);
+    }
+
     [Theory]
     [InlineData("same")]
     [InlineData("leaf")]

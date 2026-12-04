@@ -107,6 +107,8 @@ public partial class SettingsEditor
             Number(AdaptiveRecheckStartSecondsInput, () => AdaptiveRecheckStartSeconds, value => AdaptiveRecheckStartSeconds = value, config => config.AdaptiveRecheckStartSeconds),
             Number(AdaptiveRecheckMinimumSecondsInput, () => AdaptiveRecheckMinimumSeconds, value => AdaptiveRecheckMinimumSeconds = value, config => config.AdaptiveRecheckMinimumSeconds),
             Number(AdaptiveRecheckMaximumSecondsInput, () => AdaptiveRecheckMaximumSeconds, value => AdaptiveRecheckMaximumSeconds = value, config => config.AdaptiveRecheckMaximumSeconds),
+            Number(CompletedMediaVerificationHoursInput, () => CompletedMediaVerificationHours, value => CompletedMediaVerificationHours = value, config => config.CompletedMediaVerificationHours),
+            Number(CompletedMediaVerificationsPerMinuteInput, () => CompletedMediaVerificationsPerMinute, value => CompletedMediaVerificationsPerMinute = value, config => config.CompletedMediaVerificationsPerMinute),
             Number(ParallelDownloadsInput, () => MaxParallelDownloads, value => MaxParallelDownloads = value, config => config.MaxParallelDownloads),
             Number(ParallelDownloadsSafetyInput, () => ParallelDownloadsSafetyLimit, value => ParallelDownloadsSafetyLimit = value, config => config.ParallelDownloadsSafetyLimit),
             Number(BandwidthInput, () => BandwidthLimiterMB, value => BandwidthLimiterMB = value, config => config.BandwidthLimiter / (1024m * 1024m)),

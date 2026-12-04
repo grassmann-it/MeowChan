@@ -33,7 +33,7 @@ public sealed class Schema10LegacyMediaGateTests
         using ProfileLease lease = ProfileLease.Acquire(files.Path);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(files.Path, lease);
         await Seed(catalog, merge, 2, state: null, receipt: true, attachments: attachments);
-        byte[] before = File.ReadAllBytes(catalog.DatabasePath);
+        byte[] before = SqliteFileDigest.Of(catalog.DatabasePath);
 
         using (SqliteConnection connection = OpenRead(catalog))
         {
@@ -49,7 +49,7 @@ public sealed class Schema10LegacyMediaGateTests
         else
             AssertVersionGate(await Assert.ThrowsAsync<InvalidDataException>(
                 () => catalog.ReadNativeMediaImportReceiptAsync(Operation, Request)));
-        Assert.Equal(before, File.ReadAllBytes(catalog.DatabasePath));
+        Assert.Equal(before, SqliteFileDigest.Of(catalog.DatabasePath));
     }
 
     [Theory]
@@ -67,7 +67,7 @@ public sealed class Schema10LegacyMediaGateTests
         // Merge has a nonempty Safe selection with zero original bindings. Storage10
         // permits that shape, but the legacy reader must not interpret it as empty Safe.
         await Seed(catalog, merge, 2, state, receipt: false, attachments: merge ? 1 : 0, safeMembers: merge ? 1 : 0);
-        byte[] before = File.ReadAllBytes(catalog.DatabasePath);
+        byte[] before = SqliteFileDigest.Of(catalog.DatabasePath);
         using (SqliteConnection connection = OpenRead(catalog))
         {
             AssertVersionGate(Assert.Throws<InvalidDataException>(() => ReadOperation(connection, merge, Operation)));
@@ -79,7 +79,7 @@ public sealed class Schema10LegacyMediaGateTests
         else
             AssertVersionGate(await Assert.ThrowsAsync<InvalidDataException>(
                 () => catalog.ReadNativeMediaImportOperationsPageAsync()));
-        Assert.Equal(before, File.ReadAllBytes(catalog.DatabasePath));
+        Assert.Equal(before, SqliteFileDigest.Of(catalog.DatabasePath));
         Assert.False(Directory.Exists(Parent(files.Path, Operation)));
     }
 
@@ -176,7 +176,7 @@ public sealed class Schema10LegacyMediaGateTests
         if (state != null) await Seed(catalog, merge, 2, state, receipt: false);
         // A legacy receipt with identical old counters cannot bless a v2 operation.
         await Seed(catalog, merge, receiptVersion, state: null, receipt: true);
-        byte[] before = File.ReadAllBytes(catalog.DatabasePath);
+        byte[] before = SqliteFileDigest.Of(catalog.DatabasePath);
         string[] paths = Directory.GetFileSystemEntries(files.Path, "*", SearchOption.AllDirectories).Order().ToArray();
         bool compatibleOrphan = state is null && receiptVersion == 2;
         using (SqliteConnection connection = OpenRead(catalog))
@@ -219,7 +219,7 @@ public sealed class Schema10LegacyMediaGateTests
                 Assert.Null(error.InnerException);
             }
         }
-        Assert.Equal(before, File.ReadAllBytes(catalog.DatabasePath));
+        Assert.Equal(before, SqliteFileDigest.Of(catalog.DatabasePath));
         Assert.Equal(paths, Directory.GetFileSystemEntries(files.Path, "*", SearchOption.AllDirectories).Order().ToArray());
     }
 
@@ -239,14 +239,14 @@ public sealed class Schema10LegacyMediaGateTests
             await catalog.EnsureNativeMediaRecoveryClearAsync();
         }
         await using ArchiveCatalog reopened = await ArchiveCatalog.OpenAsync(files.Path, lease);
-        byte[] before = File.ReadAllBytes(reopened.DatabasePath);
+        byte[] before = SqliteFileDigest.Of(reopened.DatabasePath);
         using (SqliteConnection connection = OpenRead(reopened))
         {
             Assert.False(ArchiveSql.HasUnsupportedMediaTransferRecords(connection, null));
             Assert.NotNull(ReadReceipt(connection, null, merge));
         }
         await reopened.EnsureNativeMediaRecoveryClearAsync();
-        Assert.Equal(before, File.ReadAllBytes(reopened.DatabasePath));
+        Assert.Equal(before, SqliteFileDigest.Of(reopened.DatabasePath));
     }
 
     [Theory]

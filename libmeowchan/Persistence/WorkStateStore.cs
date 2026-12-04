@@ -79,6 +79,9 @@ public sealed record MediaWork
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal MediaDownloadResumeReceipt? ResumeReceipt { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal VerifiedMediaReceipt? VerificationReceipt { get; init; }
     public long? ExpectedSize { get; init; }
     public string? OriginalFileName { get; init; }
     public string? LegacyPath { get; init; }
@@ -142,17 +145,27 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             // Validate the path and live lease inside the use-pin, before opening SQLite.
             // In particular no preliminary lease-monitor wait may precede the pin.
             _lease.EnsureMatches(profileDirectory);
-            using SqliteConnection db = Open();
+            // Schema checks and migration run once per store on a short-lived connection, before any session
+            // connection could switch the journal mode of a database this build must not change.
+            using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
             Initialize(db);
             return true;
         });
 
-    public IReadOnlyList<WorkResource> LoadResources() => _lease.RunExclusive(() => LoadResourcesCore(unreadable: null));
+    // Reads wait only for this journal's own session, not for the lease monitor that every other store's writes hold
+    // (P53-PERF-3, like the folder source catalog). Writes keep the monitor; the session serializes both on this file.
+    private T RunRead<T>(Func<T> operation)
+    {
+        ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
+        return operation();
+    }
+
+    public IReadOnlyList<WorkResource> LoadResources() => RunRead(() => LoadResourcesCore(unreadable: null));
 
     // Restore and the presentation cache read every row they can and report the others by key.
     // Unreadable rows stay in place: LoadResources, point reads and archive cleanup keep
     // rejecting them, so a row of unknown state is never treated as absent or overwritten.
-    internal WorkResourceLoad LoadReadableResources() => _lease.RunExclusive(() =>
+    internal WorkResourceLoad LoadReadableResources() => RunRead(() =>
     {
         List<UnreadableWorkRow> unreadable = new();
         IReadOnlyList<WorkResource> resources = LoadResourcesCore(unreadable);
@@ -162,7 +175,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     private IReadOnlyList<WorkResource> LoadResourcesCore(List<UnreadableWorkRow>? unreadable)
     {
         Interlocked.Increment(ref _resourceBatchReads);
-        using SqliteConnection db = OpenReadOnly();
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteCommand command = db.CreateCommand();
         command.CommandText = "SELECT url,payload FROM work_resources ORDER BY url";
         using SqliteDataReader reader = command.ExecuteReader();
@@ -189,10 +202,10 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return result;
     }
 
-    public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => _lease.RunExclusive(() =>
+    public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => RunRead(() =>
     {
         Interlocked.Increment(ref _mediaBatchReads);
-        using SqliteConnection db = OpenReadOnly();
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteCommand command = db.CreateCommand();
         command.CommandText = "SELECT media_id,variant,target,payload FROM work_media WHERE resource_url=$url AND generation=$generation ORDER BY media_id,variant,target";
         command.Parameters.AddWithValue("$url", url);
@@ -211,16 +224,16 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return (IReadOnlyList<MediaWork>)result;
     });
 
-    WorkResource? IConditionalWorkStateStore.FindResource(string url) => _lease.RunExclusive(() =>
+    WorkResource? IConditionalWorkStateStore.FindResource(string url) => RunRead(() =>
     {
-        using SqliteConnection db = OpenReadOnly();
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
         return FindResource(db, transaction, url);
     });
 
-    MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => _lease.RunExclusive(() =>
+    MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => RunRead(() =>
     {
-        using SqliteConnection db = OpenReadOnly();
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
         return FindMedia(db, transaction, key);
     });
@@ -246,7 +259,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     internal bool TryCommitMediaCore(MediaWork next, MediaWork? expected) => _lease.RunExclusive(() =>
     {
         Validate(next);
-        using SqliteConnection db = Open();
+        using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? owner = FindResource(db, transaction, next.ResourceUrl);
         if (owner == null || owner.Generation != next.Generation || owner.Intent == WorkIntent.Suppressed
@@ -347,7 +360,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     internal WorkResource CommitIntentCore(WorkResource resource) => _lease.RunExclusive(() =>
     {
         Validate(resource);
-        using SqliteConnection db = Open();
+        using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? previous = FindResource(db, transaction, resource.Url);
         if (previous != null && resource.Generation <= previous.Generation)
@@ -365,7 +378,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         => _lease.RunExclusive(() =>
     {
         if (!Enum.IsDefined(source) || source == ThreadSourceStateValue.Active) throw new ArgumentOutOfRangeException(nameof(source));
-        using SqliteConnection db = Open();
+        using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? previous = FindResource(db, transaction, url);
         if (previous == null || previous.Generation != generation || previous.Intent != WorkIntent.Watching) return null;
@@ -386,7 +399,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     internal WorkResource? CommitStateCore(WorkResource resource) => _lease.RunExclusive(() =>
     {
         Validate(resource);
-        using SqliteConnection db = Open();
+        using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? previous = FindResource(db, transaction, resource.Url);
         if (previous == null || previous.Generation != resource.Generation) return null;
@@ -401,7 +414,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     private bool CommitMediaCore(MediaWork media) => _lease.RunExclusive(() =>
     {
         Validate(media);
-        using SqliteConnection db = Open();
+        using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? owner = FindResource(db, transaction, media.ResourceUrl);
         if (owner == null || owner.Generation != media.Generation || owner.Intent == WorkIntent.Suppressed) return false;
@@ -476,7 +489,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         string partial = backup + ".tmp";
         try
         {
-            using SqliteConnection db = Open();
+            using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
             // IMMEDIATE: the reserved lock admits readers (the copy below) but no other writer,
             // so the copy and the deletion see the same rows. Disposal without commit rolls back.
             using SqliteTransaction transaction = db.BeginTransaction();
@@ -518,7 +531,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             try
             {
                 File.Delete(partial);
-                using (SqliteConnection source = OpenReadOnly())
+                using (SqliteConnection source = OpenTransient(SqliteOpenMode.ReadOnly))
                 using (SqliteCommand copy = source.CreateCommand())
                 {
                     copy.CommandText = "VACUUM INTO $path";
@@ -595,7 +608,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         {
             foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
                 ProfileSnapshot.CheckProfileEntry(_databasePath + suffix);
-            using SqliteConnection db = Open(SqliteOpenMode.ReadWrite);
+            // Rare and closure-bound: its own short-lived connection keeps the functions off the session writer.
+            using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWrite);
             db.CreateFunction("relocated_work_path", (string? path) =>
             {
                 if (path == null || !Path.IsPathFullyQualified(path)) return path;
@@ -628,7 +642,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 SET target=relocated_work_path(target),
                     payload=json_patch(json_set(
                         CASE WHEN target IS NOT relocated_work_path(target)
-                            THEN json_remove(payload,'$.localOriginal') ELSE payload END,
+                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt') ELSE payload END,
                         '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
                         CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
@@ -651,14 +665,22 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         });
     }
 
-    private SqliteConnection OpenReadOnly() => Open(SqliteOpenMode.ReadOnly);
+    // Every store of this lease shares one session on the journal: a reused read-only connection and a reused writer
+    // in WAL mode (P53-PERF-3). The lease closes it before releasing the profile and when the admission shuts down.
+    private ProfileSqliteSession? _session;
+    private ProfileSqliteSession Session => _session ??= _lease.GetDatabaseSession(_databasePath);
 
-    // Only admitted runtime/initialization cores open a writable connection.
-    private SqliteConnection Open() => Open(SqliteOpenMode.ReadWriteCreate);
+    /// <summary>The journal's connection session (diagnostics and tests).</summary>
+    internal ProfileSqliteSession DatabaseSession => Session;
 
-    private SqliteConnection Open(SqliteOpenMode mode)
+    private ProfileSqliteSession.SessionConnection OpenReadOnly() => Session.Read();
+
+    // Only admitted runtime cores use the writer.
+    private ProfileSqliteSession.SessionConnection Open() => Session.Write();
+
+    private SqliteConnection OpenTransient(SqliteOpenMode mode)
     {
-        // Operations own short-lived native connections. Pooling would retain database
+        // Initialization and rare maintenance own short-lived native connections. Pooling would retain database
         // handles beyond the profile lease and prevent moving/deleting a closed profile on Windows.
         SqliteConnection db = new(new SqliteConnectionStringBuilder
         { DataSource = _databasePath, Mode = mode, Pooling = false }.ToString());

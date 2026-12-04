@@ -130,12 +130,13 @@ namespace MeowChan
         public Desktop.Commands.ShortcutBindingsSection ShortcutBindings { get; set; } = new();
         public int SchemaVersion { get; set; } = 1;
         /// <summary>
-        /// Revision of the one-shot migrations of view-preference defaults (1: archive list width 270 to 330, 2: Booru tag count 12 to automatic).
+        /// Revision of the one-shot preference-default migrations (1: archive list width 270 to 330,
+        /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours).
         /// A new profile starts at the current value; a file without the field is read as 0 (see OnDeserializing), so an old value is
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 2;
+        internal const int CurrentPreferenceDefaultsRevision = 3;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -164,13 +165,15 @@ namespace MeowChan
         [JsonInclude]
         internal int AdaptiveRecheckMinimumSeconds { get; set; } = AdaptiveRecheckSettings.MinimumSeconds;
         [JsonInclude]
-        internal int AdaptiveRecheckMaximumSeconds { get; set; } = AdaptiveRecheckSettings.MaximumSeconds;
+        internal int AdaptiveRecheckMaximumSeconds { get; set; } = AdaptiveRecheckSettings.DefaultMaximumSeconds;
 
         internal AdaptiveRecheckSettings? GetAdaptiveRecheckSettings() => AdaptiveRecheckEnabled
             ? new(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds)
             : null;
         [JsonInclude]
         internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
+        [JsonInclude]
+        internal int CompletedMediaVerificationsPerMinute { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationsDefaultPerMinute;
 
         public bool SaveUrlsOnExit { get; set; } = true;
         public bool ShowBoardAdmissionWizard { get; set; } = true;
@@ -1309,6 +1312,8 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 2 && BooruResultTagsShown == 12)
                 BooruResultTagsShown = BooruResultTagsShownDefault;
+            if (PreferenceDefaultsRevision < 3 && CompletedMediaVerificationHours == 24)
+                CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
@@ -1948,6 +1953,8 @@ namespace MeowChan
             AdaptiveRecheckSettings.Validate(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds);
             ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMinHours);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
+            ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationsPerMinute, DownloadQueue.CompletedMediaVerificationsMinPerMinute);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationsPerMinute, Downloader.DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
             if (BandwidthLimiter <= 0 || BandwidthLimiter > BandwidthLimiterMaximumBytes)
                 throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be greater than zero and at most " + BandwidthLimiterMaximumMiB + " MiB/s.");
             if (MaxParallelDownloads is < MaxParallelDownloadsMinimum or > MaxParallelDownloadsMaximum)
@@ -2271,6 +2278,7 @@ namespace MeowChan
                 AdaptiveRecheckMinimumSeconds = AdaptiveRecheckMinimumSeconds,
                 AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
                 CompletedMediaVerificationHours = CompletedMediaVerificationHours,
+                CompletedMediaVerificationsPerMinute = CompletedMediaVerificationsPerMinute,
                 SaveUrlsOnExit = SaveUrlsOnExit,
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
@@ -2618,6 +2626,7 @@ namespace MeowChan
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
+            CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
@@ -2911,6 +2920,7 @@ namespace MeowChan
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
+            CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
@@ -3428,6 +3438,8 @@ namespace MeowChan
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
                 config.CompletedMediaVerificationHours = Math.Clamp(config.CompletedMediaVerificationHours,
                     Downloader.DownloadQueue.CompletedMediaVerificationMinHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
+                config.CompletedMediaVerificationsPerMinute = Math.Clamp(config.CompletedMediaVerificationsPerMinute,
+                    DownloadQueue.CompletedMediaVerificationsMinPerMinute, DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
                 config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
 

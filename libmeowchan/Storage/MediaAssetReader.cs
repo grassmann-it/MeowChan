@@ -86,6 +86,13 @@ public sealed class MediaAssetSnapshot
     internal void RequireReadableOriginal(string path) =>
         LegacyTrashMediaAccess.RequireAvailable(ProfileDirectory, path);
 
+    /// <summary>
+    /// A rough upper estimate of the managed memory this view keeps alive (records, strings, dictionaries), used
+    /// to budget caches of views. It grows with every asset, binding and evidence entry.
+    /// </summary>
+    internal long EstimatedBytes => 1024 + 768L * (_assets.Length + _attachmentBindings.Count
+        + OriginalEvidence.Length + DerivedRepresentations.Length + Supersedes.Length);
+
     public string Directory { get; }
     public MediaManifestStatus Status { get; }
     public int? ManifestVersion { get; }
