@@ -163,6 +163,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 c.Content = Texts.T("wizard.ruleAdd");
                 RefreshCommandHelp(c, "admission.add-rule");
             });
+            IconButtons.WithText(add, CommandCatalog.Get("admission.add-rule").Icon);
             add.Click += (_, _) => AddRule(draft, new(ThreadTextField.TitleAndOpeningPost, ThreadTextAction.Exclude, string.Empty));
             var clear = Localized(new Button { Name = "BoardAdmissionClearTextRules" }, c =>
             {
@@ -170,6 +171,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
                 AutomationProperties.SetName(c, Texts.T("wizard.clearTextRules"));
                 AutomationProperties.SetHelpText(c, Texts.T("wizard.clearTextRulesHint"));
             });
+            IconButtons.WithText(clear, "x");
             clear.Click += (_, _) => ClearTextRules(draft);
             var ruleActions = new WrapPanel { Orientation = Orientation.Horizontal, Classes = { "workspace-toolbar" } };
             ruleActions.Children.Add(add); ruleActions.Children.Add(clear);

@@ -38,6 +38,7 @@ public static class PluginOriginalMediaHttp
         private readonly HttpClient _checkedTransport;
         private readonly HttpClient _client;
         private readonly HashSet<string> _hosts;
+        private readonly string _sourceId;
         private readonly string? _userAgent;
         private readonly TimeProvider _clock;
         private readonly ILogger _logger;
@@ -46,6 +47,7 @@ public static class PluginOriginalMediaHttp
             Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget)
         {
             _transport = transport;
+            _sourceId = source.SourceId;
             if (source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
                 _userAgent = BooruUserAgent.Build(BooruUserAgent.ProductVersion());
             _hosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia))
@@ -145,8 +147,8 @@ public static class PluginOriginalMediaHttp
 
         private void Validate(Uri uri)
         {
-            if (!OriginalMediaUri.IsAllowed(uri) || !_hosts.Contains(uri.IdnHost))
-                throw new HttpRequestException("Original-media destination must use a declared original-media host without credentials, fragment or custom port.");
+            if (!OriginalMediaUri.IsAllowed(uri, _sourceId) || !_hosts.Contains(uri.IdnHost))
+                throw new HttpRequestException("Original-media destination is outside the source's allowed origin or URL policy.");
         }
 
         protected override void Dispose(bool disposing)

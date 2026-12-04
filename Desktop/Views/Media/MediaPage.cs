@@ -1664,7 +1664,7 @@ public sealed partial class MediaPage : UserControl
             choices.Add(MediaMenuBuilder.ContextItem(session, "media.queue.group:" + groupId, group.Name,
                 () => AddEntriesToQueueInGroupAsync(frozen, groupId),
                 () => AddToTagQueueInGroup != null && !_selectionBusy,
-                run, MediaMenuReasons.Unavailable));
+                run, MediaMenuReasons.Unavailable, MenuIcon("media.queue.add")));
         }
         return MediaMenuBuilder.Submenu(session, "media.queue.group", Texts.T("media.queue.group"), choices, icon: MenuIcon("media.queue.add"));
     }

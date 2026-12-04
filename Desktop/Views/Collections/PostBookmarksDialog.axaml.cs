@@ -66,7 +66,8 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     {
         _lifetimeToken = _lifetime.Token;
         AvaloniaXamlLoader.Load(this);
-        MeowChan.Desktop.Controls.IconButtons.WithText(B("OpenTarget"), "external-link"); MeowChan.Desktop.Controls.IconButtons.WithText(B("Reload"), "refresh-cw"); // I1b: tools carry a catalog icon (Remove, Cancel and Save stay text).
+        MeowChan.Desktop.Controls.IconButtons.WithText(B("OpenTarget"), "external-link"); MeowChan.Desktop.Controls.IconButtons.WithText(B("Reload"), "refresh-cw");
+        MeowChan.Desktop.Controls.IconButtons.WithText(B("Remove"), CommandCatalog.Get("post-bookmarks.remove").Icon);
         // Also shown modeless (bookmark list beside the reader), so it keeps minimize (modals plan MD3: L step, factory caption).
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: false);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: false);

@@ -21,6 +21,8 @@ using MeowChan.Persistence;
 
 namespace MeowChan;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "Closed disposes the lifetime, router, registrations and row menu at the end of the window lifetime.")]
 public partial class SavedArchiveSearchesDialog : Window
 {
     private enum EditKind { None, Create, Rename, Replace, Delete, Apply, Recover, Discard }
@@ -63,6 +65,10 @@ public partial class SavedArchiveSearchesDialog : Window
         InitializeComponent();
         // I1b: the secondary tools carry a catalog icon before their text (Apply, Delete, Close and the name editor stay text).
         MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchRename"), "edit-2"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReplace"), "search"); MeowChan.Desktop.Controls.IconButtons.WithText(Button("SavedSearchReload"), "refresh-cw");
+        IconButtons.WithText(Button("SavedSearchCreate"), CommandCatalog.Get("archive.saved-searches.save-current").Icon);
+        IconButtons.WithText(Button("SavedSearchApply"), CommandCatalog.Get("archive.saved-searches.apply").Icon);
+        IconButtons.WithText(Button("SavedSearchDelete"), CommandCatalog.Get("archive.saved-searches.delete").Icon);
+        IconButtons.WithText(Button("SavedSearchRecover"), "rotate-ccw");
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize); the
         // footer's eight actions need a little more height than the step's minimum in the longest languages.
         DialogWindow.Configure(this, DialogSize.L, modal: true);
@@ -151,6 +157,7 @@ public partial class SavedArchiveSearchesDialog : Window
             _page.SearchStateChanged -= OnPageStateChanged; _host.StateChanged -= OnHostStateChanged; Texts.Changed -= OnLanguageChanged;
             foreach (IDisposable registration in _registrations) registration.Dispose();
             _router.Dispose(); _rowMenu?.Dispose();
+            _lifetime.Dispose();
         };
         SizeChanged += (_, _) => ArrangeWorkspace();
         Localize(); Refresh(); ArrangeWorkspace();

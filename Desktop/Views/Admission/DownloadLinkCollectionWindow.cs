@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 
@@ -243,7 +244,9 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         _hint.Text = Texts.T("downloads.collectLinks.hint");
         _group.Content = Texts.T("downloads.collectLinks.group");
         _review.Content = Texts.T("downloads.collectLinks.review");
+        IconButtons.WithText(_review, CommandCatalog.Get("input.focus-url").Icon);
         _paste.Content = Texts.T("downloads.collectLinks.clipboard");
+        IconButtons.WithText(_paste, CommandCatalog.Get("watch.import-clipboard").Icon);
         _submit.Content = Texts.T("downloads.collectLinks.submit");
         _cancel.Content = Texts.T("action.cancel");
         AutomationProperties.SetName(_draft, Texts.T("downloads.collectLinks.editor"));

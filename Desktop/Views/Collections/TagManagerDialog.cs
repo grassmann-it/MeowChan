@@ -171,6 +171,13 @@ internal sealed class TagManagerDialog : Window
         _list.SelectionChanged += OnSelection;
         _sort.SelectionChanged += OnSortChanged;
         MeowChan.Desktop.Controls.IconButtons.WithText(_rename, "edit-2"); // I1b: Rename carries a catalog icon; Delete and its confirmation stay text (no trash icon in the catalog).
+        IconButtons.WithText(_merge, "layers");
+        IconButtons.WithText(_duplicateMerge, "layers");
+        IconButtons.WithText(_undoMerge, "corner-up-left");
+        IconButtons.WithText(_aliasAdd, "plus");
+        IconButtons.WithText(_aliasRemove, "minus");
+        IconButtons.WithText(_orphanCheck, "search");
+        IconButtons.WithText(_orphanRemove, "minus");
         _rename.Click += OnRename; _delete.Click += OnDelete; _confirmDelete.Click += OnConfirmDelete;
         _keep.Click += OnKeep; _close.Click += OnClose;
         _orphanCheck.Click += OnOrphanCheck; _orphanRemove.Click += OnOrphanRemove;

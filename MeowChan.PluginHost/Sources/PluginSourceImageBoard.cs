@@ -2,6 +2,7 @@ using System.Net.Http;
 using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
 using MeowChan.Downloader;
+using MeowChan.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginSdk;
@@ -47,7 +48,7 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
     public override string NiceName => Description.Name;
     public override Uri BaseUri => Description.BaseUri;
     internal override bool UsesOpaqueStorageIdentifiers => true;
-    internal override bool AllowsLocalOriginal(Uri uri) => Enabled && IsOriginalMediaUri(uri)
+    internal override bool AllowsLocalOriginal(Uri uri) => Enabled && OriginalMediaUri.IsAllowed(uri, Description.SourceId)
         && Description.Capabilities.HasFlag(SourceCapabilities.OriginalMedia)
         && Description.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia)
             && StringComparer.OrdinalIgnoreCase.Equals(host.Host, uri.IdnHost));

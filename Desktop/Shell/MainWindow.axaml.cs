@@ -1068,6 +1068,7 @@ public partial class MainWindow : Window
     {
         if (_isClosing || _trayIcon == null) return;
         if (_trayOpenItem != null) ApplyTrayCommandItem(_trayOpenItem, "app.show");
+        RefreshTrayStatsIcons();
         if (_trayFolderItem != null) ApplyTrayCommandItem(_trayFolderItem, "location.open-folder");
         if (_clipboardMenuItem != null) ApplyTrayCommandItem(_clipboardMenuItem, "watch.import-clipboard");
         RefreshTrayNavigationIcons();

@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 
@@ -115,15 +116,15 @@ public partial class PluginsPage
     {
         foreach (var item in WorkViewMoreSurface.ForButtons(HeaderMovableActions(), _workView)) yield return item;
         if (_workView == WorkView.Barebones && !C<ComboBox>("PluginListFilter").IsVisible)
-            yield return new(25, null, () => Desktop.Localization.Texts.T("plugins.list.filter"), () =>
+            yield return new(25, "plugins.list.filter", () => CommandCatalog.Label("plugins.list.filter"), () =>
             {
                 _filterRevealed = true;
                 RefreshListToolsWorkView();
                 C<ComboBox>("PluginListFilter").Focus();
-            }, CanUseLists) { Id = "plugins.list.filter" };
+            }, CanUseLists);
         if (_workView == WorkView.Barebones && !_bulkMode)
-            yield return new(30, null, () => Desktop.Localization.Texts.T("plugins.list.selection"),
-                () => OnListSelectMode(this, new RoutedEventArgs()), CanUseLists) { Id = "plugins.list.selection" };
+            yield return new(30, "plugins.list.selection", () => CommandCatalog.Label("plugins.list.selection"),
+                () => OnListSelectMode(this, new RoutedEventArgs()), CanUseLists);
     }
 
     private void OnPluginsMoreClick(object? sender, RoutedEventArgs e) =>

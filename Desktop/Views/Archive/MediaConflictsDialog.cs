@@ -20,6 +20,8 @@ namespace MeowChan.Desktop;
 /// or discard each one. The active value is never changed here; every decision is explicit, and
 /// discarding needs a second confirmation that names the size.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "Closed cancels and disposes the token source owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
     private const int PageSize = 100;
@@ -58,8 +60,10 @@ internal sealed class MediaConflictsDialog : Window
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _more.Click += async (_, _) => await LoadAsync(append: true);
+        MeowChan.Desktop.Controls.IconButtons.WithText(_more, "list");
         _close.Click += (_, _) => Close();
         _reclaim.Click += async (_, _) => await ReclaimAsync();
+        MeowChan.Desktop.Controls.IconButtons.WithText(_reclaim, "hard-drive");
         // Body: the alternatives with their per-row Keep/Promote/Discard and More;
         // footer: the polite status line (empty, done or failed) above Reclaim and Close (right-most).
         StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };

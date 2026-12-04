@@ -24,19 +24,9 @@ public sealed class BundleLanguagePacks : Microsoft.Build.Utilities.Task
         {
             try
             {
-                byte[] input = File.ReadAllBytes(path);
-                using JsonDocument document = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
-                JsonElement metadata = document.RootElement;
-                string code = metadata.GetProperty("code").GetString()!;
-                string name = metadata.GetProperty("nativeName").GetString()!.Trim();
-                if (code != Path.GetFileNameWithoutExtension(path))
-                    throw new InvalidDataException("The pack code must match its filename.");
-                languages.Add(new(code, name));
-
-                using MemoryStream compressed = new();
-                using (GZipStream zip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
-                    zip.Write(input);
-                resources.Add(WriteResource(code + ".json.gz", compressed.ToArray()));
+                (LanguageMetadata metadata, ITaskItem resource) = BundlePack(path);
+                languages.Add(metadata);
+                resources.Add(resource);
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException
                 or InvalidOperationException or KeyNotFoundException or ArgumentException)
@@ -49,6 +39,23 @@ public sealed class BundleLanguagePacks : Microsoft.Build.Utilities.Task
         resources.Add(WriteResource("index.json", JsonSerializer.SerializeToUtf8Bytes(languages)));
         Resources = resources.ToArray();
         return true;
+    }
+
+    private (LanguageMetadata Metadata, ITaskItem Resource) BundlePack(string path)
+    {
+        using FileStream input = File.OpenRead(path);
+        using JsonDocument document = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
+        JsonElement metadata = document.RootElement;
+        string code = metadata.GetProperty("code").GetString()!;
+        string name = metadata.GetProperty("nativeName").GetString()!.Trim();
+        if (code != Path.GetFileNameWithoutExtension(path))
+            throw new InvalidDataException("The pack code must match its filename.");
+
+        input.Position = 0;
+        using MemoryStream compressed = new();
+        using (GZipStream zip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
+            input.CopyTo(zip);
+        return (new(code, name), WriteResource(code + ".json.gz", compressed.ToArray()));
     }
 
     private ITaskItem WriteResource(string name, byte[] contents)

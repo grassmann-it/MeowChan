@@ -699,7 +699,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             if (button.Name != null && CommandId(button.Name) is { } id)
             {
                 if (!PresentToolbarAction(button, button.Name, id))
-                    CommandBindings.Apply(button, id, iconOnly: IsIconOnly(button.Name) && button.Tag is not OverflowItem);
+                    CommandBindings.Apply(button, id,
+                        iconOnly: IsIconOnly(button.Name) && button.Tag is not OverflowItem,
+                        iconWithLabel: IsIconWithLabel(button.Name) && button.Tag is not OverflowItem);
             }
             else if (button.Name != null && labels.TryGetValue(button.Name, out string? key))
             { button.Content = Texts.T(key); AutomationProperties.SetName(button, Texts.T(key)); }
@@ -723,6 +725,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ToolTip.SetTip(_helpButton, tip);
         AutomationProperties.SetHelpText(_helpButton, tip);
     }
+
+    private static bool IsIconWithLabel(string name) => name is "GalleryReadPosts" or "GalleryOpenExternal" or "GalleryFileOnlyFolder";
 
     private static string? CommandId(string name) => name switch
     {
@@ -991,7 +995,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             : new Button { Name = name };
         if (id == null) { button.Content = label; AutomationProperties.SetName(button, label); }
         else if (overflow || !PresentToolbarAction(button, name, id))
-            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow);
+            CommandBindings.Apply(button, id, iconOnly: IsIconOnly(name) && !overflow, iconWithLabel: IsIconWithLabel(name) && !overflow);
         button.Click += (_, _) => action();
         if (overflow)
         {
@@ -1234,7 +1238,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AddTaggingHelp();
         _helpContent.Children.Add(new TextBlock { Text = Texts.T(EscapeHelpKey), Classes = { "workspace-help" } });
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        if (!_helpExpanded) Command(actions, "GalleryHelpMore", Texts.T("viewer.help.more"), () => SetHelp(true, true));
+        if (!_helpExpanded) IconButtons.WithText(Command(actions, "GalleryHelpMore", Texts.T("viewer.help.more"), () => SetHelp(true, true)), CommandCatalog.Get("viewer.shortcut-help").Icon);
         if (actions.Children.Count > 0) _helpContent.Children.Add(actions);
     }
 

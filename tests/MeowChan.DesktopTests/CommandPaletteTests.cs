@@ -70,6 +70,9 @@ public sealed class CommandPaletteTests
         ListBoxItem result = Assert.Single(palette.GetVisualDescendants().OfType<ListBoxItem>(),
             item => AutomationProperties.GetName(item) == CommandCatalog.Label("navigation.settings"));
         Assert.True(result.IsFocused);
+        string? rowIcon = result.GetVisualDescendants().OfType<Control>()
+            .Select(MenuIcons.KeyOf).FirstOrDefault(key => key != null);
+        Assert.Equal(CommandCatalog.Get("navigation.settings").Icon, rowIcon);
         Press(palette, PhysicalKey.Enter);
         await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Settings && !palette.IsVisible,
             "Enter on the palette result to run the shell command");

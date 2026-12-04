@@ -35,12 +35,12 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly TextBlock _prompt = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { MaxLength = 240 };
     private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
-    private readonly Button _save = Action("SaveCurrent", "media.collections.saveCurrent");
-    private readonly Button _open = Action("Open", "media.collections.open");
-    private readonly Button _rename = Action("Rename", "media.collections.rename");
+    private readonly Button _save = IconButtons.WithText(Action("SaveCurrent", "media.collections.saveCurrent"), "save");
+    private readonly Button _open = IconButtons.WithText(Action("Open", "media.collections.open"), "search");
+    private readonly Button _rename = IconButtons.WithText(Action("Rename", "media.collections.rename"), "edit-2");
     private readonly ScrollViewer _comparison = new() { IsVisible = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-    private readonly Button _replace = Action("Replace", "media.collections.replace");
-    private readonly Button _delete = Action("Delete", "media.collections.delete");
+    private readonly Button _replace = IconButtons.WithText(Action("Replace", "media.collections.replace"), "refresh-cw");
+    private readonly Button _delete = IconButtons.WithText(Action("Delete", "media.collections.delete"), "x-circle");
     private readonly Button _close = Action("Close", "savedSearch.close");
     private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
     private readonly Button _confirm = Action("Confirm", "settings.save");

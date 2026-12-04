@@ -37,7 +37,7 @@ public partial class ArchivePage
             _readerReferencePost = null;
             ReaderReferenceScroll.Offset = default;
             ValidateReaderReference();
-        }, available: CanPin(), availableWhen: CanPin, icon: "bookmark");
+        }, available: CanPin(), availableWhen: CanPin, icon: pinned ? "x" : "columns");
     }
 
     private void ValidateReaderReference()

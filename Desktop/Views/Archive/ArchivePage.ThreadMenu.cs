@@ -105,7 +105,8 @@ public partial class ArchivePage
             () => OpenActions.Start(ReviewReaderChangesAsync, "reader.reviewChanges"),
             CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges,
             reasonWhen: () => ThreadMenuReady ? Texts.T("reader.changes.unavailable")
-                : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"));
+                : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"),
+            icon: CommandCatalog.Get("navigation.reading-history").Icon);
         // QW-A #7: the thread's media on the Media page (the thread: chip).
         Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },

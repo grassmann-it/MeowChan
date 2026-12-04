@@ -14,6 +14,8 @@
   Approve access for searches and single posts separately from access for watchers.
 - Search Derpibooru by tags or look up a single post by link or ID. An API key
   is optional.
+- The Endchan plugin supports Magrathea as a separate source, including board and
+  thread watches, rechecks and original downloads from its own backend.
 
 ## 1.1.3 — 2026-11-29 (planned)
 

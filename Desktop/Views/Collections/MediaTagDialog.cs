@@ -78,6 +78,7 @@ internal sealed class MediaTagDialog : Window, IDisposable
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaTagChrome");
 
         MeowChan.Desktop.Controls.IconButtons.WithText(_add, "plus"); // I1b: the add tool carries a catalog icon before its text.
+        IconButtons.WithText(_performers, "edit-2");
         _add.Click += OnAdd; _close.Click += OnClose; _surface.Undo.Click += OnUndo;
         _performers.IsVisible = showPerformers != null;
         if (showPerformers != null)

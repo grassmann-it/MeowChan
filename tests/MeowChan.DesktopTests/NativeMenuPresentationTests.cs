@@ -100,6 +100,18 @@ public sealed class NativeMenuPresentationTests
         CommandBindings.Apply(item, "media.export-original");
         Assert.Same(light, item.Icon);
         Assert.Equal(4, changes);
+
+        // ApplyNativeIcon updates submenu/standalone native items on theme change without adding custom headers.
+        NativeMenuItem submenu = new("Profile");
+        CommandBindings.ApplyNativeIcon(submenu, "profile.open-folder");
+        Assert.Equal("Profile", submenu.Header);
+        Bitmap folderLight = Assert.IsType<Bitmap>(submenu.Icon);
+        AssertToneAndAlpha(folderLight, "profile.open-folder", 30);
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        ShortcutService.Publish(new ShortcutBindingsSection());
+        Bitmap folderDark = Assert.IsType<Bitmap>(submenu.Icon);
+        Assert.NotSame(folderLight, folderDark);
+        AssertToneAndAlpha(folderDark, "profile.open-folder", 240);
     });
 
     [Fact]

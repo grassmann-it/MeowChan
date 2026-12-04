@@ -47,5 +47,6 @@ internal static class ExperimentalSourceActivationPolicy
 
     internal static bool IsEligible(string pluginOwnerId, string sourceId) =>
         Sources.TryGetValue(pluginOwnerId, out string? expectedSource) && expectedSource == sourceId
+        || pluginOwnerId == "meowchan.source.endchan" && sourceId == "magrathea"
         || FamilySources.TryGetValue(pluginOwnerId, out string[]? family) && Array.IndexOf(family, sourceId) >= 0;
 }

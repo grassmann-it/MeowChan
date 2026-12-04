@@ -38,7 +38,10 @@ internal sealed class MetadataAdmission
                     if (!_sources.TryGetValue(sourceId, out Source? source))
                         _sources.Add(sourceId, source = new Source { LastDispatch = _round });
                     if (_waiting.Count == 0 && !_paused && _active < 4 && !source.Active)
-                        return GrantLocked(sourceId, source, priority);
+                    {
+                        GrantLocked(source, priority);
+                        return new Lease(this, sourceId, source);
+                    }
 
                     source.Waiters++;
                     node = _waiting.AddLast(new Waiter(sourceId, source, priority, token));
@@ -52,7 +55,9 @@ internal sealed class MetadataAdmission
         }
 
         using CancellationTokenRegistration cancellation = token.UnsafeRegister(_ => Cancel(node), null);
-        return await node.Value.Admitted.Task.ConfigureAwait(false);
+        Waiter waiter = node.Value;
+        await waiter.Admitted.Task.ConfigureAwait(false);
+        return new Lease(this, waiter.Id, waiter.Source);
     }
 
     public void SetPaused(bool paused)
@@ -89,24 +94,17 @@ internal sealed class MetadataAdmission
                 waiter.Admitted.SetCanceled(waiter.Token);
                 continue;
             }
-            Lease? lease = null;
-            try
-            {
-                lease = GrantLocked(waiter.Id, waiter.Source, waiter.Priority);
-                waiter.Admitted.SetResult(lease);
-                lease = null; // The acquire call owns the published lease.
-            }
-            finally { lease?.Dispose(); }
+            GrantLocked(waiter.Source, waiter.Priority);
+            waiter.Admitted.SetResult();
         }
     }
 
-    private Lease GrantLocked(string id, Source source, DownloadPriority priority)
+    private void GrantLocked(Source source, DownloadPriority priority)
     {
         source.Active = true;
         source.LastDispatch = ++_round;
         _active++;
         _preferManual = priority != DownloadPriority.Manual;
-        return new Lease(this, id, source);
     }
 
     private void Cancel(LinkedListNode<Waiter> node)
@@ -164,7 +162,7 @@ internal sealed class MetadataAdmission
     private sealed class Source { public bool Active; public int Waiters; public long LastDispatch; }
     private sealed record Waiter(string Id, Source Source, DownloadPriority Priority, CancellationToken Token)
     {
-        public TaskCompletionSource<IDisposable> Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private sealed class Lease(MetadataAdmission owner, string id, Source source) : IDisposable
     {

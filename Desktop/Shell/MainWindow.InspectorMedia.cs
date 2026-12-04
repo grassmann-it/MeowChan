@@ -82,6 +82,8 @@ public partial class MainWindow
     private void LocalizeInspectorMedia()
     {
         SetInspectorIcon(InspectorMediaSettings, "sliders", "detail.previewSettings");
+        IconButtons.WithText(InspectorPostMore, "chevron-down");
+        IconButtons.WithText(InspectorMediaShowAll, CommandCatalog.Get("thread.show-in-media").Icon);
         InspectorMediaShowAll.Content = Texts.T("detail.showAll");
         ToolTip.SetTip(InspectorMediaShowAll, Texts.T("detail.showAll"));
         AutomationProperties.SetName(InspectorMediaGrid, Texts.T("detail.media"));

@@ -373,6 +373,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             else ShowWatchers();
         };
         AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
+        CommandBindings.EnsureIconBeforeText(_contentSettings, "sliders");
         _contentSettings.Click += (_, _) => EditContent?.Invoke();
         InitializeContentProfiles();
         WrapPanel actions = new()

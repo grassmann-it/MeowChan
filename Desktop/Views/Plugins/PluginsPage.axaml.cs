@@ -94,6 +94,8 @@ public partial class PluginsPage : UserControl, IDisposable
         _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
+        CommandBindings.EnsureIconBeforeText(C<Button>("PluginsMarketplace"), CommandCatalog.Get("navigation.sources").Icon);
+        CommandBindings.EnsureIconBeforeText(C<Button>("PluginsLocalTagger"), CommandCatalog.Get("navigation.tagging").Icon);
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
         KeyDown += (_, args) =>
         {
