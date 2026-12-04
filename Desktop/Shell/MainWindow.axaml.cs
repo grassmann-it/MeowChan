@@ -79,14 +79,17 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.ConstructorBegin);
         // The quick tag popover swallows the repeats of the key that opened it (R held a little long), so it must know which keys are down.
         MeowChan.Desktop.Controls.QuickTagPopover.TrackHeldKeys();
-        try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.xaml")) InitializeComponent(); }
+        try
+        {
+            using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.xaml")) InitializeComponent();
+            InitializeGlyphIcons();
+        }
         catch
         {
             // A supplied session is already owned by this window, including a failed view construction.
             session?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             throw;
         }
-        InitializeGlyphIcons();
         _session = session ?? createSession();
         _config = _session.Config;
         try
@@ -193,6 +196,11 @@ public partial class MainWindow : Window
         if (_isClosing) return false;
         InterruptedTransfersDialog dialog = new(operations);
         InterruptedTransfersDialogForTests = dialog;
+        dialog.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(InterruptedTransfersDialogForTests, dialog))
+                InterruptedTransfersDialogForTests = null;
+        };
         _ = dialog.ShowDialog(this);
         return await dialog.Decision;
     }

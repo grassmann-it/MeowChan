@@ -445,6 +445,7 @@ public partial class MainWindow
         }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
+        _mediaWorkspaceSelected = page == WorkspacePage.Media;
         RefreshDownloadsWatcherVisit();
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
@@ -487,7 +488,11 @@ public partial class MainWindow
         }
         if (page == WorkspacePage.Rules) { _rulesPage?.RefreshConfirmedRules(); _ = _rulesPage?.RefreshPluginFiltersAsync(); }
         if (page == WorkspacePage.Archive && activateArchive) _ = _archivePage?.ActivateAsync();
-        if (page == WorkspacePage.Media) _ = _mediaPage?.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild());
+        if (page == WorkspacePage.Media)
+        {
+            RememberMediaProjection();
+            _ = _mediaPage?.ActivateAsync(rebuild: TakePendingLegacyMediaRebuild());
+        }
         if (page == WorkspacePage.Booru) { _ = _booruPage?.ActivateAsync(); RequestBooruRepairRefresh(); }
         if (page == WorkspacePage.Tagging) ActivateTaggingPage();
         return true;

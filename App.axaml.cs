@@ -154,23 +154,18 @@ public partial class App : Application
         progress.SetCheckingTitle(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
 
         bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile);
-        if (needsCopy)
-            return await progress.RunAsync((report, token) => new DesktopSessionHost(profile, admitProfileUpgrade: true,
-                upgradeProgress: inspectProgress is null ? report : (path, bytes) =>
+        return await progress.RunAsync((report, token) =>
+        {
+            Action<string, long>? onProgress = inspectProgress;
+            if (needsCopy)
+                onProgress = (path, bytes) =>
                 {
                     report(path, bytes);
-                    inspectProgress(path, bytes);
-                }, upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
-                static host => host.DisposeAsync());
-
-        var startup = await progress.RunAsync((_, token) =>
-            DesktopSessionHost.OpenProfileForStartup(profile, Log.Logger, temporary: false, inspectProgress, token),
-            static opened =>
-            {
-                opened.Lease.Dispose();
-                return ValueTask.CompletedTask;
-            });
-        return new DesktopSessionHost(profile, startupProfile: startup, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins);
+                    inspectProgress?.Invoke(path, bytes);
+                };
+            return new DesktopSessionHost(profile, admitProfileUpgrade: true, upgradeProgress: onProgress,
+                upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins);
+        }, static host => host.DisposeAsync());
     }
 
     private static async Task<bool> CheckProfileCopyAtStartupAsync(ProfileCopyWindow progress, string profile)
