@@ -71,6 +71,8 @@ public partial class DownloadQueue
     private readonly CoalescedEvent<Action> _changes;
     private readonly Dictionary<IThread, WorkResource> _workOwners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<JobIdentity, ScheduledWork> _scheduled = new();
+    // Only the queue that owns the scheduled retry can hand its private file to a worker.
+    private readonly Dictionary<JobIdentity, MediaDownloadPartial> _downloadPartials = new();
     private readonly HashSet<JobIdentity> _quarantined = new();
     private IWorkStateStore? _workStore;
     private TaskCompletionSource _scheduleChanged = CreateCompletionSource();
@@ -1107,6 +1109,8 @@ public partial class DownloadQueue
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
+        if (newRevision && TakeDownloadPartial(prepared.Job) is { } superseded)
+            _mediaStore.DiscardDownloadPartial(superseded);
         route?.RememberJournalDestination(item);
         if (next.DueAt is DateTimeOffset due && due > now)
         {
@@ -1385,6 +1389,7 @@ public partial class DownloadQueue
         List<QueuedDownload> ready;
         AdmissionWaiter[] waiters;
         List<DownloadItem> cancelledExternal = new();
+        List<MediaDownloadPartial> partials = new();
         lock (_stateLock)
         {
             _cancelledThreads.GetValue(thread, static (IThread _) => new object());
@@ -1392,6 +1397,12 @@ public partial class DownloadQueue
             _workOwners.Remove(thread);
             foreach (JobIdentity key in _scheduled.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
                 .Select(entry => entry.Key).ToArray()) _scheduled.Remove(key);
+            foreach (JobIdentity key in _downloadPartials.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
+                .Select(entry => entry.Key).ToArray())
+            {
+                partials.Add(_downloadPartials[key]);
+                _downloadPartials.Remove(key);
+            }
             if (_workStore != null) SignalScheduleLocked();
             if (!_threads.TryGetValue(identity, out threadState) || !ReferenceEquals(threadState.Thread, thread))
             {
@@ -1411,6 +1422,7 @@ public partial class DownloadQueue
             }
         }
 
+        foreach (MediaDownloadPartial partial in partials) _mediaStore.DiscardDownloadPartial(partial);
         // External owners have no chan notification path: notify them outside the state lock.
         foreach (DownloadItem item in cancelledExternal) NotifyExternalCancelled(item, ExternalMediaCancellation.Cancelled);
         RunCleanup(cleanup);
@@ -1436,6 +1448,7 @@ public partial class DownloadQueue
         List<ThreadState> threads;
         TaskCompletionSource stopCompletion;
         AdmissionWaiter[] waiters;
+        MediaDownloadPartial[] partials;
         List<DownloadItem> stoppedExternal = new();
         lock (_stateLock)
         {
@@ -1445,6 +1458,8 @@ public partial class DownloadQueue
             }
 
             _stopping = true;
+            partials = _downloadPartials.Values.ToArray();
+            _downloadPartials.Clear();
             _producerClosed = true;
             _metadataAdmission.Close();
             waiters = _admissionWaiters.ToArray();
@@ -1491,6 +1506,7 @@ public partial class DownloadQueue
 
         Task waiterCancellation = CancelWaitersAsync(waiters);
         _lifetime.Cancel();
+        foreach (MediaDownloadPartial partial in partials) _mediaStore.DiscardDownloadPartial(partial);
         // Queued and interrupted external jobs never reach a worker again. A stop is not an owner
         // decision, so they are told Stopped and keep their own durable request for recovery.
         foreach (DownloadItem item in stoppedExternal) NotifyExternalCancelled(item, ExternalMediaCancellation.Stopped);
@@ -1701,6 +1717,7 @@ public partial class DownloadQueue
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
         ProfileLease? expectedLease = null;
+        DownloadWorker? worker = null;
         using AsyncCancellationLink cancellation = new(job.ThreadState.Token, job.EpochToken);
         try
         {
@@ -1712,7 +1729,9 @@ public partial class DownloadQueue
                 GetQueueProfileError(job.Item, producerAdmission, out expectedLease, requireToken: true)) is { } failure)
             {
                 externalReported = true;
-                ReportDownloadFailure(job.Item, new InvalidOperationException(failure));
+                InvalidOperationException error = new(failure);
+                ReportDownloadFailure(job.Item, error);
+                _logger.Error(error, "Error downloading {DownloadUri}", job.Item.DownloadUri);
                 return;
             }
             if (expectedLease != null)
@@ -1722,10 +1741,12 @@ public partial class DownloadQueue
             if (!await _targets.CheckAsync(TargetPath(job.Item), job.Item.ExpectedSize, cancellation.Token,
                     volume: job.Item.ExpectedTargetVolume, profile: expectedLease).ConfigureAwait(false))
             { targetBlocked = true; return; }
-            DownloadWorker worker = new DownloadWorker(job.Item, _bandwidthLimiter, _mediaStore, _bodyIdleTimeout, _timeProvider,
+            worker = new DownloadWorker(job.Item, _bandwidthLimiter, _mediaStore, _bodyIdleTimeout, _timeProvider,
                 _logger, notifyThread: _workStore == null && job.Item.Thread is not IExternalMediaWorkOwner)
             {
                 BytesReceived = bytes => Interlocked.Add(ref _receivedMediaBytes, bytes),
+                EnableResume = JournalFor(job.Item) != null,
+                PartialDownload = TakeDownloadPartial(job.Identity),
                 LocalOriginalWorkStore = JournalFor(job.Item) as WorkStateStore,
                 AcquirePublicationFence = token => AcquirePublicationAsync(job.Item, token, producerAdmission)
             };
@@ -1775,18 +1796,21 @@ public partial class DownloadQueue
         }
         catch (Exception exception)
         {
-            bool current = JournalFor(job.Item) == null;
-            try { current |= RecordDurableResult(job.Item, exception, admission: producerAdmission); }
+            bool standalone = JournalFor(job.Item) == null;
+            MediaWork? result = null;
+            try { result = RecordDurableResult(job.Item, exception, admission: producerAdmission, worker: worker); }
             catch (Exception persistenceFailure)
             {
                 Quarantine(job.Item, persistenceFailure);
             }
-            externalReported |= current;
-            if (current) ReportDownloadFailure(job.Item, exception);
-            else _logger.Error(exception, "Error downloading {DownloadUri}", job.Item.DownloadUri);
+            externalReported |= standalone || result != null;
+            if (externalReported) ReportDownloadFailure(job.Item, exception);
+            if (standalone || result?.Status == MediaWorkStatus.NeedsIntervention)
+                _logger.Error(exception, "Error downloading {DownloadUri}", job.Item.DownloadUri);
         }
         finally
         {
+            if (worker?.PartialDownload is { } partial) _mediaStore.DiscardDownloadPartial(partial);
             if (succeeded && job.Item.Thread is IExternalMediaWorkOwner external)
             {
                 // The external owner holds its own durable admission; it never becomes a journal row.
@@ -1800,7 +1824,7 @@ public partial class DownloadQueue
             {
                 try
                 {
-                    if (RecordDurableResult(job.Item, null, committed, admission: producerAdmission))
+                    if (RecordDurableResult(job.Item, null, committed, admission: producerAdmission) != null)
                     {
                         if (job.Item.Thread is Boards.Base.BaseThread thread)
                             thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath, job.Item.Variant);
@@ -1897,8 +1921,20 @@ public partial class DownloadQueue
         {
             _logger.Error(notificationException, "Could not report media failure for {MediaId}", item.MediaIdentifier);
         }
-        _logger.Error(failure, "Error downloading {DownloadUri}", item.DownloadUri);
     }
+
+    private MediaDownloadPartial? TakeDownloadPartial(JobIdentity key)
+    {
+        lock (_stateLock) return _downloadPartials.Remove(key, out MediaDownloadPartial? partial) ? partial : null;
+    }
+
+    private static string FormatTransferBytes(long? length)
+        => length switch
+        {
+            null => "unknown",
+            >= 1024 * 1024 => FormattableString.Invariant($"{length.Value / (1024d * 1024d):0.##} MiB ({length.Value} bytes)"),
+            _ => FormattableString.Invariant($"{length.Value / 1024d:0.##} KiB ({length.Value} bytes)")
+        };
 
     private void NotifyExternalCancelled(DownloadItem item, ExternalMediaCancellation reason, ProfileAdmissionToken? admission = null)
     {
@@ -1964,6 +2000,7 @@ public partial class DownloadQueue
 
     private void Quarantine(DownloadItem item, Exception failure, ScheduledWork? scheduled = null)
     {
+        MediaDownloadPartial? partial;
         lock (_stateLock)
         {
             if (JournalFor(item) != null && (!_workOwners.TryGetValue(item.Thread, out WorkResource? owner) || !ItemOwnerCurrentLocked(item, owner))) return;
@@ -1971,7 +2008,9 @@ public partial class DownloadQueue
             if (scheduled != null && !ReferenceEquals(_scheduled.GetValueOrDefault(key), scheduled)) return;
             if (_jobs.TryGetValue(key, out QueuedDownload? job) && job.Replacement != null && !SameRetrieval(job.Replacement, item)) return;
             _quarantined.Add(key); _scheduled.Remove(key);
+            _downloadPartials.Remove(key, out partial);
         }
+        if (partial != null) _mediaStore.DiscardDownloadPartial(partial);
         string warning = PersistenceWarning(item.MediaIdentifier, failure);
         _logger.Error(failure, "{Warning}", warning);
         RaisePersistenceFailed(warning);
@@ -2034,25 +2073,29 @@ public partial class DownloadQueue
             && (media.DueAt == null || media.DueAt <= now);
     }
 
-    private bool RecordDurableResult(DownloadItem item, Exception? failure, MediaCommitResult? committed = null, ProfileAdmissionToken? admission = null)
+    private const int MaximumMediaAttempts = 3;
+
+    private MediaWork? RecordDurableResult(DownloadItem item, Exception? failure, MediaCommitResult? committed = null,
+        ProfileAdmissionToken? admission = null, DownloadWorker? worker = null)
     {
-        using (EnterDurable(item, admission, continuation: true)) return RecordDurableResultLocked(item, failure, committed, admission);
+        using (EnterDurable(item, admission, continuation: true)) return RecordDurableResultLocked(item, failure, committed, admission, worker);
     }
 
-    private bool RecordDurableResultLocked(DownloadItem item, Exception? failure, MediaCommitResult? committed, ProfileAdmissionToken? admission = null)
+    private MediaWork? RecordDurableResultLocked(DownloadItem item, Exception? failure, MediaCommitResult? committed,
+        ProfileAdmissionToken? admission, DownloadWorker? worker)
     {
         IWorkStateStore? store = JournalFor(item);
-        if (store == null) return false;
+        if (store == null) return null;
         WorkResource owner;
         lock (_stateLock)
         {
-            if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return false;
+            if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return null;
             owner = found;
         }
         WorkResource? resource = WorkStateAccess.For(store).FindResource(owner.Url);
-        if (resource == null || resource.Generation != owner.Generation || resource.Intent == WorkIntent.Suppressed) return false;
+        if (resource == null || resource.Generation != owner.Generation || resource.Intent == WorkIntent.Suppressed) return null;
         MediaWork? previous = FindMedia(store, owner, item);
-        if (previous == null || !SameRetrieval(previous, item)) return false;
+        if (previous == null || !SameRetrieval(previous, item)) return null;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         int attempt = previous.Attempts + 1;
         int? status = (failure as HttpRequestException)?.StatusCode is HttpStatusCode http ? (int)http : null;
@@ -2071,7 +2114,7 @@ public partial class DownloadQueue
         {
             bool transient = status == 404 || status is 429 or >= 500 and <= 599
                 || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException;
-            bool intervention = !transient || (status != 404 || resource.ArchiveOnce) && (attempt >= 3 || previous.ManualAttempt);
+            bool intervention = !transient || (status != 404 || resource.ArchiveOnce) && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
             TimeSpan wait = status == 404
                 ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
                 : attempt == 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
@@ -2082,20 +2125,41 @@ public partial class DownloadQueue
                 Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
                 DueAt = expired ? null : due, Failure = failure.Message, HttpStatus = status, ManualAttempt = false };
         }
-        if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
+        if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return null;
         PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
             watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
         if (next.Status == MediaWorkStatus.Waiting && next.DueAt != null)
         {
+            bool scheduled = false;
             lock (_stateLock)
             {
                 // The commit ran outside the state lock; a removed or replaced owner must not receive a schedule entry.
-                if (OwnerStillCurrentLocked(item.Thread, owner)) { _scheduled[Prepare(item).Job] = new ScheduledWork(item, next); SignalScheduleLocked(); }
+                if (!_stopping && OwnerStillCurrentLocked(item.Thread, owner))
+                {
+                    JobIdentity key = Prepare(item).Job;
+                    _scheduled[key] = new ScheduledWork(item, next);
+                    if (status != 404 && worker?.PartialDownload is { } partial)
+                    {
+                        _downloadPartials.Add(key, partial);
+                        worker.PartialDownload = null;
+                    }
+                    SignalScheduleLocked();
+                    scheduled = true;
+                }
+            }
+            if (scheduled)
+            {
+                object maxAttempts = status == 404 && !resource.ArchiveOnce ? "unlimited" : MaximumMediaAttempts;
+                _logger.Warning(failure, "Media download from {Host} failed on attempt {Attempt}/{MaxAttempts} "
+                    + "({Received} of {Expected} received). Retry due at {DueAt} for {MediaId}",
+                    worker?.TransferHost ?? item.DownloadUri.IdnHost, next.Attempts, maxAttempts,
+                    FormatTransferBytes(worker?.ReceivedBodyBytes ?? 0), FormatTransferBytes(worker?.ExpectedBodyBytes),
+                    next.DueAt, item.MediaIdentifier);
             }
         }
-        lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return false;
+        lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return null;
         _changes.Signal();
-        return true;
+        return next;
     }
 
     /// <summary>Removes queued jobs of the thread; returns external items the caller notifies outside the lock.</summary>

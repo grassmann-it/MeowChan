@@ -68,7 +68,9 @@ public static class PluginOriginalMediaHttp
             cancellationToken.ThrowIfCancellationRequested();
             if (request.Content != null || request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
                 throw new HttpRequestException("Original media supports only bodyless GET/HEAD requests.");
-            if (request.Headers.Any(header => !SafeHeaders.Contains(header.Key))
+            if (request.Headers.Any(header => !SafeHeaders.Contains(header.Key)
+                    && !string.Equals(header.Key, "Range", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(header.Key, "If-Range", StringComparison.OrdinalIgnoreCase))
                 || _transport.DefaultRequestHeaders.Any(header => !SafeHeaders.Contains(header.Key)))
                 throw new HttpRequestException("Original media request headers must not carry credentials or unsupported headers.");
             Uri uri = request.RequestUri ?? throw new HttpRequestException("An absolute original-media URI is required.");
