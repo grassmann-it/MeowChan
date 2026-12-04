@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Downloader;
 using MeowChan.Storage;
 
 namespace MeowChan.Persistence;
@@ -17,7 +18,7 @@ internal sealed record ArchiveCleanupFile(string Path, long Length, string Sha25
 // Files are ordered with the manifest last. Started includes the one deletion that may
 // have been interrupted. All earlier entries must be absent and all later ones present.
 internal sealed record ArchiveCleanupJournal(int Version, string Binding, string ProfileIdentity, string DirectoryIdentity,
-    ArchiveCleanupFile[] Files, int Started, int? ManifestVersion, MediaAssetReference[] Assets,
+    string? VolumeIdentity, ArchiveCleanupFile[] Files, int Started, int? ManifestVersion, MediaAssetReference[] Assets,
     IReadOnlyDictionary<string, MediaAttachmentBinding> Bindings, MediaSupersession[] Supersedes)
 {
     private const string Prefix = "archive-cleanup-";
@@ -68,7 +69,7 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
         catch (JsonException error) { throw new InvalidDataException("The cleanup journal is invalid.", error); }
         if (journal is { Files.Length: > 0 } && directory == null)
             directory = Path.GetDirectoryName(journal.Files[0]?.Path);
-        if (journal is not { Version: 1, Files.Length: > 0, Assets: not null, Bindings: not null, Supersedes: not null }
+        if (journal is not { Version: 2, Files.Length: > 0, Assets: not null, Bindings: not null, Supersedes: not null }
             || directory == null || !Path.IsPathFullyQualified(directory) || !Paths.Equals(PathFor(profile, directory), path)
             || binding != null && journal.Binding != binding
             || journal.ProfileIdentity != ProfileDirectoryIdentity.Capture(profile).RelocationToken
@@ -89,9 +90,15 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
         return journal;
     }
 
+    internal bool MatchesDirectory(ProfileDirectoryIdentity current, string? currentVolume) =>
+        current.MatchesRelocationToken(DirectoryIdentity,
+            currentVolume != null && currentVolume == VolumeIdentity);
+
     internal HashSet<string> CheckProgress(string directory, IReadOnlySet<string> entries, bool staged)
     {
-        if (DirectoryIdentity != ProfileDirectoryIdentity.Capture(directory).RelocationToken)
+        ProfileDirectoryIdentity current = ProfileDirectoryIdentity.Capture(directory);
+        string? currentVolume = DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true);
+        if (!MatchesDirectory(current, currentVolume))
             throw new InvalidDataException("The media directory changed since cleanup began.");
 
         HashSet<string> removed = new(Paths);
@@ -196,7 +203,8 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
     {
         string directory = DirectoryPath;
         return Started == Files.Length && !ownedDirectories.Contains(directory)
-            && ProfileDirectoryIdentity.TryCapture(directory)?.RelocationToken == DirectoryIdentity
+            && ProfileDirectoryIdentity.TryCapture(directory) is { } current
+            && MatchesDirectory(current, DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true))
             && (StageName == null || !Directory.EnumerateFileSystemEntries(directory).Any(entry => Path.GetFileName(entry) == StageName))
             && Files.All(file => RegularProfileFile.TryGetIdentity(file.Path) != file.Identity);
     }
