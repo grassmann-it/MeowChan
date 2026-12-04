@@ -356,6 +356,8 @@ public sealed class DownloadsBooruWatcherTests
             await BooruTestSupport.WaitAsync(() => onlyNew.IsEffectivelyVisible
                 && label.Text == Texts.T("downloads.watcher.visit.onlyNew", 1) && next.IsEffectivelyEnabled,
                 "only the newly observed opaque post is new after reopening");
+            Assert.Equal(label.Text, AutomationProperties.GetName(onlyNew));
+            Assert.Equal(Texts.T("downloads.watcher.visit.onlyNewHint"), AutomationProperties.GetHelpText(onlyNew));
             if (focusDuringArrival is not null)
             {
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -538,7 +540,8 @@ public sealed class DownloadsBooruWatcherTests
         Button booruCheck = CardAction(BooruWorkbenchView.CheckPrefix);
         Assert.Equal(downloadsCheck.Content, booruCheck.Content);
         Assert.Equal(AutomationProperties.GetName(downloadsCheck), AutomationProperties.GetName(booruCheck));
-        Assert.Equal(openBooru.Content, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
+        Assert.Equal(Texts.T("downloads.watcher.runSearch"), CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
+        Assert.NotEqual(openBooru.Content, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.Equal(Texts.T("downloads.watcher.viewFindings"), CardAction(BooruWorkbenchView.WatcherFindingsPrefix).Content);
         TextBlock footer = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == BooruWorkbenchView.LinkNoteName);
@@ -946,6 +949,9 @@ public sealed class DownloadsBooruWatcherTests
         string why = Texts.T("booru.ui.watcher.why.SourceWithheld");
         await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(why, StringComparison.Ordinal), "the withheld reason");
         TextBlock status = window.FindControl<TextBlock>("DownloadsWatcherStatus")!;
+        Border statusChip = window.FindControl<Border>("DownloadsWatcherStatusChip")!;
+        Assert.Contains("workspace-status-error", statusChip.Classes);
+        Assert.DoesNotContain("workspace-status-chip", window.FindControl<Border>("DownloadsWatcherReasonBlock")!.Classes);
         Assert.True(status.IsEffectivelyVisible);
         Assert.Contains(Texts.T("downloads.watcher.state.Blocked"), status.Text);
         Assert.DoesNotContain(Texts.T("downloads.watcher.state.Waiting"), status.Text);
@@ -1045,6 +1051,12 @@ public sealed class DownloadsBooruWatcherTests
             await page.ActivateAsync();
             Assert.True(await page.View.ShowWatcherAsync(services.Search, watcherId, () => true));
             Button CardButton(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == prefix + watcherId);
+            if (grantWatcher)
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == BooruWorkbenchView.WatcherAccountPrefix + watcherId);
+            else
+                Assert.Equal(Texts.T("downloads.watcher.account"),
+                    CardButton(BooruWorkbenchView.WatcherAccountPrefix).Content);
             Button CheckButton() => CardButton(BooruWorkbenchView.CheckPrefix);
             string? CardStatus() => page.GetVisualDescendants().OfType<Border>().Single(card => card.Name == "BooruWatcher:" + watcherId)
                 .GetVisualDescendants().OfType<Border>().Single(badge => badge.Classes.Contains("workspace-status"))

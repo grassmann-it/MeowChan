@@ -489,7 +489,7 @@
                             <TextBlock x:Name="InspectorHeading" Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
                             <controls:ShrinkRowPanel x:Name="DownloadsWatcherHeading" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="section-title" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <Border Classes="workspace-status-chip" VerticalAlignment="Center">
+                                <Border x:Name="DownloadsWatcherStatusChip" Classes="workspace-status-chip" VerticalAlignment="Center">
                                     <TextBlock x:Name="DownloadsWatcherStatus" TextTrimming="CharacterEllipsis" FontSize="{StaticResource Workspace.Text.Meta}" />
                                 </Border>
                             </controls:ShrinkRowPanel>
@@ -664,7 +664,7 @@
                                       HorizontalScrollBarVisibility="Disabled" Focusable="False">
                             <StackPanel Margin="12,4,12,12" Spacing="{StaticResource Workspace.Space.8}">
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
-                                <Border x:Name="DownloadsWatcherReasonBlock" Classes="workspace-status-chip" IsVisible="False">
+                                <Border x:Name="DownloadsWatcherReasonBlock" Classes="workspace-info" IsVisible="False">
                                     <StackPanel Spacing="4">
                                         <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
                                         <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />

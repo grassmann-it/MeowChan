@@ -75,6 +75,17 @@ public sealed class DisplayTimeTests : IDisposable
         DateTimeOffset today = DateTimeOffset.Now;
         Assert.Equal(DisplayTime.Compact(today), BooruText.Time(today));
         Assert.Equal(Texts.T("booru.ui.watcher.never"), BooruText.Time(null, "booru.ui.watcher.never"));
+
+        CultureInfo system = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            Texts.SetLanguage("de");
+            Assert.Equal("15:55", BooruText.ShortFindingTime(Now, Now));
+            Assert.Equal(Now.ToLocalTime().ToString("M", Texts.Culture),
+                BooruText.ShortFindingTime(Now.AddDays(-1), Now));
+        }
+        finally { CultureInfo.CurrentCulture = system; }
     }
 
     private static DateTimeOffset Local(int year, int month, int day, int hour, int minute)

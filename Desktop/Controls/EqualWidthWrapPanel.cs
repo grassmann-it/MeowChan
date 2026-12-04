@@ -94,12 +94,11 @@ internal sealed class EqualWidthWrapPanel : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         List<Control> items = Visible();
-        if (items.Count == 0 || Columns == 0) return finalSize;
-        int columns = Columns;
-        double width = ItemWidth;
-        // A wider final size (a stretched panel) gives a filling grid the extra room too.
-        if (FillLine && columns > 0)
-            width = Math.Max(width, (finalSize.Width - ItemSpacing * (columns - 1)) / columns);
+        if (items.Count == 0) return finalSize;
+        double widest = items.Max(item => item.DesiredSize.Width);
+        (int columns, double width) = Grid(items.Count, widest, finalSize.Width, ItemSpacing, FillLine);
+        Columns = columns;
+        ItemWidth = width;
         double top = 0;
         for (int start = 0; start < items.Count; start += columns)
         {

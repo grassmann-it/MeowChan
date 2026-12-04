@@ -34,6 +34,7 @@ public sealed class FirstRunDownloadSetupLayoutTests
         {
             window.Show();
             window.UpdateLayout();
+            Assert.False(window.CanMaximize);
             Expander details = window.FindControl<Expander>("SetupDetails")!;
             TextBlock preview = window.FindControl<TextBlock>("SetupNormalizedPath")!;
             ScrollViewer body = window.FindControl<ScrollViewer>("DialogFrameBody")!;

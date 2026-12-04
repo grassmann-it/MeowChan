@@ -32,6 +32,16 @@ public sealed class ChipToneTests
             Assert.Equal(WorkspaceChips.ToneClassesOf(tone).Count, chip.Classes.Count - 2);
         }
         Assert.Null(WorkspaceChips.ToneOf(new Border()));
+
+        Border mixed = new() { Classes = { WorkspaceChips.ToneNeutral, WorkspaceChips.ToneExperimental,
+            WorkspaceChips.ToneSuccess, WorkspaceChips.ToneWarning, WorkspaceChips.ToneAttention } };
+        Assert.Equal(ChipTone.Attention, WorkspaceChips.ToneOf(mixed));
+        mixed.Classes.Remove(WorkspaceChips.ToneAttention);
+        Assert.Equal(ChipTone.Warning, WorkspaceChips.ToneOf(mixed));
+        mixed.Classes.Remove(WorkspaceChips.ToneWarning);
+        Assert.Equal(ChipTone.Success, WorkspaceChips.ToneOf(mixed));
+        mixed.Classes.Remove(WorkspaceChips.ToneSuccess);
+        Assert.Equal(ChipTone.Experimental, WorkspaceChips.ToneOf(mixed));
         Assert.Throws<ArgumentOutOfRangeException>(() => WorkspaceChips.ToneClassesOf((ChipTone)99));
     }
 

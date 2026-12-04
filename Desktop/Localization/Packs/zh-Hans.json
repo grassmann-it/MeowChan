@@ -4194,6 +4194,7 @@
     "booru.ui.input.placeholder.tags": "例如 cat blue_eyes",
     "booru.ui.input.placeholder.post": "例如 12345",
     "booru.ui.search": "搜索",
+    "downloads.watcher.runSearch": "搜索",
     "booru.ui.lookup": "查找帖子",
     "booru.ui.cancel": "取消",
     "booru.ui.query.aibooruGeneralOnly": "内容上限为“{0}”时，AIBooru 的搜索和监视使用 rating:g。",

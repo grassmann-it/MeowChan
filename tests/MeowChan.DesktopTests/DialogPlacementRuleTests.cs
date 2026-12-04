@@ -88,14 +88,18 @@ public sealed class DialogPlacementRuleTests
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             MenuItem entry = new() { Header = "Show last results", IsEnabled = false };
+            MenuItem topLevel = new() { Header = "Downloads", Items = { entry } };
             ToolTip.SetTip(entry, "No results yet in this session.");
-            Window window = new() { Width = 400, Height = 300, Content = new Menu { Items = { entry } }, Classes = { MotionPolicy.OffClass } };
+            Window window = new() { Width = 400, Height = 300, Content = new Menu { Items = { topLevel } }, Classes = { MotionPolicy.OffClass } };
             try
             {
                 window.Show();
                 window.UpdateLayout();
+                topLevel.IsSubmenuOpen = true;
+                window.UpdateLayout();
                 Assert.Equal(PlacementMode.Right, ToolTip.GetPlacement(entry));
                 Assert.True(ToolTip.GetHorizontalOffset(entry) > 0);
+                Assert.NotEqual(PlacementMode.Right, ToolTip.GetPlacement(topLevel));
             }
             finally { window.Close(); }
         });

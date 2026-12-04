@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
@@ -109,6 +112,12 @@ public sealed class PluginLifecycleStepsTests
         Assert.Equal(new[] { PluginStepState.Done, PluginStepState.Done, PluginStepState.Problem }, States(view));
         Assert.Equal(PluginNextAction.FixProblem, view.Next);
         Assert.False(view.ActiveNow);
+
+        using PluginsPage page = new();
+        page.RenderLifecycle(entry, presentation);
+        Border problem = Assert.IsType<Border>(page.FindControl<WrapPanel>("PluginStepChips")!.Children[2]);
+        Assert.Equal(ChipTone.Attention, WorkspaceChips.ToneOf(problem));
+        Assert.DoesNotContain(WorkspaceChips.ToneWarning, problem.Classes);
     }
 
     [Fact]
@@ -142,6 +151,21 @@ public sealed class PluginLifecycleStepsTests
         PluginCatalogEntry other = plain with { Activation = waiting with { Problem = "Settings correction required: x" } };
         Assert.False(PluginEntryPresentation.Create(other).NeedsRepairReview);
         Assert.NotEqual(PluginNextAction.ReviewRepair, View(other).Next);
+    }
+
+    [Fact]
+    public void AFileJustAddedShowsItsNextStepAsInformationNotAsAnUnclassedWarning()
+    {
+        using PluginsPage page = new();
+        PluginCatalogEntry entry = new("new-file", null, "new-file", "/plugins/new.cs", null, null, null, []);
+        var presentation = PluginEntryPresentation.Create(entry);
+        page.RenderLifecycle(entry, presentation);
+        page.RefreshPluginAttention(entry, presentation);
+        WorkspaceBanner banner = page.FindControl<WorkspaceBanner>("PluginAttentionBanner")!;
+        Assert.True(banner.IsVisible);
+        Assert.Equal(NotificationType.Information, banner.Type);
+        Assert.Contains(WorkspaceBanner.InfoClass, banner.Classes);
+        Assert.DoesNotContain(WorkspaceBanner.WarningClass, banner.Classes);
     }
 
     private static PluginDescription Description() =>

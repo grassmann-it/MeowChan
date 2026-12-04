@@ -44,7 +44,7 @@ internal sealed class BooruSearchMemoryDialog
         (_store, _scope, _pins, _valid, _canUse) = (store, scope, pins, valid, canUse);
         string prefix = pins ? "BooruPinnedSearchTags" : "BooruSearchHistory";
         string title = Texts.T(pins ? "booru.searchMemory.pins" : "booru.searchMemory.history");
-        _window = DialogWindow.Create(title, DialogSize.S, modal: true);
+        _window = DialogWindow.Create(title, DialogSize.S, modal: true, maximize: true);
         Identify(_window, prefix + "Dialog", title);
         Identify(_list, prefix + "List", title);
         Identify(_status, prefix + "Status", title);

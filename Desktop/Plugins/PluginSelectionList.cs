@@ -268,7 +268,7 @@ public sealed class PluginSelectionList : ListBox
             Texts.T("plugins.list.groupCount", row.Name, row.GroupCount))
         : string.Join(" · ", new[] { row.Name, Texts.T("plugins.list.group." + row.Group),
             row.Enabled switch { true => Texts.T("plugins.step.enabled"), false => Texts.T("plugins.state.disabled"), _ => null },
-            row.Status, row.Dirty ? Texts.T("plugins.draft") : null }.Where(value => !string.IsNullOrEmpty(value)));
+            row.Status, row.Details, row.Dirty ? Texts.T("plugins.draft") : null }.Where(value => !string.IsNullOrEmpty(value)));
 
     private sealed class RowView : Panel
     {
@@ -342,7 +342,7 @@ public sealed class PluginSelectionList : ListBox
                 }
                 else _status.Present(row);
                 ToolTip.SetTip(statusSlot, row.Details ?? row.Status);
-                statusSlot.IsVisible = row.Status.Length > 0;
+                statusSlot.IsVisible = row.Status.Length > 0 || !string.IsNullOrEmpty(row.Details);
                 _toggle.IsEnabled = row.CanToggle && row.Enabled.HasValue;
                 _toggle.IsChecked = row.Enabled ?? row.Active;
                 ToolTip.SetTip(_toggle, row.ToggleHelp);

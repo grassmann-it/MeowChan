@@ -497,6 +497,7 @@ public partial class SourcesPage : UserControl
         split.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : PluginsPage.ListPaneWidth);
         split.ColumnDefinitions[1].MaxWidth = narrow ? double.PositiveInfinity : PluginsPage.DetailPaneMaxWidth;
         split.ColumnSpacing = narrow ? 0 : _wideColumnSpacing;
+        split.RowSpacing = narrow ? 8 : 0;
         Grid.SetColumn(list, narrow ? 1 : 0);
         Grid.SetColumnSpan(list, !narrow && _rows.Count == 0 ? 2 : 1);
         Grid.SetRow(this.FindControl<Border>("SourceOverviewPanel")!, narrow ? 0 : 1);

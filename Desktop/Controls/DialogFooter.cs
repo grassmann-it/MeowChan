@@ -105,27 +105,25 @@ internal static class DialogFooter
         {
             status.Name ??= StatusName;
             status.VerticalAlignment = VerticalAlignment.Center;
-            status.Margin = new Avalonia.Thickness(8, 0, 8, 0);
+            status.Margin = new Avalonia.Thickness(lead.Children.Count > 0 ? 8 : 0, 0, 8, 0);
             DockPanel group = new() { LastChildFill = true };
             DockPanel.SetDock(lead, Dock.Left);
             group.Children.Add(lead);
             group.Children.Add(status);
             left = group;
         }
-        // Both groups are local tab groups, so the row orders them by their index and Tab still walks through each group in turn.
-        KeyboardNavigation.SetTabNavigation(left, KeyboardNavigationMode.Local);
-        KeyboardNavigation.SetTabNavigation(actions, KeyboardNavigationMode.Local);
-        KeyboardNavigation.SetTabIndex(left, 0);
-        KeyboardNavigation.SetTabIndex(actions, 1);
         if (statusAbove)
         {
             if (status != null) status.Margin = default;
-            return new StackPanel { Spacing = 12, Children = { left, actions } };
+            StackPanel stacked = new() { Spacing = 12, Children = { left, actions } };
+            KeyboardNavigation.SetTabNavigation(stacked, KeyboardNavigationMode.Local);
+            return stacked;
         }
         DialogFooterRow row = new() { LastChildFill = true };
         DockPanel.SetDock(actions, Dock.Right);
         row.Children.Add(actions);
         row.Children.Add(left);
+        KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Local);
         return row;
     }
 
@@ -176,10 +174,12 @@ internal sealed class DialogFooterRow : DockPanel
     /// Whether the status goes above the actions: when the room left beside actions of <paramref name="actionsWidth"/> dip is narrower than the
     /// status (<paramref name="statusWidth"/>, its natural width) and narrower than <see cref="StatusMinimumWidth"/>. Pure, for tests.
     /// </summary>
-    internal static bool Stacks(double available, double actionsWidth, double statusWidth)
+    internal static bool Stacks(double available, double actionsWidth, double statusWidth, double leadingWidth = 0)
     {
         if (!double.IsFinite(available) || statusWidth <= 0) return false;
-        return available - Math.Max(0, actionsWidth) < Math.Min(statusWidth, StatusMinimumWidth);
+        double reservedLeading = Math.Max(0, leadingWidth);
+        double remainingStatus = Math.Max(0, statusWidth - reservedLeading);
+        return available - Math.Max(0, actionsWidth) < reservedLeading + Math.Min(remainingStatus, StatusMinimumWidth);
     }
 
     protected override Avalonia.Size MeasureOverride(Avalonia.Size availableSize)
@@ -189,7 +189,9 @@ internal sealed class DialogFooterRow : DockPanel
         Control actions = Children[0], status = Children[1];
         actions.Measure(availableSize);
         status.Measure(new Avalonia.Size(double.PositiveInfinity, availableSize.Height));
-        Stacked = Stacks(availableSize.Width, actions.DesiredSize.Width, status.DesiredSize.Width);
+        double leadingWidth = status is DockPanel { Children.Count: 2 } group && group.Children[0].Name == DialogFooter.LeadingName
+            ? group.Children[0].DesiredSize.Width : 0;
+        Stacked = Stacks(availableSize.Width, actions.DesiredSize.Width, status.DesiredSize.Width, leadingWidth);
         if (!Stacked) return base.MeasureOverride(availableSize);
         status.Measure(new Avalonia.Size(availableSize.Width, double.PositiveInfinity));
         double width = Math.Max(actions.DesiredSize.Width, status.DesiredSize.Width);

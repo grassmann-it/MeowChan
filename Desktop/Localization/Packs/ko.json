@@ -4194,6 +4194,7 @@
     "booru.ui.input.placeholder.tags": "예시 cat blue_eyes",
     "booru.ui.input.placeholder.post": "예시 12345",
     "booru.ui.search": "검색",
+    "downloads.watcher.runSearch": "검색",
     "booru.ui.lookup": "게시물 조회",
     "booru.ui.cancel": "취소",
     "booru.ui.query.aibooruGeneralOnly": "콘텐츠 제한이 ‘{0}’이면 AIBooru 검색과 감시에 rating:g를 사용합니다.",

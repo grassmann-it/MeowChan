@@ -177,9 +177,9 @@ internal static class WorkspaceChips
     {
         ArgumentNullException.ThrowIfNull(control);
         if (control.Classes.Contains(ToneAttention)) return ChipTone.Attention;
-        if (control.Classes.Contains(ToneExperimental)) return ChipTone.Experimental;
         if (control.Classes.Contains(ToneWarning)) return ChipTone.Warning;
         if (control.Classes.Contains(ToneSuccess)) return ChipTone.Success;
+        if (control.Classes.Contains(ToneExperimental)) return ChipTone.Experimental;
         return control.Classes.Contains(ToneNeutral) ? ChipTone.Neutral : null;
     }
 

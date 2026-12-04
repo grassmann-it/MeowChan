@@ -1,7 +1,6 @@
 using MeowChan.Booru;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -69,7 +68,7 @@ internal static class BooruText
     internal static string ShortFindingTime(DateTimeOffset value, DateTimeOffset now)
     {
         DateTimeOffset local = value.ToLocalTime();
-        return local.ToString(local.Date == now.ToLocalTime().Date ? "t" : "M", CultureInfo.CurrentCulture);
+        return local.ToString(local.Date == now.ToLocalTime().Date ? "t" : "M", Texts.Culture);
     }
 
     internal static string Cooldown(string? reason, DateTimeOffset retryAt, string providerName) =>

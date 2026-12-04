@@ -290,7 +290,9 @@ public partial class PluginsPage : UserControl, IDisposable
         C<TextBlock>("PluginAuthor").IsVisible = !string.IsNullOrWhiteSpace(author);
         C<TextBlock>("PluginType").Text = PluginContentPresentation.DescribeType(presentation.DescriptionMetadata);
         string classifications = PluginContentPresentation.DescribeSourceClassifications(presentation);
-        C<Border>("PluginExperimentalChip").IsVisible = presentation.HasSourceClassifications;
+        Border experimentalChip = C<Border>("PluginExperimentalChip");
+        experimentalChip.IsVisible = presentation.HasSourceClassifications;
+        WorkspaceChips.SetTone(experimentalChip, ChipTone.Experimental);
         TextBlock classificationText = C<TextBlock>("PluginExperimental");
         classificationText.Text = classifications;
         AutomationProperties.SetName(classificationText, classifications);

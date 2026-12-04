@@ -4035,6 +4035,7 @@
     "booru.ui.input.placeholder.tags": "Např. cat blue_eyes",
     "booru.ui.input.placeholder.post": "Např. 12345",
     "booru.ui.search": "Hledat",
+    "downloads.watcher.runSearch": "Hledat",
     "booru.ui.lookup": "Vyhledat příspěvek",
     "booru.ui.cancel": "Zrušit",
     "booru.ui.query.aibooruGeneralOnly": "Při limitu obsahu „{0}“ používá hledání a sledování na AIBooru rating:g.",

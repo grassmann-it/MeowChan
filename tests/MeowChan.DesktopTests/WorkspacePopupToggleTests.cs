@@ -1085,7 +1085,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Empty(activeActions.Children);
 
             // The collision on source A blocks both plugins. The first is switched on and has four other sources.
-            plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true));
+            var services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true);
+            plugins.Attach(services);
             await sources.ActivateAsync();
             Layout(window);
             Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
@@ -1096,6 +1097,16 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(4, activeActions.Children.Count);
             Assert.Equal(2, inactiveActions.Children.Count);
             Assert.False(inactive.IsExpanded);
+
+            string disabledId = Assert.Single(plugins.Entries, entry => entry.Activation?.Enabled == true).PluginId!;
+            var profile = await services.ProfileStore.ReadAsync();
+            await services.ProfileStore.SetEnabledAsync(disabledId, false, profile.Revision);
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), attention.Text);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
+                sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
+            Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
 
             Assert.True(search.Focus());
             window.KeyTextInput(firstId);
@@ -1132,6 +1143,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
             window.Width = 800;
             Layout(window);
+            Assert.Equal(8, sources.FindControl<Grid>("SourcesSplit")!.RowSpacing);
+            Assert.False(sources.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible);
+            Assert.False(attention.IsVisible);
             Assert.True(disclosure.IsEffectivelyVisible);
             Assert.False(activeActions.IsEffectivelyVisible);
             Assert.True(disclosure.Focus());
@@ -1160,7 +1174,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         var list = new PluginSelectionList { Width = 360 };
         var first = new PluginListRow("first", "first", PluginListGroup.Chans, "Eine außergewöhnlich lange Quellenbezeichnung",
             "", "Экспериментальный", false, false, false, false);
-        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "Перезапуск", Warning = true };
+        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "", Details = "Signature needs review", Warning = true };
         var before = new Button { Content = "Before" };
         var after = new Button { Content = "After" };
         var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { before, list, after } };
@@ -1180,6 +1194,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.InRange(Switch(row).Bounds.Width, 39, 41);
             Assert.InRange(Right(Switch(row)), 320, 359);
             Assert.Equal(Right(Switch(row)), Right(Switch(other)), 1);
+            Assert.Contains(second.Details, AutomationProperties.GetName(other), StringComparison.Ordinal);
+            Assert.Equal(second.Details, ToolTip.GetTip(Assert.Single(other.GetVisualDescendants().OfType<Panel>(),
+                panel => panel.MaxWidth == 150)));
 
             Assert.True(before.Focus());
             PressAtFocus(window, Key.Tab);

@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MeowChan.Desktop.Controls;
@@ -65,4 +66,15 @@ public sealed class EqualWidthWrapPanelTests
             }
             finally { window.Close(); }
         });
+
+    [Fact]
+    public void ArrangeRecomputesTheGridWhenTheFinalWidthShrinks()
+    {
+        EqualWidthWrapPanel panel = new() { ItemSpacing = -8, LineSpacing = -4 };
+        for (int index = 0; index < 4; index++) panel.Children.Add(new Button { Width = 60, Height = 32 });
+        panel.Measure(new Size(280, 400));
+        panel.Arrange(new Rect(0, 0, 100, 400));
+        Assert.Equal(1, panel.Columns);
+        Assert.All(panel.Children, child => Assert.True(child.Bounds.Right <= 100));
+    }
 }
