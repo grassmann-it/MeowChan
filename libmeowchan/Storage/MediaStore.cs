@@ -125,95 +125,98 @@ public sealed partial class MediaStore
 
         using (await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false))
         {
-            // Opening the lease never creates the thread directory. A missing destination can
-            // still be imported from its legacy path below, without a read probe creating files.
-            using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
-            LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
-            ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
-            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.Identity);
-            if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
-                throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
-            RequireAvailableBindings(manifestRead.Manifest, item, directory);
-            MediaCommitResult? bound = await TryRestoreBoundAsync(manifestRead.Manifest, item, directory, cancellationToken,
-                localTarget is { } proof ? digest => observeBoundTarget!(proof with { Sha256 = digest }) : null,
-                manifestStamp).ConfigureAwait(false);
-            if (bound != null)
+            try
             {
-                using IDisposable? publication = item.AcquirePublicationFence == null ? null
-                    : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                RequireTargetVolume(directory, item);
-                item.AuthorizePublication?.Invoke();
-                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, bound.Path);
-                return bound;
-            }
-            // New observed references require their own acquisition, never legacy size/mediaId inference.
-            if (item.AttachmentReferences.Count > 0) return null;
-            (MediaCommitResult? strict, bool ambiguous) = await TryRestoreStrictAsync(manifestRead.Manifest, item,
-                destination, directory, expectedMd5, cancellationToken, manifestStamp).ConfigureAwait(false);
-            if (strict != null)
-            {
-                using IDisposable? publication = item.AcquirePublicationFence == null ? null
-                    : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                RequireTargetVolume(directory, item);
-                item.AuthorizePublication?.Invoke();
-                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, strict.Path);
-                return strict;
-            }
-            if (ambiguous) return null;
-            ForgetVerifiedFile(destination);
-
-            if (item.ExpectedSize.HasValue && expectedMd5 != null)
-            {
-                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
-                if (digest != null && MatchesExpected(item, expectedMd5, digest))
+                // Opening the lease never creates the thread directory. A missing destination can
+                // still be imported from its legacy path below, without a read probe creating files.
+                using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
+                LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
+                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
+                VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.Identity);
+                if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
+                    throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
+                RequireAvailableBindings(manifestRead.Manifest, item, directory);
+                MediaCommitResult? bound = await TryRestoreBoundAsync(manifestRead.Manifest, item, directory, cancellationToken,
+                    localTarget is { } proof ? digest => observeBoundTarget!(proof with { Sha256 = digest }) : null,
+                    manifestStamp).ConfigureAwait(false);
+                if (bound != null)
                 {
-                    ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
-                    cancellationToken.ThrowIfCancellationRequested();
                     using IDisposable? publication = item.AcquirePublicationFence == null ? null
                         : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
-                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
-                    await SaveManifestEditAsync(directory, manifestRead, current =>
-                        AddManifestEntry(current, item, destination, digest), item: item).ConfigureAwait(false);
-                    return ToResult(item, destination, digest, true);
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, bound.Path);
+                    return bound;
                 }
-
-                // A failed manifest commit can leave a complete file at a conflict path. Recover
-                // only our bounded naming family, and require the provider's independent proof.
-                foreach ((string candidatePath, string candidateSha256) in EnumerateConflictCandidates(destination))
+                // New observed references require their own acquisition, never legacy size/mediaId inference.
+                if (item.AttachmentReferences.Count > 0) return null;
+                (MediaCommitResult? strict, bool ambiguous) = await TryRestoreStrictAsync(manifestRead.Manifest, item,
+                    destination, directory, expectedMd5, cancellationToken, manifestStamp).ConfigureAwait(false);
+                if (strict != null)
                 {
+                    using IDisposable? publication = item.AcquirePublicationFence == null ? null
+                        : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
-                    FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
-                        item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
-                    if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
-                        || !MatchesExpected(item, expectedMd5, candidateDigest))
+                    RequireTargetVolume(directory, item);
+                    item.AuthorizePublication?.Invoke();
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, strict.Path);
+                    return strict;
+                }
+                if (ambiguous) return null;
+                ForgetVerifiedFile(destination);
+
+                if (item.ExpectedSize.HasValue && expectedMd5 != null)
+                {
+                    FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                    if (digest != null && MatchesExpected(item, expectedMd5, digest))
                     {
-                        continue;
+                        ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        using IDisposable? publication = item.AcquirePublicationFence == null ? null
+                            : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        RequireTargetVolume(directory, item);
+                        item.AuthorizePublication?.Invoke();
+                        LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
+                        await SaveManifestEditAsync(directory, manifestRead, current =>
+                            AddManifestEntry(current, item, destination, digest), item: item).ConfigureAwait(false);
+                        return ToResult(item, destination, digest, true);
                     }
 
-                    ValidateOriginalPublicationPath(manifestRead.Manifest, candidatePath);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    using IDisposable? publication = item.AcquirePublicationFence == null ? null
-                        : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    RequireTargetVolume(directory, item);
-                    item.AuthorizePublication?.Invoke();
-                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
-                    await SaveManifestEditAsync(directory, manifestRead, current =>
-                        AddManifestEntry(current, item, candidatePath, candidateDigest), item: item).ConfigureAwait(false);
-                    return ToResult(item, candidatePath, candidateDigest, true);
+                    // A failed manifest commit can leave a complete file at a conflict path. Recover
+                    // only our bounded naming family, and require the provider's independent proof.
+                    foreach ((string candidatePath, string candidateSha256) in EnumerateConflictCandidates(destination))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
+                        FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
+                            item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                        if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
+                            || !MatchesExpected(item, expectedMd5, candidateDigest))
+                        {
+                            continue;
+                        }
+
+                        ValidateOriginalPublicationPath(manifestRead.Manifest, candidatePath);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        using IDisposable? publication = item.AcquirePublicationFence == null ? null
+                            : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        RequireTargetVolume(directory, item);
+                        item.AuthorizePublication?.Invoke();
+                        LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
+                        await SaveManifestEditAsync(directory, manifestRead, current =>
+                            AddManifestEntry(current, item, candidatePath, candidateDigest), item: item).ConfigureAwait(false);
+                        return ToResult(item, candidatePath, candidateDigest, true);
+                    }
                 }
             }
-        }
-        catch (DirectoryNotFoundException)
-        {
-            // No current thread directory exists. Legacy import, if verified, will create it.
-            ForgetVerifiedFile(destination);
+            catch (DirectoryNotFoundException)
+            {
+                // No current thread directory exists. Legacy import, if verified, will create it.
+                ForgetVerifiedFile(destination);
+            }
         }
 
         if (item.ExpectedSize.HasValue && expectedMd5 != null && !string.IsNullOrWhiteSpace(item.LegacyPath))
