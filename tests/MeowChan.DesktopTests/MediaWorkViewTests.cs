@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
@@ -65,7 +66,9 @@ public sealed class MediaWorkViewTests
             foreach (string id in new[] { "media.selection.status", "media.selection.gallery", "media.selection.clear", "media.selection.more" })
                 Assert.Equal(Presence.Required, P(id, view));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.tag", view)));
+        Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.compare", view)));
         Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.export", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.contact-sheet", view)));
     }
 
     [Fact]
@@ -93,10 +96,18 @@ public sealed class MediaWorkViewTests
     [Fact]
     public void EveryMediaRowIsRegisteredByThePage()
     {
-        string source = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../..", "Desktop/Views/Media/MediaPage.WorkView.cs")));
-        string[] unregistered = WorkViewPolicy.Entries.Where(entry => entry.Page == WorkViewPage.Media)
-            .Where(entry => !source.Contains("\"" + entry.Id + "\"", StringComparison.Ordinal)).Select(entry => entry.Id).ToArray();
-        Assert.Empty(unregistered);
+        string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../..", "Desktop/Views/Media"));
+        var constants = Directory.EnumerateFiles(directory, "MediaPage.*.cs")
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), """\bconst\s+string\s+(\w+)\s*=\s*"(media\.[^"]+)";""").Cast<Match>())
+            .ToDictionary(match => match.Groups[1].Value, match => match.Groups[2].Value, StringComparer.Ordinal);
+        string source = File.ReadAllText(Path.Combine(directory, "MediaPage.WorkView.cs"));
+        string[] registrations = Regex.Matches(source, """\bWorkViewElement\.SetId\(\w+,\s*(?:"([^"]+)"|(\w+))\);""").Cast<Match>()
+            .Select(match => match.Groups[1].Success ? match.Groups[1].Value
+                : constants.GetValueOrDefault(match.Groups[2].Value) ?? match.Groups[2].Value)
+            .Order(StringComparer.Ordinal).ToArray();
+        string[] policies = WorkViewPolicy.Entries.Where(entry => entry.Page == WorkViewPage.Media)
+            .Select(entry => entry.Id).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(policies, registrations);
     }
 
     private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
