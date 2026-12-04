@@ -37,7 +37,7 @@ public partial class MainWindow
     private bool _taglineDailyChoice, _taglineReleasePending, _taglineAwaitingDisplay, _taglineDisplayQueued;
     private DispatcherTimer? _taglineDailyTimer;
     private DispatcherTimer? _taglineHistoryTimer;
-    private string _queuedTaglineHistory = string.Empty, _queuedTaglineVersion = string.Empty;
+    private string _savedTaglineHistory = string.Empty, _savedTaglineVersion = string.Empty;
     private Version? _seenTaglineVersion;
     private Task _taglineHistoryWrite = Task.CompletedTask;
     // Both timed modes share one window timer. It is idle whenever the line cannot be shown.
@@ -56,10 +56,10 @@ public partial class MainWindow
     {
         if (_taglineStarted) return;
         _taglineStarted = true;
-        _queuedTaglineHistory = _config.HeaderTaglineHistory;
-        _taglineHistory = TaglineHistory.Decode(_queuedTaglineHistory);
-        _queuedTaglineVersion = _config.LastTaglineVersion;
-        _seenTaglineVersion = TaglineCatalog.ParseVersion(_queuedTaglineVersion);
+        _savedTaglineHistory = _config.HeaderTaglineHistory;
+        _taglineHistory = TaglineHistory.Decode(_savedTaglineHistory);
+        _savedTaglineVersion = _config.LastTaglineVersion;
+        _seenTaglineVersion = TaglineCatalog.ParseVersion(_savedTaglineVersion);
         PropertyChanged += OnTaglineWindowPropertyChanged;
         WorkspaceTaglineHost.SizeChanged += OnTaglineHostSizeChanged;
         WorkspaceTitleBarFrame.PropertyChanged += OnTaglineFramePropertyChanged;
@@ -328,24 +328,23 @@ public partial class MainWindow
         if (!_taglineHistoryTimer.IsEnabled) _taglineHistoryTimer.Start();
     }
 
-    private Task FlushTaglineHistoryAsync()
+    internal Task FlushTaglineHistoryAsync()
     {
         _taglineHistoryTimer?.Stop();
-        if (!_taglineHistoryDirty) return _taglineHistoryWrite;
+        if (!_taglineHistoryDirty && _taglineHistoryWrite.IsCompleted) return _taglineHistoryWrite;
+        return _taglineHistoryWrite = SavePendingTaglineHistoryAsync(_taglineHistoryWrite);
+    }
+
+    private async Task SavePendingTaglineHistoryAsync(Task previous)
+    {
+        await previous;
+        if (!_taglineHistoryDirty) return;
 
         _taglineHistoryDirty = false;
         string history = _taglineHistory.Encode();
         string releaseVersion = _seenTaglineVersion?.ToString(3) ?? string.Empty;
-        if (history == _queuedTaglineHistory && releaseVersion == _queuedTaglineVersion)
-            return _taglineHistoryWrite;
+        if (history == _savedTaglineHistory && releaseVersion == _savedTaglineVersion) return;
 
-        _queuedTaglineHistory = history;
-        _queuedTaglineVersion = releaseVersion;
-        return _taglineHistoryWrite = SaveTaglineHistoryAsync(history, releaseVersion);
-    }
-
-    private async Task SaveTaglineHistoryAsync(string history, string releaseVersion)
-    {
         try
         {
             await _session.SaveViewPreferencesAsync(config =>
@@ -355,8 +354,15 @@ public partial class MainWindow
                     && (TaglineCatalog.ParseVersion(config.LastTaglineVersion) is not { } stored || seen > stored))
                     config.LastTaglineVersion = releaseVersion;
             });
+            _savedTaglineHistory = history;
+            _savedTaglineVersion = releaseVersion;
         }
-        catch (Exception error) { Log.Warning(error, "Could not save the header tagline history."); }
+        catch (Exception error)
+        {
+            _taglineHistoryDirty = true;
+            if (!_isClosing) QueueTaglineHistorySave();
+            Log.Warning(error, "Could not save the header tagline history.");
+        }
     }
 
     /// <summary>Chooses the form from the column width and the cached text widths and shows it. Never measures while the tagline is off or the column has no width yet.</summary>
