@@ -560,6 +560,9 @@ internal sealed class GalleryFilmstrip : Border
     {
         if (!_live.Remove(index, out FilmstripTile? tile)) return;
         if (index == _hovered) _hovered = -1;
+        // Keep keyboard navigation in the strip before the focused tile can be reused for another entry.
+        if (!_retired && IsEffectivelyVisible && tile.IsKeyboardFocusWithin)
+            Focus(NavigationMethod.Directional);
         _strip.Children.Remove(tile);
         tile.Unbind();
         _pool.Push(tile);
