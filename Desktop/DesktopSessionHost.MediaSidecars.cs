@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,24 @@ internal sealed partial class DesktopSessionHost
         return BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
             && AllowsLocalMediaThread(thread)
             && CreateLocalBooruPreviewPolicy().For(post) == BooruPreviewTreatment.Show;
+    }
+
+    internal void PublishFavoriteOriginal(FavoriteExportAsset item, Action publish)
+    {
+        if (!BooruMediaIdentity.IsBooruThread(item.Key.Thread))
+        {
+            publish();
+            return;
+        }
+
+        // Keep the live profile and local catalog check together with the final rename.
+        _profileLease.RunExclusive(() =>
+        {
+            if (!AllowsMediaSidecar(item.Key.Thread))
+                throw new InvalidDataException("This medium is outside the current content boundary.");
+            publish();
+            return true;
+        });
     }
 
     internal (IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels) ReadSidecarExportRatings()

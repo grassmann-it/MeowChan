@@ -317,6 +317,7 @@ public partial class ArchivePage
 
     internal Func<(IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels)>? ReadSidecarExportRatings { get; set; }
     internal Func<FavoriteExportAsset, bool>? AllowsSidecarExport { get; set; }
+    internal Action<FavoriteExportAsset, Action>? PublishFavoriteOriginal { get; set; }
 
     internal async Task OpenOriginalExportAsync(IReadOnlyList<FavoriteExportAsset> frozenAssets, Control? origin = null,
         int missingCount = 0, string? scopeLabel = null)
@@ -522,7 +523,7 @@ public partial class ArchivePage
                 }
                 exportStarted = true;
                 FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync(assets, destination.Text,
-                    ExportFilenameTemplate?.Invoke(), sidecar, run.Token);
+                    ExportFilenameTemplate?.Invoke(), sidecar, run.Token, PublishFavoriteOriginal);
                 List<string> summary = [Texts.T("viewer.export.result", result.Copied, result.AlreadyExists,
                     result.Missing + missingCount, result.Failed, result.Cancelled)];
                 foreach (FavoriteExportItem item in result.Items)
