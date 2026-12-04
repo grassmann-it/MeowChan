@@ -473,6 +473,65 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.Equal(0, shown.Disposals); // kept until the next release or budget trim
     }
 
+    // ---- P-086: one engine and one private copy per scrub session ----
+
+    private static Task<VerifiedVideoFile> CopyAsync(byte[] bytes) =>
+        VerifiedVideoFile.CreateAsync(new MemoryStream(bytes), ".webm", CancellationToken.None);
+
+    [Fact]
+    public async Task TheSessionCopyIsMadeOnceAndReusedWhileItIsUnchanged()
+    {
+        VideoDecodeContext context = new();
+        Assert.True(context.TryEnter());
+        Assert.Null(context.TryGetFile());
+        VerifiedVideoFile copy = await CopyAsync(new byte[] { 1, 2, 3 });
+        string path = copy.Path;
+        Assert.True(context.TryAdopt(copy));
+        Assert.Equal(path, context.TryGetFile());
+        VerifiedVideoFile second = await CopyAsync(new byte[] { 1, 2, 3 });
+        Assert.False(context.TryAdopt(second)); // one copy per session; the caller keeps and deletes its own
+        second.Dispose();
+        context.Exit();
+
+        await context.DisposeAsync().AsTask().WaitAsync(Wait);
+        Assert.False(File.Exists(path)); // deleted with the session
+        Assert.False(context.HasEngine); // no decode asked for one
+    }
+
+    [Fact]
+    public async Task AChangedSessionCopyIsNotReused()
+    {
+        VideoDecodeContext context = new();
+        VerifiedVideoFile copy = await CopyAsync(new byte[] { 1, 2, 3 });
+        string path = copy.Path;
+        Assert.True(context.TryAdopt(copy));
+        await File.WriteAllBytesAsync(path, new byte[] { 9, 9, 9, 9 });
+        Assert.Null(context.TryGetFile());
+        await context.DisposeAsync().AsTask().WaitAsync(Wait);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task SessionResourcesOutliveTheSessionUntilTheLastDecodeReturned()
+    {
+        VideoDecodeContext context = new();
+        Assert.True(context.TryEnter()); // a native decode that outlived its timeout
+        VerifiedVideoFile copy = await CopyAsync(new byte[] { 1, 2, 3 });
+        string path = copy.Path;
+        Assert.True(context.TryAdopt(copy));
+
+        Task released = context.DisposeAsync().AsTask();
+        Assert.False(context.TryEnter()); // a later decode uses resources of its own
+        await Task.Delay(50);
+        Assert.False(released.IsCompleted);
+        Assert.True(File.Exists(path));
+
+        context.Exit();
+        await released.WaitAsync(Wait);
+        Assert.False(File.Exists(path));
+        Assert.Equal(0, context.Active);
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         DateTime end = DateTime.UtcNow + Wait;

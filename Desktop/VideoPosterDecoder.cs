@@ -39,21 +39,38 @@ internal static class VideoPosterDecoder
         DecodeAtAsync(verifiedVideo, sourceName: null, start, maximumWidth, maximumHeight, token);
 
     /// <summary>Decode a scrub frame while retaining the verified media suffix for LibVLC's file demuxer.</summary>
+    /// <param name="context">P-086: the engine and private file copy shared by the decodes of one scrub session; null decodes alone.</param>
     internal static Task<byte[]> DecodeAtAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
-        int maximumWidth, int maximumHeight, CancellationToken token)
+        int maximumWidth, int maximumHeight, CancellationToken token, VideoDecodeContext? context = null)
     {
         if (start < TimeSpan.Zero) { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(start)); }
         if (maximumWidth is < 1 or > PosterMaximumWidth)
         { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(maximumWidth), "The frame bounds exceed the poster limits."); }
         if (maximumHeight is < 1 or > PosterMaximumHeight)
         { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(maximumHeight), "The frame bounds exceed the poster limits."); }
-        return DecodeCoreAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, "video.scrub.decode", diagnostics: null, token);
+        return DecodeCoreAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, "video.scrub.decode", diagnostics: null, token,
+            context);
     }
 
     private static async Task<byte[]> DecodeCoreAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
-        int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token)
+        int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
+        VideoDecodeContext? context = null)
     {
-        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics);
+        // The context stays alive (engine, file copy) until this decode, including its native release, has really returned.
+        if (context != null && !context.TryEnter()) context = null;
+        try
+        {
+            return await DecodeWithAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, phase, diagnostics, token, context)
+                .ConfigureAwait(false);
+        }
+        finally { context?.Exit(); }
+    }
+
+    private static async Task<byte[]> DecodeWithAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
+        int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token,
+        VideoDecodeContext? context)
+    {
+        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics, context);
         using var measurement = PerformanceDiagnostics.Measure(phase, decoder.Id);
         await decoder.InitializeAsync(token).ConfigureAwait(false);
         Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
@@ -68,6 +85,10 @@ internal static class VideoPosterDecoder
         return png.ToArray();
     }
 
+    /// <summary>The engine options of every software poster/scrub decode.</summary>
+    internal static LibVLC CreateEngine() =>
+        new("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
+
     // The delegates and native buffers remain strongly rooted until MediaPlayer.Dispose has
     // returned. Callbacks never throw across the ABI; native stop/disposal never runs in a callback.
     private sealed class DecodeSession : IAsyncDisposable
@@ -81,6 +102,8 @@ internal static class VideoPosterDecoder
         private Task? _dispose;
         private readonly VideoCleanupWatch _cleanupWatch = new("video.poster.cleanup");
         private readonly VideoPosterAttemptDiagnostics? _diagnostics;
+        private readonly VideoDecodeContext? _context;
+        private bool _ownsEngine = true;
         private LibVLC? _engine;
         private StreamMediaInput? _input;
         private VerifiedVideoFile? _nativeFile;
@@ -99,8 +122,9 @@ internal static class VideoPosterDecoder
         private Frame? _last;
 
         internal DecodeSession(Stream stream, string? sourceName, TimeSpan start, int maximumWidth, int maximumHeight,
-            VideoPosterAttemptDiagnostics? diagnostics)
+            VideoPosterAttemptDiagnostics? diagnostics, VideoDecodeContext? context = null)
         {
+            _context = context;
             _verifiedVideo = stream; _sourceName = sourceName;
             _start = start; _maximumWidth = maximumWidth; _maximumHeight = maximumHeight;
             _diagnostics = diagnostics;
@@ -120,13 +144,22 @@ internal static class VideoPosterDecoder
             MarkPhase("create LibVLC engine");
             // One small still is copied back for PNG encoding. Keep cold preview requests
             // independent of GPU setup and driver availability. Scrub cache hits skip decoding.
-            _engine = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
+            // P-086: within a scrub session every decode uses the session's one engine instead of creating its own.
+            if (_context != null) { _engine = _context.Engine; _ownsEngine = false; }
+            else _engine = CreateEngine();
             if (VideoNativeInput.UsesFileInput)
             {
-                MarkPhase("materialize verified file");
-                _nativeFile = await VideoNativeInput.MaterializeAsync(_verifiedVideo, _sourceName, token).ConfigureAwait(false);
+                // P-086: the private copy of the verified original is made once per session; a copy that changed since is not reused.
+                string? path = _context?.TryGetFile();
+                if (path == null)
+                {
+                    MarkPhase("materialize verified file");
+                    _nativeFile = await VideoNativeInput.MaterializeAsync(_verifiedVideo, _sourceName, token).ConfigureAwait(false);
+                    path = _nativeFile.Path;
+                    if (_context?.TryAdopt(_nativeFile) == true) _nativeFile = null; // the context deletes it at session end
+                }
                 MarkPhase("open native file media");
-                _media = new Media(_engine, _nativeFile.Path, FromType.FromPath);
+                _media = new Media(_engine, path, FromType.FromPath);
             }
             else
             {
@@ -276,7 +309,8 @@ internal static class VideoPosterDecoder
                 _nativeFile?.Dispose(); _nativeFile = null;
                 _cleanupWatch.Owns("native operation, callback buffers/delegates, verified stream, engine");
                 _cleanupWatch.Phase("engine-dispose");
-                _engine?.Dispose(); _engine = null;
+                if (_ownsEngine) _engine?.Dispose(); // a session engine is released by its VideoDecodeContext
+                _engine = null;
                 _cleanupWatch.Owns("callback buffers/delegates, verified stream");
                 _cleanupWatch.Phase("stream-dispose");
                 _verifiedVideo.Dispose();
@@ -297,5 +331,130 @@ internal static class VideoPosterDecoder
             finally { _cleanupWatch.Dispose(); }
         }
 
+    }
+}
+
+/// <summary>
+/// P-086: the native resources shared by the software decodes of one scrub session (one opened video): a LibVLC engine created at
+/// the first decode, and on platforms with file input the private copy of the verified original (<see cref="VerifiedVideoFile"/>)
+/// made once instead of per slot. Each decode re-verifies the original before it runs; a copy whose file identity changed since it
+/// was written is not reused. The resources are released when the session ended and the last decode using them has really
+/// returned, including a native decode that outlived its timeout.
+/// </summary>
+internal sealed class VideoDecodeContext : IAsyncDisposable
+{
+    private readonly object _lock = new();
+    private readonly Func<LibVLC> _createEngine;
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LibVLC? _engine;
+    private VerifiedVideoFile? _file;
+    private MeowChan.Persistence.RegularProfileFileIdentity? _fileIdentity;
+    private readonly List<VerifiedVideoFile> _retired = new();
+    private int _active;
+    private bool _ending;
+
+    internal VideoDecodeContext(Func<LibVLC>? createEngine = null) => _createEngine = createEngine ?? VideoPosterDecoder.CreateEngine;
+
+    /// <summary>Decodes running with this context (tests and diagnostics).</summary>
+    internal int Active { get { lock (_lock) return _active; } }
+
+    /// <summary>Whether the engine was created (tests).</summary>
+    internal bool HasEngine { get { lock (_lock) return _engine != null; } }
+
+    /// <summary>Joins a decode; false once the session ended (the decode then uses resources of its own).</summary>
+    internal bool TryEnter()
+    {
+        lock (_lock)
+        {
+            if (_ending) return false;
+            _active++;
+            return true;
+        }
+    }
+
+    internal void Exit()
+    {
+        bool release;
+        lock (_lock) release = --_active == 0 && _ending;
+        if (release) Release();
+    }
+
+    /// <summary>The session's engine, created on first use. Only valid between <see cref="TryEnter"/> and <see cref="Exit"/>.</summary>
+    internal LibVLC Engine
+    {
+        get { lock (_lock) return _engine ??= _createEngine(); }
+    }
+
+    /// <summary>The path of the session's private copy when it is still exactly the file that was written; null otherwise.</summary>
+    internal string? TryGetFile()
+    {
+        lock (_lock)
+        {
+            if (_file == null) return null;
+            string path;
+            try { path = _file.Path; }
+            catch (ObjectDisposedException) { return null; }
+            if (_fileIdentity is { } written && MeowChan.Persistence.RegularProfileFile.TryGetIdentity(path) == written) return path;
+            // Changed or unreadable: never used again; deleted with the context.
+            _retired.Add(_file);
+            _file = null;
+            _fileIdentity = null;
+            return null;
+        }
+    }
+
+    /// <summary>Takes over a freshly written private copy (true) unless one is held already or the session ended.</summary>
+    internal bool TryAdopt(VerifiedVideoFile file)
+    {
+        MeowChan.Persistence.RegularProfileFileIdentity? identity;
+        try { identity = MeowChan.Persistence.RegularProfileFile.TryGetIdentity(file.Path); }
+        catch (ObjectDisposedException) { return false; }
+        if (identity == null) return false; // without an identity a later reuse could not be checked
+        lock (_lock)
+        {
+            if (_ending || _file != null) return false;
+            _file = file;
+            _fileIdentity = identity;
+            return true;
+        }
+    }
+
+    /// <summary>Ends the session: resources go once no decode uses them any more. Completes when they are released.</summary>
+    public ValueTask DisposeAsync()
+    {
+        bool release;
+        lock (_lock)
+        {
+            if (_ending) return new ValueTask(_released.Task);
+            _ending = true;
+            release = _active == 0;
+        }
+        if (release) Release();
+        return new ValueTask(_released.Task);
+    }
+
+    // Native release runs on the thread pool, never in a callback or on the UI thread.
+    private void Release()
+    {
+        LibVLC? engine;
+        List<VerifiedVideoFile> files;
+        lock (_lock)
+        {
+            engine = _engine; _engine = null;
+            files = new List<VerifiedVideoFile>(_retired);
+            if (_file != null) files.Add(_file);
+            _file = null; _retired.Clear();
+        }
+        _ = Task.Run(() =>
+        {
+            try { engine?.Dispose(); }
+            catch (Exception exception) { Serilog.Log.Warning(exception, "Could not release the scrub preview engine."); }
+            foreach (VerifiedVideoFile file in files)
+            {
+                try { file.Dispose(); }
+                catch (Exception exception) { Serilog.Log.Warning(exception, "Could not delete a private scrub preview copy."); }
+            }
+            _released.TrySetResult();
+        });
     }
 }

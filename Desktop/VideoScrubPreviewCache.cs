@@ -18,6 +18,13 @@ internal interface IVideoScrubFrameDecoder
     /// decode timeout while the native gate stays occupied until it really returns.
     /// </summary>
     Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token);
+
+    /// <summary>P-086: resources shared by the decodes of one scrub session, or null (each decode stands alone).</summary>
+    VideoDecodeContext? CreateContext() => null;
+
+    /// <summary>Like <see cref="DecodeAsync(Stream, TimeSpan, int, int, CancellationToken)"/> with the session's shared resources.</summary>
+    Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+        VideoDecodeContext? context) => DecodeAsync(verifiedVideo, start, maximumWidth, maximumHeight, token);
 }
 
 /// <summary>Deterministic hooks for direct cache tests. Production callers pass none.</summary>
@@ -40,6 +47,13 @@ internal sealed class NativeVideoScrubFrameDecoder : IVideoScrubFrameDecoder
 
     public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token) =>
         VideoPosterDecoder.DecodeAtAsync(verifiedVideo, start, maximumWidth, maximumHeight, token);
+
+    // P-086: one engine and one private file copy per scrub session.
+    public VideoDecodeContext? CreateContext() => new();
+
+    public Task<byte[]> DecodeAsync(Stream verifiedVideo, TimeSpan start, int maximumWidth, int maximumHeight, CancellationToken token,
+        VideoDecodeContext? context) =>
+        VideoPosterDecoder.DecodeAtAsync(verifiedVideo, sourceName: null, start, maximumWidth, maximumHeight, token, context);
 }
 
 /// <summary>

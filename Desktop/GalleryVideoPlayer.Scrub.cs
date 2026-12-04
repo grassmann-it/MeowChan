@@ -282,7 +282,12 @@ internal sealed partial class GalleryVideoPlayer
         {
             VideoScrubFrame? frame = await session.GetSlotAsync(slot, duration, cancellation.Token).ConfigureAwait(false);
             if (frame == null || cancellation.IsCancellationRequested) return;
-            await Dispatcher.UIThread.InvokeAsync(() => ShowScrubFrame(session, generation, revision, slot, frame));
+            // P-086: the bitmap of a freshly loaded frame is made here, off the UI thread; the UI only swaps it in.
+            Bitmap? decoded = DecodeScrubBitmap(frame.Png);
+            if (decoded == null) return;
+            if (cancellation.IsCancellationRequested) { decoded.Dispose(); return; }
+            try { await Dispatcher.UIThread.InvokeAsync(() => { Bitmap? owned = decoded; decoded = null; ShowScrubFrame(session, generation, revision, slot, frame, owned); }); }
+            finally { decoded?.Dispose(); } // not shown (stale request, teardown): nobody else owns it
         }
         catch (OperationCanceledException)
         {
@@ -310,16 +315,21 @@ internal sealed partial class GalleryVideoPlayer
         cancellation.Dispose();
     }
 
-    private void ShowScrubFrame(VideoScrubPreviewSession session, long generation, int revision, int slot, VideoScrubFrame frame)
+    // decoded: a bitmap of frame made off the UI thread (P-086); this method takes ownership of it in every case.
+    private void ShowScrubFrame(VideoScrubPreviewSession session, long generation, int revision, int slot, VideoScrubFrame frame,
+        Bitmap? decoded = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         if (!IsCurrentScrubRequest(generation, revision, slot, _scrubSessionGeneration, _scrubHoverRevision,
                 _scrubHoverSlot, _length > 0) || !IsCurrent(generation) || !ReferenceEquals(session, _scrubSession) || IsDisposed)
+        {
+            decoded?.Dispose();
             return;
+        }
         // A frame that finishes loading after the window was minimised/deactivated/hidden must not open a popup.
-        if (!ApplyScrubEnvironment() || !_scrubGate.MayShow) { CancelScrubPreviewRequest(); return; }
+        if (!ApplyScrubEnvironment() || !_scrubGate.MayShow) { decoded?.Dispose(); CancelScrubPreviewRequest(); return; }
 
-        Bitmap? bitmap = DecodeScrubBitmap(frame.Png);
+        Bitmap? bitmap = decoded ?? DecodeScrubBitmap(frame.Png);
         if (bitmap == null) return;
 
         Bitmap? previous = _scrubBitmap;
