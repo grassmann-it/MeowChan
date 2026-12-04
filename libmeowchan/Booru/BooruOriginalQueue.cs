@@ -115,6 +115,7 @@ internal sealed class BooruOriginalQueue
     private readonly BooruAsyncPermits _admissionGate = new(1);
     private readonly DownloadQueue _queue;
     private readonly BooruCatalogStore _catalog;
+    private readonly BooruPendingContentStore.Session _observationSession;
     private readonly Func<(string Path, string? Volume)?> _getOutputTarget;
     private readonly HashSet<string> _allowedMediaHosts;
     private readonly TimeProvider _timeProvider;
@@ -201,6 +202,7 @@ internal sealed class BooruOriginalQueue
         _allowedMediaHosts = new HashSet<string>(allowedMediaHosts ?? [ProviderMediaHost], StringComparer.OrdinalIgnoreCase);
         if (_allowedMediaHosts.Count == 0 || _allowedMediaHosts.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("At least one explicit provider media host is required.", nameof(allowedMediaHosts));
+        _observationSession = _catalog.BeginObservationSession(sourceId, instanceId);
         _timeProvider = timeProvider ?? TimeProvider.System;
         // The existing media transport: no redirects, shared provider admission and cooldown.
         _provider = new OwnerProvider(mediaClient ?? ProviderHttpClientFactory.GetDefaultClient("danbooru-media"), sourceId, legacy);
@@ -289,6 +291,7 @@ internal sealed class BooruOriginalQueue
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
         PostOwner? withdrawn = null;
         bool changed;
+        _observationSession.Enter();
         try
         {
             using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
@@ -315,7 +318,8 @@ internal sealed class BooruOriginalQueue
                 bool pendingWithdrawal = withdraw || (previous.PendingWithdrawal
                     && _originalObservationStamps.GetValueOrDefault(key) == UnavailableSince(key, false));
                 _contentObservations[post.Identity] = next with { NeedsPersistence = true, PendingWithdrawal = pendingWithdrawal };
-                changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken);
+                changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken,
+                    post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp > _startupStamp);
                 _contentObservations[post.Identity] = next with { NeedsPersistence = false, PendingWithdrawal = false };
             }
         }
@@ -326,6 +330,7 @@ internal sealed class BooruOriginalQueue
         }
         finally
         {
+            _observationSession.Leave();
             if (withdrawn != null) _queue.CancelDownloadsForThread(withdrawn);
         }
         if (changed) ContentChangedForResults?.Invoke();
@@ -333,7 +338,7 @@ internal sealed class BooruOriginalQueue
     }
 
     private bool PersistObservedContent(BooruPostKey key, ContentObservation previous, BooruPostClaim? known,
-        bool withdraw, CancellationToken cancellationToken)
+        bool withdraw, CancellationToken cancellationToken, bool observedMedia)
     {
         var attempted = known?.Fields ?? BooruPostClaimPresence.None;
         try
@@ -348,7 +353,8 @@ internal sealed class BooruOriginalQueue
             var update = known is null || attempted == 0 ? null : WithContent(ContentIdentity(known), known, attempted);
             if (update is null && !withdraw && !_catalog.IsContentUnconfirmed(key)) return false;
             return _catalog.SaveObservedContent(key, _timeProvider.GetUtcNow(), cancellationToken,
-                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None);
+                update, withdraw, (known?.Fields ?? BooruPostClaimPresence.None)
+                    | (withdraw || observedMedia ? BooruPendingContentStore.UnknownMedia : 0));
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
             || exception is OperationCanceledException)

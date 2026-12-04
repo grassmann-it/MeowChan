@@ -321,15 +321,17 @@ public sealed partial class BooruOriginalWithdrawalTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked, bool pendingStorageFull)
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
         BooruWorkspaceContent content = GeneralOnly("blocked_tag");
         BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
         BooruPost initial;
+        string? blockedTemporary = null;
         MediaLibraryEntry? entry = null;
         await using (Session first = new(root.Path))
         {
@@ -345,7 +347,10 @@ public sealed partial class BooruOriginalWithdrawalTests
                 entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
                 Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
             }
-            first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
+            if (pendingStorageFull)
+                blockedTemporary = Directory.CreateDirectory(Path.Combine(first.Catalog.ProfileLease.ProfileDirectory,
+                    BooruPendingContentStore.TemporaryFileName)).FullName;
+            else first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
             try
             {
                 target.Answer = linked ? initial with { Rating = BooruRating.Explicit, RawRating = "e" }
@@ -357,9 +362,22 @@ public sealed partial class BooruOriginalWithdrawalTests
             finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
         }
 
+        if (blockedTemporary != null) Directory.Delete(blockedTemporary);
         await using Session reopened = new(root.Path);
+        if (entry != null) await AssertGalleryBlocked(reopened, entry);
         using Source restarted = new(reopened, key, cdn, content);
-        if (entry is not null) await AssertGalleryBlocked(reopened, entry);
+        if (entry is not null)
+        {
+            await AssertGalleryBlocked(reopened, entry);
+            if (pendingStorageFull)
+            {
+                using var search = restarted.Workbench();
+                restarted.Answer = initial with { Fields = initial.Fields | BooruFieldPresence.Score, Score = 2 };
+                await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.False(reopened.Catalog.IsContentUnconfirmed(key));
+                Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, reopened.Catalog.Read(), MediaAssetReader.OpenAsync));
+            }
+        }
         else
         {
             using BooruSearchModel search = restarted.Workbench();
