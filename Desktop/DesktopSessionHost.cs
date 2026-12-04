@@ -74,6 +74,24 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
         // One profile per process: every session policy without its own value follows this profile's setting (P-075).
         MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
+        if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
+    }
+
+    // P-096: the opt-in background profile, driven by the window's tray state.
+    private readonly BackgroundWorkPolicy _backgroundWork = new();
+    internal BackgroundWorkPolicy BackgroundWork => _backgroundWork;
+
+    /// <summary>The main window went to the tray (hidden) or came back; deferrable background work follows the profile.</summary>
+    internal void SetWindowHiddenInTray(bool hidden)
+    {
+        if (_backgroundWork.SetWindowHidden(hidden)) ApplyBackgroundWork();
+    }
+
+    private void ApplyBackgroundWork()
+    {
+        // Same lock as the hasher's creation, which reads the current state when it is built.
+        lock (_folderSourceSync)
+            if (_folderSourceHasher is { } hasher) hasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork;
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
     internal ExportHistoryStore ExportHistory { get; }

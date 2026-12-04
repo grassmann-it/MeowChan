@@ -108,6 +108,7 @@ internal sealed partial class DesktopSessionHost
                 {
                     _folderSourceHasher = new(catalog);
                     _folderSourceHasher.Hashed += QueueFolderSourcesChanged;
+                    _folderSourceHasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork; // P-096
                 }
                 _folderSourceHasher.Parallelism = Config.FolderSourceHashParallelism;
                 _folderSourceHasher.MaxFileBytes = (long)Config.FolderSourceHashMaxFileGiB * 1024 * 1024 * 1024;

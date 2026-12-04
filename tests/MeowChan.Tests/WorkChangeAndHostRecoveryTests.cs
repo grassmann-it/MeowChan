@@ -1,12 +1,17 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using MeowChan.Boards.Base;
+using MeowChan.Boards.FourChan;
+using MeowChan.Downloader;
+using MeowChan.FolderSources;
 using MeowChan.Http;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
 namespace MeowChan.Tests;
 
-/// <summary>P53-PERF-V3: configurable dirty-resource budget (P-072) and host recovery under backlog (P-075).</summary>
+/// <summary>P53-PERF-V3: dirty-resource budget (P-072), host recovery under backlog (P-075) and the background profile (P-096).</summary>
 public sealed class WorkChangeAndHostRecoveryTests
 {
     private static string Url(int index) => $"https://stub.test/g/thread/{index}";
@@ -184,6 +189,117 @@ public sealed class WorkChangeAndHostRecoveryTests
         Assert.Equal(RequestPolicyState.DefaultRecoveryQuietPeriod, policy.RecoveryQuietPeriod);
         policy.RecoveryQuietPeriod = TimeSpan.FromSeconds(seconds);
         Assert.Equal(TimeSpan.FromSeconds(expected), policy.RecoveryQuietPeriod);
+    }
+
+    // P-096 ------------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData(60, 30, 1.0, 90)]
+    [InlineData(60, 30, 0.5, 75)]
+    [InlineData(60, 30, 0.0, 60)]
+    [InlineData(880, 30, 1.0, 900)] // never beyond the configured maximum
+    [InlineData(900, 30, 1.0, 900)] // already at the maximum: unchanged
+    [InlineData(60, 0, 1.0, 60)]    // default: no jitter
+    [InlineData(60, 30, 7.0, 90)]   // samples outside [0, 1] are clamped
+    [InlineData(60, 30, -3.0, 60)]
+    public void FollowUpJitterIsPositiveAndBoundedByTheMaximumInterval(int interval, int jitter, double sample, int expected)
+    {
+        AdaptiveRecheckSettings settings = new(10, 60, 900) { FollowUpJitter = TimeSpan.FromSeconds(jitter), JitterSample = () => sample };
+        Assert.Equal(TimeSpan.FromSeconds(expected), settings.WithFollowUpJitter(TimeSpan.FromSeconds(interval)));
+    }
+
+    [Fact]
+    public void FollowUpJitterIsClampedAndDoesNotResetTheLearnedInterval()
+    {
+        AdaptiveRecheckSettings plain = new(10, 60, 900);
+        AdaptiveRecheckSettings jittered = plain with { FollowUpJitter = TimeSpan.FromSeconds(30) };
+        Assert.Equal(plain, jittered); // the policy identity ignores the jitter
+        Assert.Equal(plain.GetHashCode(), jittered.GetHashCode());
+        Assert.NotEqual(plain, new AdaptiveRecheckSettings(10, 60, 600));
+        Assert.Equal(TimeSpan.FromSeconds(AdaptiveRecheckSettings.FollowUpJitterMaximumSeconds),
+            new AdaptiveRecheckSettings(10, 60, 900) { FollowUpJitter = TimeSpan.FromHours(1) }.FollowUpJitter);
+        Assert.Equal(TimeSpan.Zero, new AdaptiveRecheckSettings(10, 60, 900) { FollowUpJitter = TimeSpan.FromSeconds(-5) }.FollowUpJitter);
+    }
+
+    [Fact]
+    public async Task AutomaticFollowUpChecksAreJitteredWithoutChangingRequests()
+    {
+        using TempDirectory directory = new();
+        int checks = 0;
+        using DelegateHandler handler = new((request, _) =>
+        {
+            if (Interlocked.Increment(ref checks) != 1) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"posts":[{"no":123}]}""") });
+        });
+        using StubImageBoard provider = new(handler);
+        DownloadQueue queue = new(1, 1024 * 1024)
+        {
+            AdaptiveRecheck = new(10, 60, 900) { FollowUpJitter = TimeSpan.FromSeconds(30), JitterSample = () => 1.0 }
+        };
+        JitterClockedThread thread = new(provider.Board);
+        try
+        {
+            thread.StartMonitoring(queue, directory.Path, TimeSpan.FromSeconds(75));
+            // The learned sequence 60, 120, 240, 480, 900 keeps its shape; the extra wait stops at the 900 s maximum.
+            int[] expected = [90, 150, 270, 510, 900];
+            for (int index = 0; index < expected.Length; index++)
+            {
+                await TestWait.UntilAsync(() => thread.Clock.Waits > index);
+                Assert.Equal(TimeSpan.FromSeconds(expected[index]), thread.Intervals.Last());
+                Assert.Equal(index + 1, Volatile.Read(ref checks)); // one request per check, nothing extra
+                if (index < expected.Length - 1) thread.Clock.Advance();
+            }
+        }
+        finally
+        {
+            await thread.StopMonitoringAsync().WaitAsync(TestWait.Timeout);
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
+    [Fact]
+    public async Task BackgroundProfileDefersOnlyTheBackgroundPassAndCatchesUpOnLeaving()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile"), media = Path.Combine(temp.Path, "media");
+        Directory.CreateDirectory(media);
+        for (int index = 0; index < 4; index++)
+            File.WriteAllBytes(Path.Combine(media, index + ".png"), [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, (byte)index]);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        FolderSourceCatalog catalog = new(profile, lease);
+        DateTimeOffset now = DateTimeOffset.Parse("2026-12-04T12:00:00Z");
+        FolderSourceRoot root = catalog.AddRoot(media, "Tray", true, now);
+        catalog.ApplyScan(root.Id, FolderSourceScanner.Scan(root.Path, root.IncludeSubfolders, 1_000, [profile]), now);
+        await using FolderSourceHasher hasher = new(catalog) { Parallelism = 2 };
+
+        hasher.BackgroundDeferred = true;
+        hasher.StartBackground();
+        await TestWait.UntilAsync(() => hasher.BackgroundDeferrals > 0, "the background pass to wait for the profile");
+        await Task.Delay(200);
+        Assert.All(catalog.Read().Items, item => Assert.Equal(FolderSourceItemState.Seen, item.State));
+        Assert.False(hasher.Status.Paused); // not the user's pause
+
+        // Opening a medium still hashes at once.
+        FolderSourceItem opened = catalog.Read().Items.OrderBy(item => item.RelativePath, StringComparer.Ordinal).First();
+        Assert.Equal(FolderSourceHashOutcome.Hashed, (await hasher.HashAsync(opened.Id, FolderSourceHashPriority.View)).Outcome);
+
+        hasher.BackgroundDeferred = false;
+        await TestWait.UntilAsync(() => catalog.Read().Items.All(item => item.State == FolderSourceItemState.Hashed),
+            "the deferred background pass to catch up");
+        await hasher.StopBackgroundAsync();
+        Assert.Equal(4, hasher.Status.HashedThisSession);
+    }
+
+    private sealed class JitterClockedThread(IBoard board) : FourChanThread(board, new Uri("https://boards.4chan.org/g/thread/123"))
+    {
+        internal AsyncStepGate Clock { get; } = new();
+        internal ConcurrentQueue<TimeSpan> Intervals { get; } = new();
+
+        protected override Task WaitForNextCheckAsync(TimeSpan interval, CancellationToken cancellationToken)
+        {
+            Intervals.Enqueue(interval);
+            return Clock.WaitAsync(cancellationToken);
+        }
     }
 
     private sealed class Backlog

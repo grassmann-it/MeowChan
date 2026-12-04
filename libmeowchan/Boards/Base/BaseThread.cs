@@ -717,6 +717,15 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     TimeSpan due = deferredCheck.Remaining(queue.UtcNow);
                     interval = deferredCheck.InitialNoSend ? due : (due > interval ? due : interval);
                 }
+                else if (succeeded && currentAdaptive is { FollowUpJitter.Ticks: > 0 })
+                {
+                    // P-096: spread synchronized watches. Only an automatic follow-up after success; failures and provider
+                    // deadlines keep their exact delay, a manual check still wakes the wait at once.
+                    TimeSpan planned = interval;
+                    interval = currentAdaptive.WithFollowUpJitter(interval);
+                    MeowChan.Diagnostics.PerformanceDiagnostics.Record("watch.jitter", "follow-up", watch: Url,
+                        value: (long)(interval - planned).TotalMilliseconds);
+                }
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
                     token => succeeded && deferredCheck == null && currentAdaptive != null
                         && CatalogEndgameSource.Supports(Board.ImageBoard.Name)

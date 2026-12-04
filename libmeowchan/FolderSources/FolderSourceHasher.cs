@@ -105,6 +105,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     private long _hashed;
     private long _lastActivityTicks = DateTime.UtcNow.Ticks - TimeSpan.FromHours(1).Ticks;
     private bool _paused;
+    private bool _backgroundDeferred;
+    private long _backgroundDeferrals;
     private Task? _background;
     private CancellationTokenSource? _backgroundStop;
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -165,6 +167,28 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         get { lock (_sync) return _paused; }
         set { lock (_sync) _paused = value; Wake(); }
     }
+
+    /// <summary>
+    /// The opt-in background profile defers the background pass while the window is hidden in the tray (P-096). Unlike
+    /// <see cref="Paused"/> this is not the user's choice and is not shown as paused; views and user actions still hash.
+    /// Clearing it wakes a waiting pass once, which then continues where it stopped.
+    /// </summary>
+    internal bool BackgroundDeferred
+    {
+        get { lock (_sync) return _backgroundDeferred; }
+        set
+        {
+            lock (_sync)
+            {
+                if (_backgroundDeferred == value) return;
+                _backgroundDeferred = value;
+            }
+            Wake();
+        }
+    }
+
+    /// <summary>How often the background pass had to wait for the background profile (tests, diagnostics).</summary>
+    internal long BackgroundDeferrals => Interlocked.Read(ref _backgroundDeferrals);
 
     /// <summary>
     /// Hashes one item now (or joins the running job for it). Never throws for the file's state: the outcome says what
@@ -563,8 +587,13 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         {
             token.ThrowIfCancellationRequested();
             Task wake;
-            bool paused;
-            lock (_sync) { wake = _wake.Task; paused = _paused; }
+            bool paused, deferred;
+            lock (_sync) { wake = _wake.Task; deferred = _backgroundDeferred; paused = _paused || deferred; }
+            if (deferred)
+            {
+                Interlocked.Increment(ref _backgroundDeferrals);
+                MeowChan.Diagnostics.PerformanceDiagnostics.Record("folder.hash", "deferred", value: 1);
+            }
             TimeSpan idle = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastActivityTicks));
             if (!paused && idle >= IdleDelay && !ForegroundWaiting()) return;
             TimeSpan wait = paused ? Timeout.InfiniteTimeSpan : idle < IdleDelay ? IdleDelay - idle : TimeSpan.FromMilliseconds(200);

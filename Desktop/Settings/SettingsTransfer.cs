@@ -135,6 +135,8 @@ public static class SettingsTransfer
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads,
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit,
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit,
+            BackgroundProfileEnabled = source.BackgroundProfileEnabled,
+            FollowUpJitterSeconds = source.FollowUpJitterSeconds,
             HostRecoverySeconds = source.HostRecoverySeconds,
             DirtyResourceBudget = source.DirtyResourceBudget,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,

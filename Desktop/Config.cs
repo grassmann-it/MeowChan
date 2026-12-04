@@ -168,6 +168,10 @@ namespace MeowChan
 
         internal AdaptiveRecheckSettings? GetAdaptiveRecheckSettings() => AdaptiveRecheckEnabled
             ? new(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds)
+            {
+                // P-096: positive jitter for automatic follow-up checks only, bounded by the maximum interval above.
+                FollowUpJitter = TimeSpan.FromSeconds(Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum))
+            }
             : null;
         [JsonInclude]
         internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
@@ -353,6 +357,13 @@ namespace MeowChan
         internal const int BooruHiddenTagTooltipLimitDefault = 60;
         internal const int BooruHiddenTagTooltipLimitMinimum = 1;
         internal const int BooruHiddenTagTooltipLimitMaximum = 200;
+        [JsonInclude]
+        internal bool BackgroundProfileEnabled { get; set; }
+        [JsonInclude]
+        internal int FollowUpJitterSeconds { get; set; } = FollowUpJitterSecondsDefault;
+        internal const int FollowUpJitterSecondsDefault = 0;
+        internal const int FollowUpJitterSecondsMinimum = 0;
+        internal const int FollowUpJitterSecondsMaximum = AdaptiveRecheckSettings.FollowUpJitterMaximumSeconds;
         [JsonInclude]
         internal int HostRecoverySeconds { get; set; } = HostRecoverySecondsDefault;
         internal const int HostRecoverySecondsDefault = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsDefault;
@@ -1282,6 +1293,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = Math.Clamp(BoardSuggestionScanThreads, BoardSuggestionScanThreadsMinimum, BoardSuggestionScanThreadsMaximum);
             BoardArchiveCacheLimit = Math.Clamp(BoardArchiveCacheLimit, BoardArchiveCacheLimitMinimum, BoardArchiveCacheLimitMaximum);
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
+            FollowUpJitterSeconds = Math.Clamp(FollowUpJitterSeconds, FollowUpJitterSecondsMinimum, FollowUpJitterSecondsMaximum);
             HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
             DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
@@ -2014,6 +2026,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BoardArchiveCacheLimit), $"Board archive cache size must be between {BoardArchiveCacheLimitMinimum} and {BoardArchiveCacheLimitMaximum} boards.");
             if (BooruHiddenTagTooltipLimit is < BooruHiddenTagTooltipLimitMinimum or > BooruHiddenTagTooltipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruHiddenTagTooltipLimit), $"The Booru tooltip tag limit must be between {BooruHiddenTagTooltipLimitMinimum} and {BooruHiddenTagTooltipLimitMaximum} tags.");
+            if (FollowUpJitterSeconds is < FollowUpJitterSecondsMinimum or > FollowUpJitterSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(FollowUpJitterSeconds), $"The follow-up check jitter must be between {FollowUpJitterSecondsMinimum} and {FollowUpJitterSecondsMaximum} seconds.");
             if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
             if (DirtyResourceBudget is < DirtyResourceBudgetMinimum or > DirtyResourceBudgetMaximum)
@@ -2350,6 +2364,8 @@ namespace MeowChan
                 BoardSuggestionScanThreads = BoardSuggestionScanThreads,
                 BoardArchiveCacheLimit = BoardArchiveCacheLimit,
                 BooruHiddenTagTooltipLimit = BooruHiddenTagTooltipLimit,
+                BackgroundProfileEnabled = BackgroundProfileEnabled,
+                FollowUpJitterSeconds = FollowUpJitterSeconds,
                 HostRecoverySeconds = HostRecoverySeconds,
                 DirtyResourceBudget = DirtyResourceBudget,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
@@ -2695,6 +2711,8 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            BackgroundProfileEnabled = source.BackgroundProfileEnabled;
+            FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
@@ -2986,6 +3004,8 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            BackgroundProfileEnabled = source.BackgroundProfileEnabled;
+            FollowUpJitterSeconds = source.FollowUpJitterSeconds;
             HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;

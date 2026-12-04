@@ -178,6 +178,87 @@ public sealed class BackgroundPolicySettingsTests
     public void ProbeIntervalStaysWithinTheVisibleRange(int minutes, int expected) =>
         Assert.Equal(TimeSpan.FromMinutes(expected), LinuxTrayHostMonitor.ProbeInterval(minutes));
 
+    // P-096 ------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void BackgroundProfileDefersOnlyWhileEnabledAndHiddenAndReleasesOnce()
+    {
+        BackgroundWorkPolicy policy = new();
+        Assert.False(policy.DeferBackgroundWork);
+        Assert.False(policy.SetWindowHidden(true)); // old profiles: profile off, nothing changes in the tray
+        Assert.False(policy.DeferBackgroundWork);
+
+        Assert.True(policy.SetEnabled(true));
+        Assert.True(policy.DeferBackgroundWork);
+        Assert.False(policy.SetWindowHidden(true));
+        Assert.True(policy.SetWindowHidden(false)); // leaving the tray releases the work once
+        Assert.False(policy.SetWindowHidden(false));
+        Assert.Equal((1, 1), (policy.Deferrals, policy.Releases));
+
+        Assert.True(policy.SetWindowHidden(true));
+        Assert.True(policy.SetEnabled(false)); // switching the profile off also releases at once
+        Assert.False(policy.DeferBackgroundWork);
+        Assert.Equal((2, 2), (policy.Deferrals, policy.Releases));
+    }
+
+    [Fact]
+    public void BackgroundProfileIsOffForOldProfilesAndSurvivesExportImportCopyAndClone()
+    {
+        Assert.False(JsonSerializer.Deserialize<Config>("{}")!.BackgroundProfileEnabled);
+        Assert.False(new Config().BackgroundProfileEnabled);
+        Config original = new() { BackgroundProfileEnabled = true };
+        Config imported = SettingsTransfer.Export(original, "1.2.0").Deserialize<Config>()!;
+        Config applied = new();
+        applied.CopySettingsFieldsFrom(imported);
+        Config copied = new();
+        copied.CopyFrom(applied);
+        foreach (Config config in new[] { imported, applied, copied, copied.Clone() })
+            Assert.True(config.BackgroundProfileEnabled);
+    }
+
+    [Fact]
+    public void FollowUpJitterReachesTheAdaptiveRecheckSettingsOnly()
+    {
+        Config config = new() { FollowUpJitterSeconds = 20 };
+        Assert.Equal(TimeSpan.FromSeconds(20), config.GetAdaptiveRecheckSettings()!.FollowUpJitter);
+        Assert.Equal(TimeSpan.Zero, new Config().GetAdaptiveRecheckSettings()!.FollowUpJitter);
+        // The jitter is part of the adaptive schedule; a fixed interval has no room below its own maximum.
+        config.AdaptiveRecheckEnabled = false;
+        Assert.Null(config.GetAdaptiveRecheckSettings());
+        // Changing only the jitter keeps the learned intervals of running watches.
+        Assert.Equal(new Config().GetAdaptiveRecheckSettings(), new Config { FollowUpJitterSeconds = 60 }.GetAdaptiveRecheckSettings());
+    }
+
+    [Fact]
+    public void EditorShowsSavesAndResetsTheBackgroundProfileSwitch() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        Config? saved = null;
+        Config config = new() { DownloadPath = Path.Combine(directory.Path, "media"), BackgroundProfileEnabled = true };
+        SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+        try
+        {
+            ToggleSwitch input = Assert.Single(editor.GetLogicalDescendants().OfType<ToggleSwitch>(),
+                control => AutomationProperties.GetAutomationId(control) == "BackgroundProfileEnabledInput");
+            Assert.True(input.IsChecked);
+            Assert.Equal(Texts.T("settings.backgroundProfile"), AutomationProperties.GetName(input));
+            Assert.Contains("BackgroundProfileEnabledInput", editor.ResettableInputNames);
+
+            editor.ComposeRowMenu(input)!.ToModel().Entries.Single(entry => entry.CommandId == "settings.reset-default").Invoke!();
+            Assert.False(input.IsChecked);
+            input.IsChecked = true;
+            ClickSave(editor);
+            BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() => !editor.IsBusy, "the background profile to save"));
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            Assert.True(Assert.IsType<Config>(saved).BackgroundProfileEnabled);
+
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.WorkerBudgets);
+            Assert.False(input.IsChecked);
+        }
+        finally { editor.EndLifetime(); }
+    });
+
     // Shared --------------------------------------------------------------------------------------------------------------
 
     private sealed record IntSetting(Func<Config, int> Get, Action<Config, int> Set, int Default, int Minimum, int Maximum);
@@ -190,6 +271,8 @@ public sealed class BackgroundPolicySettingsTests
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
+        [nameof(Config.FollowUpJitterSeconds)] = new(config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value,
+            Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum),
     };
 
     public static TheoryData<string, int, int, int> PlannedRanges => new()
@@ -197,6 +280,7 @@ public sealed class BackgroundPolicySettingsTests
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
+        { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
     };
 
     [Theory]
@@ -295,6 +379,10 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.dirtyResourceBudgetHint")]
     [InlineData("budgets.hostRecoverySeconds")]
     [InlineData("budgets.hostRecoverySecondsHint")]
+    [InlineData("budgets.followUpJitterSeconds")]
+    [InlineData("budgets.followUpJitterSecondsHint")]
+    [InlineData("settings.backgroundProfile")]
+    [InlineData("settings.backgroundProfileHint")]
     public void NewTextsExistInEnglishAndGerman(string key)
     {
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
