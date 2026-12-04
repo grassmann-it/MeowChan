@@ -846,7 +846,7 @@ internal static class TaggingPageChecks
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Require(!tagging.HelpButton.Focusable && !tagging.StampButton.Focusable, "A popup opener is a tab stop.");
         Control[] stops = [tagging.AddButton, tagging.GroupBox, tagging.FilterBox,
-            more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.SelectionTagButton];
+            more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.PanelToggle, tagging.SelectionTagButton];
         foreach (Control stop in stops)
         {
             await native.KeyAsync(MediaNativeInput.Tab);
