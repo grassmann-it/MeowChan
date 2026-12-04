@@ -70,6 +70,7 @@ internal sealed class MediaAlbumsDialog : Window
     private bool _closed;
 
     internal IReadOnlyList<SavedMediaAlbum>? LoadedAlbums => _snapshot?.Albums;
+    internal bool HasOnlyLocalDraft { get; private set; }
 
     internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
         Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
@@ -134,7 +135,8 @@ internal sealed class MediaAlbumsDialog : Window
     {
         if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
         e.Handled = true;
-        if (SelectedMember is { } member && CanPlay(member)) OpenGallery();
+        MediaAlbumResolvedMember? member = (e.Source as Control)?.DataContext as MediaAlbumResolvedMember;
+        if (member is not null && CanPlay(member)) OpenGallery(member.Key);
     }
 
     private Control BuildBody()
@@ -244,6 +246,7 @@ internal sealed class MediaAlbumsDialog : Window
         _resolution?.Cancel();
         _resolution = null;
         _shown = [];
+        HasOnlyLocalDraft = false;
         _canOpen = false;
         _appendMembers = [];
         _members.ItemsSource = _shown;
@@ -298,6 +301,9 @@ internal sealed class MediaAlbumsDialog : Window
             }
         }
         _appendMembers = _selection.Where(key => !alreadyInAlbum.Contains(key)).ToArray();
+        HasOnlyLocalDraft = members.Count > 0 && _selection.All(alreadyInAlbum.Contains)
+            && members.All(item => item.Tile is { } tile && tile.Occurrences.Count > 0
+                && tile.Occurrences.All(entry => entry.BooruPostId == null));
         _members.ItemsSource = members;
         if (members.Count > 0)
         {
@@ -310,10 +316,10 @@ internal sealed class MediaAlbumsDialog : Window
     private static bool CanPlay(MediaAlbumResolvedMember member) =>
         member.Tile?.Entry.Presence == MediaLibraryPresence.Present;
 
-    private void OpenGallery()
+    private void OpenGallery(MediaAlbumMemberKey? requestedStart = null)
     {
         if (!_open.IsEnabled || SelectedAlbum is not { } album) return;
-        MediaAlbumMemberKey? start = SelectedMember is { } member && CanPlay(member) ? member.Key : null;
+        MediaAlbumMemberKey? start = requestedStart ?? (SelectedMember is { } member && CanPlay(member) ? member.Key : null);
         Close(new MediaAlbumOpenRequest(album, start));
     }
 

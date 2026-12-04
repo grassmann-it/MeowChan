@@ -165,12 +165,14 @@ internal sealed class BooruSearchMemoryDialog
 
     private async Task PinAsync()
     {
-        string tag = _tag.Text?.Trim() ?? string.Empty;
+        string draft = _tag.Text ?? string.Empty;
+        string tag = draft.Trim();
         if (!_pin.IsEnabled || !_valid(tag)) return;
+        IInputElement? focus = _window.FocusManager?.GetFocusedElement();
         if (await LoadAsync(() => _store.PinAsync(_scope, tag)) is not { } entries || _closed) return;
-        _tag.Text = string.Empty;
+        if (string.Equals(_tag.Text, draft, StringComparison.Ordinal)) _tag.Text = string.Empty;
         _list.SelectedItem = entries.FirstOrDefault(entry => string.Equals(entry, tag, StringComparison.OrdinalIgnoreCase));
-        _tag.Focus();
+        if (ReferenceEquals(_window.FocusManager?.GetFocusedElement(), focus)) _tag.Focus();
     }
 
     private async Task<string[]?> LoadAsync(Func<Task<string[]>> load)
