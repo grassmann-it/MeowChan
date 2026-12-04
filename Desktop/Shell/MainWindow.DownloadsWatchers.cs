@@ -30,7 +30,7 @@ public partial class MainWindow
         internal BooruWorkbenchServices Services { get; } = services;
         internal BooruWatcherListModel Model { get; } = model;
     }
-    private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status, string Next);
+    private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status, string? Next);
     private enum WatcherAction
     {
         Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, ResumeNow, OpenBooru, Account, OpenPost, OpenOriginal, OpenLatestLocal
@@ -95,7 +95,7 @@ public partial class MainWindow
             if (row is null) return content;
             content.Children.Add(WatcherRowText(row.Query, "card-title"));
             content.Children.Add(WatcherRowText(row.Source + " · " + row.Status, "workspace-meta"));
-            content.Children.Add(WatcherRowText(row.Next, "workspace-meta"));
+            if (row.Next is { } next) content.Children.Add(WatcherRowText(next, "workspace-meta"));
             return content;
         });
         AttachDownloadsWatcherMenu();
@@ -412,8 +412,12 @@ public partial class MainWindow
                 bool blocked = contentBlocked || view.Status == BooruWatcherListStatus.Failed || DownloadsWatcherAccountProblem(source, watcher) is not null;
                 DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked);
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
+                // Session pause changes automatic scheduling, not the watcher's saved state or filter membership.
+                bool pausedBySession = sessionPaused && !blocked && watcher.Status is (BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown);
+                DownloadsWatcherFilter displayedState = pausedBySession ? DownloadsWatcherFilter.Paused : state;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
-                    Texts.T("downloads.watcher.state." + state), DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused)));
+                    Texts.T("downloads.watcher.state." + displayedState),
+                    DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession)));
             }
         }
         ReplaceDownloadsWatcherRows(rows);
@@ -438,10 +442,11 @@ public partial class MainWindow
         RenderDownloadsWatcherInspector();
     }
 
-    private static string DownloadsWatcherNextCheck(BooruWatcherView watcher, DateTimeOffset? retry, bool blocked)
+    private static string? DownloadsWatcherNextCheck(BooruWatcherView watcher, DateTimeOffset? retry, bool blocked, bool pausedBySession)
     {
         if (watcher.PauseUntilUtc is { } pauseUntil)
             return Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil));
+        if (pausedBySession) return null;
         string next = BooruText.Time(!blocked && watcher.Status is (BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown)
             ? watcher.NextCheckAt : null, "booru.ui.watcher.notScheduled");
         return retry is { } at ? Texts.T("downloads.watcher.retryAt", BooruText.Time(at)) : Texts.T("booru.ui.watcher.nextCheck", next);
@@ -571,7 +576,8 @@ public partial class MainWindow
         BooruWatcherView watcher = row.Watcher;
         DownloadsWatcherQuery.Text = watcher.Query;
         DownloadsWatcherTiming.Text = selected.Source + " · " + selected.Status + Environment.NewLine
-            + Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never")) + Environment.NewLine + selected.Next;
+            + Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"));
+        if (selected.Next is { } next) DownloadsWatcherTiming.Text += Environment.NewLine + next;
         if (_downloadsWatcherCheckReportTarget != (source, selected.Key)) ClearDownloadsWatcherCheckReport();
         _downloadsWatcherCheckReportTarget = (source, selected.Key);
         _downloadsWatcherCheckReport.Update(watcher, source.Model, _downloadsWatcherContent);

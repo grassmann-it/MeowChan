@@ -50,7 +50,7 @@ internal static class DownloadsBooruWatcherChecks
         fixture.Watchers.FindingsRevision = currentFindingsRevision;
         fixture.Watchers.Seed(
             BooruUiFixtures.Watcher("w-first", query, clock: fixture.Clock, baseline: false) with
-            { FindingsRevision = currentFindingsRevision },
+            { FindingsRevision = currentFindingsRevision, NextCheckAt = fixture.Clock.GetUtcNow().AddMinutes(12) },
             BooruUiFixtures.Watcher("w-target", query, BooruWatcherStatus.Paused, fixture.Clock) with
             {
                 LatestPostId = latest,
@@ -329,6 +329,14 @@ internal static class DownloadsBooruWatcherChecks
             TextBlock reason = Find<TextBlock>("DownloadsWatcherReason");
             Button check = Find<Button>("DownloadsWatcherCheck");
             string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
+            string paused = Texts.T("downloads.watcher.state.Paused");
+            string waiting = Texts.T("downloads.watcher.state.Waiting");
+            TextBlock timing = Find<TextBlock>("DownloadsWatcherTiming");
+            string nextCheck = Texts.T("booru.ui.watcher.nextCheck",
+                BooruText.Time(fixture.Watchers.Snapshot.Single(watcher => watcher.WatcherId == "w-first").NextCheckAt,
+                    "booru.ui.watcher.notScheduled"));
+            bool RowDisplays(string text) => watchers.GetVisualDescendants().OfType<TextBlock>()
+                .Any(block => block.IsEffectivelyVisible && block.Text?.EndsWith(text, StringComparison.Ordinal) == true);
             string PauseState() => $"Host paused={window.SessionHost.Projection.IsPaused}, rows={watchers.ItemCount}, "
                 + $"selected={watchers.SelectedIndex}, inspector visible={inspector.IsEffectivelyVisible}, "
                 + $"reason visible={reason.IsEffectivelyVisible}, check enabled={check.IsEffectivelyEnabled}, reason={reason.Text}";
@@ -339,8 +347,17 @@ internal static class DownloadsBooruWatcherChecks
                 Require(window.SessionHost.Projection.IsPaused, "The host did not publish the real pause. " + PauseState());
                 await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
                     && inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
-                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) == true, PauseState);
+                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) == true
+                    && RowDisplays(" · " + paused) && !RowDisplays(nextCheck)
+                    && timing.Text is { } pausedTiming && pausedTiming.Contains(" · " + paused, StringComparison.Ordinal)
+                    && !pausedTiming.Contains(nextCheck, StringComparison.Ordinal), PauseState);
                 await Program.WaitUntilAsync(() => check.IsEffectivelyEnabled, PauseState);
+                await window.SessionHost.SetPausedAsync(false);
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
+                    && RowDisplays(" · " + waiting) && RowDisplays(nextCheck)
+                    && timing.Text?.Contains(nextCheck, StringComparison.Ordinal) == true
+                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) != true, PauseState);
+                await window.SessionHost.SetPausedAsync(true);
                 SelectFilter("Paused");
                 watchers.SelectedIndex = 0;
                 await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
