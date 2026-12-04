@@ -45,11 +45,23 @@ internal sealed class BooruProviderBinding
     internal bool SupportsWorkbench => Source.SourceId == DanbooruPostReference.ProviderId
         || Services.ProfileOf(Source.SourceId) is not null;
 
+    /// <summary>The source can structurally carry watchers (ordering, cursor, original media); stored ones are listed.</summary>
     internal bool SupportsWatchers => Source.SourceId == DanbooruPostReference.ProviderId
         || Source.PostOrder == PostOrderKind.DecimalPostId && Services.ProfileOf(Source.SourceId) is { } profile
             && (profile.Query.BeforeCursorPrefix is not null || profile.Endpoints.Any(endpoint => endpoint.Kind == BooruEndpointKind.Search
                 && endpoint.Parameters.Any(parameter => parameter.Kind == BooruParameterKind.PageOrBeforeCursor)))
             && Source.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia));
+
+    /// <summary>
+    /// The plugin withholds automatic watchers: the source needs an account but declares no Watcher operation for it
+    /// (gelbooru.com in 1.2.0, operator approval open). Existing watchers stay stored and visible, nothing is created,
+    /// scheduled or checked, and the user is told why.
+    /// </summary>
+    internal bool WatchersWithheld => SupportsWatchers && Source.Account is { Access: BooruAccountAccess.Required } account
+        && !account.Operations.HasFlag(BooruAccountOperations.Watcher);
+
+    /// <summary>Watchers may be created, scheduled and checked for this source.</summary>
+    internal bool RunsWatchers => SupportsWatchers && !WatchersWithheld;
     internal BooruHostServices Services { get; }
 
     /// <summary>Borrowed; never disposed by the composition.</summary>
@@ -178,9 +190,9 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             _watcherHost = CreateWatcherHost();
             _previewHttp = binding.CreatePreviewHttp(clock);
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
-            var watcherAvailability = binding.SupportsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
+            var watcherAvailability = binding.RunsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
             _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
-                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content);
+                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content, withheld: binding.WatchersWithheld);
             Services = new BooruWorkbenchServices(
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
@@ -190,6 +202,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 Source = binding.Source,
                 PluginId = binding.PluginId,
                 SupportsWatchers = binding.SupportsWatchers,
+                WatchersWithheld = binding.WatchersWithheld,
                 Content = content
             };
             _binding.AvailabilityChanged += OnAvailabilityChanged;
@@ -262,7 +275,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         // SyncSessionPause is called before either the first Start or an F4 replacement can start its loop.
         _watcherSearch = new BooruAvailabilityWatcherSearchPort(SearchPort, _availability);
         return new DanbooruWatcherHost(Catalog, Originals, _watcherSearch, _clock, _options, _producers,
-            _binding.Source.SourceId, startWatchers: _binding.SupportsWatchers);
+            _binding.Source.SourceId, startWatchers: _binding.RunsWatchers);
     }
 
     /// <summary>Read the confirmed shared queue state afresh, including during a concurrent F4 host replacement.</summary>

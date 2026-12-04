@@ -228,6 +228,8 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     public Task<BooruCatalogUsageView?> GetCatalogUsageAsync(CancellationToken cancellationToken) =>
         Task.FromResult(CatalogUsage);
 
+    public bool IsWithheld { get; set; }
+
     internal FakeBooruWatcherPort(BooruManualClock clock) => _clock = clock;
 
     internal List<string> Calls { get; } = new();

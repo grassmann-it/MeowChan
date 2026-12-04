@@ -30,7 +30,7 @@ internal sealed class BooruWorkbenchModel : IDisposable
         IReadOnlyList<BooruWorkbenchServices> modelServices = Sources.Count == 0 ? [services] : Sources;
         Search = new BooruSearchModel(modelServices.Select(source => new BooruSearchModel.Binding(
             source.Search, source.Queue, source.Previews, source.Source, source.Content, source.SupportsWatchers,
-            IsAvailable: Sources.Count > 0)).ToArray(), services.Clock);
+            IsAvailable: Sources.Count > 0, WatchersWithheld: source.WatchersWithheld)).ToArray(), services.Clock);
         _ownsWatcherLists = watcherList is null;
         _watchers = modelServices.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
             source => new WatcherBinding(source.Search,
@@ -81,7 +81,8 @@ internal sealed class BooruWorkbenchModel : IDisposable
         BooruSearchView view = Search.View;
         if (!Search.CanCreateWatcher || view.Parsed.Canonical is not { } query)
         {
-            Search.SetNotice(new BooruNotice(BooruNoticeKind.Warning, "booru.ui.watcher.createNeedsTags"));
+            Search.SetNotice(new BooruNotice(BooruNoticeKind.Warning,
+                Search.WatchersWithheld(view) ? "booru.ui.watcher.createWithheld" : "booru.ui.watcher.createNeedsTags"));
             return false;
         }
         return await StoreWatcherAsync(query, WatchersFor(view)).ConfigureAwait(false);

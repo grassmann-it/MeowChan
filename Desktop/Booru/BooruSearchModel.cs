@@ -97,7 +97,8 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private readonly object _gate = new();
     internal sealed record Binding(IBooruSearchPort Search, IBooruQueuePort Queue, IBooruPreviewPort Previews,
-        SourceDescription? Source = null, BooruWorkspaceContent? Content = null, bool SupportsWatchers = true, bool IsAvailable = true);
+        SourceDescription? Source = null, BooruWorkspaceContent? Content = null, bool SupportsWatchers = true, bool IsAvailable = true,
+        bool WatchersWithheld = false);
 
     private readonly IReadOnlyList<Binding> _bindings;
     private readonly Binding _defaultBinding;
@@ -157,18 +158,21 @@ internal sealed partial class BooruSearchModel : IDisposable
         get
         {
             BooruSearchView view = View;
-            return !_disposed && SupportsWatchers(view) && view.Mode == BooruInputMode.Tags && view.Parsed.Kind == BooruInputKind.Tags
+            return !_disposed && SupportsWatchers(view) && !WatchersWithheld(view) && view.Mode == BooruInputMode.Tags && view.Parsed.Kind == BooruInputKind.Tags
                 && !BooruMd5Lookup.IsMd5Query(view.Parsed.Canonical);
         }
     }
 
     internal bool SupportsWatchers(BooruSearchView view) => BindingFor(view)?.SupportsWatchers == true;
 
+    /// <summary>The source's plugin withholds automatic watchers: the button stays, disabled with its reason.</summary>
+    internal bool WatchersWithheld(BooruSearchView view) => BindingFor(view)?.WatchersWithheld == true;
+
     internal string? FollowTagQuery(string tag, BooruResultTarget target)
     {
         lock (_gate)
         {
-            if (BindingFor(_view) is not { SupportsWatchers: true } binding || _content?.HasChoice == false
+            if (BindingFor(_view) is not { SupportsWatchers: true, WatchersWithheld: false } binding || _content?.HasChoice == false
                 || VisibleResultRow(target) is not { } row || !row.Post.Tags.Any(candidate => candidate.Name == tag)) return null;
             return BooruSourceTagSearch.Plan([tag], _view.ProviderId, binding.Source?.BooruProfile).Query;
         }

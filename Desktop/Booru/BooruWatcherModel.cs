@@ -30,7 +30,7 @@ internal sealed record BooruWatcherListView(
     bool Resetting = false);
 
 /// <summary>Why a command is unavailable; the view shows it as the disabled button's explanation.</summary>
-internal enum BooruWatcherBlock { None, Busy, Removed, Paused, Checking, CoolingDown, NotPaused }
+internal enum BooruWatcherBlock { None, Busy, Removed, Paused, Checking, CoolingDown, NotPaused, SourceWithheld }
 
 /// <summary>
 /// Watcher list and commands, including the explicit host cooldown reset. Checks are refused locally during
@@ -81,7 +81,11 @@ internal sealed class BooruWatcherListModel : IDisposable
         watcher.CooldownUntil is { } until && _clock.GetUtcNow() < until
             ? until : null;
 
+    /// <summary>The source's plugin withholds automatic watchers; stored ones are kept but cannot be changed or run.</summary>
+    internal bool SourceWithheld => _port.IsWithheld;
+
     internal BooruWatcherBlock CheckBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Removed => BooruWatcherBlock.Removed,
@@ -92,6 +96,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         };
 
     internal BooruWatcherBlock PauseBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Removed => BooruWatcherBlock.Removed,
@@ -100,6 +105,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         };
 
     internal BooruWatcherBlock ResumeBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status switch
         {
             BooruWatcherStatus.Paused => BooruWatcherBlock.None,
@@ -108,6 +114,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         };
 
     internal BooruWatcherBlock RemoveBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status == BooruWatcherStatus.Removed ? BooruWatcherBlock.Removed : BooruWatcherBlock.None;
 
     /// <summary>"Restart from now" is offered only while the remaining new posts cannot be reached.</summary>
@@ -115,6 +122,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         watcher.Status != BooruWatcherStatus.Removed && watcher.ErrorCode == BooruCodes.ContinuationBlocked;
 
     internal BooruWatcherBlock RestartBlock(BooruWatcherRowView row) => row.Busy ? BooruWatcherBlock.Busy
+        : SourceWithheld ? BooruWatcherBlock.SourceWithheld
         : row.Watcher.Status == BooruWatcherStatus.Removed ? BooruWatcherBlock.Removed : BooruWatcherBlock.None;
 
     // ---- list ----------------------------------------------------------------------------
@@ -236,6 +244,7 @@ internal sealed class BooruWatcherListModel : IDisposable
 
     internal async Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery)
     {
+        if (SourceWithheld) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "source-withheld");
         CancellationToken token;
         lock (_gate)
         {
