@@ -60,3 +60,57 @@ internal static class ReaderDateText
         return Texts.T(unitKey, value);
     }
 }
+
+/// <summary>
+/// Rule 2.8 (polish plan 04.12.2026): the one formatting of a point in time outside the reader's post dates. Every value is shown in
+/// local time and in the app language (<see cref="Texts.Culture"/>), with the month as a word so day and month cannot be swapped
+/// ("11/12/2026" read both ways). Lists and status lines use <see cref="List"/> (relative under 24 hours in the past) or
+/// <see cref="Compact"/> inside a sentence ("Retry at {0}"); the tooltip and detail views use <see cref="Exact"/>. Like
+/// <see cref="ReaderDateText"/> it owns no timer: the caller decides when a relative text is formatted again.
+/// </summary>
+internal static class DisplayTime
+{
+    /// <summary>
+    /// A point in time for a sentence or a column: the time alone today, day and abbreviated month without the year in the current year,
+    /// otherwise with the year ("15:55", "4. Dez. 15:55", "4. Dez. 2025 15:55").
+    /// </summary>
+    internal static string Compact(DateTimeOffset value, DateTimeOffset? now = null)
+    {
+        System.Globalization.CultureInfo culture = Texts.Culture;
+        DateTimeOffset local = value.ToLocalTime(), today = (now ?? DateTimeOffset.Now).ToLocalTime();
+        string time = local.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
+        if (local.Date == today.Date) return time;
+        string date = local.Year == today.Year ? local.ToString(MonthDayPattern(culture), culture) : local.ToString(DatePattern(culture), culture);
+        return date + " " + time;
+    }
+
+    /// <summary>A list or status entry: "just now" or "2 h ago" under 24 hours in the past, otherwise <see cref="Compact"/>.</summary>
+    internal static string List(DateTimeOffset value, DateTimeOffset? now = null)
+    {
+        DateTimeOffset current = now ?? DateTimeOffset.Now;
+        TimeSpan elapsed = current - value;
+        return elapsed >= TimeSpan.Zero && elapsed < TimeSpan.FromHours(24)
+            ? ReaderDateText.Relative(value.ToLocalTime(), current.ToLocalTime())
+            : Compact(value, current);
+    }
+
+    /// <summary>The exact point for a tooltip or a detail view, always with the year: "4. Dez. 2026 15:55".</summary>
+    internal static string Exact(DateTimeOffset value)
+    {
+        System.Globalization.CultureInfo culture = Texts.Culture;
+        DateTimeOffset local = value.ToLocalTime();
+        return local.ToString(DatePattern(culture), culture) + " " + local.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
+    }
+
+    /// <summary>The culture's day and month with the abbreviated month name ("MMM d", "d. MMM", "M月d日").</summary>
+    internal static string MonthDayPattern(System.Globalization.CultureInfo culture) => Abbreviate(culture.DateTimeFormat.MonthDayPattern);
+
+    /// <summary>The culture's long date without the weekday and with the abbreviated month name ("MMM d, yyyy", "d. MMM yyyy").</summary>
+    internal static string DatePattern(System.Globalization.CultureInfo culture)
+    {
+        string pattern = System.Text.RegularExpressions.Regex.Replace(culture.DateTimeFormat.LongDatePattern, @"\s*,?\s*dddd\s*,?\s*", " ").Trim();
+        return Abbreviate(pattern);
+    }
+
+    private static string Abbreviate(string pattern) => pattern.Replace("MMMM", "MMM", StringComparison.Ordinal);
+}

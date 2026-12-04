@@ -134,6 +134,55 @@ internal static class WorkspaceChips
         return chip;
     }
 
+    // ---- rule 2.7 status tones (polish plan 04.12.2026) ---------------------------------------------------------------
+
+    /// <summary>A plain fact (type, version): raised surface, no accent.</summary>
+    internal const string ToneNeutral = "chip-neutral";
+    /// <summary>A property such as "Experimental", "Preview" or "Beta": neutral like <see cref="ToneNeutral"/>, never a warning colour.</summary>
+    internal const string ToneExperimental = "chip-experimental";
+    /// <summary>Restricted or about to run out (paused, cooldown, little space left).</summary>
+    internal const string ToneWarning = "chip-warning";
+    /// <summary>An error or a state that needs the user ("Needs attention", failed).</summary>
+    internal const string ToneAttention = "chip-attention";
+    /// <summary>Done or already there (saved, already in the library).</summary>
+    internal const string ToneSuccess = "chip-success";
+
+    private static readonly string[] ToneClasses = { ToneNeutral, ToneExperimental, ToneWarning, ToneAttention, ToneSuccess };
+
+    /// <summary>The style classes of <paramref name="tone"/>; an experimental chip is a neutral chip with its own mark.</summary>
+    internal static IReadOnlyList<string> ToneClassesOf(ChipTone tone) => tone switch
+    {
+        ChipTone.Neutral => new[] { ToneNeutral },
+        ChipTone.Experimental => new[] { ToneNeutral, ToneExperimental },
+        ChipTone.Warning => new[] { ToneWarning },
+        ChipTone.Attention => new[] { ToneAttention },
+        ChipTone.Success => new[] { ToneSuccess },
+        _ => throw new ArgumentOutOfRangeException(nameof(tone), tone, null)
+    };
+
+    /// <summary>
+    /// Gives a badge chip exactly one status tone (rule 2.7): every other tone class goes, so a chip that changes from "Needs attention" to
+    /// "Experimental" never keeps the error or warning colour. Colour is only an addition: the caller's label names the state.
+    /// </summary>
+    internal static T SetTone<T>(T control, ChipTone tone) where T : StyledElement
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        IReadOnlyList<string> wanted = ToneClassesOf(tone);
+        foreach (string name in ToneClasses) control.Classes.Set(name, wanted.Contains(name));
+        return control;
+    }
+
+    /// <summary>The tone a chip shows now, read back from its classes (tests and smokes); the strongest tone wins.</summary>
+    internal static ChipTone? ToneOf(StyledElement control)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        if (control.Classes.Contains(ToneAttention)) return ChipTone.Attention;
+        if (control.Classes.Contains(ToneExperimental)) return ChipTone.Experimental;
+        if (control.Classes.Contains(ToneWarning)) return ChipTone.Warning;
+        if (control.Classes.Contains(ToneSuccess)) return ChipTone.Success;
+        return control.Classes.Contains(ToneNeutral) ? ChipTone.Neutral : null;
+    }
+
     /// <summary>A static badge (provider, rating, stored version): filled with the accent surface, outlined like a chip.</summary>
     internal static Border CreateBadge(string name, string text, bool compact = false)
     {
@@ -400,4 +449,19 @@ internal static class WorkspaceChips
             if (name != null && !control.Classes.Contains(name)) control.Classes.Add(name);
         return control;
     }
+}
+
+/// <summary>The meaning of a status chip's colour (rule 2.7); see <see cref="WorkspaceChips.SetTone"/>.</summary>
+internal enum ChipTone
+{
+    /// <summary>A plain fact.</summary>
+    Neutral,
+    /// <summary>A property (Experimental, Preview, Beta): neutral, never the warning colour.</summary>
+    Experimental,
+    /// <summary>Restricted or about to run out.</summary>
+    Warning,
+    /// <summary>An error or a state that needs the user.</summary>
+    Attention,
+    /// <summary>Done or already there.</summary>
+    Success
 }

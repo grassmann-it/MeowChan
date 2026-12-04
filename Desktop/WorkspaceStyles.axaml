@@ -1210,7 +1210,9 @@
          selection-bar lists above) keep it. The list selectors use the child combinator (a row's logical parent is its ListBox): a row of an inner
          list never matches through an outer list, and rows do not collect one class activator per ListBox ancestor. Template parts checked against Semi 12.1.0.1: MenuItem Border#PART_LayoutRoot, ComboBoxItem and
          ListBoxItem ContentPresenter#PART_ContentPresenter, each binding BorderBrush, BorderThickness and Padding from the row. -->
-    <Style Selector="MenuItem"><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" /></Style>
+    <!-- Rule 2.11: a menu item's tip (a disabled entry's reason) opens beside the menu, not over the entries below it. -->
+    <Style Selector="MenuItem"><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="{StaticResource Workspace.Inset.MenuItem}" />
+        <Setter Property="ToolTip.Placement" Value="Right" /><Setter Property="ToolTip.HorizontalOffset" Value="8" /></Style>
     <Style Selector="ContextMenu MenuItem, MenuFlyoutPresenter MenuItem, Menu MenuItem MenuItem"><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" /></Style>
     <Style Selector="ContextMenu MenuItem:not(:separator), MenuFlyoutPresenter MenuItem:not(:separator), Menu MenuItem MenuItem:not(:separator)">
         <Setter Property="Template" Value="{StaticResource Workspace.PopupMenuItemTemplate}" />
@@ -2148,6 +2150,30 @@
     <Style Selector="Border.chip-badge.chip-warning TextBlock.chip-label">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Warning}" />
     </Style>
+    <!-- Rule 2.7 (polish plan 04.12.2026): one colour for one meaning (WorkspaceChips.SetTone). "Needs attention" and failures are the
+         error tone; "Experimental", preview and beta are a property and stay neutral (raised surface, plain chip edge, body text) even
+         when an older caller still adds chip-warning, so this style comes after the warning one. The word carries the meaning, never the colour. -->
+    <Style Selector="Border.chip-badge.chip-attention">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-attention TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Error}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-success">
+        <Setter Property="Background" Value="{DynamicResource Workspace.SuccessSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Success}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-success TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Success}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-experimental">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ChipBorder}" />
+    </Style>
+    <Style Selector="Border.chip-badge.chip-experimental TextBlock.chip-label">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
 
     <!-- The plugin lifecycle steps (Installed, Enabled, Active): a finished step in the success tone, the next one with the accent
          outline; a step that is still ahead stays neutral. The label carries a mark and the automation name the state, so colour is only an addition. -->
@@ -2256,6 +2282,14 @@
     <Style Selector="ToolTip"><Setter Property="MaxWidth" Value="360" /></Style>
     <Style Selector="ToolTip"><Setter Property="IsHitTestVisible" Value="False" /></Style>
     <Style Selector="Button.nav"><Setter Property="ToolTip.Placement" Value="Top" /><Setter Property="ToolTip.VerticalOffset" Value="-6" /></Style>
+    <!-- Rule 2.11 (polish plan 04.12.2026, E2): a tip covers neither its control nor the next one. In a dialog or settings footer the
+         tips open above the bar (the buttons stand side by side, so a tip below the pointer lay over "Save"); a control elsewhere that
+         sits in a row of neighbours takes the class tip-above (ViewportToolTip.OpenAbove). Menu items: see the MenuItem style. A local
+         placement still wins. -->
+    <Style Selector="Border.workspace-dialog-footer :is(Control), :is(Control).tip-above">
+        <Setter Property="ToolTip.Placement" Value="Top" />
+        <Setter Property="ToolTip.VerticalOffset" Value="-8" />
+    </Style>
     <Style Selector="StackPanel.gallery-footer-tips :is(Control)">
         <Setter Property="ToolTip.Placement" Value="Top" />
         <Setter Property="ToolTip.VerticalOffset" Value="-8" />

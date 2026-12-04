@@ -1,0 +1,70 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Motion;
+
+namespace MeowChan.DesktopTests;
+
+// Rule 2.6 (polish plan 04.12.2026, X3/A1): the code-built empty state stands centred in the area that otherwise shows the content,
+// with one sentence and at most one action; "really empty" and "filtered empty" switch the sentence in place.
+[Collection("Avalonia global state")]
+public sealed class EmptyStateBlockTests
+{
+    [Fact]
+    public void TheStateIsCentredInItsAreaWithOneSentenceAndAtMostOneAction() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Button reset = new() { Name = "ResetFilters", Content = "Reset filters" };
+            WorkspaceEmptyState state = WorkspaceEmptyState.Create("CollectionsEmpty", "No collections yet. Save the current filters to create one.");
+            Grid area = new() { Children = { state } };
+            Window window = new() { Width = 900, Height = 600, Content = area, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                TextBlock sentence = Assert.IsType<TextBlock>(state.Sentence);
+                Assert.Equal(WorkspaceEmptyState.SentenceName, sentence.Name);
+                Assert.Contains(WorkspaceEmptyState.TextClass, sentence.Classes);
+                Assert.Null(state.Action);
+                Assert.Equal(HorizontalAlignment.Center, state.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Center, state.VerticalAlignment);
+                Point centre = state.TranslatePoint(new Point(state.Bounds.Width / 2, state.Bounds.Height / 2), area)!.Value;
+                Assert.Equal(area.Bounds.Width / 2, centre.X, 1);
+                Assert.Equal(area.Bounds.Height / 2, centre.Y, 1);
+                Assert.True(state.Bounds.Width <= 400 + 0.5, "the sentence keeps the empty-state width");
+
+                state.Show("No collection matches the filters.", reset);
+                window.UpdateLayout();
+                Assert.Same(sentence, state.Sentence);
+                Assert.Equal("No collection matches the filters.", sentence.Text);
+                Assert.Same(reset, state.Action);
+                Assert.Equal(2, state.Children.Count);
+                Assert.True(reset.TranslatePoint(default, state)!.Value.Y >= sentence.Bounds.Bottom, "the action stands below the sentence");
+
+                Button other = new() { Content = "Open settings" };
+                state.Show("Still empty.", other);
+                Assert.Equal(new Control[] { sentence, other }, state.Children.ToArray());
+                state.Show("Nothing here.");
+                Assert.Equal(new Control[] { sentence }, state.Children.ToArray());
+                Assert.Null(state.Action);
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void AnActionMovesOutOfItsOldPanelAndAStateWithoutSentenceGetsOne()
+    {
+        Button action = new();
+        StackPanel old = new() { Children = { action } };
+        WorkspaceEmptyState state = new();
+        state.Show("Empty.", action);
+        Assert.Empty(old.Children);
+        Assert.Equal("Empty.", state.Sentence!.Text);
+        Assert.Same(state.Sentence, state.Children[0]);
+        Assert.Same(action, state.Action);
+        WorkspaceEmptyState named = WorkspaceEmptyState.Create(null, "x", sentenceName: "OwnSentence");
+        Assert.Equal("OwnSentence", named.Sentence!.Name);
+    }
+}

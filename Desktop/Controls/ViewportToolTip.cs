@@ -9,9 +9,26 @@ using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls;
 
+/// <summary>
+/// Where a tooltip opens (rule 2.11, polish plan 04.12.2026): never over the control it describes or over its direct neighbour.
+/// Inside a scrolled viewport (tiles, rows) <see cref="Place"/> keeps the tip in the visible part, below the control or above it
+/// when there is no room; a control in a row of neighbours (a footer, a bar) opens its tip above (<see cref="OpenAbove"/>, and every
+/// control in a <c>workspace-dialog-footer</c> through the style). Menu items open their tip beside the menu (WorkspaceStyles.axaml).
+/// </summary>
 internal static class ViewportToolTip
 {
     public static readonly CustomPopupPlacementCallback Place = PlaceInViewport;
+
+    /// <summary>The style class that opens a control's tip above it, 8 dip clear of its top edge.</summary>
+    internal const string AboveClass = "tip-above";
+
+    /// <summary>Opens the tooltip of <paramref name="target"/> above it (the class <see cref="AboveClass"/>); a local placement still wins.</summary>
+    internal static T OpenAbove<T>(T target) where T : Control
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!target.Classes.Contains(AboveClass)) target.Classes.Add(AboveClass);
+        return target;
+    }
 
     internal static void SetText(Control target, string text)
     {
