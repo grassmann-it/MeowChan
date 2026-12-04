@@ -138,7 +138,7 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         Assert.Contains("|| _tagging != null,", Source("Desktop", "GalleryViewer.Overlay.cs")); // never auto-hidden while the mode runs
         string tags = Source("Desktop", "GalleryViewer.TagPanel.cs");
         Assert.Contains("if (_tagging != null) CoupleTaggingPanel(surface, controller);", tags);
-        Assert.Contains("UncoupleTaggingPanel(surface);", tags);
+        Assert.Contains("UncoupleTaggingPanel(surface, keepUndo);", tags);
         string strip = Source("Desktop", "GalleryViewer.TaggingMode.cs");
         // Inside the tag panel only an empty field's Enter finishes; chips keep Space and Backspace.
         Assert.Contains("if (surface?.IsKeyboardFocusWithin == true)", strip);
