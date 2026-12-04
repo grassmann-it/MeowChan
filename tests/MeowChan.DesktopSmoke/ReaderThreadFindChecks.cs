@@ -1,6 +1,8 @@
 using Avalonia;
 using System.Text;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
@@ -187,7 +189,7 @@ internal static class ReaderThreadFindChecks
             Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
                 "The display-limited hit did not fall back to its exact post.");
             await SetHitListAsync(open: false);
-            Console.WriteLine($"SMOKE reader-find hit list [{language}]: managed Space opened two exact hits and one display-limited hit, moved focus to the list and cleared rows on close.");
+            Console.WriteLine($"SMOKE reader-find hit list [{language}]: one activation opened two exact hits and one display-limited hit, moved focus to the list and cleared rows on close.");
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
@@ -216,17 +218,39 @@ internal static class ReaderThreadFindChecks
             async Task SetHitListAsync(bool open, int expectedHits = 0)
             {
                 Require(listToggle.IsEffectivelyVisible && listToggle.IsEffectivelyEnabled && (listToggle.IsChecked == true) != open,
-                    "The Find list toggle must start in the opposite state before activation.");
-                Require(listToggle.Focus(NavigationMethod.Tab), "The Find list toggle could not take keyboard focus.");
-                // Button's Space route calls ToggleButton.OnClick before raising Click.
-                listToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
-                listToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space });
-                await SmokeDispatcher.SettleAsync();
-                Require(listToggle.IsChecked == open && hitList.IsEffectivelyVisible == open && hitList.ItemCount == expectedHits
-                    && C<Button>("ReaderFindShowHit").IsEffectivelyVisible == open
+                    $"Find list activation must start in the opposite state: open={open}, checked={listToggle.IsChecked}, "
+                    + $"visible={listToggle.IsEffectivelyVisible}, enabled={listToggle.IsEffectivelyEnabled}.");
+                using MediaNativeInput? input = OperatingSystem.IsLinux()
+                    && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(window) : null;
+                if (input != null) await UntilAsync(() => window.IsActive);
+                Require(listToggle.Focus(NavigationMethod.Tab) && listToggle.IsFocused,
+                    "The Find list toggle could not take keyboard focus.");
+
+                int clicks = 0;
+                void CountClick(object? sender, RoutedEventArgs e) => clicks++;
+                listToggle.Click += CountClick;
+                try
+                {
+                    if (input != null) await input.KeyAsync(MediaNativeInput.Space);
+                    else
+                    {
+                        IToggleProvider toggle = ControlAutomationPeer.CreatePeerForElement(listToggle)?.GetProvider<IToggleProvider>()
+                            ?? throw new InvalidOperationException("The Find list button exposes no accessible Toggle action.");
+                        toggle.Toggle();
+                    }
+                    await SmokeDispatcher.SettleAsync();
+                }
+                finally { listToggle.Click -= CountClick; }
+
+                Button show = C<Button>("ReaderFindShowHit");
+                Require(clicks == 1 && listToggle.IsChecked == open && hitList.IsEffectivelyVisible == open
+                    && hitList.ItemCount == expectedHits && show.IsEffectivelyVisible == open && show.IsEffectivelyEnabled == open
                     && (open ? hitList.IsKeyboardFocusWithin : listToggle.IsFocused),
-                    open ? "Opening the hit list did not check the toggle, expose the expected hits and move focus into the list."
-                        : "Closing the hit list did not uncheck the toggle, remove its rows and release list focus.");
+                    $"Find list activation via {(input == null ? "accessible Toggle" : "XTest Space")}: expected open={open}, rows={expectedHits}, one Click. "
+                    + $"Actual clicks={clicks}; checked={listToggle.IsChecked}; listVisible={hitList.IsEffectivelyVisible}; rows={hitList.ItemCount}; "
+                    + $"showHitVisible={show.IsEffectivelyVisible}; showHitEnabled={show.IsEffectivelyEnabled}; listFocusable={hitList.Focusable}; "
+                    + $"listHasFocus={hitList.IsKeyboardFocusWithin}; toggleHasFocus={listToggle.IsFocused}; "
+                    + $"focusedControl={(window.FocusManager?.GetFocusedElement() as Control)?.Name}.");
             }
 
             async Task CappedLayoutAsync()
