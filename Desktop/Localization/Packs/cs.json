@@ -3649,6 +3649,8 @@
     "media.cache.nearLimit": "Uložený index médií využívá {0} ze svého limitu {1} („{2}“ v {3}).",
     "media.cache.overLimit": "Index médií je větší než jeho limit {0} a nebyl uložen, takže otevření Médií po restartu trvá déle. Zvyšte „{1}“ v {2}.",
     "media.cache.tooMany": "Index médií překračuje své limity (záznamy: {0}, vlákna: {1}) a nebyl uložen, takže otevření Médií po restartu trvá déle. Zvyšte „{2}“ nebo „{3}“ v {4}.",
+    "budgets.writerManifestCache": "Mezipaměť manifestů při zápisu médií (MiB)",
+    "budgets.writerManifestCacheHint": "Každá komponenta pro zápis uchovává načtené manifesty až do této celkové velikosti souborů JSON. Objekty mohou v paměti zabrat více místa. Menší hodnota znamená častější čtení při stahování nebo importu. Výchozí hodnota je 8 MiB, rozsah 0 až 32 MiB. Hodnota 0 vypne opakované použití.",
     "budgets.mediaIndexCache": "Limit mezipaměti indexu médií (MiB)",
     "budgets.mediaIndexCacheHint": "Uložená kopie indexu stránky Média, aby otevření Médií nemuselo znovu číst každé vlákno. Větší index se neuloží a stránka Média na to upozorní; otevření Médií po restartu pak znovu čte archiv. Větší uložený index zůstane čitelný. Povoleno: 16 až 1024 MiB.",
     "media.tile.missing": "Neuloženo",

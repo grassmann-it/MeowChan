@@ -3625,6 +3625,8 @@
     "media.cache.nearLimit": "L’indice dei media salvato usa {0} del suo limite di {1} («{2}» in {3}).",
     "media.cache.overLimit": "L’indice dei media supera il suo limite di {0} e non è stato salvato, quindi aprire Media dopo un riavvio richiede più tempo. Aumenta «{1}» in {2}.",
     "media.cache.tooMany": "L’indice dei media supera i suoi limiti (voci: {0}, thread: {1}) e non è stato salvato, quindi aprire Media dopo un riavvio richiede più tempo. Aumenta «{2}» o «{3}» in {4}.",
+    "budgets.writerManifestCache": "Cache dei manifesti per la scrittura dei media (MiB)",
+    "budgets.writerManifestCacheHint": "Ogni componente di scrittura conserva i manifesti letti fino a questa dimensione complessiva dei file JSON. Gli oggetti possono occupare più memoria. Valori più bassi richiedono più letture durante i download o le importazioni. Il valore predefinito è 8 MiB, con un intervallo da 0 a 32 MiB. Il valore 0 disattiva il riutilizzo.",
     "budgets.mediaIndexCache": "Limite della cache dell’indice dei media (MiB)",
     "budgets.mediaIndexCacheHint": "La copia salvata dell’indice della pagina Media, così aprire Media non rilegge ogni thread. Un indice più grande non viene salvato e la pagina Media lo segnala; aprire Media dopo un riavvio rilegge quindi l’archivio. Un indice salvato più grande resta leggibile. Consentiti: da 16 a 1024 MiB.",
     "media.tile.missing": "Non salvato",

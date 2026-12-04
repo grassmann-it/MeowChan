@@ -3649,6 +3649,8 @@
     "media.cache.nearLimit": "Zapisany indeks mediów zajmuje {0} z limitu {1} („{2}” w {3}).",
     "media.cache.overLimit": "Indeks mediów jest większy niż limit {0} i nie został zapisany, więc otwieranie Mediów po ponownym uruchomieniu trwa dłużej. Zwiększ „{1}” w {2}.",
     "media.cache.tooMany": "Indeks mediów przekracza swoje limity (wpisy: {0}, wątki: {1}) i nie został zapisany, więc otwieranie Mediów po ponownym uruchomieniu trwa dłużej. Zwiększ „{2}” lub „{3}” w {4}.",
+    "budgets.writerManifestCache": "Pamięć podręczna manifestów przy zapisie mediów (MiB)",
+    "budgets.writerManifestCacheHint": "Każdy moduł zapisu przechowuje odczytane manifesty do podanej łącznej wielkości ich plików JSON. Obiekty mogą zajmować więcej pamięci. Mniejsze wartości oznaczają więcej odczytów podczas pobierania lub importu. Wartość domyślna to 8 MiB, a zakres wynosi od 0 do 32 MiB. Wartość 0 wyłącza ponowne użycie.",
     "budgets.mediaIndexCache": "Limit pamięci podręcznej indeksu mediów (MiB)",
     "budgets.mediaIndexCacheHint": "Zapisana kopia indeksu strony Media, dzięki której otwarcie Mediów nie wymaga ponownego odczytu każdego wątku. Większy indeks nie jest zapisywany, o czym informuje strona Media; po ponownym uruchomieniu otwarcie Mediów odczytuje wtedy archiwum od nowa. Większy zapisany indeks pozostaje czytelny. Dozwolone: od 16 do 1024 MiB.",
     "media.tile.missing": "Niezapisane",
