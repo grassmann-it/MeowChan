@@ -520,6 +520,13 @@ public partial class ArchivePage
 
     private (bool Enabled, string Content, string Icon, string Name, string Tip)? _mediaSidebarTogglePresentation;
 
+    /// <summary>
+    /// A3 (polish plan 04.12.2026): the reader toolbar's "Media" switch draws the picture icon. The "Threads" switch beside it keeps the
+    /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The catalog entry (menus,
+    /// shortcut help) still names the side the sidebar sits in.
+    /// </summary>
+    internal const string ReaderMediaSidebarToggleIcon = "image";
+
     private void RefreshMediaSidebarToggle()
     {
         if (ReaderMediaSidebarToggle is not { } button) return;
@@ -527,7 +534,7 @@ public partial class ArchivePage
         bool enabled = CanToggleMediaSidebar;
         bool on = ReaderMediaSidebarRules.IsOn(media, _largeReader);
         string content = Texts.T("reader.sidebar.compact");
-        string icon = CommandCatalog.IconForState("reader.sidebar.toggle", media.SidebarRight ? "right" : "left");
+        string icon = ReaderMediaSidebarToggleIcon;
         string name = CommandCatalog.Label("reader.sidebar.toggle");
         string tip = CommandBindings.Tooltip("reader.sidebar.toggle", MediaSidebarHint());
         var presentation = (enabled, content, icon, name, tip);
