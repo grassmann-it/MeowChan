@@ -52,7 +52,7 @@ public partial class ArchivePage
         if (spec.HasPosts.HasValue) tags.Add(("posts", null, Texts.T(spec.HasPosts.Value ? "archive.withPosts" : "archive.withoutPosts")));
         if (spec.WorkFilter != MeowChan.Archive.ArchiveWorkFilter.All) tags.Add(("work", null, Texts.T(new[] { "gallery.allWork", "gallery.watching", "gallery.followup", "gallery.intervention", "gallery.completed", "gallery.stopped" }[WorkIndex(spec.WorkFilter)])));
         if (spec.DateRange is { } date) tags.Add(("date", null, Texts.T("archive.dateChip",
-            date.StartDate?.ToString("d", Texts.Culture) ?? "…", date.EndDate?.ToString("d", Texts.Culture) ?? "…", date.TimeZoneId)));
+            TimestampText.Date(date.StartDate) ?? "…", TimestampText.Date(date.EndDate) ?? "…", date.TimeZoneId)));
         if (spec.Tags is { } ownTags)
         {
             // A tag that no longer exists stays visible as such, so it can be removed deliberately.

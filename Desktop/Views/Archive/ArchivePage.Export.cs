@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Localization;
 
@@ -37,7 +38,7 @@ public partial class ArchivePage
     internal bool IsExportRunning => _exportRunning;
     private sealed record PreviousExport(string Destination, DateTimeOffset Date, ArchiveExportInspection? Inspection)
     {
-        public override string ToString() => (Inspection?.Metadata.AdoptedLegacy == true ? Texts.T("export.associatedDate") + " " : string.Empty) + Date.ToLocalTime().ToString("g", Texts.Culture) + " · " + Destination + (Inspection == null ? " · " + Texts.T("export.missing") : string.Empty);
+        public override string ToString() => (Inspection?.Metadata.AdoptedLegacy == true ? Texts.T("export.associatedDate") + " " : string.Empty) + TimestampText.Detail(Date) + " · " + Destination + (Inspection == null ? " · " + Texts.T("export.missing") : string.Empty);
     }
     // Reuse the runtime gate and existing dialog request/lifetime; CanRead is passive only.
     private bool ExportRequestIsCurrent(int request) => _available && !_ended

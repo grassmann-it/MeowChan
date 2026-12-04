@@ -63,13 +63,13 @@ internal static class ColumnFit
     }
 
     /// <summary>
-    /// Date patterns of a culture: the general short pattern "g" of the longest date of the year and both ends of the day, so a culture
+    /// Date patterns of a culture: the unambiguous detail format of the longest date of the year and both ends of the day, so a culture
     /// with a 12-hour clock is measured with PM as well as AM.
     /// </summary>
     internal static string[] DatePatterns(CultureInfo culture) =>
     [
-        new DateTime(2026, 12, 28, 23, 58, 0).ToString("g", culture),
-        new DateTime(2026, 12, 28, 11, 58, 0).ToString("g", culture)
+        TimestampText.Detail(new DateTime(2026, 12, 28, 23, 58, 0), culture),
+        TimestampText.Detail(new DateTime(2026, 12, 28, 11, 58, 0), culture)
     ];
 
     /// <summary>Cache key of one measurement: what changes the text or its font changes the key.</summary>

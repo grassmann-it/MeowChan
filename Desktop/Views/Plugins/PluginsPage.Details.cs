@@ -7,6 +7,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Plugins;
@@ -84,7 +85,7 @@ public partial class PluginsPage
             ResultKind.Catalog => Texts.Count("plugins.catalogResult", EntryCount) + "\n" + RawContent
                 + (PreviewLimited ? "\n" + Texts.T("plugins.previewLimited") : string.Empty),
             ResultKind.Failure => RawContent,
-            ResultKind.Deferred => Texts.T("plugins.deferred", RetryAt, RawContent),
+            ResultKind.Deferred => Texts.T("plugins.deferred", RetryAt is { } retryAt ? TimestampText.Detail(retryAt) : string.Empty, RawContent),
             ResultKind.NotFound => Texts.T("plugins.notFound", HttpStatusCode),
             ResultKind.Unchanged => Texts.T("plugins.unchanged"),
             _ => throw new InvalidOperationException("Unexpected plugin probe presentation.")

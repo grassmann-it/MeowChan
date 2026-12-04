@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -89,7 +88,7 @@ internal sealed class InterruptedTransfersDialog : Window
         foreach (InterruptedNativeMediaOperation operation in _operations)
         {
             string resource = operation.Resource.Source + "/" + operation.Resource.Board + "/" + operation.Resource.Thread;
-            string at = operation.ImportedAtUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
+            string at = TimestampText.Detail(operation.ImportedAtUtc);
             TextBlock row = new()
             {
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap,

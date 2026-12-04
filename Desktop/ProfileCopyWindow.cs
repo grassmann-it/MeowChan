@@ -76,8 +76,7 @@ internal sealed class ProfileCopyWindow : Window
                 {
                     if (refresh.ElapsedMilliseconds < 100) return;
                     refresh.Restart();
-                    string name = Path.GetFileName(path);
-                    string status = bytes == 0 ? name : string.Format(Texts.Culture, "{0} · {1:N1} MiB", name, bytes / 1048576.0);
+                    string status = FormatProgressStatus(path, bytes);
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (_running != cancel || cancel.IsCancellationRequested) return;
@@ -95,5 +94,11 @@ internal sealed class ProfileCopyWindow : Window
             return result;
         }
         finally { _running = null; }
+    }
+
+    internal static string FormatProgressStatus(string path, long bytes)
+    {
+        string name = Path.GetFileName(path);
+        return bytes <= 0 ? name : name + " · " + SizeText.Format(bytes);
     }
 }
