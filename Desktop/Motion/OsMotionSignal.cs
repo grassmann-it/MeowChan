@@ -234,42 +234,72 @@ internal static class OsMotionSignal
             }
             DBusConnection connection = new(DBusAddress.Session);
             bool kept = false;
+            Task? pending = null;
             try
             {
-            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
-            await connection.ConnectAsync().AsTask().WaitAsync(timeout.Token);
-            bool? initial = await connection.CallMethodAsync(ReadOne(connection),
-                static (message, _) => ReadBoolVariant(message), null).WaitAsync(timeout.Token);
-            if (initial is { } enabled)
-            {
-                Dispatcher.UIThread.Post(() => changed(PortalSays(enabled)));
-            }
-            else RecordUnavailableUnlessDetected("settings portal", "enable-animations is not a boolean");
-            MatchRule rule = new()
-            {
-                Type = MessageType.Signal, Sender = "org.freedesktop.portal.Desktop", Path = "/org/freedesktop/portal/desktop",
-                Interface = "org.freedesktop.portal.Settings", Member = "SettingChanged"
-            };
-            await connection.AddMatchAsync<(string Namespace, string Key, bool? Value)>(rule, static (message, _) => ReadSettingChanged(message),
-                notification =>
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
+                pending = connection.ConnectAsync().AsTask();
+                await pending.WaitAsync(timeout.Token);
+                Task<bool?> read = connection.CallMethodAsync(ReadOne(connection),
+                    static (message, _) => ReadBoolVariant(message), null);
+                pending = read;
+                bool? initial = await read.WaitAsync(timeout.Token);
+                if (initial is { } enabled)
                 {
-                    // Completion notifications carry no value; errors remain ignored as with the old handler.
-                    if (notification.HasValue && notification.Value is { Namespace: PortalNamespace, Key: PortalKey, Value: { } now })
+                    Dispatcher.UIThread.Post(() => changed(PortalSays(enabled)));
+                }
+                else RecordUnavailableUnlessDetected("settings portal", "enable-animations is not a boolean");
+                MatchRule rule = new()
+                {
+                    Type = MessageType.Signal, Sender = "org.freedesktop.portal.Desktop", Path = "/org/freedesktop/portal/desktop",
+                    Interface = "org.freedesktop.portal.Settings", Member = "SettingChanged"
+                };
+                pending = connection.AddMatchAsync<(string Namespace, string Key, bool? Value)>(rule, static (message, _) => ReadSettingChanged(message),
+                    notification =>
                     {
-                        Dispatcher.UIThread.Post(() => changed(PortalSays(now)));
-                    }
-                }, emitOnCapturedContext: false, flags: ObserverFlags.None, state: null).AsTask().WaitAsync(timeout.Token);
-            _portal = connection; // Keep the subscription for the life of the process.
-            kept = true;
+                        // Completion notifications carry no value; errors remain ignored as with the old handler.
+                        if (notification.HasValue && notification.Value is { Namespace: PortalNamespace, Key: PortalKey, Value: { } now })
+                        {
+                            Dispatcher.UIThread.Post(() => changed(PortalSays(now)));
+                        }
+                    }, emitOnCapturedContext: false, flags: ObserverFlags.None, state: null).AsTask();
+                await pending.WaitAsync(timeout.Token);
+                _portal = connection; // Keep the subscription for the life of the process.
+                kept = true;
             }
             finally
             {
-                // A timeout or error must not leave a half-open connection behind (WaitAsync only stops the waiting).
-                if (!kept) connection.Dispose();
+                if (!kept)
+                {
+                    // WaitAsync cancels the wait only. Closing the connection aborts its pending calls.
+                    try { connection.Dispose(); }
+                    finally
+                    {
+                        if (pending is { } abandoned)
+                            OpenActions.Start(() => FinishAbandonedPortalOperationAsync(abandoned), "settings portal cleanup");
+                    }
+                }
             }
         }
         catch (OperationCanceledException) { RecordUnavailableUnlessDetected("settings portal", "no answer from the settings portal within 3 s"); }
         catch (Exception exception) { RecordUnavailableUnlessDetected("settings portal", exception.GetType().Name + ": " + exception.Message); }
+    }
+
+    internal static async Task FinishAbandonedPortalOperationAsync(Task pending)
+    {
+        try
+        {
+            // If AddMatch won the race with teardown, it may still return an observer.
+            if (pending is Task<IDisposable> subscription)
+                (await subscription.ConfigureAwait(false)).Dispose();
+            else
+                await pending.ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Startup reports the original timeout or failure. Observe any late reply separately.
+            Log.Debug(exception, "Settings portal operation ended after its startup attempt was abandoned.");
+        }
     }
 
     private const string PortalNamespace = "org.gnome.desktop.interface", PortalKey = "enable-animations";

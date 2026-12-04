@@ -18,8 +18,7 @@ class OsMotionSignalSubscriptionTests(unittest.TestCase):
         cls.source = re.sub(r'//[^\n]*', '', source)
         cls.watch = cls.source.split('private static async Task WatchPortalAsync(', 1)[1].split(
             'private const string PortalNamespace', 1)[0]
-        cls.subscription = cls.watch.split('await connection.AddMatchAsync<', 1)[1].split(
-            '.AsTask().WaitAsync(timeout.Token);', 1)[0]
+        cls.subscription = cls.watch.split('pending = connection.AddMatchAsync<', 1)[1].split('.AsTask();', 1)[0]
 
     def test_notification_overload_keeps_explicit_context_flags_and_state(self):
         self.assertRegex(self.subscription, r'\bnotification\s*=>\s*\{')
@@ -55,14 +54,16 @@ class OsMotionSignalSubscriptionTests(unittest.TestCase):
     def test_timeout_retention_and_failure_cleanup_are_preserved(self):
         self.assertIn('using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));', self.watch)
         self.assertEqual(3, self.watch.count('WaitAsync(timeout.Token)'))
-        self.assertIn('await connection.ConnectAsync().AsTask().WaitAsync(timeout.Token);', self.watch)
-        self.assertRegex(self.watch, r'bool\? initial = await connection\.CallMethodAsync\(ReadOne\(connection\),'
-                         r'\s*static \(message, _\) => ReadBoolVariant\(message\), null\)\.WaitAsync\(timeout\.Token\);')
-        self.assertRegex(self.watch, r'bool kept = false;\s*try\s*\{')
-        self.assertRegex(self.watch, r'\}, emitOnCapturedContext: false, flags: ObserverFlags\.None, state: null\)'
-                         r'\.AsTask\(\)\.WaitAsync\(timeout\.Token\);\s*'
-                         r'_portal = connection;\s*kept = true;\s*\}\s*finally\s*\{\s*'
-                         r'if \(!kept\) connection\.Dispose\(\);\s*\}')
+        self.assertRegex(self.watch, r'pending = connection\.ConnectAsync\(\)\.AsTask\(\);\s*'
+                         r'await pending\.WaitAsync\(timeout\.Token\);')
+        self.assertRegex(self.watch, r'Task<bool\?> read = connection\.CallMethodAsync\(ReadOne\(connection\),'
+                         r'\s*static \(message, _\) => ReadBoolVariant\(message\), null\);\s*pending = read;'
+                         r'\s*bool\? initial = await read\.WaitAsync\(timeout\.Token\);')
+        self.assertRegex(self.watch, r'pending = connection\.AddMatchAsync[\s\S]*?\.AsTask\(\);\s*'
+                         r'await pending\.WaitAsync\(timeout\.Token\);\s*_portal = connection;\s*kept = true;')
+        self.assertRegex(self.watch, r'finally\s*\{\s*if \(!kept\)\s*\{\s*try \{ connection\.Dispose\(\); \}'
+                         r'\s*finally\s*\{\s*if \(pending is \{ \} abandoned\)\s*'
+                         r'OpenActions\.Start\(\(\) => FinishAbandonedPortalOperationAsync\(abandoned\), "settings portal cleanup"\);')
         self.assertIn('catch (OperationCanceledException) { RecordUnavailableUnlessDetected("settings portal", '
                       '"no answer from the settings portal within 3 s"); }', self.watch)
         self.assertIn('catch (Exception exception) { RecordUnavailableUnlessDetected("settings portal", '

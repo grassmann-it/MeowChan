@@ -11,6 +11,29 @@ public sealed class OsMotionSignalDiagnosticsTests : IDisposable
     public OsMotionSignalDiagnosticsTests() => OsMotionSignal.ResetForTests();
     public void Dispose() => OsMotionSignal.ResetForTests();
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AbandonedPortalOperationDisposesLateSubscriptionOrObservesLateFault(bool fail)
+    {
+        TaskCompletionSource<IDisposable> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using TestSubscription subscription = new();
+        Task cleanup = OsMotionSignal.FinishAbandonedPortalOperationAsync(reply.Task);
+
+        Assert.False(cleanup.IsCompleted);
+        if (fail) reply.SetException(new InvalidOperationException("The portal disappeared."));
+        else reply.SetResult(subscription);
+
+        await cleanup;
+        Assert.Equal(fail ? 0 : 1, subscription.Disposals);
+    }
+
+    private sealed class TestSubscription : IDisposable
+    {
+        internal int Disposals { get; private set; }
+        public void Dispose() => Disposals++;
+    }
+
     [Fact]
     public void DetectedOnDetectedOffAndUnavailableAreThreeDifferentStates()
     {
