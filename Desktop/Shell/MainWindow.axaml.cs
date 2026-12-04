@@ -77,6 +77,7 @@ public partial class MainWindow : Window
     private MainWindow(DesktopSessionHost? session, Func<DesktopSessionHost> createSession)
     {
         RecordStartupTiming(StartupTimingPoint.ConstructorBegin);
+        PropertyChanged += OnPixelBufferVisibilityChanged; // P-065
         // The quick tag popover swallows the repeats of the key that opened it (R held a little long), so it must know which keys are down.
         MeowChan.Desktop.Controls.QuickTagPopover.TrackHeldKeys();
         try
@@ -820,6 +821,13 @@ public partial class MainWindow : Window
             UpdateInteractionState();
             RefreshDownloadsDisabledSourceBar();
         }
+    }
+
+    // P-065: a hidden or minimized window lets PixelBufferRelease drop unleased decoded previews after the configured delay.
+    private void OnPixelBufferVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty)
+            PixelBufferRelease.Shared.SetWindowHidden(!IsVisible || WindowState == WindowState.Minimized);
     }
 
     private void SetupTrayIcon()

@@ -372,6 +372,107 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.False(await VideoPosterCache.VerifyOriginalForWarmHitAsync(empty, foreign, new VerifiedFileMemo(), CancellationToken.None));
     }
 
+    // ---- P-065: unused pixel buffers ----
+
+    [Fact]
+    public void ReleasingUnusedPreviewsKeepsEveryLeasedOneValid()
+    {
+        MediaThumbnailCache<Preview> cache = Cache();
+        Preview shown = cache.Add("shown", new());
+        Preview idle = cache.Add("idle", new());
+        cache.Release(idle);
+
+        Assert.Equal(1, cache.ReleaseUnused());
+        Assert.Equal(1, idle.Disposals);
+        Assert.Equal(0, shown.Disposals);
+        Assert.Same(shown, cache.TryAcquire("shown")); // still kept: a leased preview stays in the set
+        Assert.Equal(2, cache.OpenLeases);
+        cache.Release(shown); cache.Release(shown);
+        Assert.Equal(0, cache.OpenLeases);
+    }
+
+    [Fact]
+    public void ASetWithoutLeasesIsReleasedAfterTheDelayAndALeaseRestartsTheWait()
+    {
+        long now = 0;
+        PixelBufferRelease release = new(() => now);
+        release.Configure(30);
+        MediaThumbnailCache<Preview> cache = Cache();
+        using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
+        Preview a = cache.Add("a", new());
+        cache.Release(a);
+
+        Assert.Equal(0, release.Check()); // idle from now on
+        now = 29_000;
+        Assert.Equal(0, release.Check());
+        Preview again = cache.TryAcquire("a")!; // used again: the wait starts over once it is given back
+        Assert.Equal(0, release.Check());
+        cache.Release(again);
+        now = 40_000;
+        Assert.Equal(0, release.Check());
+        now = 70_000;
+        Assert.Equal(1, release.Check());
+        Assert.Equal(1, a.Disposals);
+    }
+
+    [Fact]
+    public void AHiddenWindowReleasesUnleasedPreviewsOfSetsThatStillHaveLeases()
+    {
+        long now = 0;
+        PixelBufferRelease release = new(() => now);
+        release.Configure(30);
+        MediaThumbnailCache<Preview> cache = Cache();
+        using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
+        Preview held = cache.Add("held", new());
+        Preview spare = cache.Add("spare", new());
+        cache.Release(spare);
+
+        release.SetWindowHidden(true);
+        now = 10_000;
+        Assert.Equal(0, release.Check());
+        now = 31_000;
+        Assert.Equal(1, release.Check());
+        Assert.Equal(1, spare.Disposals);
+        Assert.Equal(0, held.Disposals);
+        release.SetWindowHidden(false);
+        Preview late = cache.Add("late", new());
+        cache.Release(late);
+        now = 100_000;
+        Assert.Equal(0, release.Check()); // shown again and the set is in use: nothing goes
+        cache.Release(held);
+    }
+
+    [Fact]
+    public void ADelayOfZeroReleasesWhenTheWindowIsHidden()
+    {
+        PixelBufferRelease release = new(() => 0);
+        release.Configure(0);
+        MediaThumbnailCache<Preview> cache = Cache();
+        using IDisposable registration = release.Register(() => cache.OpenLeases, cache.ReleaseUnused);
+        Preview held = cache.Add("held", new());
+        Preview spare = cache.Add("spare", new());
+        cache.Release(spare);
+        release.SetWindowHidden(true);
+        Assert.Equal(1, spare.Disposals);
+        Assert.Equal(0, held.Disposals);
+        cache.Release(held);
+    }
+
+    [Fact]
+    public void GalleryImagesAreReleasedTheSameWay()
+    {
+        GalleryImageCache<Preview> cache = new(_ => new Avalonia.PixelSize(10, 10), 1024 * 1024);
+        GalleryImageInfo info = new(10, 10, "Png", false);
+        Preview shown = cache.Add("shown", new(), info);
+        Preview idle = cache.Add("idle", new(), info);
+        cache.Release(idle);
+        Assert.Equal(1, cache.ReleaseUnused());
+        Assert.Equal(1, idle.Disposals);
+        Assert.Equal(1, cache.OpenLeases);
+        cache.Release(shown);
+        Assert.Equal(0, shown.Disposals); // kept until the next release or budget trim
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         DateTime end = DateTime.UtcNow + Wait;

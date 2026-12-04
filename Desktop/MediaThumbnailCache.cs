@@ -177,6 +177,42 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
         if (dispose) bitmap.Dispose();
     }
 
+
+    /// <summary>
+    /// P-065: drops every kept preview that no view leases right now and returns how many were dropped. Leased ones stay kept and
+    /// valid until they are given back. Called by <see cref="PixelBufferRelease"/> once the set or the window was unused for the
+    /// configured time.
+    /// </summary>
+    internal int ReleaseUnused()
+    {
+        List<T> dropped = new();
+        lock (_gate)
+        {
+            for (LinkedListNode<Slot>? node = _recent.Last; node != null;)
+            {
+                LinkedListNode<Slot>? previous = node.Previous;
+                if (node.Value.Leases == 0 && Evict(node.Value) is { } bitmap) dropped.Add(bitmap);
+                node = previous;
+            }
+        }
+        foreach (T bitmap in dropped) bitmap.Dispose();
+        return dropped.Count;
+    }
+
+    /// <summary>Open leases over all kept and pushed-out previews (P-065: a set without any lease is unused).</summary>
+    internal int OpenLeases
+    {
+        get
+        {
+            lock (_gate)
+            {
+                int leases = 0;
+                foreach (Slot slot in _byBitmap.Values) leases += slot.Leases;
+                return leases;
+            }
+        }
+    }
+
     private long CostOf(T bitmap) => Math.Max(0, _bytesOf(bitmap));
 
     private static long SaturatingAdd(long left, long right) =>
@@ -339,5 +375,125 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
         leased[0] = true;
         for (int i = 1; i < served.Count; i++) leased[i] = _cache.TryLease(result);
         for (int i = 0; i < served.Count; i++) served[i].Result.TrySetResult(leased[i] ? result : null);
+    }
+}
+
+/// <summary>
+/// P-065: releases decoded pixel buffers nobody uses. A registered set (gallery images, tile previews, other preview caches)
+/// whose previews have had no lease for the configured time (Settings, Storage and limits: "Release unused pixel buffers")
+/// drops its unleased previews; when the main window is hidden or minimized for that time, every set does so even while hidden
+/// views still hold leases on some previews. Leased previews are never touched: they stay valid until given back. A delay of 0
+/// releases at the next check (at most a second later). The check is cheap and runs on a timer thread, never on the UI thread.
+/// </summary>
+internal sealed class PixelBufferRelease
+{
+    private sealed class Target(Func<int> openLeases, Func<int> releaseUnused)
+    {
+        internal Func<int> OpenLeases { get; } = openLeases;
+        internal Func<int> ReleaseUnused { get; } = releaseUnused;
+        internal long? IdleSince;
+    }
+
+    private sealed class Registration(PixelBufferRelease owner, Target target) : IDisposable
+    {
+        public void Dispose() { lock (owner._gate) owner._targets.Remove(target); }
+    }
+
+    /// <summary>The process-wide release of the desktop's preview caches.</summary>
+    internal static PixelBufferRelease Shared { get; } = CreateShared();
+
+    private readonly object _gate = new();
+    private readonly List<Target> _targets = new();
+    private readonly Func<long> _now;
+    private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
+    private long? _hiddenSince;
+    private Timer? _timer;
+
+    private readonly bool _periodic;
+
+    /// <param name="now">Milliseconds of a monotonic clock. Tests pass their own and call <see cref="Check"/> themselves; only the
+    /// real clock starts the periodic timer.</param>
+    internal PixelBufferRelease(Func<long>? now = null)
+    {
+        _now = now ?? (() => Environment.TickCount64);
+        _periodic = now == null;
+    }
+
+    private static PixelBufferRelease CreateShared()
+    {
+        PixelBufferRelease release = new();
+        release.Register(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused);
+        release.Register(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused);
+        return release;
+    }
+
+    /// <summary>The configured delay in seconds (0 = at the next check). Starts the periodic check on first use.</summary>
+    internal void Configure(int seconds)
+    {
+        long delay = Math.Max(0, (long)seconds) * 1000;
+        lock (_gate)
+        {
+            _delayMilliseconds = delay;
+            long period = Math.Clamp(delay / 4, 1000, 15_000);
+            if (!_periodic) return;
+            if (_timer == null) _timer = new Timer(_ => Check(), null, period, period);
+            else _timer.Change(period, period);
+        }
+    }
+
+    internal TimeSpan Delay { get { lock (_gate) return TimeSpan.FromMilliseconds(_delayMilliseconds); } }
+
+    /// <summary>
+    /// Adds a set of previews: <paramref name="openLeases"/> reports its leases, <paramref name="releaseUnused"/> drops its unleased
+    /// previews. Booru and other preview caches register here as well; dispose the result to leave.
+    /// </summary>
+    internal IDisposable Register(Func<int> openLeases, Func<int> releaseUnused)
+    {
+        Target target = new(openLeases, releaseUnused);
+        lock (_gate) _targets.Add(target);
+        return new Registration(this, target);
+    }
+
+    /// <summary>The main window was hidden (tray, minimized) or shown again; with a delay of 0 a hide releases at once.</summary>
+    internal void SetWindowHidden(bool hidden)
+    {
+        bool now;
+        lock (_gate)
+        {
+            if (hidden == _hiddenSince.HasValue) return;
+            _hiddenSince = hidden ? _now() : null;
+            now = hidden && _delayMilliseconds == 0;
+        }
+        if (now) Check();
+    }
+
+    /// <summary>One check (the timer calls it; tests call it with their clock). Returns the previews released.</summary>
+    internal int Check()
+    {
+        List<Target> due = new();
+        long now = _now();
+        lock (_gate)
+        {
+            // Due sets are released at every check while they stay due: what was added since (a preload, a late decode) goes too,
+            // and a set that is already empty costs one pass over nothing.
+            bool hiddenDue = _hiddenSince is { } hidden && now - hidden >= _delayMilliseconds;
+            foreach (Target target in _targets)
+            {
+                int leases;
+                try { leases = target.OpenLeases(); }
+                catch (Exception) { continue; }
+                if (leases > 0) target.IdleSince = null;
+                else target.IdleSince ??= now;
+                bool idleDue = target.IdleSince is { } idle && now - idle >= _delayMilliseconds;
+                if (hiddenDue || idleDue) due.Add(target);
+            }
+        }
+        int released = 0;
+        foreach (Target target in due)
+        {
+            try { released += target.ReleaseUnused(); }
+            catch (Exception) { } // A failing set must not stop the others; it is tried again after its next use.
+        }
+        return released;
     }
 }

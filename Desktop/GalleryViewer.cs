@@ -1585,6 +1585,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 SetImageCommands(true);
                 FitIfAutomatic();
                 ApplyRestoredState();
+                if (decode is GalleryDecodeRequest.Fit) ReleaseDetailAtFit(); // P-065: a fresh fit buffer replaces the detail at fit
                 MarkVisibleImageReady();
                 if (_manualZoom && !HasOriginal) _ = EnsureDetailAsync();
             }
