@@ -225,15 +225,29 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
         List<BooruMediaVariant> media = [];
         Uri? original = MediaUrl(origin, content.GetString());
         string? extension = original is null ? null : Path.GetExtension(original.AbsolutePath).ToLowerInvariant();
+        string? type = Text(row, "type");
         long? size = Number(row, "fileSize");
         string? md5 = Text(row, "checksumMD5");
-        if (Text(row, "type") is ("image" or "animation" or "video") && size is > 0
-            && md5 is { Length: 32 } && md5.All(char.IsAsciiHexDigit)
-            && extension is (".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".avif" or ".mp4" or ".webm"))
+        bool supportedExtension = extension is (".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".avif" or ".mp4" or ".webm");
+        bool supportedType = type is ("image" or "animation" or "video");
+        if (original is not null && supportedExtension && supportedType && size is > 0
+            && md5 is { Length: 32 } && md5.All(char.IsAsciiHexDigit))
+        {
             media.Add(new(BooruMediaRole.Original, original, extension, size,
                 PositiveInteger(row, "canvasWidth"), PositiveInteger(row, "canvasHeight"),
                 Convert.ToBase64String(Convert.FromHexString(md5))));
-        else media.Add(new(BooruMediaRole.Original, null));
+        }
+        else if (original is not null && supportedExtension && type is null or "image" or "animation" or "video")
+        {
+            // A valid same-origin original URL with missing or incomplete type/size/checksum metadata is
+            // not a confirmed withdrawal. Omit Media so existing pending originals keep their verified claim
+            // and output target, while new transfers cannot start without complete verification data.
+            return null;
+        }
+        else
+        {
+            media.Add(new(BooruMediaRole.Original, null));
+        }
         if (MediaUrl(origin, Text(row, "thumbnailUrl")) is { } preview
             && preview.AbsolutePath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
             media.Add(new(BooruMediaRole.Preview, preview, ".jpg"));

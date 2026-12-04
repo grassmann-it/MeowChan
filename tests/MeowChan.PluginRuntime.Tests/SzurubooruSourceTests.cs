@@ -114,7 +114,13 @@ public sealed class SzurubooruSourceTests
     [InlineData("""{"id":42,"safety":"safe"}""", false)]
     [InlineData("""{"id":42,"safety":"safe","thumbnailUrl":"/thumb.jpg"}""", false)]
     [InlineData("""{"id":42,"safety":"safe","contentUrl":false}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.png","fileSize":69,"type":"image"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.png","checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f","type":"image"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.png","fileSize":69,"checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.png","fileSize":69,"checksumMD5":null,"type":"image"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.png","fileSize":0,"checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f","type":"image"}""", false)]
     [InlineData("""{"id":42,"safety":"safe","contentUrl":null}""", true)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42.swf","fileSize":69,"checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f","type":"flash"}""", true)]
     public async Task PartialPostOnlyReportsMissingOriginalWhenTheSourceProvidesItsField(string body, bool mediaKnown)
     {
         using FixtureTransport transport = new(json: body);
@@ -130,6 +136,89 @@ public sealed class SzurubooruSourceTests
         Assert.Equal(mediaKnown, claim.Fields.HasFlag(BooruPostClaimPresence.Media));
         if (mediaKnown) Assert.Null(Assert.Single(claim.Media, media => media.Role == BooruPostClaimMediaRole.Original).Url);
         else Assert.Null(result.Post.Media);
+    }
+
+    [Theory]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42_4567890123456789.png","fileSize":69,"type":"image"}""")]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42_4567890123456789.png","checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f","type":"image"}""")]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":"data/posts/42_4567890123456789.png","fileSize":69,"checksumMD5":"b71b55d0ea995aaf79bfde695b65e88f"}""")]
+    public async Task PartialVerificationResponsePreservesPendingOriginalAndBlocksUnverifiedAdmission(string partialJson)
+    {
+        byte[] bytes = Convert.FromBase64String(Fixture("original.png.base64"));
+        using FixtureTransport fullTransport = new("post.json", original: bytes);
+        using HttpClient fullClient = new(fullTransport, disposeHandler: false);
+        B9Clock clock = new(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
+        RequestPolicyState policy = new(clock);
+        using BooruHostHttp fullHttp = new(fullClient, policy, [Source]);
+        BooruHostServices fullServices = new(new NoInner(), fullHttp);
+        BooruSearchService fullSearch = new(fullServices);
+        await using InProcessDanbooruWorker fullWorker = new(Plugin, fullServices);
+
+        BooruPostSnapshot fullResult = Assert.IsType<BooruPostSnapshot>(await fullSearch.ReadPostAsync(fullWorker, new(Source.SourceId, "42")));
+        BooruPostClaim fullClaim = BooruClaimMapper.Map(fullResult.Post, Source.SourceId);
+
+        using FixtureTransport partialTransport = new(json: partialJson);
+        using HttpClient partialClient = new(partialTransport, disposeHandler: false);
+        using BooruHostHttp partialHttp = new(partialClient, new RequestPolicyState(clock), [Source]);
+        BooruHostServices partialServices = new(new NoInner(), partialHttp);
+        BooruSearchService partialSearch = new(partialServices);
+        await using InProcessDanbooruWorker partialWorker = new(Plugin, partialServices);
+
+        BooruPostSnapshot partialResult = Assert.IsType<BooruPostSnapshot>(await partialSearch.ReadPostAsync(partialWorker, new(Source.SourceId, "42")));
+        BooruPostClaim partialClaim = BooruClaimMapper.Map(partialResult.Post, Source.SourceId);
+        Assert.False(partialResult.Post.Fields.HasFlag(BooruFieldPresence.Media));
+
+        using HttpClient guarded = BooruOriginalRequestGuard.CreateClient(fullClient);
+        using HttpClient mediaClient = PluginOriginalMediaHttp.CreateClient(guarded, Source, policy, null,
+            (request, token) => fullHttp.SendMediaAsync(Source, request.RequestUri!,
+                () => guarded.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), waitForCooldown: true, token));
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-szurubooru-partial-");
+        try
+        {
+            string profile = Directory.CreateDirectory(Path.Combine(temp.FullName, "profile")).FullName;
+            string mediaRoot = Path.Combine(temp.FullName, "media");
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            BooruCatalogStore catalog = new(profile, lease);
+            catalog.Read();
+            DownloadQueue queue = new(1, 1L << 30);
+            try
+            {
+                queue.ConfigureWorkState(new WorkStateStore(profile, lease));
+                lease.Admission.CompleteStartup();
+                await queue.SetPausedAsync(true);
+                BooruContentFilter content = new(1, new(BooruPostClaimRating.General, "", []));
+                BooruOriginalQueue originals = new(queue, catalog, mediaRoot, mediaClient,
+                    ["booru.example"], timeProvider: clock, sourceId: Source.SourceId, allowsContent: post => content.Evaluate(post).IsAllowed);
+
+                // Unverified partial response alone cannot plan an original download.
+                Assert.False(originals.CanPlanOriginal(partialClaim));
+
+                // Admitting the full response queues it with a durable output root while paused.
+                clock.Advance(TimeSpan.FromSeconds(2));
+                BooruOriginalAdmission admission = await originals.AdmitAsync(fullClaim, BooruFindingKind.OneShot);
+                Assert.Equal(BooruOriginalAdmissionStatus.Queued, admission.Status);
+                BooruPostRecord accepted = Assert.Single(catalog.Read().Posts);
+                Assert.Equal(BooruOriginalIntent.Requested, accepted.OriginalIntent);
+                Assert.NotNull(accepted.OriginalOutputRoot);
+
+                // Observing the partial response merges without erasing media or withdrawing the pending original.
+                clock.Advance(TimeSpan.FromSeconds(2));
+                catalog.UpsertPost(partialClaim, clock.GetUtcNow());
+                BooruPostRecord afterPartial = Assert.Single(catalog.Read().Posts);
+                Assert.Equal(BooruOriginalIntent.Requested, afterPartial.OriginalIntent);
+                Assert.Equal(accepted.OriginalOutputRoot, afterPartial.OriginalOutputRoot);
+                Assert.False(afterPartial.OriginalWasWithdrawn);
+                Assert.True(originals.CanPlanOriginal(afterPartial.Post));
+
+                // Resuming completes and links the original cleanly.
+                await queue.SetPausedAsync(false);
+                BooruOriginalDownloadOutcome outcome = await admission.Completion.WaitAsync(B9Wait.Timeout);
+                Assert.Equal(BooruOriginalDownloadState.Linked, outcome.State);
+                Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), outcome.Sha256);
+            }
+            finally { await queue.StopAllAsync().WaitAsync(B9Wait.Timeout); }
+        }
+        finally { temp.Delete(recursive: true); }
     }
 
     [Theory]

@@ -3,6 +3,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -20,6 +22,12 @@ internal sealed partial class BooruWorkbenchView
     private void InitializeContentProfiles()
     {
         AutomationProperties.SetAutomationId(_contentProfiles, "BooruContentProfileQuickSelect");
+        // Keep long profile names inside the bounded header width with an ellipsis instead of running under the dropdown chevron.
+        _contentProfiles.SelectionBoxItemTemplate = new FuncDataTemplate<object>((value, _) => new TextBlock
+        {
+            Text = value?.ToString(),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
         _contentProfiles.SelectionChanged += (_, _) => TrySwitchContentProfile();
         _contentProfiles.DropDownClosed += (_, _) => Dispatcher.Post(TrySwitchContentProfile);
     }
@@ -33,15 +41,22 @@ internal sealed partial class BooruWorkbenchView
             || snapshot.ActiveProfileId == choice.Id || SwitchContentProfile is not { } switchProfile
             || !CommandRouter.IsRoutingContextActive(_contentProfiles, _contentProfiles))
             return;
+        bool hadFocus = _contentProfiles.IsKeyboardFocusWithin;
         OpenActions.Start(async () =>
-            {
+        {
             _switchingContentProfile = true;
             _contentProfiles.IsEnabled = false;
             try { await switchProfile(choice.Id, snapshot.Revision); }
             finally
             {
                 _switchingContentProfile = false;
-                if (!_closed) Render(force: false);
+                if (!_closed)
+                {
+                    Render(force: false);
+                    if (hadFocus && _contentProfiles.IsEffectivelyVisible && _contentProfiles.IsEffectivelyEnabled
+                        && TopLevel.GetTopLevel(_contentProfiles)?.FocusManager?.GetFocusedElement() is null)
+                        _contentProfiles.Focus();
+                }
             }
         }, "booru.content.profiles.switch");
     }

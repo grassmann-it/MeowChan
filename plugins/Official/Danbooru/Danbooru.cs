@@ -224,7 +224,11 @@ internal static class DanbooruParser
         switch (status)
         {
             case 404:
-                return notFoundIsAbsence ? new Outcome(null, null, true) : new Outcome(null, Failed("not-found", $"{name} did not find the requested resource.", status), false);
+                if (!notFoundIsAbsence)
+                    return new Outcome(null, Failed("not-found", $"{name} did not find the requested resource.", status), false);
+                return IsConfirmedPostAbsence(response)
+                    ? new Outcome(null, null, true)
+                    : new Outcome(null, Failed("http-404", $"{name} returned HTTP 404.", status), false);
             case 410:
                 return notFoundIsAbsence ? new Outcome(null, Failed("http-410", $"{name} returned HTTP 410.", status), false)
                     : new Outcome(null, Failed("page-limit", $"{name} does not serve this page.", status), false);
@@ -258,6 +262,34 @@ internal static class DanbooruParser
         int semicolon = contentType.IndexOf(';');
         string mediaType = (semicolon < 0 ? contentType : contentType[..semicolon]).Trim();
         return string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsConfirmedPostAbsence(HostHttpResponse response)
+    {
+        if (!IsJson(response.Headers) || response.Body is not { Length: > 0 and <= SdkLimits.MaximumMetadataBytes })
+            return false;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(response.Body, new JsonDocumentOptions { MaxDepth = 32 });
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("success", out JsonElement success) || success.ValueKind != JsonValueKind.False)
+                return false;
+            if (root.TryGetProperty("error", out JsonElement error) && error.ValueKind != JsonValueKind.Null)
+            {
+                if (error.ValueKind != JsonValueKind.String) return false;
+                string? code = error.GetString()?.Trim();
+                return string.Equals(code, "ActiveRecord::RecordNotFound", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(code, "RecordNotFound", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(code, "NotFound", StringComparison.OrdinalIgnoreCase);
+            }
+            if (!root.TryGetProperty("message", out JsonElement message) || message.ValueKind != JsonValueKind.String)
+                return false;
+            string? text = message.GetString()?.Trim().TrimEnd('.');
+            return string.Equals(text, "That record was not found", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(text, "not found", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return false; }
     }
 
     private static DateTimeOffset RetryAt(IReadOnlyDictionary<string, string>? headers, int defaultSeconds)
