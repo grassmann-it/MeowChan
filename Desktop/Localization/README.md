@@ -14,9 +14,12 @@ it does not create or write language packs. Select an accepted language in Setti
 
 ## Bundled Untested previews
 
-The [bundled packs](Packs/README.md) are embedded assembly resources, loaded at
-normal startup without copying files into a profile; the file name `Packs/<code>.json`
-is the language code. The choices read like `Español (Untested)` or
+The [bundled packs](Packs/README.md) are validated at build time and embedded as
+individual gzip assembly resources, without copying files into a profile; the file
+name `Packs/<code>.json` is the language code. Startup reads only a small index of
+codes and names for the chooser. A bundled catalog is decompressed (bounded by the
+2 MiB pack ceiling) and parsed only when its language is selected; startup does
+not parse the other bundled languages. The choices read like `Español (Untested)` or
 `简体中文 (Untested)`. CJK text needs an installed CJK system font on Linux
 (Noto Sans CJK); see the pack README.
 They are AI-authored and not qualified-human-reviewed supported locales. Existing

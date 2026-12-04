@@ -1515,7 +1515,7 @@
     "settings.saveFailed": "No se pudo guardar y aplicar la configuración: {0}",
     "settings.modeHint": "Todas las vistas mantienen disponibles las descargas, los tablones y la configuración.",
     "settings.unavailableLanguage": "{0} (inglés como alternativa)",
-    "settings.languagePacks": "Puede colocar paquetes de idioma JSON adicionales en la carpeta LanguagePacks del perfil. Las traducciones ausentes se muestran en inglés.",
+    "settings.languagePacks": "Los idiomas de vista previa incluidos se cargan al seleccionarlos. Puede colocar paquetes de idioma JSON adicionales en la carpeta LanguagePacks del perfil. Las traducciones ausentes se muestran en inglés.",
     "notification.error": "Error",
     "error.detail": "Detalles: {0}",
     "error.cause.access": "Se denegó el acceso al archivo.",

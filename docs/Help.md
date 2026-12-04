@@ -541,7 +541,10 @@ see [Work-view overview and switch notice](#work-view-overview-and-switch-notice
 In Settings, choose **Language** and Save. Alongside English and German, the app
 bundles **Español, Français, Русский, 简体中文, 日本語, 한국어, Português (Brasil),
 Čeština, Italiano and Polski**; every one is marked **Untested**. No separate pack
-download is needed. These are AI-authored preview translations with text, plural and
+download is needed: from 1.2.0 these languages are stored compressed inside the app
+and loaded only when you choose one and save, without a restart. Optional custom
+JSON packs in the profile's `LanguagePacks` folder continue to work. These are
+AI-authored preview translations with text, plural and
 terminology reviews, but without qualified native-speaker or native-UI acceptance; missing
 translations fall back to English.
 Catalog coverage is not complete-UI localization: some legacy and vendor controls

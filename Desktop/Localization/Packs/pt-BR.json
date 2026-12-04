@@ -1263,7 +1263,7 @@
     "settings.saveFailed": "Não foi possível salvar e aplicar as configurações: {0}",
     "settings.modeHint": "Todas as visualizações mantêm downloads, boards e configurações disponíveis.",
     "settings.unavailableLanguage": "{0} (inglês como alternativa)",
-    "settings.languagePacks": "Pacotes de idioma JSON adicionais podem ser colocados na pasta LanguagePacks do perfil. Traduções ausentes usam o inglês.",
+    "settings.languagePacks": "Os idiomas de prévia incluídos são carregados quando você os seleciona. Pacotes de idioma JSON adicionais podem ser colocados na pasta LanguagePacks do perfil. Traduções ausentes usam o inglês.",
     "notification.error": "Erro",
     "error.detail": "Detalhes: {0}",
     "error.cause.access": "O acesso ao arquivo foi negado.",

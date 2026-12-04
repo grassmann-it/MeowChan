@@ -1279,7 +1279,7 @@
     "settings.saveFailed": "Nastavení se nepodařilo uložit a použít: {0}",
     "settings.modeHint": "Ve všech zobrazeních zůstávají stahování, boardy a nastavení dostupné.",
     "settings.unavailableLanguage": "{0} (náhradou angličtina)",
-    "settings.languagePacks": "Další jazykové balíčky JSON lze umístit do složky LanguagePacks v profilu. Chybějící překlady se zobrazí anglicky.",
+    "settings.languagePacks": "Vestavěné ukázkové jazyky se načtou až po výběru. Další jazykové balíčky JSON lze umístit do složky LanguagePacks v profilu. Chybějící překlady se zobrazí anglicky.",
     "notification.error": "Chyba",
     "error.detail": "Podrobnosti: {0}",
     "error.cause.access": "Přístup k souboru byl odepřen.",

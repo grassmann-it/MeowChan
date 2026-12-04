@@ -368,7 +368,7 @@ internal static class BuiltInCatalog
         ("settings.saveFailed", "Could not save and apply settings: {0}", "Einstellungen konnten nicht gespeichert und übernommen werden: {0}"),
         ("settings.modeHint", "All views keep downloads, boards and settings available.", "Downloads, Boards und Einstellungen sind in allen Ansichten verfügbar."),
         ("settings.unavailableLanguage", "{0} (English fallback)", "{0} (Englisch als Ersatz)"),
-        ("settings.languagePacks", "Additional JSON language packs can be placed in the profile's LanguagePacks folder. Missing translations use English.", "Zusätzliche JSON-Sprachpakete können im Ordner LanguagePacks des Profils abgelegt werden. Fehlende Übersetzungen erscheinen auf Englisch."),
+        ("settings.languagePacks", "Built-in preview languages load when you select them. Additional JSON language packs can be placed in the profile's LanguagePacks folder. Missing translations use English.", "Mitgelieferte Vorschau-Sprachen werden erst bei Auswahl geladen. Zusätzliche JSON-Sprachpakete können im Ordner LanguagePacks des Profils abgelegt werden. Fehlende Übersetzungen erscheinen auf Englisch."),
         ("notification.error", "Error", "Fehler"),
         ("error.detail", "Details: {0}", "Details: {0}"),
         // The cause of a failure in a window text (UserFacingError): never the exception's own, English and path-bearing message.

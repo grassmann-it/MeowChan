@@ -1471,7 +1471,7 @@
     "settings.saveFailed": "設定を保存・適用できませんでした: {0}",
     "settings.modeHint": "どの表示でもダウンロード、板、設定を利用できます。",
     "settings.unavailableLanguage": "{0}（英語にフォールバック）",
-    "settings.languagePacks": "追加のJSON言語パックはプロファイルのLanguagePacksフォルダーに置けます。翻訳のない項目は英語になります。",
+    "settings.languagePacks": "内蔵のプレビュー言語は選択したときに読み込まれます。追加のJSON言語パックはプロファイルのLanguagePacksフォルダーに置けます。翻訳のない項目は英語になります。",
     "notification.error": "エラー",
     "error.detail": "詳細: {0}",
     "error.cause.access": "ファイルへのアクセスが拒否されました。",
