@@ -174,11 +174,31 @@ public partial class MainWindow
         ThreadGalleryPositions? threadPositions = null, GalleryContentSnapshot? content = null, int stampOmittedEntries = 0, int? stampScopeTotal = null)
     {
         if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
-        await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
-            _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
-            _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
-            _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask));
-        if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
+        long claim = 0;
+        try
+        {
+            await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
+                _archivePage?.ReleaseInlineVideos() ?? Task.CompletedTask,
+                _mediaPage?.ReleasePanelVideos() ?? Task.CompletedTask,
+                _taggingPage?.ReleasePanelVideos() ?? Task.CompletedTask), out claim);
+            return await StartClaimedGalleryAsync(claim, ids, origin, frozenEntries, entryStart, selectThreads,
+                stillRequested, threadPositions, content, stampOmittedEntries, stampScopeTotal);
+        }
+        finally
+        {
+            // An existing viewer keeps playback. A superseding start has its own claim.
+            if (_gallery == null && claim != 0) _playbackGate.ExitGallery(claim);
+        }
+    }
+
+    private async Task<GalleryViewer?> StartClaimedGalleryAsync(long claim, IReadOnlyList<ResourceId> ids, Control? origin,
+        IReadOnlyList<GalleryEntry>? frozenEntries, GalleryEntryKey? entryStart,
+        Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads, Func<bool>? stillRequested,
+        ThreadGalleryPositions? threadPositions, GalleryContentSnapshot? content, int stampOmittedEntries, int? stampScopeTotal)
+    {
+        bool Current() => !_isClosing && _playbackGate.IsCurrentGalleryClaim(claim)
+            && _archivePage?.IsArchiveCleanupOpen != true && stillRequested?.Invoke() != false;
+        if (!Current()) return null;
         bool largeReaderOrigin = _largeReaderOpen;
         bool readerOrigin = largeReaderOrigin && ArchivePage.ReaderShowsPosts;
         WorkspacePage originPage = _selectedPage;
@@ -189,19 +209,13 @@ public partial class MainWindow
         // Keep a retiring video's native drawable attached until VLC has
         // stopped. A new viewer must not replace that host prematurely.
         await _galleryCleanupTask;
-        if (_isClosing || request != _galleryRequest || _archivePage?.IsArchiveCleanupOpen == true
-            || stillRequested?.Invoke() == false) return null;
+        if (request != _galleryRequest || !Current()) return null;
         bool checkLocalContent = content is not null;
         if (content is not null && content.Generation != GalleryContentGeneration())
         {
-            content = await LoadGalleryContentAsync(() => !_isClosing && request == _galleryRequest
-                && _archivePage?.IsArchiveCleanupOpen != true && stillRequested?.Invoke() != false);
-            if (request != _galleryRequest) return null;
-            if (content is null || frozenEntries?.All(content.Allows) == false)
-            {
-                _playbackGate.ExitGallery();
-                return null;
-            }
+            content = await LoadGalleryContentAsync(() => request == _galleryRequest && Current());
+            if (request != _galleryRequest || !Current() || content is null
+                || frozenEntries?.All(content.Allows) == false) return null;
         }
         Volatile.Write(ref _galleryContent, content);
         _galleryOrigin = origin;
