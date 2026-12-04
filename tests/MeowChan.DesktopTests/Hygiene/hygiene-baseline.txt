@@ -46,7 +46,6 @@ async-void-unguarded	Desktop/Views/Archive/ArchivePage.MediaSelection.cs::OnMedi
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.MediaSelection.cs::OnMediaSelectionGalleryClick	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.MediaSelection.cs::OnMediaSelectionQueueClick	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.MediaSelection.cs::OnMediaSelectionTagClick	1
-async-void-unguarded	Desktop/Views/Archive/ArchivePage.Navigation.cs::OnHistoryBack	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.Navigation.cs::OnNextReferences	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.Navigation.cs::OnPreviousReferences	1
 async-void-unguarded	Desktop/Views/Archive/ArchivePage.Navigation.cs::OnQuoteClick	1
@@ -119,7 +118,6 @@ discarded-task	Desktop/Booru/MainWindow.BooruNavigation.cs	2
 discarded-task	Desktop/Controls/FilmstripThumbnailWindow.cs	1
 discarded-task	Desktop/Controls/GalleryThreadTagSection.cs	1
 discarded-task	Desktop/Controls/QuickSettingsPopover.cs	1
-discarded-task	Desktop/Controls/QuickTagPopover.cs	2
 discarded-task	Desktop/Controls/TagFilterPicker.cs	1
 discarded-task	Desktop/DesktopSessionHost.FolderSources.cs	3
 discarded-task	Desktop/DesktopSessionHost.PrivateTags.cs	1

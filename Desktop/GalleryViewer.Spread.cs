@@ -146,7 +146,7 @@ internal sealed partial class GalleryViewer
         {
             ClearSpread();
             _spreadNeighborEntry = entry;
-            _ = LoadSpreadNeighborAsync(primary, entry);
+            OpenActions.Start(() => LoadSpreadNeighborAsync(primary, entry), "gallery.spread");
         }
         PresentSpreadStage();
     }

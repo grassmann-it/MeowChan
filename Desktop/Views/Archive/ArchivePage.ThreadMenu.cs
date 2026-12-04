@@ -101,7 +101,8 @@ public partial class ArchivePage
         Add("post-bookmarks.open-manager", () => OpenPostBookmarks?.Invoke(), () => OpenPostBookmarks != null && !_largeReader,
             () => Texts.T("reader.thread.bookmarksUnavailable"), () => Texts.T("reader.thread.postBookmarks"));
         Add("thread.details", () => { if (row != null) _ = ShowArchiveDetailsAsync(row); });
-        builder.Item("reader.review-changes", Texts.T("reader.changes.title"), () => _ = ReviewReaderChangesAsync(),
+        builder.Item("reader.review-changes", Texts.T("reader.changes.title"),
+            () => OpenActions.Start(ReviewReaderChangesAsync, "reader.reviewChanges"),
             CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges,
             reasonWhen: () => ThreadMenuReady ? Texts.T("reader.changes.unavailable")
                 : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"));
