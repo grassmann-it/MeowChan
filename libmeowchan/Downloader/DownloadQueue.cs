@@ -39,6 +39,7 @@ public partial class DownloadQueue
     private TaskCompletionSource _durableDrained = CreateCompletedSource();
     private readonly MetadataAdmission _metadataAdmission = new();
     private readonly CancellationTokenSource _lifetime = new();
+    internal CancellationToken StoppingToken => _lifetime.Token;
     private readonly DownloadTargetGate _targets;
     private Task? _targetPolling;
     private int _targetPollingFailures;

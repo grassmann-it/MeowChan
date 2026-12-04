@@ -2,6 +2,7 @@ using System.Diagnostics;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -110,6 +111,32 @@ public sealed class DesktopSessionProjectionTests
             await Task.Delay(100);
             Assert.True(host.Projection.Version >= last.Version);
             Assert.False(host.Projection.IsStale);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
+    });
+
+    [Fact]
+    public void HiddenBackgroundCapturesShareOneBatchAndAnImmediateCaptureWakesIt() => OnDispatcher(async () =>
+    {
+        using TempDirectory directory = new();
+        new Config().SaveConfig(directory.Path);
+        FakeTimeProvider clock = new();
+        DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>(), (_, _) => new Store(), downloadClock: clock);
+        try
+        {
+            await host.StartAsync().WaitAsync(Timeout);
+            host.SetProjectionWindowVisible(false);
+            await host.CaptureProjectionAsync().WaitAsync(Timeout);
+            DesktopProjectionStats before = host.ProjectionStats;
+            Task<DesktopSessionProjection> pending = host.QueueProjection(urgent: false);
+            for (int index = 0; index < 1000; index++)
+                Assert.Same(pending, host.QueueProjection(urgent: false));
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(before.Captures, host.ProjectionStats.Captures);
+
+            DesktopSessionProjection immediate = await host.CaptureProjectionAsync().WaitAsync(Timeout);
+            Assert.Same(immediate, await pending.WaitAsync(Timeout));
+            Assert.Equal(before.Captures + 1, host.ProjectionStats.Captures);
         }
         finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     });
