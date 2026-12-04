@@ -191,7 +191,8 @@ internal static partial class MediaPageChecks
                 await UntilAsync(() => FocusOn(0) && page.Grid.SelectedIndex == 0);
                 await native.KeyAsync(MediaNativeInput.Enter);
                 GalleryViewer oneMatch = await GalleryAsync("700");
-                await UntilAsync(() => oneMatch.IsFilmstripVisible && oneMatch.Filmstrip.Count == 1
+                // V4: one medium has no filmstrip band; the strip still holds the matching occurrence for when the list grows.
+                await UntilAsync(() => !oneMatch.IsFilmstripVisible && oneMatch.Filmstrip.Count == 1
                     && oneMatch.Filmstrip.EntryAt(0)?.EntryKey == oneMatch.CurrentEntry?.EntryKey);
                 Require(oneMatch.Filmstrip.EntryAt(0)?.Key.AssetId == occurrence.AssetId,
                     "The filmstrip must show the matching occurrence, not its filtered-out duplicate.");

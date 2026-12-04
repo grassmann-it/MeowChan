@@ -25,6 +25,7 @@ public partial class ArchivePage
     {
         bool constrained = HasArchiveConstraints(_query);
         ArchiveEmptyState.IsVisible = _listLoaded && _listTotal == 0;
+        UpdateArchiveSelectHint();
         ArchiveEmpty.Text = Texts.T(constrained ? "archive.noResults" : "archive.empty");
         Button reset = ArchiveResetFilters;
         reset.Content = Texts.T("archive.resetFilters");
@@ -41,6 +42,16 @@ public partial class ArchivePage
             Avalonia.Automation.AutomationProperties.SetName(media, Texts.T("search.carry.toMedia", text));
         }
     }
+
+    /// <summary>
+    /// A1: "Select an archived thread." only while there is a thread to select. An empty list (really or filtered empty) has its own centred
+    /// state on the left; a second hint in the reader beside it would name an action that cannot be taken.
+    /// </summary>
+    private void UpdateArchiveSelectHint() =>
+        ArchiveSelectHint.IsVisible = ShowsArchiveSelectHint(_thread != null, _busy, _listLoaded, _listTotal);
+
+    internal static bool ShowsArchiveSelectHint(bool threadShown, bool busy, bool listLoaded, long listTotal) =>
+        !threadShown && !busy && !(listLoaded && listTotal == 0);
 
     // ---- the reader toolbar without a thread (AR-03) ----------------------------------------------------------------------------------
 

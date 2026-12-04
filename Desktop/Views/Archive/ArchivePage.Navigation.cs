@@ -430,6 +430,8 @@ public partial class ArchivePage
             ArchiveReferences.ItemsSource = result.Items.Select(quote => new ArchiveQuoteRow(quote, true)).ToArray();
             ArchiveReferencesTitle.Text = Texts.T(result.TotalCount == 0 ? "archive.noBacklinks" : "archive.backlinks", post.PostId);
             ArchiveReferencesPage.Text = PageLabel(_referenceOffset, _referenceTotal);
+            // A5: no "0–0 of 0" pager under an empty reference list.
+            ArchiveReferencesNavigation.IsVisible = _referenceTotal > 0;
             PreviousReferences.IsEnabled = _referenceOffset > 0;
             NextReferences.IsEnabled = _referenceOffset + PageSize < _referenceTotal;
             // A post nobody replied to has nothing to list: the tab goes away and the reader shows the posts again.

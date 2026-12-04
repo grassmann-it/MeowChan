@@ -7,7 +7,7 @@ internal static class ReaderViewCatalog
     public static readonly (string Key, string English, string German)[] Entries =
     {
         // RL1: the gear next to "Thread" (the former "View" menu and the quick settings in one popover; a dot says a session filter is on).
-        ("reader.settings.button", "Settings", "Einstellungen"),
+        ("reader.settings.button", "Reader settings", "Reader-Einstellungen"),
         ("reader.settings.active", "A view filter is on", "Ein Ansichtsfilter ist aktiv"),
         // R2: the "Thread" menu next to "View" (capture, check now, retry media, media rules, details, folder, source, link, watch).
         ("reader.thread.menu", "Thread", "Thread"),

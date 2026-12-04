@@ -159,12 +159,22 @@ public partial class ArchivePage
             AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", _listTotal > 0 ? _listOffset / PageSize + 1 : 0, ResultsPageCount(_listTotal)));
         }
         finally { _updatingPagination = false; }
+        UpdateArchiveResultsBar();
         // Ursa owns visible previous/next actions; keep old named buttons only as
         // hidden command adapters for existing command/smoke consumers.
         PreviousThreadsButton.IsVisible = false;
         NextThreadsButton.IsVisible = false;
         SearchStateChanged?.Invoke();
     }
+    /// <summary>
+    /// A5 (polish plan 04.12.2026, rule 2.6): the docked footer under the list only stands while it shows something (the pager of more
+    /// than one page or the selection summary). An empty or one-page list ends without an empty bordered strip.
+    /// </summary>
+    private void UpdateArchiveResultsBar() =>
+        ArchiveResultsBar.IsVisible = ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
+
+    internal static bool ShowsArchiveResultsBar(bool pagerShown, bool selectionSummaryShown) => pagerShown || selectionSummaryShown;
+
     private async void OnResultsPageChanged(object? sender, Ursa.Controls.ValueChangedEventArgs<int> e)
     {
         if (_updatingPagination) return;

@@ -39,5 +39,6 @@ public partial class ArchivePage
         string? detail = lead == null ? null : summary.Text + " · " + lead.TitleOrId + " · " + lead.Identity;
         ToolTip.SetTip(summary, detail);
         AutomationProperties.SetHelpText(summary, detail ?? string.Empty);
+        UpdateArchiveResultsBar();
     }
 }

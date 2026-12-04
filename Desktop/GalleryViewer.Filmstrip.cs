@@ -122,7 +122,10 @@ internal sealed partial class GalleryViewer
     internal void SetFilmstripContinuation(bool available, bool loading)
     {
         _galleryHasContinuation = available;
+        bool before = FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore);
         _filmstrip.SetLoadMoreState(available || loading, loading);
+        // V4: a single medium with "load more" keeps its band; once the last continuation ends, the band of one tile goes.
+        if (before != FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore)) UpdateFilmstripPlacement();
     }
 
     internal void ReportGalleryContinuationFailure(string diagnosis)
@@ -187,7 +190,14 @@ internal sealed partial class GalleryViewer
     // G1/GL0: the chrome plan decides: the view's default, the person's choice (the setting, L, later GL4's layout choice), the state.
     private bool FilmstripEffective => FilmstripEffectiveFor(BuildChromePlan());
 
-    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => !IsPictureOnlySlideshow && plan.Filmstrip && _filmstrip.Count > 0 && !_terminalRetirement
+    /// <summary>
+    /// V4 (polish plan 04.12.2026): the band is shown only while it offers a choice: at least two media, or one with further media to load.
+    /// A single medium in a full-width strip is a tile that repeats the picture above it. The choice (setting, L key, layout) is kept; it
+    /// applies again as soon as the list grows.
+    /// </summary>
+    internal static bool FilmstripHasChoice(int count, bool hasMore) => count > 1 || count == 1 && hasMore;
+
+    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => !IsPictureOnlySlideshow && plan.Filmstrip && FilmstripHasChoice(_filmstrip.Count, _filmstrip.HasMore) && !_terminalRetirement
         && !_viewerInteractionStopped && FilmstripFits;
 
     private bool FilmstripHolds => _pointerInFilmstrip || _keyboardInteraction && _filmstrip.IsKeyboardFocusWithin;

@@ -302,6 +302,21 @@ public sealed class GalleryRatingPanelTests : IDisposable
     }
 
     [Fact]
+    public void TheRatingSegmentIsMutedAtRestAndTakesTheLinkToneOnlyWhenPointedAtOrFocused() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        // V3 (polish plan 04.12.2026): "Rating: Unrated" no longer stands in accent colour in a passive, muted line.
+        Assert.False(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: false, focused: false));
+        Assert.True(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: true, focused: false));
+        Assert.True(GalleryViewer.RatingStatusShowsLinkTone(pointerOver: false, focused: true));
+        TextBlock status = new() { Text = "Rating: Unrated" };
+        Button button = GalleryViewer.MakeRatingStatusInteractive(status, () => { });
+        // No local foreground at rest: the text keeps its own (muted meta) style.
+        Assert.False(status.IsSet(TextBlock.ForegroundProperty));
+        Assert.DoesNotContain("status.Bind(TextBlock.ForegroundProperty", Source("Desktop", "GalleryViewer.InfoLine.cs"));
+    });
+
+    [Fact]
     public void TheGalleryInfoLineHasAKeyboardStopAndTheTileRatingCaptionNamesItsShortcut() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

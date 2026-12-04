@@ -3603,7 +3603,7 @@
     "quicksettings.reader.title": "Configuración del lector",
     "quicksettings.reader.all": "Toda la configuración del lector",
     "quicksettings.reader.return": "Volver a la publicación",
-    "reader.settings.button": "Configuración",
+    "reader.settings.button": "Configuración del lector",
     "reader.settings.active": "Hay un filtro de vista activado",
     "quicksettings.reader.section.view": "Vista (solo esta sesión)",
     "quicksettings.reader.section.media": "Medios",

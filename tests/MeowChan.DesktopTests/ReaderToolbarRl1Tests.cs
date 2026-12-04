@@ -97,14 +97,14 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal("Reader", Texts.T("command.reader.expand.compact"));
         Assert.Equal("Thread tags…", CommandCatalog.Label("thread.tags"));
         Assert.Equal("Find", Texts.T("readerFind.open"));
-        Assert.Equal("Settings", Texts.T("reader.settings.button"));
+        Assert.Equal("Reader settings", Texts.T("reader.settings.button")); // A2: not confused with the Settings page
         Assert.Equal("A view filter is on", Texts.T("reader.settings.active"));
         Texts.SetLanguage("de");
         Assert.Equal("Reader", CommandCatalog.Label("reader.expand"));
         Assert.Equal("Reader", Texts.T("command.reader.expand.compact"));
         Assert.Equal("Thread-Tags…", CommandCatalog.Label("thread.tags"));
         Assert.Equal("Suchen", Texts.T("readerFind.open"));
-        Assert.Equal("Einstellungen", Texts.T("reader.settings.button"));
+        Assert.Equal("Reader-Einstellungen", Texts.T("reader.settings.button"));
         Assert.Equal("Ein Ansichtsfilter ist aktiv", Texts.T("reader.settings.active"));
         Assert.Equal("Ansicht (nur diese Sitzung)", Texts.T("quicksettings.reader.section.view"));
         Assert.Equal("Medien", Texts.T("quicksettings.reader.section.media"));

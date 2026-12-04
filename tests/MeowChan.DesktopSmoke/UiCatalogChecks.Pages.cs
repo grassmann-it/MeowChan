@@ -170,7 +170,8 @@ internal static partial class UiCatalogChecks
         });
         await StepAsync("gallery-filmstrip", async () =>
         {
-            if (!viewer.IsFilmstripVisible) viewer.ToggleFilmstrip();
+            // V4: the band can be away for a single medium while it is wanted; toggling then would switch the choice off.
+            if (!viewer.FilmstripWanted) viewer.ToggleFilmstrip();
             await Settle(w, 450);
             UiCatalog.Record(w, "gallery-filmstrip", Standard, "Filmstrip on");
         });
