@@ -346,6 +346,8 @@
     "budgets.trayHostProbeMinutesHint": "Pouze Linux: Dokud je okno v oznamovací oblasti, MeowChan udržuje jedno spojení se službou oznamovací oblasti a reaguje okamžitě, když se panel restartuje nebo zmizí. Tato kontrola běží navíc pro panely, které změny nehlásí. Výchozí hodnota: {0} min. Rozsah: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Změněná sledovaná vlákna na obnovení",
     "budgets.dirtyResourceBudgetHint": "Kolik různých sledovaných vláken se smí změnit mezi dvěma obnoveními seznamu práce, než MeowChan jednou znovu načte celý seznam. Opakované změny téhož vlákna se počítají jednou. Vyšší hodnoty zabraňují úplnému načítání ve velkých profilech a potřebují o něco více paměti. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
+    "budgets.hostRecoverySeconds": "Zotavení po chybách serveru (sekundy)",
+    "budgets.hostRecoverySecondsHint": "Po omezení rychlosti nebo chybě serveru posílá MeowChan na tento server nejvýše jeden požadavek za sekundu. Jakmile server tak dlouho odpovídá bez chyb, a nikdy před koncem jeho vlastní čekací doby, vrátí se běžné tempo, i když požadavky stále čekají. Nová chyba spustí čas znovu. Výchozí hodnota: {0} s. Rozsah: {1}–{2} s.",
     "budgets.booruHiddenTagTooltipLimit": "Skryté značky Booru v popisku",
     "budgets.booruHiddenTagTooltipLimitHint": "Nejvyšší počet názvů skrytých značek v popisku seznamu výsledků Booru. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
     "downloads.searchClearQuery": "Vymazat hledaný text",

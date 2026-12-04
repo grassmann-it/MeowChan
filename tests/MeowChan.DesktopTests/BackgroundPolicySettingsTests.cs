@@ -188,12 +188,15 @@ public sealed class BackgroundPolicySettingsTests
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
         [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
+        [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
+            Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum),
     };
 
     public static TheoryData<string, int, int, int> PlannedRanges => new()
     {
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
+        { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
     };
 
     [Theory]
@@ -290,6 +293,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.trayHostProbeMinutesHint")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]
+    [InlineData("budgets.hostRecoverySeconds")]
+    [InlineData("budgets.hostRecoverySecondsHint")]
     public void NewTextsExistInEnglishAndGerman(string key)
     {
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));

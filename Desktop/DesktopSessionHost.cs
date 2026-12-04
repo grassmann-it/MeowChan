@@ -68,9 +68,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private WorkStateAccess? _workStateAccess;
     internal int WorkStateDirtyBudget => _workStateAccess?.DirtyResourceBudget ?? 0;
 
-    private void ApplyWorkStateLimits(Config config)
+    // P53-PERF-V3 operating limits; applied at startup and after each saved settings change.
+    private void ApplyOperatingLimits(Config config)
     {
         if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
+        // One profile per process: every session policy without its own value follows this profile's setting (P-075).
+        MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
     internal ExportHistoryStore ExportHistory { get; }
@@ -165,7 +168,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 ?? new WorkStateStore(_profileLease.ProfileDirectory, _profileLease, _profileStartupAdmission);
             _booruWatcherVisits = workStore as WorkStateStore;
             _workStateAccess = WorkStateAccess.For(workStore);
-            ApplyWorkStateLimits(Config);
+            ApplyOperatingLimits(Config);
             if (readOnlyStartupSource != null)
                 ValidateReadOnlyStartupSource(readOnlyStartupSource, store, workStore);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
@@ -732,7 +735,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyBooruCatalogLimit();
-            ApplyWorkStateLimits(candidate);
+            ApplyOperatingLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             ApplyArchivePersistenceLimits();

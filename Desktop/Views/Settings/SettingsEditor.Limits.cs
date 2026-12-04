@@ -33,6 +33,9 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
+        AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
+            Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
+            config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
         UpdateCatalogLimitTexts();
     }
 

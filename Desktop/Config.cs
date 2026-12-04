@@ -354,6 +354,11 @@ namespace MeowChan
         internal const int BooruHiddenTagTooltipLimitMinimum = 1;
         internal const int BooruHiddenTagTooltipLimitMaximum = 200;
         [JsonInclude]
+        internal int HostRecoverySeconds { get; set; } = HostRecoverySecondsDefault;
+        internal const int HostRecoverySecondsDefault = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsDefault;
+        internal const int HostRecoverySecondsMinimum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMinimum;
+        internal const int HostRecoverySecondsMaximum = MeowChan.Http.RequestPolicyState.RecoveryQuietSecondsMaximum;
+        [JsonInclude]
         internal int DirtyResourceBudget { get; set; } = DirtyResourceBudgetDefault;
         internal const int DirtyResourceBudgetDefault = WorkStateAccess.DirtyResourceBudgetDefault;
         internal const int DirtyResourceBudgetMinimum = WorkStateAccess.DirtyResourceBudgetMinimum;
@@ -1277,6 +1282,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = Math.Clamp(BoardSuggestionScanThreads, BoardSuggestionScanThreadsMinimum, BoardSuggestionScanThreadsMaximum);
             BoardArchiveCacheLimit = Math.Clamp(BoardArchiveCacheLimit, BoardArchiveCacheLimitMinimum, BoardArchiveCacheLimitMaximum);
             BooruHiddenTagTooltipLimit = Math.Clamp(BooruHiddenTagTooltipLimit, BooruHiddenTagTooltipLimitMinimum, BooruHiddenTagTooltipLimitMaximum);
+            HostRecoverySeconds = Math.Clamp(HostRecoverySeconds, HostRecoverySecondsMinimum, HostRecoverySecondsMaximum);
             DirtyResourceBudget = Math.Clamp(DirtyResourceBudget, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
@@ -2008,6 +2014,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BoardArchiveCacheLimit), $"Board archive cache size must be between {BoardArchiveCacheLimitMinimum} and {BoardArchiveCacheLimitMaximum} boards.");
             if (BooruHiddenTagTooltipLimit is < BooruHiddenTagTooltipLimitMinimum or > BooruHiddenTagTooltipLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruHiddenTagTooltipLimit), $"The Booru tooltip tag limit must be between {BooruHiddenTagTooltipLimitMinimum} and {BooruHiddenTagTooltipLimitMaximum} tags.");
+            if (HostRecoverySeconds is < HostRecoverySecondsMinimum or > HostRecoverySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(HostRecoverySeconds), $"The host recovery time must be between {HostRecoverySecondsMinimum} and {HostRecoverySecondsMaximum} seconds.");
             if (DirtyResourceBudget is < DirtyResourceBudgetMinimum or > DirtyResourceBudgetMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DirtyResourceBudget), $"The dirty resource budget must be between {DirtyResourceBudgetMinimum} and {DirtyResourceBudgetMaximum} resources.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
@@ -2342,6 +2350,7 @@ namespace MeowChan
                 BoardSuggestionScanThreads = BoardSuggestionScanThreads,
                 BoardArchiveCacheLimit = BoardArchiveCacheLimit,
                 BooruHiddenTagTooltipLimit = BooruHiddenTagTooltipLimit,
+                HostRecoverySeconds = HostRecoverySeconds,
                 DirtyResourceBudget = DirtyResourceBudget,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
@@ -2686,6 +2695,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
@@ -2976,6 +2986,7 @@ namespace MeowChan
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads;
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit;
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit;
+            HostRecoverySeconds = source.HostRecoverySeconds;
             DirtyResourceBudget = source.DirtyResourceBudget;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;

@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using MeowChan.Http;
 using MeowChan.Persistence;
 
 namespace MeowChan.Tests;
@@ -80,5 +84,139 @@ public sealed class WorkChangeAndHostRecoveryTests
         Assert.Equal((false, 100), access.DirtyCount);
         access.MarkDirty(Url(100));
         Assert.Equal((true, 0), access.DirtyCount);
+    }
+
+    // P-075 ------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task FullQueueReturnsToNormalPaceAfterTheQuietPeriodInOrder()
+    {
+        Backlog backlog = new(quiet: TimeSpan.FromSeconds(60));
+        backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1); // 1 s cooldown, recovery pace starts
+        backlog.Start(100);
+
+        for (int second = 1; second < 60; second++)
+        {
+            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"one send per second under recovery (t={second})");
+        }
+        Assert.True(backlog.Host.Recovering);
+
+        // The first admissible send after 60 error-free seconds normalizes the host: the rest follow without spacing.
+        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await TestWait.UntilAsync(() => backlog.Sends.Count == 100, "the waiting queue to drain at normal pace");
+        await backlog.CompleteAsync();
+        (int Index, TimeSpan At)[] sends = backlog.Sends.ToArray();
+        Assert.Equal(Enumerable.Range(0, 100), sends.Select(send => send.Index)); // FIFO order is kept
+        Assert.Equal(Enumerable.Range(1, 60).Select(second => TimeSpan.FromSeconds(second)), sends.Take(60).Select(send => send.At));
+        Assert.All(sends.Skip(60), send => Assert.Equal(TimeSpan.FromSeconds(60), send.At));
+        Assert.False(backlog.Host.Recovering);
+    }
+
+    [Fact]
+    public async Task NewFailureDuringRecoveryRestartsTheQuietPeriod()
+    {
+        Backlog backlog = new(quiet: TimeSpan.FromSeconds(60));
+        backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1);
+        backlog.Start(150);
+        for (int second = 1; second <= 30; second++)
+        {
+            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"recovery pace before the new 429 (t={second})");
+        }
+
+        backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1); // a new 429 at t=30: recovery now at t=90
+        for (int second = 31; second < 90; second++)
+        {
+            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"recovery pace after the new 429 (t={second})");
+        }
+        Assert.True(backlog.Host.Recovering);
+        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await TestWait.UntilAsync(() => backlog.Sends.Count == 150, "normal pace 60 s after the last failure");
+        await backlog.CompleteAsync();
+        Assert.All(backlog.Sends.Skip(90), send => Assert.Equal(TimeSpan.FromSeconds(90), send.At));
+    }
+
+    [Fact]
+    public async Task RecoveryNeverStartsBeforeTheProviderRetryAfter()
+    {
+        Backlog backlog = new(quiet: TimeSpan.FromSeconds(60));
+        backlog.Policy.RecordFailure(backlog.Host, new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)), attempt: 1);
+        backlog.Start(20);
+
+        backlog.Clock.Advance(TimeSpan.FromSeconds(119));
+        await Task.Delay(50);
+        Assert.Empty(backlog.Sends);
+        Assert.True(backlog.Host.Recovering);
+
+        backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+        await TestWait.UntilAsync(() => backlog.Sends.Count == 20, "the queue after the provider cooldown");
+        await backlog.CompleteAsync();
+        Assert.All(backlog.Sends, send => Assert.Equal(TimeSpan.FromSeconds(120), send.At));
+    }
+
+    [Fact]
+    public async Task ApiHostsKeepTheirProviderSpacingAfterRecovery()
+    {
+        Backlog backlog = new(quiet: TimeSpan.FromSeconds(5), uri: new Uri("https://a.4cdn.org/g/catalog.json"));
+        backlog.Policy.RecordFailure(backlog.Host, null, attempt: 1);
+        backlog.Start(10);
+        for (int second = 1; second <= 10; second++)
+        {
+            backlog.Clock.Advance(TimeSpan.FromSeconds(1));
+            await TestWait.UntilAsync(() => backlog.Sends.Count == second, $"API spacing (t={second})");
+        }
+        await backlog.CompleteAsync();
+        Assert.False(backlog.Host.Recovering);
+        Assert.Equal(Enumerable.Range(1, 10).Select(second => TimeSpan.FromSeconds(second)), backlog.Sends.Select(send => send.At));
+    }
+
+    [Theory]
+    [InlineData(0, 5)]
+    [InlineData(5, 5)]
+    [InlineData(60, 60)]
+    [InlineData(900, 900)]
+    [InlineData(100_000, 900)]
+    public void QuietPeriodIsClampedToItsVisibleRange(int seconds, int expected)
+    {
+        RequestPolicyState policy = new();
+        Assert.Equal(RequestPolicyState.DefaultRecoveryQuietPeriod, policy.RecoveryQuietPeriod);
+        policy.RecoveryQuietPeriod = TimeSpan.FromSeconds(seconds);
+        Assert.Equal(TimeSpan.FromSeconds(expected), policy.RecoveryQuietPeriod);
+    }
+
+    private sealed class Backlog
+    {
+        private readonly List<Task> _dispatches = new();
+
+        internal Backlog(TimeSpan quiet, Uri? uri = null)
+        {
+            Policy = new RequestPolicyState(Clock, jitter: () => 0) { RecoveryQuietPeriod = quiet };
+            Host = Policy.GetHost("backlog", uri ?? new Uri("https://images.example.test/a.jpg"));
+        }
+
+        internal BudgetTime Clock { get; } = new();
+        internal RequestPolicyState Policy { get; }
+        internal RequestPolicyState.HostState Host { get; }
+        internal ConcurrentQueue<(int Index, TimeSpan At)> Sends { get; } = new();
+
+        // Each DispatchAsync joins the FIFO synchronously, so the start order is the admission order.
+        internal void Start(int count)
+        {
+            for (int index = 0; index < count; index++) _dispatches.Add(DispatchAsync(index));
+        }
+
+        internal Task CompleteAsync() => Task.WhenAll(_dispatches).WaitAsync(TestWait.Timeout);
+
+        private async Task DispatchAsync(int index)
+        {
+            Task<HttpResponseMessage> sending = await Policy.DispatchAsync(Host, null, () =>
+            {
+                Sends.Enqueue((index, TimeSpan.FromTicks(Clock.GetTimestamp())));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            }, static () => { }, static (_, _) => { }, CancellationToken.None, null);
+            (await sending).Dispose();
+        }
     }
 }
