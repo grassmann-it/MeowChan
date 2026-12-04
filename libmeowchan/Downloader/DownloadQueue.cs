@@ -1106,7 +1106,14 @@ public partial class DownloadQueue
         }
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
-        if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
+        WorkStateAccess work = WorkStateAccess.For(store);
+        if (WorkStateComparison.Equal(next, previous))
+        {
+            WorkResource? current = work.FindResource(owner.Url);
+            if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed)
+                return false;
+        }
+        else if (!work.TryCommitMedia(next, previous, admission)) return false;
         route?.RememberJournalDestination(item);
         if (next.DueAt is DateTimeOffset due && due > now)
         {
@@ -2063,9 +2070,12 @@ public partial class DownloadQueue
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
+            bool sameAsset = previous.Status == MediaWorkStatus.Succeeded && previous.CommittedAssetId == committed.AssetId;
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
-                LastAttemptAt = now, DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
-                CommittedAssetId = committed.AssetId, LocalOriginal = committed.LocalOriginal };
+                DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
+                CommittedAssetId = committed.AssetId,
+                LocalOriginal = committed.LocalOriginal ?? (sameAsset && committed.Reused ? previous.LocalOriginal : null) };
+            if (!WorkStateComparison.Equal(next, previous)) next = next with { LastAttemptAt = now };
         }
         else
         {
@@ -2081,6 +2091,10 @@ public partial class DownloadQueue
                     : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
                 Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
                 DueAt = expired ? null : due, Failure = failure.Message, HttpStatus = status, ManualAttempt = false };
+        }
+        if (WorkStateComparison.Equal(next, previous))
+        {
+            lock (_stateLock) return ItemOwnerCurrentLocked(item, owner);
         }
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
         PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
