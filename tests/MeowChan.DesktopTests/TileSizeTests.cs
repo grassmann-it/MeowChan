@@ -358,7 +358,7 @@ public sealed class TileSizeTests : IDisposable
         try
         {
             window.Show();
-            foreach ((int width, int columns) in new[] { (252, 3), (300, 3), (304, 4), (300, 3) })
+            foreach ((int width, int columns) in new[] { (252, 3), (300, 3), (302, 3), (304, 4), (300, 3) })
             {
                 list.Width = width;
                 window.UpdateLayout();
@@ -371,7 +371,16 @@ public sealed class TileSizeTests : IDisposable
                 Control sameColumn = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(6 % columns));
                 Assert.Equal(sameColumn.TranslatePoint(default, panel)!.Value.X, last.TranslatePoint(default, panel)!.Value.X);
                 Assert.Equal(sameColumn.Bounds.Width, last.Bounds.Width);
-                Assert.True(Math.Abs(last.Bounds.Width - last.Bounds.Height) <= 1);
+                Rect[] cells = Enumerable.Range(0, list.ItemCount).Select(index =>
+                {
+                    Control cell = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(index));
+                    return new Rect(cell.TranslatePoint(default, panel)!.Value, cell.Bounds.Size);
+                }).ToArray();
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    Assert.InRange(Math.Abs(cells[i].Width - cells[i].Height) * window.RenderScaling, 0, 1);
+                    if (i >= columns) Assert.Equal(cells[i - columns].Bottom, cells[i].Top, precision: 6);
+                }
             }
         }
         finally { window.Close(); }
