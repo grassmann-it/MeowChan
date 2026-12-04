@@ -206,15 +206,27 @@ public sealed partial class MediaStore
         { throw new LocalOriginalUnavailableException(targetChanged: true); }
     }
 
-    private static async Task<ManifestRead> ReadLocalWriterManifestAsync(string directory, SafeFileHandle root, CancellationToken token)
+    private async Task<ManifestRead> ReadLocalWriterManifestAsync(string directory, SafeFileHandle root, CancellationToken token)
     {
         try
         {
+            token.ThrowIfCancellationRequested();
             string path = Path.Combine(directory, ManifestFileName);
             RegularProfileFileIdentity? current = ReadLocalCandidateIdentity(path, root);
+            ManifestRead? cached = FindWriterManifest(directory, current);
+            if (cached != null)
+            {
+                // A cache hit must still name the same file through the pinned target directory.
+                using FileStream file = RegularProfileFile.OpenReadRelative(root, ManifestFileName, allowRecall: false);
+                if (RegularProfileFile.TryGetIdentity(file) != current || ReadLocalCandidateIdentity(path, root) != current)
+                    throw new LocalOriginalUnavailableException(targetChanged: true);
+                return cached;
+            }
+
             ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token, root, allowRecall: false).ConfigureAwait(false);
             if (read.Missing != (current == null) || ReadLocalCandidateIdentity(path, root) != current)
                 throw new LocalOriginalUnavailableException(targetChanged: true);
+            if (!read.Corrupt && read.Identity == current) RememberWriterManifest(directory, read);
             return read;
         }
         catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
@@ -232,8 +244,8 @@ public sealed partial class MediaStore
                 || OperatingSystem.IsMacOS() && !LegacyMediaPosixFile.IsMaterializedDarwinFile(file.SafeFileHandle, null))
                 throw new LocalOriginalUnavailableException(targetChanged: true);
 
-            _onFileHashStarting?.Invoke(path);
-            FileDigest actual = await CopyAndHashAsync(file, null, token, counters: counters).ConfigureAwait(false);
+            ObserveFileHash(path, AdditionalDigests.None);
+            FileDigest actual = await Task.Run(() => HashFile(file, token, counters, AdditionalDigests.None), token).ConfigureAwait(false);
             if (RegularProfileFile.TryGetIdentity(file) != identity || ReadLocalCandidateIdentity(path, directory) != identity)
                 throw new LocalOriginalUnavailableException(targetChanged: true);
             return actual.Length == expected.Length && actual.Sha256 == expected.Sha256;
