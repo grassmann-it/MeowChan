@@ -27,6 +27,20 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
     internal ProfileLease ProfileLease => _lease;
     internal IOriginalMediaFilterFactory? OriginalFilters { get; set; }
     public ArchiveCatalog Catalog => _catalog ?? throw new InvalidOperationException("Initialize content services before starting watches.");
+
+    /// <summary>P-019: first-intent decisions written per archive commit. The desktop setting (V3) supplies the value.</summary>
+    public const int DefaultDecisionBatchSize = 32, MinimumDecisionBatchSize = 1, MaximumDecisionBatchSize = 256;
+    private int _decisionBatchSize = DefaultDecisionBatchSize;
+    public int DecisionBatchSize
+    {
+        get => Volatile.Read(ref _decisionBatchSize);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, MinimumDecisionBatchSize);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaximumDecisionBatchSize);
+            Volatile.Write(ref _decisionBatchSize, value);
+        }
+    }
     public string? LoadWarning { get; private set; }
 
     public ThreadContentRuntime(string profileDirectory, ProfileLease lease)
@@ -410,9 +424,10 @@ internal sealed class ThreadContentContext
         try
         {
             await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
-            List<DownloadItem> selected = new List<DownloadItem>();
-            int excluded = 0;
-            FailureInfo? filterFailure = null;
+            // P-019: build candidates first, then write missing or changed decisions in bounded groups.
+            // Only decisions of a committed group enter the cache; a later attempt resumes from there.
+            List<(DownloadItem Item, CandidateMetadata Metadata, CandidateDecision? Decision)> slots = new();
+            List<int> pending = new List<int>();
             foreach (DownloadItem item in candidates)
             {
                 CandidateMetadata metadata;
@@ -437,16 +452,41 @@ internal sealed class ThreadContentContext
                     continue;
                 }
                 owner.ClearRejectedMedia(item.MediaIdentifier, item.Variant);
-                if (!_decisions.TryGetValue((item.MediaIdentifier, item.Variant), out CandidateDecision? decision)
-                    || !SameMetadata(decision.Metadata, metadata))
+                CandidateDecision? cached = _decisions.TryGetValue((item.MediaIdentifier, item.Variant), out CandidateDecision? known)
+                    && SameMetadata(known.Metadata, metadata) ? known : null;
+                if (cached == null) pending.Add(slots.Count);
+                slots.Add((item, metadata, cached));
+            }
+            int batchSize = _runtime.DecisionBatchSize;
+            for (int start = 0; start < pending.Count; start += batchSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = Math.Min(batchSize, pending.Count - start);
+                CandidateDecisionRequest[] requests = new CandidateDecisionRequest[count];
+                for (int offset = 0; offset < count; offset++)
                 {
-                    decision = await _runtime.Catalog.GetOrCreateDecisionAdmittedAsync(admission, metadata, _runtime.Rules,
-                        FindPreviouslySavedDestination(item.MediaIdentifier, item.Variant) != null || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant),
-                        cancellationToken, registerMediaDirectory: true).ConfigureAwait(false);
-                    _decisions[(item.MediaIdentifier, item.Variant)] = decision;
-                    // P-018: a changed selection invalidates the decision list bound at startup.
-                    DiscardBoundDecisions();
+                    (DownloadItem item, CandidateMetadata metadata, _) = slots[pending[start + offset]];
+                    requests[offset] = new CandidateDecisionRequest(metadata,
+                        FindPreviouslySavedDestination(item.MediaIdentifier, item.Variant) != null || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant));
                 }
+                IReadOnlyList<CandidateDecision> written = await _runtime.Catalog.GetOrCreateDecisionsAdmittedAsync(admission,
+                    requests, _runtime.Rules, cancellationToken, registerMediaDirectory: true).ConfigureAwait(false);
+                for (int offset = 0; offset < count; offset++)
+                {
+                    int slot = pending[start + offset];
+                    CandidateDecision decision = written[offset];
+                    _decisions[(slots[slot].Item.MediaIdentifier, slots[slot].Item.Variant)] = decision;
+                    slots[slot] = slots[slot] with { Decision = decision };
+                }
+                // P-018: a changed selection invalidates the decision list bound at startup.
+                DiscardBoundDecisions();
+            }
+            List<DownloadItem> selected = new List<DownloadItem>();
+            int excluded = 0;
+            FailureInfo? filterFailure = null;
+            foreach ((_, _, CandidateDecision? slotDecision) in slots)
+            {
+                CandidateDecision decision = slotDecision!;
                 if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));
                 else if (decision.Selection.Outcome == MediaSelectionOutcome.Excluded) excluded++;
                 else filterFailure = new FailureInfo(FailureKind.Storage, decision.Selection.FilterReason ?? "Filter unavailable");
