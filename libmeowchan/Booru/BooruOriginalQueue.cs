@@ -346,9 +346,10 @@ internal sealed class BooruOriginalQueue
         try
         {
             BooruPostRecord? record = _catalog.TryGetPost(key);
-            if (record is null && !withdraw && !_catalog.NeedsContentConfirmation(key))
-                return known is not null && (previous.Known is { } unstored
-                    ? ContentChanged(unstored, known) : !BooruContentFilter.Check(known, _contentFilter?.Invoke()).IsAllowed || _allowsContent?.Invoke(known) == false);
+            bool changedSinceReceipt = previous.Known is { } unstored && known is not null && ContentChanged(unstored, known);
+            if (record is null && !withdraw && !changedSinceReceipt && !_catalog.NeedsContentConfirmation(key) && !_catalog.HasSavedTab(key))
+                return known is not null && (!BooruContentFilter.Check(known, _contentFilter?.Invoke()).IsAllowed
+                    || _allowsContent?.Invoke(known) == false);
 
             attempted = known is null ? BooruPostClaimPresence.None
                 : record is null ? known.Fields : ChangedFields(record.Post, known);
@@ -432,6 +433,7 @@ internal sealed class BooruOriginalQueue
     {
         // A missing field has no authority, regardless of the observation's age.
         BooruPostClaimPresence useKnown = ContentFields & ~FreshContentFields(candidate, stamp, evidence);
+        if (evidence.Known is { } known) candidate = WithContent(candidate, known, useKnown & known.Fields);
         if (stored is not null)
         {
             var storedFields = useKnown & stored.Fields;
@@ -441,7 +443,6 @@ internal sealed class BooruOriginalQueue
                 storedFields &= ~BooruPostClaimPresence.Rating;
             candidate = WithContent(candidate, stored, storedFields);
         }
-        if (evidence.Known is { } known) candidate = WithContent(candidate, known, useKnown & known.Fields);
         return candidate;
     }
 

@@ -144,7 +144,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.False(search.IsMediaAllowed(older));
         Assert.Equal(BooruCodes.ContentBlocked, (await target.Port.LoadOriginalAsync(older, BooruLoadOrigin.Search,
             default).WaitAsync(Deadline)).Code);
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        Assert.Empty(session.Catalog.TryGetPost(target.Key)!.Findings);
         Assert.Empty(cdn.Requests);
     }
 
@@ -171,9 +171,13 @@ public sealed partial class BooruOriginalWithdrawalTests
             if (catalogChangedAfterSave)
             {
                 first.Tabs.Write(tabs.CaptureTargets());
-                // An older on-disk tab can predate the catalog's latest observation.
-                first.Catalog.UpsertPost(new(key.SourceId, key.PostId, BooruPostClaimPresence.Rating,
-                    Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+                // The old tab is the only durable copy. Simulate a later session receiving a stricter
+                // answer and stopping before its tabs are saved again.
+                using Source later = new(first, key, cdn, new(initial));
+                using BooruSearchModel fresh = later.Workbench();
+                later.Answer = general with { Rating = BooruRating.Explicit, RawRating = "e" };
+                await BooruTestSupport.SearchAsync(fresh, "cat").WaitAsync(Deadline);
+                Assert.Equal(BooruPostClaimRating.Explicit, first.Catalog.TryGetPost(key)!.Post.Rating);
             }
             else
             {
@@ -182,7 +186,7 @@ public sealed partial class BooruOriginalWithdrawalTests
                 await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
                 Assert.True(tabs.Close(newer));
                 Assert.True(await first.Tabs.Save(tabs.CaptureTargets()));
-                Assert.Null(first.Catalog.TryGetPost(key));
+                Assert.Empty(first.Catalog.TryGetPost(key)!.Findings);
             }
         }
 

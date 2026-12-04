@@ -469,6 +469,8 @@ internal sealed class BooruCatalogStore
         });
     }
 
+    internal bool HasSavedTab(BooruPostKey key) => _lease.RunExclusive(() => _changes.PendingContent.HasSavedTab(key));
+
     internal bool NeedsContentConfirmation(BooruPostKey key)
     {
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
@@ -791,7 +793,7 @@ internal sealed class BooruCatalogStore
                     changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, admission, cancellationToken);
                     confirmed |= BooruPostClaimPresence.Media;
                 }
-                else if (content is not null && (index >= 0 || before != 0))
+                else if (content is not null)
                 {
                     var next = Merged(cache, index, FreezeClaim(content), observedAtUtc);
                     WritePostLocked(cache, index, next, admission, cancellationToken);

@@ -24,6 +24,26 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private readonly string _processing = Path.Combine(lease.ProfileDirectory, ProcessingFile);
     private int _requests;
+    private HashSet<BooruPostKey>? _savedTabs;
+    private RegularProfileFileIdentity? _tabsIdentity;
+
+    // A cached row can survive without a catalog record. Keep new evidence for that row across restart.
+    internal bool HasSavedTab(BooruPostKey key)
+    {
+        var identity = RegularProfileFile.TryGetIdentity(Path.Combine(lease.ProfileDirectory, BooruTabDocument.FileName));
+        if (identity is null || identity != _tabsIdentity || _savedTabs is null)
+        {
+            try { _savedTabs = BooruTabDocument.CachedContent(lease.ProfileDirectory).Select(row => row.Item1).ToHashSet(); }
+            catch (Exception error) when (error is JsonException or InvalidDataException)
+            {
+                // Older or damaged tabs are preserved. Recording the new evidence is safe for any later restoration.
+                _savedTabs = null;
+                return true;
+            }
+            _tabsIdentity = identity;
+        }
+        return _savedTabs.Contains(key);
+    }
     private int _orphan = -1;
     private readonly HashSet<BooruPostKey> _undurable = new();
 
