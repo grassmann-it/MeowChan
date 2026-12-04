@@ -3666,7 +3666,7 @@
     "media.filter.unrated": "Senza valutazione",
     "media.filter.exactRating": "Esattamente {0} stelle su 5",
     "media.filter.label": "Etichetta colore",
-    "media.filter.anyRating": "Qualsiasi valutazione",
+    "media.filter.anyRating": "Tutte le valutazioni",
     "media.filter.anyLabel": "Tutte le etichette",
     "media.filter.minRating": "Almeno {0} su 5",
     "media.filter.includeHint": "Mostra solo i media che hanno questo tag, sul file o sul suo thread",

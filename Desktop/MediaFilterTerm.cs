@@ -427,7 +427,7 @@ internal static class MediaFilterTermSet
         return term.Field == MediaFilterField.Type ? DropSoundWithoutVideos(next) : next;
     }
 
-    /// <summary>The set without any term of the field (e.g. the combo's "All types").</summary>
+    /// <summary>The set without any term of the field (e.g. the combo's "Any type").</summary>
     internal static IReadOnlyList<MediaFilterTerm> WithoutField(IReadOnlyList<MediaFilterTerm> terms, MediaFilterField field, bool? exclude = null)
     {
         List<MediaFilterTerm> next = terms.Where(other => other.Field != field || (exclude != null && other.Exclude != exclude)).ToList();

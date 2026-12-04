@@ -3729,7 +3729,7 @@
     "media.filter.unrated": "未評価",
     "media.filter.exactRating": "5つ星中ちょうど{0}つ",
     "media.filter.label": "カラーラベル",
-    "media.filter.anyRating": "評価を問わない",
+    "media.filter.anyRating": "すべての評価",
     "media.filter.anyLabel": "すべてのラベル",
     "media.filter.minRating": "5段階の{0}以上",
     "media.filter.includeHint": "ファイルまたはそのスレッドにこのタグを持つメディアのみ表示",

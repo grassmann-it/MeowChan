@@ -3947,7 +3947,7 @@
     "media.filter.unrated": "Без оценки",
     "media.filter.exactRating": "Ровно {0} из 5 звёзд",
     "media.filter.label": "Цветовая метка",
-    "media.filter.anyRating": "Любая оценка",
+    "media.filter.anyRating": "Все оценки",
     "media.filter.anyLabel": "Все метки",
     "media.filter.minRating": "Не менее {0} из 5",
     "media.filter.includeHint": "Показывать только медиа с этим тегом — у файла или у его треда",

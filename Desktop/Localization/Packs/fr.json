@@ -3928,7 +3928,7 @@
     "media.filter.unrated": "Sans évaluation",
     "media.filter.exactRating": "Exactement {0} étoiles sur 5",
     "media.filter.label": "Étiquette de couleur",
-    "media.filter.anyRating": "Toute évaluation",
+    "media.filter.anyRating": "Toutes les évaluations",
     "media.filter.anyLabel": "Toutes les étiquettes",
     "media.filter.minRating": "Au moins {0} sur 5",
     "media.filter.includeHint": "N’afficher que les médias portant ce tag, sur le fichier ou sur son fil",

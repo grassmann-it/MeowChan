@@ -3690,7 +3690,7 @@
     "media.filter.unrated": "Bez hodnocení",
     "media.filter.exactRating": "Přesně {0} z 5 hvězdiček",
     "media.filter.label": "Barevný štítek",
-    "media.filter.anyRating": "Libovolné hodnocení",
+    "media.filter.anyRating": "Všechna hodnocení",
     "media.filter.anyLabel": "Všechny barevné štítky",
     "media.filter.minRating": "Alespoň {0} z 5",
     "media.filter.includeHint": "Zobrazit jen média s tímto štítkem, na souboru nebo na jeho vlákně",

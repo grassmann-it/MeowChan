@@ -3666,7 +3666,7 @@
     "media.filter.unrated": "Sem avaliação",
     "media.filter.exactRating": "Exatamente {0} de 5 estrelas",
     "media.filter.label": "Etiqueta de cor",
-    "media.filter.anyRating": "Qualquer avaliação",
+    "media.filter.anyRating": "Todas as avaliações",
     "media.filter.anyLabel": "Todas as etiquetas",
     "media.filter.minRating": "Pelo menos {0} de 5",
     "media.filter.includeHint": "Mostrar só mídias que têm esta tag, no arquivo ou no tópico dele",

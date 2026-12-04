@@ -3690,7 +3690,7 @@
     "media.filter.unrated": "Bez oceny",
     "media.filter.exactRating": "Dokładnie {0} z 5 gwiazdek",
     "media.filter.label": "Etykieta koloru",
-    "media.filter.anyRating": "Dowolna ocena",
+    "media.filter.anyRating": "Wszystkie oceny",
     "media.filter.anyLabel": "Wszystkie etykiety",
     "media.filter.minRating": "Co najmniej {0} z 5",
     "media.filter.includeHint": "Pokaż tylko media z tym tagiem, na pliku lub w jego wątku",
