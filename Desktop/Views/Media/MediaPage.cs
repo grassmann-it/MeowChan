@@ -110,6 +110,7 @@ public sealed partial class MediaPage : UserControl
     // The shell supplies the guarded executor for the shared menu. Keeping this seam on
     // the page means menu construction never resolves a selected row at invocation time.
     internal Func<string, MediaLibraryEntry, Func<bool>, Task>? ExecuteMediaMenuActionAsync { get; set; }
+    internal Func<IReadOnlyList<MediaLibraryEntry>, int, Func<bool>, Task>? OpenGalleryForMenuAsync { get; set; }
     /// <summary>
     /// Read-only access to the local Booru catalog (downloaded provider posts). Null: the page shows archived media only.
     /// An unreadable catalog (the function returns null) keeps the provider media the previous index showed.
@@ -1483,7 +1484,7 @@ public sealed partial class MediaPage : UserControl
         MediaMenuFacts facts = new(MediaMenuSurface.MediaPage, MediaMenuTarget.Of(entry))
         {
             Present = entry.Presence == MediaLibraryPresence.Present,
-            GalleryWired = galleryStart >= 0 && (OpenGallery != null || hostActions),
+            GalleryWired = galleryStart >= 0 && (OpenGalleryForMenuAsync != null || OpenGallery != null || hostActions),
             SeveralSelected = several,
             // Several: "Remove from favorites" when every writable selected tile is a favourite, else "Add" (the F key's rule, FavoriteKeys).
             Favorite = several
@@ -1675,6 +1676,7 @@ public sealed partial class MediaPage : UserControl
         int galleryStart, Func<bool> current)
     {
         _ = PausePanelVideo();
+        if (OpenGalleryForMenuAsync is { } open) return open(galleryWindow, galleryStart, current);
         return ExecuteMediaMenuActionAsync != null
             ? ExecuteMediaMenuActionAsync("media.open", entry, current)
             : OpenGallery?.Invoke(galleryWindow, galleryStart) ?? Task.CompletedTask;

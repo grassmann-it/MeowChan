@@ -92,6 +92,7 @@ public partial class MainWindow
         {
             SidebarVideoSettings = CreateQuickSettingsHost(),
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),
+            OpenGalleryForMenuAsync = OpenMediaLibraryGalleryFromMenuAsync,
             OpenSelectionGallery = (entries, start) => OpenMediaLibraryGalleryAsync(entries, start, useThreadCount: false),
             ResolveComparisonAsync = ResolveMediaComparisonAsync,
             ReadComparisonContentGeneration = GalleryContentGeneration,
@@ -384,7 +385,13 @@ public partial class MainWindow
     private Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent) =>
         ExecuteMediaLibraryMenuActionAsync(id, indexed, presentationCurrent, taggingCurrent: null);
 
-    private async Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent, Func<bool>? taggingCurrent)
+    private Task OpenMediaLibraryGalleryFromMenuAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool> presentationCurrent) =>
+        start < 0 || start >= window.Count ? Task.CompletedTask :
+            ExecuteMediaLibraryMenuActionAsync("gallery.open", window[start], presentationCurrent, taggingCurrent: null,
+                openGallery: current => OpenMediaLibraryGalleryAsync(window, start, current));
+
+    private async Task ExecuteMediaLibraryMenuActionAsync(string id, MediaLibraryEntry indexed, Func<bool> presentationCurrent,
+        Func<bool>? taggingCurrent, Func<Func<bool>, Task>? openGallery = null)
     {
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
         bool Current() => hostCurrent() && presentationCurrent();
@@ -410,14 +417,8 @@ public partial class MainWindow
             }
             switch (id)
             {
-                case "media.open": // legacy caller
-                case "gallery.open":
-                    if (_mediaPage != null)
-                    {
-                        MediaLibraryEntry[] window = _mediaPage.ShownEntries.ToArray();
-                        int start = Array.FindIndex(window, candidate => candidate == indexed);
-                        if (start >= 0) await OpenMediaLibraryGalleryAsync(window, start, Current);
-                    }
+                case "gallery.open" when openGallery != null:
+                    await openGallery(Current);
                     break;
                 case "favorites.toggle": await ToggleGalleryFavoriteAsync(entry); break;
                 // The favourite keys write an explicit target (M adds, U removes), so a repeat can never flip it back.

@@ -161,7 +161,7 @@ internal static partial class MediaPageChecks
             try
             {
                 opening = outcome is "menu-request" or "valid-menu"
-                    ? page.ExecuteMediaMenuActionAsync!("media.open", page.ShownEntries[0], () => menuCurrent)
+                    ? page.OpenGalleryForMenuAsync!([chosen], 0, () => menuCurrent)
                     : outcome == "valid-enter" ? EnterAsync()
                     : outcome == "valid-selection" ? page.OpenSelectionGalleryAsync() : page.OpenSelectedAsync();
                 await UntilAsync(() => Request() != priorRequest || opening!.IsCompleted);
