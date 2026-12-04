@@ -32,4 +32,19 @@ public sealed class DownloadSearchTests
         Assert.True(DownloadSearch.Matches(null, null, string.Empty));
         Assert.False(DownloadSearch.Matches("missing", null, string.Empty));
     }
+
+    [Fact]
+    public void SourceNameFindsRowsWhoseUrlUsesAnotherHost()
+    {
+        // The source name is the first word of the Source / board column; "8kun" must find its rows even when their URL names another host.
+        using ThreadRow thread = new(new DesktopThreadEntry(3, new ThreadSnapshot(new ResourceId("eightkun", "tech", "99"),
+            "https://mirror.invalid/tech/res/99.html", "Thread", "/never/read", ThreadActivity.Pending,
+            ThreadSourceState.Active, null, 0, 0, new Dictionary<string, FailureInfo>(), null, new DownloadCounts(0, 0)), "8kun", "Technology"));
+        using BoardRow board = new(new DesktopBoardEntry(4, new BoardSnapshot(new ResourceId("fourchan", "g"),
+            "https://mirror.invalid/g/", "Technology", "/never/read", null, null), "4chan", "Technology"));
+        Assert.True(DownloadSearch.Matches(thread, "8KUN"));
+        Assert.True(DownloadSearch.Matches(board, "4chan"));
+        Assert.False(DownloadSearch.Matches(thread, "4chan"));
+        Assert.False(DownloadSearch.Matches(board, "8kun"));
+    }
 }
