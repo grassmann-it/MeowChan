@@ -1408,8 +1408,7 @@ internal sealed class BooruCatalogStore
             // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
             // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw
             // document first; missing keys keep their existing required/additive-key semantics below.
-            using (JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = _json.MaxDepth }))
-                RejectExplicitNullCollections(document.RootElement);
+            RejectExplicitNullCollections(bytes);
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
@@ -1423,42 +1422,23 @@ internal sealed class BooruCatalogStore
         }
     }
 
-    private static void RejectExplicitNullCollections(JsonElement root)
+    private static void RejectExplicitNullCollections(ReadOnlySpan<byte> bytes)
     {
-        RejectExplicitNullCollection(root, "posts");
-        RejectExplicitNullCollection(root, "watchers");
-        if (root.ValueKind != JsonValueKind.Object) return;
-
-        if (root.TryGetProperty("posts", out JsonElement posts) && posts.ValueKind == JsonValueKind.Array)
+        Utf8JsonReader reader = new(bytes);
+        while (reader.Read())
         {
-            foreach (JsonElement post in posts.EnumerateArray())
-            {
-                if (post.ValueKind != JsonValueKind.Object) continue;
-                RejectExplicitNullCollection(post, "findings");
-                if (post.TryGetProperty("post", out JsonElement claim) && claim.ValueKind == JsonValueKind.Object)
-                {
-                    RejectExplicitNullCollection(claim, "tags");
-                    RejectExplicitNullCollection(claim, "media");
-                }
-            }
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+            bool collection = reader.ValueTextEquals("posts"u8) || reader.ValueTextEquals("watchers"u8)
+                || reader.ValueTextEquals("findings"u8) || reader.ValueTextEquals("tags"u8)
+                || reader.ValueTextEquals("media"u8) || reader.ValueTextEquals("knownPostIds"u8);
+            bool visit = collection || reader.ValueTextEquals("post"u8);
+            reader.Read();
+            if (collection && reader.TokenType == JsonTokenType.Null)
+                throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
+            // Only descend into catalog records and their claims. An ignored extension can
+            // contain arbitrary JSON, including a property with the same spelling.
+            if (!visit) reader.Skip();
         }
-
-        if (root.TryGetProperty("watchers", out JsonElement watchers) && watchers.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement watcher in watchers.EnumerateArray())
-            {
-                if (watcher.ValueKind == JsonValueKind.Object)
-                    RejectExplicitNullCollection(watcher, "knownPostIds");
-            }
-        }
-    }
-
-    private static void RejectExplicitNullCollection(JsonElement owner, string propertyName)
-    {
-        if (owner.ValueKind == JsonValueKind.Object
-            && owner.TryGetProperty(propertyName, out JsonElement value)
-            && value.ValueKind == JsonValueKind.Null)
-            throw new InvalidDataException($"The Booru catalog contains an explicit null collection: {propertyName}.");
     }
 
     private static void ValidateSnapshot(BooruCatalogSnapshot snapshot)
@@ -1906,25 +1886,44 @@ internal sealed class BooruCatalogStore
     private static string FindingIdentity(BooruPostKey identity, BooruFindingKind kind, string? watcherId, string? query) =>
         string.Join("|", identity.SourceId, identity.PostId, kind.ToString(), watcherId ?? string.Empty, query ?? string.Empty);
 
-    private static BooruPostClaim FreezeClaim(BooruPostClaim post) => post with
+    private static BooruPostClaim FreezeClaim(BooruPostClaim post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
     {
         InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Tags = Array.AsReadOnly(post.Tags.Select(tag => tag with { }).ToArray()),
-        Media = Array.AsReadOnly(post.Media.Select(media => media with { }).ToArray())
+        Tags = FreezeTags(post.Tags, knownTags),
+        Media = Array.AsReadOnly(post.Media.ToArray())
     };
 
-    private static BooruPostRecord FreezePostRecord(BooruPostRecord post) => post with
+    private static IReadOnlyList<BooruPostClaimTag> FreezeTags(IReadOnlyList<BooruPostClaimTag> tags, HashSet<BooruPostClaimTag>? knownTags)
+    {
+        BooruPostClaimTag[] copy = tags.ToArray();
+        if (knownTags != null)
+        {
+            for (int i = 0; i < copy.Length; i++)
+            {
+                if (knownTags.TryGetValue(copy[i], out var existing)) copy[i] = existing;
+                else knownTags.Add(copy[i]);
+            }
+        }
+        return Array.AsReadOnly(copy);
+    }
+
+    private static BooruPostRecord FreezePostRecord(BooruPostRecord post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
     {
         InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Post = FreezeClaim(post.Post),
+        Post = FreezeClaim(post.Post, knownTags),
         Findings = FreezeFindings(post.Findings)
     };
 
     private static IReadOnlyList<BooruFinding> FreezeFindings(IEnumerable<BooruFinding> findings) =>
-        Array.AsReadOnly(findings.Select(finding => finding with { }).ToArray());
+        Array.AsReadOnly(findings.ToArray());
 
-    private static IReadOnlyList<BooruPostRecord> FreezePosts(IEnumerable<BooruPostRecord> posts) =>
-        Array.AsReadOnly(posts.Select(FreezePostRecord).ToArray());
+    private static IReadOnlyList<BooruPostRecord> FreezePosts(IEnumerable<BooruPostRecord> posts)
+    {
+        // This set dies with the load. The frozen lists share only equal, immutable
+        // tag records (name and category); nothing is interned across profiles or generations.
+        HashSet<BooruPostClaimTag> knownTags = new();
+        return Array.AsReadOnly(posts.Select(post => FreezePostRecord(post, knownTags)).ToArray());
+    }
 
     private static BooruWatcherRecord FreezeWatcher(BooruWatcherRecord watcher) => watcher with
     {
@@ -1942,17 +1941,11 @@ internal sealed class BooruCatalogStore
     private static byte[] ReadBounded(string path)
     {
         using FileStream stream = RegularProfileFile.OpenRead(path);
-        if (stream.Length > MaximumDocumentBytes)
-            throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
-        using MemoryStream contents = new();
-        byte[] buffer = new byte[81920];
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
-        {
-            if (contents.Length + read > MaximumDocumentBytes)
-                throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
-            contents.Write(buffer, 0, read);
-        }
-        return contents.ToArray();
+        long length = stream.Length;
+        ProfileBooruCatalogReadStream.CheckLength(length);
+        byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("The Booru catalog grew during the read.");
+        return bytes;
     }
 }
