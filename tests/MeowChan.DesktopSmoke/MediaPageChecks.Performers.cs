@@ -37,13 +37,13 @@ internal static partial class MediaPageChecks
                 .SaveConfig(profile);
             await SeedSelectionAsync(profile);
             await SeedPerformerQueueMediaAsync(profile);
-            await InPerformerShellAsync(owner, profile, async (shell, page) =>
+            await InIsolatedMediaShellAsync(owner, profile, async (shell, page) =>
             {
                 await AssignMediaPerformerAsync(shell, page, profile, catalogFile);
                 await AssignTaggingPerformerAsync(shell, page, catalogFile);
                 RequirePerformerFile(catalogFile);
 
-                await OpenPerformerMediaAsync(shell);
+                await OpenIsolatedMediaAsync(shell);
                 await CheckDirectPerformerUndoAfterProjectionAsync(shell, page, catalogFile);
                 await FilterPerformersByAliasAsync(page, catalogFile);
                 page.ResetFilters();
@@ -59,7 +59,7 @@ internal static partial class MediaPageChecks
             });
 
             byte[] written = await File.ReadAllBytesAsync(catalogFile);
-            await InPerformerShellAsync(owner, profile, async (shell, page) =>
+            await InIsolatedMediaShellAsync(owner, profile, async (shell, page) =>
             {
                 Guid personId = ReadPerformerId(catalogFile, "Photo");
                 EnterPerformerQuery(page, $"person:{personId:D}");
@@ -88,17 +88,18 @@ internal static partial class MediaPageChecks
             [new CapturedPost("960", 0, PostFieldPresence.All, Html: "op", Attachments: [clip])]));
     }
 
-    private static async Task InPerformerShellAsync(MainWindow owner, string profile, Func<MainWindow, MediaPage, Task> exercise)
+    private static async Task InIsolatedMediaShellAsync(MainWindow owner, string profile, Func<MainWindow, MediaPage, Task> exercise,
+        int expectedEntries = 7, Func<DesktopSessionHost>? sessionFactory = null)
     {
-        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await using DesktopSessionHost host = sessionFactory?.Invoke() ?? new(profile, Array.Empty<IImageBoard>());
         await using MainWindow shell = new(host) { Width = 1350, Height = 880 };
         Exception? failure = null;
         try
         {
             shell.Show(owner);
             await UntilAsync(() => host.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")?.IsEnabled == true);
-            MediaPage page = await OpenPerformerMediaAsync(shell);
-            Require(page.Snapshot!.Entries.Count == 7, "The performer fixture must index all seven occurrences.");
+            MediaPage page = await OpenIsolatedMediaAsync(shell);
+            Require(page.Snapshot!.Entries.Count == expectedEntries, $"The isolated media fixture must index {expectedEntries} occurrences.");
             await exercise(shell, page);
         }
         catch (Exception thrown) { failure = thrown; throw; }
@@ -110,7 +111,7 @@ internal static partial class MediaPageChecks
                 MethodInfo close = typeof(MainWindow).GetMethod("CloseApplicationAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 await ((Task)close.Invoke(shell, null)!).WaitAsync(Deadline);
                 await UntilAsync(() => !shell.IsVisible);
-            }, exception => Console.Error.WriteLine("SMOKE performer shell cleanup failed: " + exception));
+            }, exception => Console.Error.WriteLine("SMOKE isolated media shell cleanup failed: " + exception));
         }
 
         static void CloseOwned(Window parent)
@@ -123,7 +124,7 @@ internal static partial class MediaPageChecks
         }
     }
 
-    private static async Task<MediaPage> OpenPerformerMediaAsync(MainWindow shell)
+    private static async Task<MediaPage> OpenIsolatedMediaAsync(MainWindow shell)
     {
         SmokeNavigation.GoTo(shell, MainWindow.WorkspacePage.Media);
         await UntilAsync(() => shell.SelectedPage == MainWindow.WorkspacePage.Media
