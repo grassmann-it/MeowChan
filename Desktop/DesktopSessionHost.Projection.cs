@@ -29,8 +29,9 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
 
     /// <summary>
     /// True when <paramref name="current"/> differs from <paramref name="previous"/> in something other than
-    /// progress counters: lifecycle, pause, staleness, warnings, the set of watches, or a watch's activity,
-    /// source state or failure indication. Such changes must not wait behind the progress spacing.
+    /// progress counters: lifecycle, pause, staleness, warnings, the set of watches, or a watch's source state,
+    /// failure indication or an activity change into or out of an error, gone or stopped state. Such changes
+    /// must not wait behind the progress spacing. The checking/finished flip of every recheck is progress.
     /// </summary>
     public static bool RequiresPrompt(DesktopSessionProjection previous, DesktopSessionProjection current)
     {
@@ -46,13 +47,14 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         for (int index = 0; index < current.View.Threads.Count; index++)
         {
             DesktopThreadEntry before = previous.View.Threads[index], after = current.View.Threads[index];
-            if (before.WatchId != after.WatchId || before.Snapshot.Activity != after.Snapshot.Activity
+            if (before.WatchId != after.WatchId || PromptActivityChange(before.Snapshot.Activity, after.Snapshot.Activity)
                 || before.Snapshot.SourceState != after.Snapshot.SourceState
                 || before.Snapshot.MediaFailures.Count != after.Snapshot.MediaFailures.Count
                 || before.Snapshot.LastCheckFailure != after.Snapshot.LastCheckFailure
                 || before.Snapshot.MediaFailures.Any(pair => !after.Snapshot.MediaFailures.TryGetValue(pair.Key, out var next) || pair.Value != next)
                 || before.Snapshot.Work?.Intent != after.Snapshot.Work?.Intent
-                || !WorkFailures(before.Snapshot.Work).SequenceEqual(WorkFailures(after.Snapshot.Work))) return true;
+                || !ReferenceEquals(before.Snapshot.Work, after.Snapshot.Work)
+                    && WorkFailureFingerprint(before.Snapshot.Work) != WorkFailureFingerprint(after.Snapshot.Work)) return true;
         }
         for (int index = 0; index < current.View.Boards.Count; index++)
         {
@@ -63,14 +65,31 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         }
         return false;
     }
-    private static IEnumerable<(string Id, string Variant, long Generation, string? Acquisition, string? Failure, int? HttpStatus,
-        MeowChan.Persistence.MediaWorkStatus Status)> WorkFailures(ThreadWorkSnapshot? work)
-        => (work?.Media ?? Array.Empty<MeowChan.Persistence.MediaWork>())
-            .Where(item => item.Failure != null || item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
-            .OrderBy(item => item.MediaIdentifier, StringComparer.Ordinal).ThenBy(item => item.Variant, StringComparer.Ordinal)
-            .ThenBy(item => item.Generation).ThenBy(item => item.AcquisitionRevisionKey, StringComparer.Ordinal)
-            .ThenBy(item => item.Failure, StringComparer.Ordinal).ThenBy(item => item.HttpStatus).ThenBy(item => item.Status)
-            .Select(item => (item.MediaIdentifier, item.Variant, item.Generation, item.AcquisitionRevisionKey, item.Failure, item.HttpStatus, item.Status));
+    private static bool PromptActivityChange(MeowChan.Interfaces.ThreadActivity before, MeowChan.Interfaces.ThreadActivity after) =>
+        before != after && !(MeowChan.Boards.Base.BaseThread.IsRoutineActivity(before) && MeowChan.Boards.Base.BaseThread.IsRoutineActivity(after));
+
+    // Order-independent and allocation-free: this runs for every watch on every projection. A rare hash
+    // collision only lets a failure change wait for the next progress refresh (about 100 ms).
+    internal static (int Count, long Hash) WorkFailureFingerprint(ThreadWorkSnapshot? work)
+    {
+        int count = 0;
+        long sum = 0, mixed = 0;
+        if (work?.Media is { } media)
+            for (int index = 0; index < media.Count; index++)
+            {
+                MeowChan.Persistence.MediaWork item = media[index];
+                if (item.Failure == null && item.Status is not (MeowChan.Persistence.MediaWorkStatus.NeedsIntervention
+                    or MeowChan.Persistence.MediaWorkStatus.Expired)) continue;
+                count++;
+                int hash = HashCode.Combine(
+                    HashCode.Combine(StringComparer.Ordinal.GetHashCode(item.MediaIdentifier), StringComparer.Ordinal.GetHashCode(item.Variant),
+                        item.Generation, item.AcquisitionRevisionKey is { } key ? StringComparer.Ordinal.GetHashCode(key) : 0),
+                    item.Failure is { } failure ? StringComparer.Ordinal.GetHashCode(failure) : 0, item.HttpStatus, item.Status);
+                sum = unchecked(sum + hash);
+                mixed ^= unchecked((long)hash * 1099511628211L);
+            }
+        return (count, sum ^ mixed);
+    }
 
 }
 

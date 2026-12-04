@@ -404,6 +404,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 previous = _activity;
                 _activity = value;
             }
+            if (!IsRoutineActivity(previous) || !IsRoutineActivity(value)) Interlocked.Increment(ref _stateVersion);
             OnPropertyChanged();
             // A switched-off source moves every watched thread of it at once; the source itself reports that single
             // transition, so entering or leaving the state is only a debug detail per thread. Every recheck flips
@@ -417,7 +418,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             || IsRoutineActivity(previous) && IsRoutineActivity(value)
             ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
 
-    private static bool IsRoutineActivity(ThreadActivity activity) => activity is ThreadActivity.Pending
+    internal static bool IsRoutineActivity(ThreadActivity activity) => activity is ThreadActivity.Pending
         or ThreadActivity.Checking or ThreadActivity.Downloading or ThreadActivity.Finished or ThreadActivity.NoMedia;
 
     public int TotalMediaCount
@@ -1217,7 +1218,21 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         if (statusChanged) OnPropertyChanged(nameof(Status));
     }
 
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null) => _propertyChanges.Signal();
+    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        // Request progress and routine activity flips are projection-only; the Activity setter counts the others.
+        if (propertyName is not (nameof(RequestProgress) or nameof(Activity))) Interlocked.Increment(ref _stateVersion);
+        _propertyChanges.Signal();
+    }
+
+    private long _stateVersion;
+
+    /// <summary>
+    /// Advances with every observable change except request progress and a flip between routine activities
+    /// (checking, downloading, finished, ...). Observers compare it to tell state from progress, because the
+    /// coalesced <see cref="PropertyChanged"/> notification carries no property name.
+    /// </summary>
+    internal long StateVersion => Interlocked.Read(ref _stateVersion);
 
     public void NotifyThreadRemoval(bool abort)
     {

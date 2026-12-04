@@ -1,0 +1,57 @@
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+
+namespace MeowChan.Tests;
+
+/// <summary>Carbon Fable #2: projection-only thread notifications must not start durable completion scans.</summary>
+public sealed class RegistryCompletionSignalTests
+{
+    private const string Url = "https://stub.test/g/thread/123";
+
+    [Fact]
+    public void RoutineActivityFlipsLeaveTheStateVersionAndOtherChangesAdvanceIt()
+    {
+        using StubImageBoard board = new();
+        ProbeThread thread = Assert.IsType<ProbeThread>(board.GetThread(new Uri(Url)));
+        long initial = thread.StateVersion;
+        thread.Activity = ThreadActivity.Checking;
+        thread.Activity = ThreadActivity.Finished;
+        thread.Activity = ThreadActivity.Downloading;
+        Assert.Equal(initial, thread.StateVersion);
+
+        thread.Activity = ThreadActivity.Error;
+        Assert.True(thread.StateVersion > initial);
+        long failed = thread.StateVersion;
+        thread.Activity = ThreadActivity.Checking;
+        Assert.True(thread.StateVersion > failed);
+    }
+
+    [Fact]
+    public async Task OnlyAThreadStateChangeSchedulesACompletionScan()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore store = new(directory.Path, lease);
+        using StubImageBoard board = new();
+        DownloadQueue queue = new(1, 1L << 30);
+        await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
+        await registry.StartAsync(lease);
+        ProbeThread thread = Assert.IsType<ProbeThread>((await registry.AddAsync(Url)).Thread);
+        await TestWait.UntilAsync(() => !thread.RequestedIntervals.IsEmpty);
+        await Task.Delay(TimeSpan.FromMilliseconds(1500)); // Let the scans of the admission itself finish.
+        int scans = 0;
+        registry.BeforeCompletionScan = () => { Interlocked.Increment(ref scans); return Task.CompletedTask; };
+        try
+        {
+            for (int flip = 0; flip < 50; flip++)
+                thread.Activity = flip % 2 == 0 ? ThreadActivity.Checking : ThreadActivity.Finished;
+            await Task.Delay(TimeSpan.FromMilliseconds(1500)); // Longer than the hidden scan spacing.
+            Assert.Equal(0, Volatile.Read(ref scans));
+
+            thread.Activity = ThreadActivity.Error;
+            await TestWait.UntilAsync(() => Volatile.Read(ref scans) > 0);
+        }
+        finally { registry.BeforeCompletionScan = null; }
+    }
+}
