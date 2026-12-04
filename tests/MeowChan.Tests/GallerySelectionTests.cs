@@ -82,7 +82,110 @@ public sealed class GallerySelectionTests
         Assert.Equal(SavedMediaKind.Video, entry.Kind);
         Assert.Equal("43", entry.Post!.PostId);
         Assert.Equal(0, entry.Attachment!.Position);
+        Assert.False(entry.LocalTagEligible);
     }
+
+    [Fact]
+    public async Task ThousandLegacyAttachmentsResolveInPostOrderAcrossManifestRoots()
+    {
+        using TempDirectory directory = new();
+        const int count = 1000;
+        const int split = count * 3 / 4;
+        byte[] bytes = [1, 2, 3];
+        string md5 = Convert.ToBase64String(MD5.HashData(bytes));
+        string sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        CapturedPost[] posts = new CapturedPost[count];
+        Dictionary<string, object> first = new();
+        Dictionary<string, object> second = new();
+
+        for (int index = 0; index < count; index++)
+        {
+            string mediaId = index.ToString("D4");
+            string name = mediaId + ".png";
+            string url = "https://offline.invalid/" + name;
+            (index < split ? first : second).Add(name, new
+            {
+                MediaIdentifier = mediaId, SourceUrl = url, FileName = name,
+                Length = bytes.Length, Sha256 = sha256, Md5 = md5
+            });
+            posts[index] = new CapturedPost((count - index).ToString(), index, PostFieldPresence.All,
+                Attachments: [new(0, mediaId, Url: url, ExpectedSize: bytes.Length, ExpectedMd5: md5)]);
+        }
+
+        MediaAssetSnapshot firstRoot = await OpenLegacyRoot("a", first, version: 2);
+        MediaAssetSnapshot secondRoot = await OpenLegacyRoot("z", second, version: 4);
+        ArchivedThreadView thread = LegacyThread(directory.Path, posts);
+        GalleryThreadResult result = GallerySelection.Build(thread, [secondRoot, firstRoot]);
+
+        Assert.Equal(count, result.Entries.Count);
+        Assert.Empty(result.Warnings);
+        for (int index = 0; index < count; index++)
+        {
+            GalleryEntry entry = result.Entries[index];
+            Assert.Equal(posts[index].PostId, entry.Post!.PostId);
+            Assert.Equal(posts[index].Attachments![0].MediaId, entry.Asset.MediaIdentifier);
+            Assert.Same(index < split ? firstRoot : secondRoot, entry.Manifest);
+            Assert.True(entry.AttachmentResolution!.IsLegacy);
+            Assert.False(entry.Unassigned);
+            Assert.True(entry.LocalTagEligible);
+        }
+
+        async Task<MediaAssetSnapshot> OpenLegacyRoot(string name, Dictionary<string, object> entries, int version)
+        {
+            string root = Path.Combine(directory.Path, name);
+            Directory.CreateDirectory(root);
+            string json = version == 2 ? JsonSerializer.Serialize(new { Version = version, Entries = entries })
+                : JsonSerializer.Serialize(new { Version = version, Entries = entries,
+                    AttachmentBindings = new Dictionary<string, MediaAttachmentBinding>() });
+            await File.WriteAllTextAsync(Path.Combine(root, ".meowchan-manifest.json"), json);
+            MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(root);
+            Assert.Equal(MediaManifestStatus.Available, snapshot.Status);
+            Assert.Equal(version, snapshot.ManifestVersion);
+            return snapshot;
+        }
+    }
+
+    [Fact]
+    public async Task LegacyCandidatesIncludeFilteredMediaAndCorruptRootsDisableLocalTags()
+    {
+        using TempDirectory directory = new();
+        string imageDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "a")).FullName;
+        string videoDirectory = Directory.CreateDirectory(Path.Combine(directory.Path, "z")).FullName;
+        MediaAssetSnapshot image = await CreateManifestAsync(imageDirectory);
+        MediaAssetSnapshot video = await CreateManifestAsync(videoDirectory, "shared.webm");
+        ArchivedThreadView thread = LegacyThread(directory.Path,
+            [new("post", 0, PostFieldPresence.All, Attachments: [Attachment(0)])]);
+
+        GalleryEntry legacy = Assert.Single(GallerySelection.Build(thread, [image]).Entries);
+        Assert.True(legacy.AttachmentResolution!.IsLegacy);
+        Assert.True(legacy.LocalTagEligible);
+        GalleryEntry ambiguous = Assert.Single(GallerySelection.Build(thread, [video, image]).Entries);
+        Assert.True(ambiguous.Unassigned);
+        Assert.True(ambiguous.LocalTagEligible);
+        Assert.All(GallerySelection.Build(thread, [video, image], includeOtherMedia: true).Entries,
+            entry => Assert.True(entry.Unassigned));
+
+        MediaAssetReference rejectedImage = Assert.Single(image.GetPage()) with { Md5 = "" };
+        MediaAssetSnapshot differentBytes = new(imageDirectory, MediaManifestStatus.Available, 2, "other", [rejectedImage]);
+        GalleryEntry matchedVideo = Assert.Single(GallerySelection.Build(thread, [video, differentBytes], includeOtherMedia: true)
+            .Entries.Where(entry => !entry.Unassigned));
+        Assert.Same(video, matchedVideo.Manifest);
+        Assert.True(matchedVideo.AttachmentResolution!.IsLegacy);
+
+        await File.WriteAllTextAsync(Path.Combine(videoDirectory, ".meowchan-manifest.json"), "{truncated");
+        MediaAssetSnapshot corrupt = await MediaAssetReader.OpenAsync(videoDirectory);
+        GalleryThreadResult damaged = GallerySelection.Build(thread, [image, corrupt]);
+        Assert.Equal(MediaManifestStatus.Corrupt, corrupt.Status);
+        Assert.Equal(videoDirectory + ": " + corrupt.Warning, Assert.Single(damaged.Warnings));
+        GalleryEntry loose = Assert.Single(damaged.Entries);
+        Assert.True(loose.Unassigned);
+        Assert.False(loose.LocalTagEligible);
+    }
+
+    private static ArchivedThreadView LegacyThread(string directory, CapturedPost[] posts)
+        => new(new(new ResourceId("4chan", "g", "42"), "https://boards.4chan.org/g/thread/42",
+            "Legacy", directory, ThreadSourceState.Archived, false, DateTimeOffset.UnixEpoch, null, posts.Length, 0),
+            posts, decimalPostOrder: false);
 
     private static CapturedAttachment Attachment(int position) => new(position, "shared", Url: "https://offline.invalid/shared.png",
         ExpectedSize: 3, ExpectedMd5: Convert.ToBase64String(MD5.HashData(new byte[] { 1, 2, 3 })));
