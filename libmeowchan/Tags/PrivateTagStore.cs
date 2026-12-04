@@ -511,11 +511,12 @@ internal sealed partial class PrivateTagStore
     internal PrivateTagStoreSnapshot ReadSnapshot() => _lease.RunExclusive(() =>
     {
         // P-062: a primary with an unchanged identity shares the snapshot any instance validated for it.
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
         RegularProfileFileIdentity? before = ValidatedProfileDocuments.Capture(_path);
-        if (ValidatedProfileDocuments.TryGetSnapshot(_path, before, out PrivateTagStoreSnapshot cached)) return cached;
+        if (documents.TryGetSnapshot(_path, before, out PrivateTagStoreSnapshot cached)) return cached;
         (Model model, byte[] bytes) = Read();
         PrivateTagStoreSnapshot snapshot = model.Snapshot(bytes);
-        ValidatedProfileDocuments.RememberSnapshot(_path, before, snapshot);
+        documents.RememberSnapshot(_path, before, snapshot);
         return snapshot;
     });
 
@@ -1218,7 +1219,7 @@ internal sealed partial class PrivateTagStore
         if (prior.Length > 0)
         {
             _validatedDigest = SHA256.HashData(prior);
-            ValidatedProfileDocuments.RememberRotatedBackup(_path + ".bak", prior.Length);
+            ValidatedProfileDocuments.ForLease(_lease).RememberRotatedBackup(_path + ".bak", prior.Length);
         }
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.AfterReplace);
         return model.Snapshot(next);
@@ -1339,7 +1340,8 @@ internal sealed partial class PrivateTagStore
     {
         string path = _path + ".bak";
         // P-062: a backup validated in full by any instance in exactly its current state is not read again.
-        if (ValidatedProfileDocuments.IsBackupValidated(path, out RegularProfileFileIdentity? before)) return;
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
+        if (documents.IsBackupValidated(path, out RegularProfileFileIdentity? before)) return;
         byte[] bytes = ReadDocumentBytes(path);
         byte[] digest = SHA256.HashData(bytes);
         if (_validatedDigest is not { } known || !digest.AsSpan().SequenceEqual(known))
@@ -1347,7 +1349,7 @@ internal sealed partial class PrivateTagStore
             ParseFile(path, bytes);
             _validatedDigest = digest;
         }
-        ValidatedProfileDocuments.RememberBackupValidated(path, before);
+        documents.RememberBackupValidated(path, before);
     }
 
     private (Model Model, byte[] Bytes) ReadDocument(string path)

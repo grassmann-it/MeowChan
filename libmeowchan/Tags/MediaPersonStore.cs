@@ -32,12 +32,13 @@ internal sealed partial class MediaPersonStore
     private MediaPersonSnapshot Read()
     {
         // P-062: an unchanged primary (same identity) shares the snapshot validated by any earlier instance.
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
         RegularProfileFileIdentity? before = ValidatedProfileDocuments.Capture(_path);
-        if (ValidatedProfileDocuments.TryGetSnapshot(_path, before, out MediaPersonSnapshot cached)) return cached;
+        if (documents.TryGetSnapshot(_path, before, out MediaPersonSnapshot cached)) return cached;
         try
         {
             var snapshot = ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(_path));
-            ValidatedProfileDocuments.RememberSnapshot(_path, before, snapshot);
+            documents.RememberSnapshot(_path, before, snapshot);
             return snapshot;
         }
         catch (FileNotFoundException)
@@ -207,12 +208,13 @@ internal sealed partial class MediaPersonStore
         if (prior.Revision == long.MaxValue) throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
         // The backup is validated on its own: a known-valid backup identity skips the full parse (P-062).
         string backup = _path + ".bak";
-        if (!ValidatedProfileDocuments.IsBackupValidated(backup, out RegularProfileFileIdentity? backupBefore))
+        var documents = ValidatedProfileDocuments.ForLease(_lease);
+        if (!documents.IsBackupValidated(backup, out RegularProfileFileIdentity? backupBefore))
         {
             try
             {
                 ParseDocumentBytes(PrivateTagStore.ReadDocumentBytes(backup));
-                ValidatedProfileDocuments.RememberBackupValidated(backup, backupBefore);
+                documents.RememberBackupValidated(backup, backupBefore);
             }
             catch (FileNotFoundException) { }
         }
@@ -223,10 +225,10 @@ internal sealed partial class MediaPersonStore
         {
             // The primary about to become the backup counts as validated only if its current identity was parsed in full.
             RegularProfileFileIdentity? primary = ValidatedProfileDocuments.Capture(_path);
-            bool primaryValidated = ValidatedProfileDocuments.HasSnapshot(_path, primary);
+            bool primaryValidated = documents.HasSnapshot(_path, primary);
             AtomicJsonFile.WriteAllUtf8(_path, bytes, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
-            if (primaryValidated) ValidatedProfileDocuments.RememberRotatedBackup(backup, primary!.Value.Size);
-            else ValidatedProfileDocuments.Forget(backup);
+            if (primaryValidated) documents.RememberRotatedBackup(backup, primary!.Value.Size);
+            else documents.ForgetBackup(backup);
             return next;
         };
     }

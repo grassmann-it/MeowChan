@@ -375,10 +375,21 @@ public sealed class PrivateTagStoreComplexityTests
         sibling.SetThread(cat, Thread(10), true);
         Assert.Equal([FileName], shared);
 
-        // A restart (no shared state) does not know the backup yet: it parses it in full once.
-        ValidatedProfileDocuments.Forget(Path.Combine(temp.Path, FileName));
+        // Reopening the same directory does not carry snapshots or backup validation across leases.
+        var oldSnapshot = sibling.ReadSnapshot();
+        Assert.True(ValidatedProfileDocuments.HasLeaseCacheForTests(lease));
+        lease.Dispose();
+        Assert.False(ValidatedProfileDocuments.HasLeaseCacheForTests(lease));
+        Assert.Throws<ObjectDisposedException>(() => sibling.ReadSnapshot());
+        Assert.False(ValidatedProfileDocuments.HasLeaseCacheForTests(lease));
+        using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
         List<string> restarted = [];
-        PrivateTagStore fresh = new(temp.Path, lease) { DocumentParsedForTests = restarted.Add };
+        PrivateTagStore fresh = new(temp.Path, reopened) { DocumentParsedForTests = restarted.Add };
+        var newSnapshot = fresh.ReadSnapshot();
+        Assert.NotSame(oldSnapshot, newSnapshot);
+        Assert.Equal(oldSnapshot.Revision, newSnapshot.Revision);
+        Assert.Equal([FileName], restarted);
+        restarted.Clear();
         fresh.Delete(dog);
         Assert.Equal([FileName, FileName + ".bak"], restarted);
         restarted.Clear();

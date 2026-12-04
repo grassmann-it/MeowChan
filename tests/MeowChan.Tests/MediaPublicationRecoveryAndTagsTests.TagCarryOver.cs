@@ -46,6 +46,34 @@ public sealed partial class MediaPublicationRecoveryAndTagsTests
     }
 
     [Fact]
+    public void ClosingLeaseReleasesThreadIndexAndReopeningRebuildsIt()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        TagId tag = store.Define("cat").Tag;
+        ResourceId thread = new("source", "board", "1");
+        Assert.True(store.SetMedia(tag, CarryTarget(thread, 'a'), true).Changed);
+
+        const MediaTagKeyCarryOver.TaggedKeyKind kind = MediaTagKeyCarryOver.TaggedKeyKind.Tags;
+        MediaTagKeyCarryOver.ThreadIndexBuildsOnThread = 0;
+        var original = MediaTagKeyCarryOver.TaggedKeysOfThread(lease, kind, thread);
+        Assert.Equal(new[] { CarryKey('a') }, original);
+        Assert.True(MediaTagKeyCarryOver.HasThreadIndexCacheForTests(lease));
+        Assert.Equal(1, MediaTagKeyCarryOver.ThreadIndexBuildsOnThread);
+
+        lease.Dispose();
+        Assert.False(MediaTagKeyCarryOver.HasThreadIndexCacheForTests(lease));
+        Assert.Throws<ObjectDisposedException>(() => MediaTagKeyCarryOver.TaggedKeysOfThread(lease, kind, thread));
+        Assert.False(MediaTagKeyCarryOver.HasThreadIndexCacheForTests(lease));
+
+        using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
+        var rebuilt = MediaTagKeyCarryOver.TaggedKeysOfThread(reopened, kind, thread);
+        Assert.Equal(new[] { CarryKey('a') }, rebuilt);
+        Assert.Equal(2, MediaTagKeyCarryOver.ThreadIndexBuildsOnThread);
+    }
+
+    [Fact]
     public void ExternallyReplacedTagDocumentIsReadAfresh()
     {
         using TempDirectory temp = new();

@@ -1,9 +1,9 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using MeowChan.Persistence;
 
 namespace MeowChan.Tags;
@@ -12,9 +12,9 @@ namespace MeowChan.Tags;
 /// P53-PERF-V8 / P-037: the first completion of every thread in a session asks which revision keys of that thread
 /// carry media tags or persons. Before, each asked by reading and parsing the whole profile-wide tag and person
 /// documents (148 threads → up to 296 global passes). Now one validated read per document state builds a
-/// thread → keys index that every thread shares. The state is the identity of the primary document (device, inode,
-/// size, modification and change time); it is captured before and re-checked after the read, so a parallel
-/// writer, an external edit or a restored backup only ever causes a fresh read, never a stale answer.
+/// thread → keys index shared by every thread within the same profile lease. The state is the identity of the
+/// primary document (device, inode, size, modification and change time); it is captured before and re-checked
+/// after the read, so a writer, an external edit or a restored backup only ever causes a fresh read, never a stale answer.
 /// </summary>
 internal static partial class MediaTagKeyCarryOver
 {
@@ -23,7 +23,7 @@ internal static partial class MediaTagKeyCarryOver
     private sealed record ThreadKeyIndex(RegularProfileFileIdentity Identity,
         FrozenDictionary<ResourceId, FrozenSet<string>> KeysByThread);
 
-    private static readonly ConcurrentDictionary<(string Profile, TaggedKeyKind Kind), ThreadKeyIndex> ThreadIndexes = new();
+    private static readonly ConditionalWeakTable<ProfileLease, Dictionary<TaggedKeyKind, ThreadKeyIndex>> ThreadIndexes = new();
 
     /// <summary>Test seam: number of profile-wide document reads performed for the thread index on this thread.</summary>
     [ThreadStatic] internal static int ThreadIndexBuildsOnThread;
@@ -35,20 +35,27 @@ internal static partial class MediaTagKeyCarryOver
     internal static IReadOnlySet<string> TaggedKeysOfThread(ProfileLease lease, TaggedKeyKind kind, ResourceId thread)
     {
         ArgumentNullException.ThrowIfNull(lease);
-        var index = ReadThreadIndex(lease, kind);
+        var index = lease.RunExclusive(() => ReadThreadIndex(lease, kind));
         return index.TryGetValue(thread, out var keys) ? keys : FrozenSet<string>.Empty;
     }
 
-    internal static void ForgetThreadIndexes() => ThreadIndexes.Clear();
+    internal static bool HasThreadIndexCacheForTests(ProfileLease lease) => ThreadIndexes.TryGetValue(lease, out _);
 
     private static FrozenDictionary<ResourceId, FrozenSet<string>> ReadThreadIndex(ProfileLease lease, TaggedKeyKind kind)
     {
+        // Use the lease monitor for lookup, construction and publication, so a concurrent close cannot be followed by
+        // late publication and parallel completions do not build duplicate indexes for an unchanged document.
+        var indexes = ThreadIndexes.GetValue(lease, static owner =>
+        {
+            owner.Closing += () => ThreadIndexes.Remove(owner);
+            return new();
+        });
         string profile = lease.ProfileDirectory;
         string path = Path.Combine(profile, kind == TaggedKeyKind.Tags ? PrivateTagStore.FileName : MediaPersonStore.FileName);
-        var key = (profile, kind);
         RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(path);
-        if (before is { } current && ThreadIndexes.TryGetValue(key, out var cached) && cached.Identity == current)
+        if (before is { } current && indexes.TryGetValue(kind, out var cached) && cached.Identity == current)
             return cached.KeysByThread;
+        indexes.Remove(kind);
 
         ThreadIndexBuildsOnThread++;
         IEnumerable<PrivateMediaTagTarget> targets = kind == TaggedKeyKind.Persons
@@ -66,8 +73,7 @@ internal static partial class MediaTagKeyCarryOver
         // Publish only when the document was present and did not change while it was read. A missing document has
         // no identity and is cheap to re-check (an absent primary and backup mean "no assignments").
         if (before is { } stable && RegularProfileFile.TryGetIdentity(path) == stable)
-            ThreadIndexes[key] = new ThreadKeyIndex(stable, index);
-        else ThreadIndexes.TryRemove(key, out _);
+            indexes[kind] = new ThreadKeyIndex(stable, index);
         return index;
     }
 }
