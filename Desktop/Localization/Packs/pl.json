@@ -1278,7 +1278,7 @@
     "settings.saveFailed": "Nie udało się zapisać i zastosować ustawień: {0}",
     "settings.modeHint": "Wszystkie widoki zachowują dostęp do pobierania, tablic i ustawień.",
     "settings.unavailableLanguage": "{0} (zastępczo angielski)",
-    "settings.languagePacks": "Dodatkowe pakiety językowe JSON można umieścić w folderze LanguagePacks profilu. Brakujące tłumaczenia są wyświetlane po angielsku.",
+    "settings.languagePacks": "Wbudowane języki w wersji zapoznawczej są wczytywane dopiero po wybraniu. Dodatkowe pakiety językowe JSON można umieścić w folderze LanguagePacks profilu. Brakujące tłumaczenia są wyświetlane po angielsku.",
     "notification.error": "Błąd",
     "error.detail": "Szczegóły: {0}",
     "error.cause.access": "Odmówiono dostępu do pliku.",

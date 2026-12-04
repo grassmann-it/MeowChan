@@ -1471,7 +1471,7 @@
     "settings.saveFailed": "无法保存并应用设置：{0}",
     "settings.modeHint": "所有视图都可使用下载、版块和设置。",
     "settings.unavailableLanguage": "{0}（回退为英文）",
-    "settings.languagePacks": "可以将其他 JSON 语言包放在配置文件的 LanguagePacks 文件夹中。缺失的翻译使用英文。",
+    "settings.languagePacks": "内置预览语言在选择时才会加载。可以将其他 JSON 语言包放在配置文件的 LanguagePacks 文件夹中。缺失的翻译使用英文。",
     "notification.error": "错误",
     "error.detail": "详情：{0}",
     "error.cause.access": "文件访问被拒绝。",

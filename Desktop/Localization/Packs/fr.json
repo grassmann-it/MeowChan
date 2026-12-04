@@ -1515,7 +1515,7 @@
     "settings.saveFailed": "Impossible d’enregistrer et d’appliquer les paramètres : {0}",
     "settings.modeHint": "Toutes les vues donnent accès aux téléchargements, aux tableaux et aux paramètres.",
     "settings.unavailableLanguage": "{0} (repli en anglais)",
-    "settings.languagePacks": "Des packs de langue JSON supplémentaires peuvent être placés dans le dossier LanguagePacks du profil. Les traductions manquantes utilisent l’anglais.",
+    "settings.languagePacks": "Les langues en aperçu intégrées se chargent lorsque vous les sélectionnez. Des packs de langue JSON supplémentaires peuvent être placés dans le dossier LanguagePacks du profil. Les traductions manquantes utilisent l’anglais.",
     "notification.error": "Erreur",
     "error.detail": "Détails : {0}",
     "error.cause.access": "L'accès au fichier a été refusé.",

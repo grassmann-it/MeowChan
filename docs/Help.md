@@ -15,7 +15,11 @@ is not the same as [importing your own files](#importing-your-own-files).
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
-Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
+upgrading your profile and setting up Booru. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
+
+**There is no downgrade from 1.2.0 to 1.1.3:** back up your profile and media
+folders before you first start 1.2.0. · **Kein Downgrade von 1.2.0 auf 1.1.3:**
+Sichere Profil und Medienordner, bevor du 1.2.0 zum ersten Mal startest.
 
 For local images and downloaded originals, see
 [Managed images and recycle bins](#managed-images-and-recycle-bins).
@@ -78,7 +82,9 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
    backup of the profile and its media folders, especially media stored outside
-   the profile. Start 1.2.0 with the existing profile.
+   the profile. 1.2.0 has no downgrade path: 1.1.3 cannot continue with a profile
+   that 1.2.0 has used, so keep this backup for as long as you might need 1.1.3.
+   Start 1.2.0 with the existing profile.
 2. The **Migrating to MeowChan 1.2.0…** window stays open while MeowChan copies
    profile files such as settings, databases, catalogs and tags. For an old
    folder named `MyProfile`, the verified snapshot is in
@@ -149,6 +155,11 @@ The dialog can show source tags for a verified matching Booru original, subject
 to the current content rules.
 
 ### Return to 1.1.3
+
+**No downgrade.** MeowChan 1.2.0 cannot convert its profile back for 1.1.3, and
+1.1.3 cannot open a profile that 1.2.0 has used. The only way back is the state
+before the upgrade: your own backup, or the snapshot restored as described below.
+Everything you changed in 1.2.0 stays behind.
 
 1. In **Settings → Profile backups**, find **Before upgrade** and choose
    **Return to 1.1.3…**. You can also use **Profile → Return to MeowChan 1.1.3…**
@@ -225,7 +236,10 @@ Zum Importieren, Verschieben und Sichern von Dateien siehe
 
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere Profil und Medienordner separat, besonders extern gespeicherte
-   Medien. Starte dann 1.2.0 mit dem bestehenden Profil.
+   Medien. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann ein Profil, das 1.2.0
+   verwendet hat, nicht weiterverwenden. Bewahre die Sicherung deshalb auf,
+   solange du 1.1.3 eventuell noch brauchst. Starte dann 1.2.0 mit dem
+   bestehenden Profil.
 2. Während MeowChan Profildateien wie Einstellungen, Datenbanken, Kataloge und
    Tags kopiert, siehst du das Fenster **Migration auf MeowChan 1.2.0…**. Heißt der bisherige Ordner
    `MyProfile`, liegt die geprüfte Sicherung daneben unter
@@ -313,6 +327,12 @@ Bei verifizierten Booru-Originalen gelten für sichtbare Quell-Tags die
 aktuellen Inhaltsregeln.
 
 ### Zu 1.1.3 zurückkehren
+
+**Kein Downgrade.** MeowChan 1.2.0 kann sein Profil nicht für 1.1.3
+zurückwandeln, und 1.1.3 kann ein Profil, das 1.2.0 verwendet hat, nicht öffnen.
+Zurück geht es nur zum Stand vor dem Upgrade: mit deiner eigenen Sicherung oder
+mit der unten beschriebenen Wiederherstellung der Upgrade-Sicherung. Alles, was du
+in 1.2.0 geändert hast, bleibt dabei zurück.
 
 1. Öffne **Einstellungen → Profilsicherungen** und wähle beim Eintrag
    **Vor dem Upgrade** die Aktion **Zu 1.1.3 zurückkehren…**. Dieselbe Funktion
@@ -541,7 +561,10 @@ see [Work-view overview and switch notice](#work-view-overview-and-switch-notice
 In Settings, choose **Language** and Save. Alongside English and German, the app
 bundles **Español, Français, Русский, 简体中文, 日本語, 한국어, Português (Brasil),
 Čeština, Italiano and Polski**; every one is marked **Untested**. No separate pack
-download is needed. These are AI-authored preview translations with text, plural and
+download is needed: from 1.2.0 these languages are stored compressed inside the app
+and loaded only when you choose one and save, without a restart. Optional custom
+JSON packs in the profile's `LanguagePacks` folder continue to work. These are
+AI-authored preview translations with text, plural and
 terminology reviews, but without qualified native-speaker or native-UI acceptance; missing
 translations fall back to English.
 Catalog coverage is not complete-UI localization: some legacy and vendor controls
@@ -3685,6 +3708,27 @@ changes volume by five percentage points. Right-click the speed for choices from
 several, saving a frame, repeat and rotation. These controls affect playback/view,
 not the original file.
 
+**New in 1.2.0:** **Hardware video decoding** under **Settings → Reading & media →
+Gallery & playback** is **Automatic** by default: VLC uses the GPU when possible.
+If a video does not start properly with it (decoder error, no first frame, or only
+black frames while the CPU shows a picture), MeowChan restarts that video on the
+CPU and keeps the CPU for that file and codec for the rest of the session. **Off**
+always decodes on the CPU. A change applies when the next video opens. If the
+previous session ended during playback with automatic hardware decoding, the next
+session decodes on the CPU and says so once; the setting itself stays unchanged.
+Still previews and timeline previews always decode on the CPU.
+
+**Neu in 1.2.0:** **Hardware-Videodekodierung** unter **Einstellungen → Lesen &
+Medien → Galerie & Wiedergabe** steht standardmäßig auf **Automatisch**: VLC nutzt
+nach Möglichkeit die GPU. Startet ein Video damit nicht richtig (Decoderfehler,
+kein erstes Bild oder nur schwarze Bilder, während die CPU ein Bild zeigt), startet
+MeowChan dieses Video auf der CPU neu und bleibt für diese Datei und diesen Codec
+bis zum Ende der Sitzung bei der CPU. **Aus** dekodiert immer auf der CPU. Eine
+Änderung gilt ab dem nächsten geöffneten Video. Endete die vorige Sitzung während
+einer Wiedergabe mit automatischer Hardware-Dekodierung, dekodiert die nächste
+Sitzung auf der CPU und weist einmal darauf hin; die Einstellung selbst bleibt
+unverändert. Standbild- und Zeitleistenvorschauen dekodieren immer auf der CPU.
+
 Linux uses either the selected private bundled VLC or the supported system VLC
 runtime, checked before startup as described above. Windows/macOS use official
 VideoLAN native assets. All desktop variants include .NET; bundled Linux archives
@@ -3815,10 +3859,40 @@ such as a genuine title named “Unknown” is not deleted based on its spelling
 
 Full Pause applies globally to source checks, media transfers and manual retries.
 It waits for active cancellation before reporting a settled pause. Verified files
-remain saved; unfinished transfers are retained for Resume and restart from the
-beginning. Requested pause cancellation is not a failure or new retry attempt.
-Pause does not reset failure history or extend a terminal deadline; byte-range
-resume is not implemented.
+remain saved; transfers interrupted by Pause are retained for Resume and restart
+from the beginning. Requested pause cancellation is not a failure or new retry
+attempt. Pause does not reset failure history or extend a terminal deadline.
+
+**New in 1.2.0:** When a media transfer of a watched thread or board breaks off
+because of a temporary network or server error, MeowChan keeps the partial file
+in the target folder until the automatic retry in the same session. If the first
+response carried a strong ETag (or a reliable Last-Modified date) and a known
+length, the retry asks only for the missing bytes with HTTP `Range` and
+`If-Range`. MeowChan appends them only when the server answers `206 Partial
+Content` for exactly the expected offset and total length. On `200` or any
+mismatch it discards the partial file and downloads from the start. The usual
+size and checksum checks then run over the complete file before it is published.
+A resumed attempt counts toward the retry limit like any other attempt. If Pause
+or a cancellation interrupts the running transfer, and after removal, a 404, the
+last attempt or when MeowChan exits, the partial file is deleted and the download
+starts over. Media that pass through an image filter are always downloaded
+completely.
+
+**Neu in 1.2.0:** Bricht der Mediendownload eines beobachteten Threads oder Boards
+wegen eines vorübergehenden Netzwerk- oder Serverfehlers ab, behält MeowChan die
+Teildatei im Zielordner bis zum automatischen Wiederholversuch in derselben
+Sitzung. Lieferte die erste Antwort einen starken ETag (oder ein verlässliches
+Last-Modified-Datum) und eine bekannte Länge, fordert der Wiederholversuch per
+HTTP `Range` und `If-Range` nur die fehlenden Bytes an. MeowChan hängt sie nur an,
+wenn der Server mit `206 Partial Content` für genau den erwarteten Startpunkt und
+die erwartete Gesamtlänge antwortet. Bei `200` oder einer Abweichung wird die
+Teildatei verworfen und die Datei von vorn geladen. Die üblichen Größen- und
+Prüfsummenkontrollen laufen danach über die vollständige Datei, bevor sie
+veröffentlicht wird. Ein fortgesetzter Versuch zählt wie jeder andere Versuch
+gegen die Wiederholgrenze. Unterbricht Pause oder ein Abbruch den laufenden
+Download, und nach Entfernen, einem 404, dem letzten Versuch oder beim Beenden
+von MeowChan wird die Teildatei gelöscht; der Download beginnt dann von vorn.
+Medien, die einen Bildfilter durchlaufen, werden immer vollständig geladen.
 
 A media 404 pauses automatic retry for **15, 30, 60, 120, then 240 minutes** after
 successive failures; subsequent pauses remain at least 240 minutes. The displayed
@@ -4274,9 +4348,13 @@ still apply only to the current results page.
 
 ## Upgrading and backups
 
-For a 1.1.3 profile, [follow the 1.2.0 upgrade and restore steps](#upgrade-a-113-profile).
-Use the verified pre-upgrade snapshot to restore a separate copy for 1.1.3.
-Back up external media folders separately before starting the upgrade.
+For a 1.1.3 profile, [follow the 1.2.0 upgrade steps](#upgrade-a-113-profile).
+Before the first start of 1.2.0, close every writer and back up the profile and
+all media folders separately, including external media folders. There is no
+supported downgrade of a profile used by 1.2.0 to 1.1.3. To run 1.1.3 again,
+use your own pre-upgrade backup or restore the verified pre-upgrade snapshot into
+a separate folder as described under [Return to 1.1.3](#return-to-113); changes
+made in 1.2.0 are not carried back.
 
 Close every older application and library writer before upgrading. Back up the
 complete profile and media directories, including manifests and any network-share

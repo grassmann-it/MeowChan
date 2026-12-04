@@ -6,7 +6,9 @@
 
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere das Profil und seine Medienordner separat, insbesondere Medien
-   außerhalb des Profilordners. Starte 1.2.0 mit dem bisherigen Profil.
+   außerhalb des Profilordners. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann
+   ein Profil, das 1.2.0 verwendet hat, nicht weiterverwenden. Starte 1.2.0 mit
+   dem bisherigen Profil.
 2. Beim ersten Upgrade prüft MeowChan eine Sicherung des alten Profils, bevor
    es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
    `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
@@ -71,6 +73,11 @@ ihre einzelnen Fundstellen. Der Dialog kann Quelltags eines überprüften,
 passenden Booru-Originals gemäß den aktuellen Inhaltsregeln anzeigen.
 
 ### Zu 1.1.3 zurückkehren
+
+**Kein Downgrade.** 1.2.0 kann sein Profil nicht für 1.1.3 zurückwandeln, und
+1.1.3 kann ein von 1.2.0 verwendetes Profil nicht öffnen. Zurück geht es nur zum
+Stand vor dem Upgrade, also mit deiner eigenen Sicherung oder der folgenden
+Wiederherstellung. Änderungen aus 1.2.0 werden nicht übernommen.
 
 1. Falls der Dialog geschlossen ist, öffne im Appmenü **Profil → Zu MeowChan
    1.1.3 zurückkehren…**. Wähle **Kopie wiederherstellen…** und einen

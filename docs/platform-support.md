@@ -144,9 +144,17 @@ The earlier solution-level invocation with the blame collector hung; this compar
 ## Integrated local video playback
 
 Gallery WebM playback uses LibVLCSharp.Avalonia 3.10.2. The video surface and
-transport controls occupy separate rows. Windows/Linux use the native video
-window; macOS renders LibVLC software frames through an Avalonia surface so
-playback does not depend on an accelerated CGL context.
+transport controls occupy separate rows. Windows uses the native video window;
+Linux and macOS render LibVLC frames through an Avalonia surface; on macOS this
+keeps playback independent of an accelerated CGL context.
+From 1.2.0, playback defaults to **Hardware video decoding: Automatic**
+(`--avcodec-hw=any`). A decoder error, a missing first frame or black frames that
+software decoding shows with visible pixels restart that video with
+`--avcodec-hw=none` and keep software decoding for that file and codec for the
+session. A profile marker covers automatic playback; if it is still present at the
+next start, that session uses software decoding and shows a one-time notice. **Off**
+always uses `--avcodec-hw=none`. Poster and timeline-scrub previews always decode
+in software.
 Left/right navigate media; a focused timeline or volume slider retains its own
 arrow keys. Playback reads the same retained stream verified by the local media
 manifest, stops when changing media or leaving the gallery, and releases that file
