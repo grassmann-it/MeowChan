@@ -90,8 +90,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         using ContentCancellationScope contentScope = BindContentCancellationScope(token, lifetime.Token);
         token = lifetime.Token;
         // Previously captured, still eligible media need not wait for fresh metadata admission.
-        if (_knownMedia.Count > 0)
-            await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+        bool selectedKnownMedia = _knownMedia.Count > 0
+            && await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
         if (_retryAt is DateTimeOffset due && due > _clock.GetUtcNow())
             throw _deferredHistory ?? new SourceCheckDeferredException(due, "source_failure_retry", false, _retryFailure);
         using var history = new Http.PluginHostHttp.MetadataHistory(progress =>
@@ -117,7 +117,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 _deferredHistory = null;
                 _retryFailure = null;
                 _validators = unchanged.Validators;
-                await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+                if (!selectedKnownMedia)
+                    await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
                 return;
             case ThreadNotFound:
                 await ObserveSourceEndWithCancellationAsync(ThreadSourceState.NotFound, null, token).ConfigureAwait(false);

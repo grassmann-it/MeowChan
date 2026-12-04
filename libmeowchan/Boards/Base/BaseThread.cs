@@ -970,7 +970,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     protected Task EnqueueKnownMediaAsync(DownloadQueue queue, IReadOnlyDictionary<string, DownloadItem> media,
         CancellationToken cancellationToken) => EnqueueKnownMediaAsync(queue, media, cancellationToken, null);
 
-    internal async Task EnqueueKnownMediaAsync(DownloadQueue queue, IReadOnlyDictionary<string, DownloadItem> media,
+    internal async Task<bool> EnqueueKnownMediaAsync(DownloadQueue queue, IReadOnlyDictionary<string, DownloadItem> media,
         CancellationToken cancellationToken, ContentCancellationScope? scope)
     {
         IReadOnlyList<DownloadItem>? selected;
@@ -979,6 +979,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             selected = await SelectKnownMediaAsync(media, cancellationToken, scope,
                 routing == null ? null : MediaOutputRoot).ConfigureAwait(false);
         await EnqueueSelectedMediaAsync(queue, selected, cancellationToken).ConfigureAwait(false);
+        return selected != null;
     }
 
     internal async Task<IReadOnlyList<DownloadItem>?> AcceptChanObservationAsync(Dictionary<string, DownloadItem> known,
