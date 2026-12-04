@@ -117,7 +117,8 @@ public partial class ArchivePage
     internal Func<Task>? BeforeReaderMediaActivationAsync { get; set; }
     internal Task ReaderNavigationTask { get; private set; } = Task.CompletedTask;
     internal Task ReaderLocalizationTask { get; private set; } = Task.CompletedTask;
-    // A controlled boundary for the smoke fixture; normal operations have no extra wait.
+    // Controlled boundaries for the smoke fixture; normal operations have no extra wait.
+    internal Func<Task>? BeforePassiveReaderContentAsync { get; set; }
     internal Func<Task>? BeforePassiveReaderFocusAsync { get; set; }
 
     // Permission belongs to one passive operation, not to the reader pane. In particular,

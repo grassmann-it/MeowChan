@@ -406,6 +406,11 @@ public partial class ArchivePage : UserControl
             RenderThread();
             UpdateLayoutMode();
             Message(string.Empty);
+            if (focusIntent != null && BeforePassiveReaderContentAsync is { } beforeContent)
+            {
+                await beforeContent().WaitAsync(cancellationToken);
+                if (_ended || request != _contentRequest) return;
+            }
             // The catalog is local. Display its posts before touching potentially disconnected media drives.
             ArchivedThreadView? thread = preparedThread;
             if (thread == null)
