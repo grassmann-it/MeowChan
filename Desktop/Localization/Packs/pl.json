@@ -1132,7 +1132,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Dodano do kolejki, a następnie anulowano",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Pominięto · nie potwierdzono miejsca zapisu",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Pominięto · oryginał znajduje się w koszu mediów",
-    "downloads.empty": "Wklej powyżej adres URL wątku lub tablicy i naciśnij Dodaj. Tutaj widać postęp; zapisane wątki czyta się w Archiwum.",
+    "downloads.empty": "Wklej powyżej adres URL wątku lub tablicy i naciśnij Dodaj. Tutaj wyświetla się postęp, a zapisane wątki otwierasz w Archiwum.",
     "downloads.urlPlaceholder": "Wklej adresy URL wątków lub tablic…",
     "downloads.pasteSubmits": "Dodawaj adresy URL zaraz po wklejeniu",
     "downloads.pasteSubmits.placeholder": "Wklej adresy URL, aby od razu je dodać…",

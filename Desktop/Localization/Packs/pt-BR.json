@@ -1115,7 +1115,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Adicionada à fila e cancelada depois",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Ignorada · destino de salvamento não confirmado",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Ignorada · original na lixeira de mídia",
-    "downloads.empty": "Cole acima a URL de um tópico ou board e pressione Adicionar. Aqui você acompanha o progresso; os tópicos salvos são lidos no Acervo.",
+    "downloads.empty": "Cole acima a URL de um tópico ou board e pressione Adicionar. O progresso aparece aqui, e os tópicos salvos abrem no Acervo.",
     "downloads.urlPlaceholder": "Cole URLs de tópicos ou fóruns…",
     "downloads.pasteSubmits": "Adicionar URLs imediatamente ao colar",
     "downloads.pasteSubmits.placeholder": "Cole URLs para adicioná-las imediatamente…",

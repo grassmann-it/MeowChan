@@ -1366,7 +1366,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Добавлен в очередь, затем отменён",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Пропущен · место сохранения не подтверждено",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Пропущен · оригинал в корзине медиафайлов",
-    "downloads.empty": "Вставьте выше URL треда или доски и нажмите «Добавить». Здесь виден ход загрузки; сохранённые треды читают в Архиве.",
+    "downloads.empty": "Вставьте выше URL треда или доски и нажмите «Добавить». Здесь отображается ход загрузки. Сохранённые треды открываются в Архиве.",
     "downloads.urlPlaceholder": "Вставьте ссылки на темы или доски…",
     "downloads.pasteSubmits": "Добавлять ссылки сразу при вставке",
     "downloads.pasteSubmits.placeholder": "Вставьте ссылки, чтобы сразу их добавить…",

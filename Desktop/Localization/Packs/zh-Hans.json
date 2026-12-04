@@ -1333,7 +1333,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "已加入队列，随后取消",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "已跳过 · 保存位置未确认",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "已跳过 · 原始文件在媒体回收站中",
-    "downloads.empty": "在上方粘贴串或版块 URL，然后按“添加”。此处查看进度；已保存的串在“归档”中阅读。",
+    "downloads.empty": "在上方粘贴串或版块 URL，然后按“添加”。进度会显示在此处，已保存的串可在“归档”中打开。",
     "downloads.urlPlaceholder": "粘贴主题或版块链接…",
     "downloads.pasteSubmits": "粘贴链接时立即添加",
     "downloads.pasteSubmits.placeholder": "粘贴链接以立即添加…",

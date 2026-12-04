@@ -205,7 +205,7 @@ internal static class BuiltInCatalog
         ("downloads.title", "Downloads", "Downloads"),
         ("downloads.threads", "Threads", "Threads"),
         ("downloads.boards", "Boards", "Boards"),
-        ("downloads.empty", "Paste a thread or board URL above and press Add. Here you see the progress; you read saved threads in the Archive.", "Oben eine Thread- oder Board-URL einfügen und Hinzufügen drücken. Hier siehst du den Fortschritt; gelesen wird im Archiv."),
+        ("downloads.empty", "Paste a thread or board URL above and press Add. Progress appears here; saved threads open in the Archive.", "Oben eine Thread- oder Board-URL einfügen und Hinzufügen drücken. Hier erscheint der Fortschritt; gespeicherte Threads liest du im Archiv."),
         // UX flows AP1: the one-time line after the first successful Add; {0} is the Archive's name with its shortcut.
         ("downloads.archiveHint", "Added. Posts and media are being saved. Read the thread in the Archive ({0}) or double-click its row. A thread keeps being watched after 100 %.", "Hinzugefügt. Posts und Medien werden gespeichert. Den Thread liest du im Archiv ({0}) oder per Doppelklick auf die Zeile. Ein Thread wird auch bei 100 % weiter beobachtet."),
         ("downloads.archiveHint.open", "Open in Archive", "Im Archiv öffnen"),

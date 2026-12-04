@@ -53,6 +53,16 @@ public sealed class LocalizationTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("en", "Paste a thread or board URL above and press Add. Progress appears here; saved threads open in the Archive.")]
+    [InlineData("de", "Oben eine Thread- oder Board-URL einfügen und Hinzufügen drücken. Hier erscheint der Fortschritt; gespeicherte Threads liest du im Archiv.")]
+    public void DownloadsEmptyStateExplainsWhereProgressAndSavedThreadsAppear(string language, string expected)
+    {
+        Texts.SetLanguage(language);
+
+        Assert.Equal(expected, Texts.Own("downloads.empty"));
+    }
+
     [Fact]
     public void CultureIsResolvedOncePerLanguageAndFollowsLanguageChanges()
     {

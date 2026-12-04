@@ -1133,7 +1133,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Přidáno do fronty a později zrušeno",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Přeskočeno · místo uložení není potvrzeno",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Přeskočeno · originál je v koši médií",
-    "downloads.empty": "Vložte nahoře adresu URL vlákna nebo boardu a stiskněte Přidat. Zde uvidíte průběh; uložená vlákna se čtou v Archivu.",
+    "downloads.empty": "Vložte nahoře adresu URL vlákna nebo boardu a stiskněte Přidat. Zde se zobrazí průběh; uložená vlákna se otevírají v Archivu.",
     "downloads.urlPlaceholder": "Vložte adresy vláken nebo nástěnek…",
     "downloads.pasteSubmits": "Přidávat adresy ihned po vložení",
     "downloads.pasteSubmits.placeholder": "Vložte adresy URL pro okamžité přidání…",

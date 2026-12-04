@@ -1351,7 +1351,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Añadida a la cola y cancelada después",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Omitida · destino de guardado sin confirmar",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Omitida · el original está en la papelera de medios",
-    "downloads.empty": "Pegue arriba la URL de un hilo o tablón y pulse Añadir. Aquí verá el progreso; los hilos guardados se leen en el Archivo.",
+    "downloads.empty": "Pegue arriba la URL de un hilo o tablón y pulse Añadir. El progreso aparece aquí; los hilos guardados se abren en el Archivo.",
     "downloads.urlPlaceholder": "Pega URL de hilos o tablones…",
     "downloads.pasteSubmits": "Añadir URL inmediatamente al pegarlas",
     "downloads.pasteSubmits.placeholder": "Pega las URL para añadirlas de inmediato…",

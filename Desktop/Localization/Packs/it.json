@@ -1115,7 +1115,7 @@
     "booru.ui.watcher.checkReport.stateCancelledAfterQueue": "Aggiunto alla coda e poi annullato",
     "booru.ui.watcher.checkReport.stateTargetUnconfirmed": "Saltato · destinazione di salvataggio non confermata",
     "booru.ui.watcher.checkReport.stateInMediaTrash": "Saltato · originale nel cestino dei media",
-    "downloads.empty": "Incolla qui sopra l’URL di un thread o di una board e premi Aggiungi. Qui vedi l’avanzamento; i thread salvati si leggono nell’Archivio.",
+    "downloads.empty": "Incolla qui sopra l’URL di un thread o di una board e premi Aggiungi. Qui compare l’avanzamento; i thread salvati si aprono nell’Archivio.",
     "downloads.urlPlaceholder": "Incolla URL di thread o bacheche…",
     "downloads.pasteSubmits": "Aggiungi subito gli URL incollati",
     "downloads.pasteSubmits.placeholder": "Incolla gli URL per aggiungerli subito…",
