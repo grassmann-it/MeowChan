@@ -178,7 +178,10 @@ public sealed class BooruSearchDestinationTests
             string name = new('W', Config.BooruTabNameMaximum);
             SaveName(name);
             Assert.Equal(name, AutomationProperties.GetName(tab));
-            Assert.Equal(name + Environment.NewLine + Texts.T("booru.ui.query.draft", "wolf"), ToolTip.GetTip(tab));
+            string tip = string.Join(Environment.NewLine, name, Texts.T("booru.ui.query.draft", "wolf"),
+                Texts.T("booru.tabs.menuHint"));
+            Assert.Equal(tip, ToolTip.GetTip(tab));
+            Assert.Equal(tip, AutomationProperties.GetHelpText(tab));
             TextBlock label = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(tab.Header).Children[0]);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
             Assert.True(label.MaxWidth < double.PositiveInfinity);

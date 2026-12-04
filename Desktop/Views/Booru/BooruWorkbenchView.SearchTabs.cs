@@ -726,11 +726,13 @@ internal sealed partial class BooruWorkbenchView
         string? executed = search != null ? ExecutedSearchText(search) : null;
         string? details = draft == null ? null : string.Join(Environment.NewLine, new[] { executed, draft }.OfType<string>());
         string tip = details is null ? accessibleTitle : accessibleTitle + Environment.NewLine + details;
+        string? menuHint = item.Tag is int ? Texts.T("booru.tabs.menuHint") : null;
+        if (menuHint != null) tip += Environment.NewLine + menuHint;
         header.Draft.IsVisible = draft != null;
         ToolTip.SetTip(header.Title, tip);
         ToolTip.SetTip(header.Draft, tip);
         ToolTip.SetTip(item, tip);
-        AutomationProperties.SetHelpText(item, draft == null ? string.Empty : tip);
+        AutomationProperties.SetHelpText(item, draft == null ? menuHint ?? string.Empty : tip);
         string closeName = Texts.T("booru.tabs.closeFor", title);
         ToolTip.SetTip(header.Close, closeName);
         AutomationProperties.SetName(header.Close, closeName);
