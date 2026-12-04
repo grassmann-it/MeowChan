@@ -232,7 +232,10 @@ internal static class OsMotionSignal
                 RecordUnavailableUnlessDetected("settings portal", "no D-Bus session bus address");
                 return;
             }
+            // Ownership: disposed in the finally block below unless kept as the process-lifetime subscription in _portal.
+#pragma warning disable CA2000
             DBusConnection connection = new(DBusAddress.Session);
+#pragma warning restore CA2000
             bool kept = false;
             Task? pending = null;
             try

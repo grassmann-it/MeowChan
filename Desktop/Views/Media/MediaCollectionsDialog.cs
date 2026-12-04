@@ -104,7 +104,7 @@ internal sealed class MediaCollectionsDialog : Window
         _confirm.Click += async (_, _) => await CommitAsync();
         _list.SelectionChanged += (_, _) => RefreshActions();
         _name.TextChanged += (_, _) => RefreshActions();
-        _list.AddHandler(KeyDownEvent, OnOpenCollectionKeyDown, RoutingStrategies.Tunnel);
+        _list.AddHandler(InputElement.KeyDownEvent, OnOpenCollectionKeyDown, RoutingStrategies.Tunnel);
         Opened += async (_, _) => await ReadAsync();
         Closed += (_, _) => _closed = true;
         SetStatus(Texts.T("savedSearch.working"));

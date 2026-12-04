@@ -106,7 +106,7 @@ internal sealed class BooruSearchMemoryDialog
         };
         _window.Closed += (_, _) => _closed = true;
         _list.SelectionChanged += (_, _) => RefreshActions();
-        _list.AddHandler(KeyDownEvent, OnUseSelectionKeyDown, RoutingStrategies.Tunnel);
+        _list.AddHandler(InputElement.KeyDownEvent, OnUseSelectionKeyDown, RoutingStrategies.Tunnel);
         _tag.TextChanged += (_, _) => RefreshActions();
         _tag.KeyDown += async (_, e) =>
         {

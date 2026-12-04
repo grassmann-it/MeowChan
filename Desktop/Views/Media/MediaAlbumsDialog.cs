@@ -118,7 +118,7 @@ internal sealed class MediaAlbumsDialog : Window
             if (!_updatingAlbums) await ResolveMembersAsync();
         };
         _members.SelectionChanged += (_, _) => RefreshActions();
-        _members.AddHandler(KeyDownEvent, OnOpenMemberKeyDown, RoutingStrategies.Tunnel);
+        _members.AddHandler(InputElement.KeyDownEvent, OnOpenMemberKeyDown, RoutingStrategies.Tunnel);
         _name.TextChanged += (_, _) => RefreshActions();
         Opened += async (_, _) => await ReadAsync();
         Closed += (_, _) =>
