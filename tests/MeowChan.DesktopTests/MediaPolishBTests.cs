@@ -80,6 +80,25 @@ public sealed class MediaPolishBTests : IDisposable
         Assert.Contains("5", text, StringComparison.Ordinal);
         if (code != "en") Assert.NotEqual("Taggable: 3 of 5", text);
     }
+
+    [Fact]
+    public void QuickTagMoreButtonNamesSuggestionsInEnglishAndGerman()
+    {
+        Assert.Equal("More suggestions…", Texts.T("tags.quick.more"));
+        Texts.SetLanguage("de");
+        Assert.Equal("Weitere Vorschläge…", Texts.T("tags.quick.more"));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllLanguages))]
+    public void QuickTagMoreButtonEndsWithEllipsisInEveryLanguage(string code)
+    {
+        Texts.SetLanguage(code);
+        string text = Texts.T("tags.quick.more");
+        Assert.EndsWith("…", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(" …", text, StringComparison.Ordinal);
+        if (code != "en") Assert.NotEqual("More suggestions…", text);
+    }
 }
 
 [Collection("Avalonia global state")]

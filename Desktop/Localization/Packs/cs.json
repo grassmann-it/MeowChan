@@ -5387,7 +5387,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, návrh {1} z {2}, {3}. Enter jej vytvoří jako vlastní štítek a přidá.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Další…",
+    "tags.quick.more": "Další návrhy…",
     "tags.quick.moreName": "Zobrazit další vlastní štítky v seznamu pole štítků",
     "tags.quick.assigned": "Na tomto mediálním souboru ({0})",
     "tags.quick.assignedAll": "Na všech ({0})",

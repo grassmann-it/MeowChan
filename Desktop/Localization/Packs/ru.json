@@ -5368,7 +5368,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, предложение {1} из {2}, {3}. Enter создаёт его как собственный тег и добавляет.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Ещё…",
+    "tags.quick.more": "Ещё предложения…",
     "tags.quick.moreName": "Показать больше собственных тегов в списке поля тегов",
     "tags.quick.assigned": "У этого файла ({0})",
     "tags.quick.assignedAll": "У всех ({0})",

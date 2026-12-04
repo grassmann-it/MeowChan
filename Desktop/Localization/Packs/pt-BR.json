@@ -5319,7 +5319,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, sugestão {1} de {2}, {3}. Enter a cria como tag própria e a adiciona.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Mais…",
+    "tags.quick.more": "Mais sugestões…",
     "tags.quick.moreName": "Mostrar mais tags próprias na lista do campo de tags",
     "tags.quick.assigned": "Neste arquivo de mídia ({0})",
     "tags.quick.assignedAll": "Em todos ({0})",

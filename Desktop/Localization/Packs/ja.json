@@ -5257,7 +5257,7 @@
     "tags.quick.suggestion.nameCreate": "{0}、候補 {1}/{2}、{3}。Enterで独自タグとして作成して追加します。",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "さらに表示…",
+    "tags.quick.more": "さらに候補を表示…",
     "tags.quick.moreName": "タグ欄のリストに独自タグをさらに表示",
     "tags.quick.assigned": "このメディアファイル（{0}）",
     "tags.quick.assignedAll": "すべてに付与（{0}）",

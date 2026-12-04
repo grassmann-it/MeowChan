@@ -5316,7 +5316,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, suggestion {1} sur {2}, {3}. Entrée la crée comme étiquette personnelle et l’ajoute.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Plus…",
+    "tags.quick.more": "Plus de suggestions…",
     "tags.quick.moreName": "Afficher d’autres étiquettes personnelles dans la liste du champ d’étiquettes",
     "tags.quick.assigned": "Sur ce fichier ({0})",
     "tags.quick.assignedAll": "Sur tous ({0})",

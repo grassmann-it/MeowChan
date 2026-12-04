@@ -5390,7 +5390,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, propozycja {1} z {2}, {3}. Enter tworzy ją jako własny tag i dodaje.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Więcej…",
+    "tags.quick.more": "Więcej propozycji…",
     "tags.quick.moreName": "Pokaż więcej własnych tagów na liście pola tagów",
     "tags.quick.assigned": "Na tym pliku multimedialnym ({0})",
     "tags.quick.assignedAll": "Na wszystkich ({0})",

@@ -5319,7 +5319,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, suggerimento {1} di {2}, {3}. Invio lo crea come tag personale e lo aggiunge.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "Altro…",
+    "tags.quick.more": "Altri suggerimenti…",
     "tags.quick.moreName": "Mostra altri tag personali nell’elenco del campo dei tag",
     "tags.quick.assigned": "Su questo file multimediale ({0})",
     "tags.quick.assignedAll": "Su tutti ({0})",

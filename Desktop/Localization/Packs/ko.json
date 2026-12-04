@@ -5257,7 +5257,7 @@
     "tags.quick.suggestion.nameCreate": "{0}, 제안 {2}개 중 {1}번째, {3}. Enter로 내 태그로 만들어 추가합니다.",
     "tags.quick.suggestion.tip": "{0} · {1}",
     "tags.quick.suggestion.tipShortcut": "{0} · {1} · {2}",
-    "tags.quick.more": "더 보기…",
+    "tags.quick.more": "제안 더 보기…",
     "tags.quick.moreName": "태그 필드 목록에 내 태그를 더 표시",
     "tags.quick.assigned": "이 미디어 파일에 지정됨({0})",
     "tags.quick.assignedAll": "모두에 지정됨({0})",
