@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Plugins;
@@ -111,6 +112,12 @@ public sealed class PluginLifecycleStepsTests
         Assert.Equal(new[] { PluginStepState.Done, PluginStepState.Done, PluginStepState.Problem }, States(view));
         Assert.Equal(PluginNextAction.FixProblem, view.Next);
         Assert.False(view.ActiveNow);
+
+        using PluginsPage page = new();
+        page.RenderLifecycle(entry, presentation);
+        Border problem = Assert.IsType<Border>(page.FindControl<WrapPanel>("PluginStepChips")!.Children[2]);
+        Assert.Equal(ChipTone.Attention, WorkspaceChips.ToneOf(problem));
+        Assert.DoesNotContain(WorkspaceChips.ToneWarning, problem.Classes);
     }
 
     [Fact]

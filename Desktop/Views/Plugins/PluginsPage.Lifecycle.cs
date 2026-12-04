@@ -116,10 +116,14 @@ public partial class PluginsPage
                 : CommandBindings.NamedIcon(state switch { PluginStepState.Done => "check", PluginStepState.Next => "arrow-right", _ => "circle" }));
             content.Children.Add(label);
             chip.Child = content;
+            WorkspaceChips.SetTone(chip, state switch
+            {
+                PluginStepState.Problem => ChipTone.Attention,
+                PluginStepState.Later => ChipTone.Neutral,
+                _ => ChipTone.Success
+            });
             chip.Classes.Set("chip-step-done", state == PluginStepState.Done);
             chip.Classes.Set("chip-step-next", state == PluginStepState.Next);
-            chip.Classes.Set("chip-warning", state == PluginStepState.Problem);
-            chip.Classes.Set("chip-neutral", state == PluginStepState.Later);
             spoken[index] = Texts.T("plugins.step.name", index + 1, 3, names[index], Texts.T(state switch
             {
                 PluginStepState.Done => "plugins.step.state.done",

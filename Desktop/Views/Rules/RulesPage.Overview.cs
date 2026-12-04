@@ -255,12 +255,13 @@ public partial class RulesPage
             TextBlock text = new() { Text = chip.Text, TextWrapping = TextWrapping.Wrap };
             text.Classes.Add("chip-label");
             Border badge = new() { Child = text, VerticalAlignment = VerticalAlignment.Center };
-            badge.Classes.AddRange(new[] { "chip", "chip-badge", chip.Tone switch
+            badge.Classes.AddRange(new[] { "chip", "chip-badge", chip.Tone == RuleChipTone.Success ? "chip-step-done" : null });
+            WorkspaceChips.SetTone(badge, chip.Tone switch
             {
-                RuleChipTone.Success => "chip-step-done",
-                RuleChipTone.Warning => "chip-warning",
-                _ => "chip-neutral"
-            } });
+                RuleChipTone.Warning => ChipTone.Warning,
+                RuleChipTone.Success => ChipTone.Success,
+                _ => ChipTone.Neutral
+            });
             panel.Children.Add(badge);
         }
         return panel;
