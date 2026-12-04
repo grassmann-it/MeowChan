@@ -102,7 +102,7 @@ internal sealed partial class GalleryViewer
     /// panel opens on the shown medium and one undo key covers tags, favorite, rating and the queue decisions. The window keeps the
     /// header position ("Queue 12 of 200") current.
     /// </summary>
-    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner, bool focusWalk = false)
+    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner, bool focusWalk = false, bool focusTagField = true)
     {
         ArgumentNullException.ThrowIfNull(walk);
         ArgumentNullException.ThrowIfNull(owner);
@@ -130,7 +130,7 @@ internal sealed partial class GalleryViewer
             CoupleTaggingPanel(_tagSurface, _tagController);
             RefreshThreadDockSummary();
         }
-        else ShowTagPanel(owner);
+        else ShowTagPanel(owner, focusField: focusTagField);
         // QW2: the first sentence goes through the one status line (the panel's while it is open, else the strip's); the first
         // decision replaces it. QW3: the slideshow line is not for this mode.
         SayTagging(TaggingModeText.Start(walk));
