@@ -58,15 +58,11 @@ internal sealed partial class DesktopSessionHost
         {
             token.ThrowIfCancellationRequested();
             EnsureReady();
-            return LegacyTrashSelection.FilterByContentBoundary(entries, ReadLegacyTrashContentBoundary());
+            return LegacyTrashSelection.FilterByContentBoundary(entries, ReadLocalMediaBoundary());
         }, token);
 
-    private MediaContentBoundary? ReadLegacyTrashContentBoundary() =>
-        MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is { } filter
-            ? new MediaContentBoundary(filter, ReadBooruCatalog) : null;
-
     private bool AllowsLegacyTrashOccurrence(MediaLibraryEntry occurrence) =>
-        LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLegacyTrashContentBoundary());
+        LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLocalMediaBoundary());
 
     internal Task<LegacyTrashConflictObservation> InspectLegacyTrashConflictAsync(LegacyTrashEntry entry, CancellationToken token)
         => Task.Run(() => { EnsureReady(); return LegacyTrash.InspectConflict(entry); }, token);

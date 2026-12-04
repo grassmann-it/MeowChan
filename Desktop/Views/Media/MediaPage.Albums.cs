@@ -53,11 +53,11 @@ public sealed partial class MediaPage
         FocusGrid();
     }
 
-    private Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<ScopedAlbumMembers>>? CaptureAlbumScope(bool unresolvedIsAmbiguous)
+    private Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? CaptureAlbumScope(bool unresolvedIsAmbiguous)
     {
         if (_scopedAlbum is not { } album) return null;
         var readFolders = ReadFolderSources;
-        return async (entries, token) =>
+        return async (entries, hidden, token) =>
         {
             IReadOnlyList<MediaAlbumResolvedMember> candidates = MediaAlbumResolver.Resolve(album, entries, token: token);
             IReadOnlyList<MediaAlbumResolvedMember> checkedMembers = await MediaAlbumAvailability.CheckAsync(
@@ -66,7 +66,8 @@ public sealed partial class MediaPage
             for (int i = 0; i < checkedMembers.Count; i++)
             {
                 // An unresolved key might belong to a hidden occurrence or an incomplete index.
-                if (checkedMembers[i].Tile is null && (!unresolvedIsAmbiguous || candidates[i].Tile is not null)) unavailable++;
+                if (checkedMembers[i].Tile is null && ((!unresolvedIsAmbiguous && hidden == 0) || candidates[i].Tile is not null))
+                    unavailable++;
             }
 
             return new ScopedAlbumMembers(checkedMembers, unavailable);
@@ -192,9 +193,8 @@ public sealed partial class MediaPage
         return await Task.Run(async () =>
         {
             // Fixed membership is independent of the current text, chips and Library sort. The content ceiling still applies.
-            if (entries.Any(entry => entry.BooruPostId != null)
-                && MediaContentBoundary.RatingFilter(readProfile?.Invoke()) is { } filter)
-                entries = new MediaContentBoundary(filter, readBooru).Apply(entries).Entries;
+            if (entries.Any(entry => entry.BooruPostId != null))
+                entries = new MediaContentBoundary(MediaContentBoundary.RatingFilter(readProfile?.Invoke()), readBooru).Apply(entries).Entries;
             IReadOnlyList<MediaAlbumResolvedMember> members = MediaAlbumResolver.Resolve(album, entries, token: token);
             return await MediaAlbumAvailability.CheckAsync(members, _openManifest, readFolders, token).ConfigureAwait(false);
         }, token);

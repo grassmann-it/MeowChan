@@ -110,10 +110,7 @@ internal sealed partial class DesktopSessionHost
             {
                 // Hold the profile lease through the check and the write. The gallery may
                 // still show its old list while the new content boundary is being loaded.
-                bool blocked = BooruMediaIdentity.IsBooruThread(thread)
-                    && MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is { } filter
-                    && !new MediaContentBoundary(filter, ReadBooruCatalog).Allows(thread);
-                if (blocked || !allowsWrite())
+                if (!AllowsLocalMediaThread(thread) || !allowsWrite())
                     throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
                 token.ThrowIfCancellationRequested();
                 return change(store, admission);

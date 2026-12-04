@@ -252,10 +252,9 @@ public partial class MainWindow
     private IReadOnlyList<FavoriteEntry> ReadVisibleLocalFavorites()
     {
         IReadOnlyList<FavoriteEntry> favorites = _session.GetFavorites();
-        if (!favorites.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
-            || MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile()) is not { } filter)
+        if (!favorites.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread)))
             return favorites;
-        MediaContentBoundary boundary = new(filter, _session.ReadBooruCatalog);
+        MediaContentBoundary boundary = _session.ReadLocalMediaBoundary();
         return favorites.Where(entry => boundary.Allows(entry.Key.Thread)).ToArray();
     }
 

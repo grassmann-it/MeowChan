@@ -301,7 +301,7 @@ public partial class MainWindow
     private CompiledPostFilters InspectorPostFilters => _archivePage?.PostFilter.Filters ?? CompiledPostFilters.Empty;
 
     private bool AllowsInspectorThread(ResourceId thread) => !BooruMediaIdentity.IsBooruThread(thread)
-        || ReadLocalGalleryBoundary()?.Allows(thread) != false;
+        || ReadLocalGalleryBoundary().Allows(thread);
 
     private void RefreshInspectorMedia(InspectorThreadStamp stamp, CompiledPostFilters filters)
     {

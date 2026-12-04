@@ -40,10 +40,9 @@ namespace MeowChan
 
         internal void RefreshContentBoundary(bool localRatingsChanged = false)
         {
-            if (_lifetime.IsCancellationRequested || ReadContentProfile == null) return;
-            BooruContentProfileSnapshot profile = ReadContentProfile();
-            bool active = MediaContentBoundary.RatingFilter(profile) != null;
-            if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !(active && localRatingsChanged)) return;
+            if (_lifetime.IsCancellationRequested) return;
+            BooruContentProfileSnapshot? profile = ReadContentProfile?.Invoke();
+            if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !localRatingsChanged) return;
             _tileHoverPreview.Clear();
             _contentProfile = profile;
             _stampBoundaryVersion++;
@@ -59,13 +58,13 @@ namespace MeowChan
             if (_providerEntries > 0)
             {
                 InvalidateSizeOverview();
-                Present(keepView: true, boundaryChanged: active);
+                Present(keepView: true, boundaryChanged: true);
             }
         }
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>
-            _providerEntries > 0 && MediaContentBoundary.RatingFilter(_contentProfile) is { } filter
-                ? new(filter, ReadBooruCatalog)
+            _providerEntries > 0
+                ? new(MediaContentBoundary.RatingFilter(_contentProfile), ReadBooruCatalog)
                 : null;
 
         private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
@@ -76,8 +75,7 @@ namespace MeowChan
 
             bool Check()
             {
-                if (MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()) is not { } filter) return true;
-                MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
+                MediaContentBoundary boundary = new(MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()), ReadBooruCatalog);
                 return tile.Occurrences.All(entry => boundary.Allows(entry.Thread));
             }
         }
@@ -94,17 +92,18 @@ namespace MeowChan.Desktop
             new(LocalMediaContent, ReadBooruCatalog, LocalMediaCatalog);
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
 
+        internal MediaContentBoundary ReadLocalMediaBoundary() =>
+            new(MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()), ReadBooruCatalog);
+
         internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>
             _profileLease.TryRunExclusive(read, out bool allowed) ? allowed : null;
 
         private bool AllowsLocalMediaThread(ResourceId thread) =>
-            MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter ||
-            new MediaContentBoundary(filter, ReadBooruCatalog).Allows(thread);
+            !BooruMediaIdentity.IsBooruThread(thread) || ReadLocalMediaBoundary().Allows(thread);
 
         internal bool AllowsLocalMediaSubjects(IReadOnlyList<MediaTagSubject> subjects)
         {
-            if (MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter) return true;
-            MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
+            MediaContentBoundary boundary = ReadLocalMediaBoundary();
             return subjects.All(subject => subject switch
             {
                 MediaTagSubject.Local local => boundary.Allows(local.Observation.Locator.Thread),
