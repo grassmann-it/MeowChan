@@ -18,7 +18,7 @@ namespace MeowChan.Desktop;
 
 internal sealed record ArchiveCleanupGuards(string ProtectionToken, string MediaAnnotationsProof, string WorkToken, bool Reliable,
     IReadOnlyDictionary<ResourceId, IReadOnlyList<ArchiveCleanupReason>> Protections,
-    ArchiveCleanupWorkState? Work, IReadOnlyList<string> Errors);
+    IReadOnlyCollection<MediaAlbumMemberKey> AlbumMembers, ArchiveCleanupWorkState? Work, IReadOnlyList<string> Errors);
 
 internal sealed partial class DesktopSessionHost
 {
@@ -38,11 +38,13 @@ internal sealed partial class DesktopSessionHost
         }
         string protectionToken;
         string mediaAnnotationsProof = string.Empty;
+        IReadOnlyCollection<MediaAlbumMemberKey> albumMembers = Array.Empty<MediaAlbumMemberKey>();
         try
         {
             token.ThrowIfCancellationRequested();
             CleanupProtectionFiles before = ReadCleanupProtectionFiles(token);
             mediaAnnotationsProof = before.MediaAnnotationsProof;
+            albumMembers = before.AlbumMembers;
             foreach (ResourceId id in new ThreadFavoriteStore(ProfileDirectory, _profileLease).ReadSnapshot().Threads)
                 Protect(id, ArchiveCleanupReason.ThreadFavorite);
             foreach (FavoriteEntry favorite in new FavoriteStore(ProfileDirectory, _profileLease).List())
@@ -104,13 +106,13 @@ internal sealed partial class DesktopSessionHost
         return new(protectionToken, mediaAnnotationsProof, workToken, errors.Count == 0,
             new ReadOnlyDictionary<ResourceId, IReadOnlyList<ArchiveCleanupReason>>(protectedIds.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyList<ArchiveCleanupReason>)Array.AsReadOnly(pair.Value.Order().ToArray()))),
-            work, Array.AsReadOnly(errors.ToArray()));
+            albumMembers, work, Array.AsReadOnly(errors.ToArray()));
     }
 
     private sealed record CleanupProtectionFiles(string Fingerprint, string MediaAnnotationsProof,
         IReadOnlyCollection<ResourceId> Bookmarked, IReadOnlyCollection<ResourceId> GalleryAnnotated,
         IReadOnlyCollection<ResourceId> Rated, IReadOnlyCollection<ResourceId> Labelled, IReadOnlyCollection<ResourceId> Queued,
-        IReadOnlyCollection<ResourceId> PersonOwners);
+        IReadOnlyCollection<ResourceId> PersonOwners, IReadOnlyCollection<MediaAlbumMemberKey> AlbumMembers);
 
     private CleanupProtectionFiles ReadCleanupProtectionFiles(CancellationToken token)
     {
@@ -121,6 +123,7 @@ internal sealed partial class DesktopSessionHost
         HashSet<ResourceId> labelledThreads = new();
         HashSet<ResourceId> personOwners = new();
         HashSet<ResourceId> queuedThreads = new();
+        IReadOnlyCollection<MediaAlbumMemberKey> albumMembers = Array.Empty<MediaAlbumMemberKey>();
         var definitions = new[]
         {
             ("thread-favorites.json", "Version", "Threads", 8_000_000, true),
@@ -132,6 +135,7 @@ internal sealed partial class DesktopSessionHost
             ("reader-groups.json", "schemaVersion", "groups", 16 * 1024 * 1024, true),
             (PrivateTagStore.FileName, "Version", "Tags", PrivateTagStore.MaximumBytes, true),
             (MediaPersonStore.FileName, "Version", "Persons", MediaPersonStore.MaximumBytes, true),
+            (MediaAlbumStore.FileName, "", "", MediaAlbumStore.MaximumFileBytes, false),
             ("reading-position.json", "", "", 16384, false)
         };
         List<string> proofs = new();
@@ -186,6 +190,11 @@ internal sealed partial class DesktopSessionHost
                     if (ReferenceEquals(bytes, primary)) personOwners.UnionWith(owners);
                     continue;
                 }
+                if (name == MediaAlbumStore.FileName)
+                {
+                    albumMembers = MediaAlbumStore.ReadCleanupMembers(bytes);
+                    continue;
+                }
                 if (name == PrivateTagStore.FileName)
                 {
                     // v1, the local-media v2 or the alias v3: the store's own strict parser decides, for primary and backup.
@@ -199,13 +208,13 @@ internal sealed partial class DesktopSessionHost
                     throw new InvalidDataException(name + " has an unsupported or invalid schema.");
             }
             string proof = CleanupFileProof(primary, backup);
-            if (name is "media-ratings.json" or TagQueueStore.FileName or "post-bookmarks.json" or ProfileSnapshot.GalleryFileMetadataName or MediaPersonStore.FileName)
+            if (name is "media-ratings.json" or TagQueueStore.FileName or "post-bookmarks.json" or ProfileSnapshot.GalleryFileMetadataName or MediaPersonStore.FileName or MediaAlbumStore.FileName)
                 annotationProofs.Add(proof);
             proofs.Add(name + ":" + proof);
         }
         _profileLease.EnsureDirectoryIdentity();
         return new(ArchiveCleanupFingerprint.Of(proofs), ArchiveCleanupFingerprint.Of(annotationProofs),
-            bookmarkedThreads, galleryAnnotatedThreads, ratedThreads, labelledThreads, queuedThreads, personOwners);
+            bookmarkedThreads, galleryAnnotatedThreads, ratedThreads, labelledThreads, queuedThreads, personOwners, albumMembers);
     }
 
     private void RequireCleanupMediaAnnotations(string expected, CancellationToken token)
@@ -218,7 +227,8 @@ internal sealed partial class DesktopSessionHost
             Proof(TagQueueStore.FileName, ProfileStoreLimits.TagQueueFileCeilingBytes),
             Proof("post-bookmarks.json", PostBookmarkStore.MaximumDocumentBytes),
             Proof(ProfileSnapshot.GalleryFileMetadataName, ProfileSnapshot.GalleryFileMetadataMaximumBytes),
-            Proof(MediaPersonStore.FileName, MediaPersonStore.MaximumBytes)
+            Proof(MediaPersonStore.FileName, MediaPersonStore.MaximumBytes),
+            Proof(MediaAlbumStore.FileName, MediaAlbumStore.MaximumFileBytes)
         ];
         if (ArchiveCleanupFingerprint.Of(proofs) != expected)
             throw new InvalidDataException("Media annotations changed. Create a new cleanup preview.");

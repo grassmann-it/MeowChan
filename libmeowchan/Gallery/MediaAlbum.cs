@@ -18,8 +18,11 @@ internal readonly record struct MediaAlbumMemberKey(string? Sha256, long Length,
     }
 
     internal static MediaAlbumMemberKey? BytesOf(MediaLibraryEntry entry) =>
-        entry.Length is long length && length >= 0 && MediaIntegrityValidation.IsSha256(entry.Sha256)
-            ? new(entry.Sha256!.ToLowerInvariant(), length, null, null)
+        BytesOf(entry.Sha256, entry.Length);
+
+    internal static MediaAlbumMemberKey? BytesOf(string? sha256, long? size) =>
+        size is long length && length >= 0 && MediaIntegrityValidation.IsSha256(sha256)
+            ? new(sha256!.ToLowerInvariant(), length, null, null)
             : null;
 
     // The catalog can update an unhashed file in place, so its ID alone is insufficient.

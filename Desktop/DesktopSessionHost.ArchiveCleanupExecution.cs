@@ -135,10 +135,12 @@ internal sealed partial class DesktopSessionHost
             await using IAsyncDisposable? reservation = await _registry.TryReserveArchiveCleanupAsync(
                 CleanupResources(plan.Rows), token).ConfigureAwait(false);
             if (reservation == null) throw new InvalidDataException("Work changed. Review the cleanup preview again.");
+            string[] albumDirectories = plan.Rows.SelectMany(row => row.AlbumWitnesses)
+                .Select(witness => witness.Directory).Distinct(ArchiveCleanupMediaInventory.Paths).ToArray();
             using var directoryUse = LegacyTrashStore.ReserveDirectories(_profileLease, plan.Rows
-                .SelectMany(row => row.Media.Directories).Select(directory => directory.Directory).ToArray());
+                .SelectMany(row => row.Media.Directories).Select(directory => directory.Directory).Concat(albumDirectories).ToArray());
             await using IAsyncDisposable leases = await ArchiveCleanupExecutionFiles.AcquireAsync(
-                plan.Rows.SelectMany(row => row.Media.Directories), ProfileDirectory, token).ConfigureAwait(false);
+                plan.Rows.SelectMany(row => row.Media.Directories), ProfileDirectory, token, albumDirectories).ConfigureAwait(false);
             foreach (ArchiveCleanupPreviewRow row in plan.Rows)
             {
                 token.ThrowIfCancellationRequested();
@@ -169,7 +171,11 @@ internal sealed partial class DesktopSessionHost
                     if (!SameCatalogPlan(catalog, now) || now.SharedMediaDirectories.Count != 0)
                         throw new InvalidDataException("Archive ownership changed during cleanup.");
                 }
-                void RequireMediaAnnotationsProof() => RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
+                void RequireMediaAnnotationsProof()
+                {
+                    RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
+                    ArchiveCleanupExecutionFiles.RequireAlbumCopies(row.AlbumWitnesses, ProfileDirectory, token);
+                }
                 void CommitFile(Action deleteFile)
                 {
                     BeforeArchiveCleanupFileCommitForTests?.Invoke();

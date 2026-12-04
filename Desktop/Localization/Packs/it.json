@@ -3828,6 +3828,7 @@
     "archive.cleanup.reason.postBookmark": "Segnalibro o nota di un post",
     "archive.cleanup.reason.readerGroup": "Membro di un gruppo di lettura",
     "archive.cleanup.reason.galleryMetadata": "Rotazione salvata o marcatore temporale del video",
+    "archive.cleanup.reason.mediaAlbum": "Conserva un originale verificato per un album salvato",
     "archive.cleanup.reason.mediaPerson": "Un interprete è assegnato a un contenuto del thread",
     "archive.cleanup.reason.privateTag": "Tag personale sul thread o sui suoi media",
     "archive.cleanup.reason.readingPosition": "Posizione di lettura salvata",

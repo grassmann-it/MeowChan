@@ -3887,6 +3887,7 @@
     "archive.cleanup.reason.postBookmark": "帖子书签或备注",
     "archive.cleanup.reason.readerGroup": "阅读组成员",
     "archive.cleanup.reason.galleryMetadata": "已保存的旋转角度或视频时间标记",
+    "archive.cleanup.reason.mediaAlbum": "为已保存的相册保留一份已验证的原件",
     "archive.cleanup.reason.mediaPerson": "主题中的媒体已分配出演者",
     "archive.cleanup.reason.privateTag": "串或其媒体上的我的标签",
     "archive.cleanup.reason.readingPosition": "已保存的阅读位置",

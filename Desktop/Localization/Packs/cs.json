@@ -3851,6 +3851,7 @@
     "archive.cleanup.reason.postBookmark": "Záložka nebo poznámka příspěvku",
     "archive.cleanup.reason.readerGroup": "Člen skupiny pro čtení",
     "archive.cleanup.reason.galleryMetadata": "Uložené otočení nebo časová značka videa",
+    "archive.cleanup.reason.mediaAlbum": "Zachovává ověřený originál pro uložené album",
     "archive.cleanup.reason.mediaPerson": "K médiím ve vlákně je přiřazen účinkující",
     "archive.cleanup.reason.privateTag": "Vlastní štítek na vlákně nebo jeho médiích",
     "archive.cleanup.reason.readingPosition": "Uložená pozice čtení",

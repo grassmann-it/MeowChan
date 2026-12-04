@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -12,7 +13,7 @@ internal enum ArchiveCleanupReason
     ActiveWatch, PendingWork, SharedDirectory, MediaUnknown, ProtectionUnknown, WorkUnknown,
     MoreThanTwoAssets, EvidenceChanged, CatalogChanged, RecycleReservation,
     // Appended so existing numeric values and their ordering stay unchanged.
-    PrivateTag, GalleryMetadata, MediaLabel, OpenTagQueue, MediaPerson
+    PrivateTag, GalleryMetadata, MediaLabel, OpenTagQueue, MediaPerson, MediaAlbum
 }
 
 internal sealed record ArchiveCleanupStorageAnchor(ResourceId Thread, string Directory,
@@ -32,9 +33,13 @@ internal sealed record ArchiveCleanupDirectoryEvidence(string Directory, string?
 internal sealed record ArchiveCleanupMediaEvidence(int? SavedAssetCount, long VerifiedBytes,
     IReadOnlyList<ArchiveCleanupDirectoryEvidence> Directories, string EvidenceToken, string? Error);
 
+internal sealed record ArchiveCleanupAlbumWitness(MediaAlbumMemberKey Key, ResourceId Thread,
+    string Directory, string Path, string Fingerprint);
+
 internal sealed record ArchiveCleanupPreviewRow(ArchiveThreadSummary Summary, ArchiveCleanupMediaEvidence Media,
     ArchiveCleanupEligibility Eligibility, IReadOnlyList<ArchiveCleanupReason> Reasons, string EvidenceToken)
 {
+    internal IReadOnlyList<ArchiveCleanupAlbumWitness> AlbumWitnesses { get; init; } = [];
     public ResourceId Id => Summary.Id;
     public string Title => Summary.Title;
     public int PostCount => Summary.PostCount;

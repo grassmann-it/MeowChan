@@ -23,6 +23,7 @@ internal static class InlineTextCatalog
         ("archive.cleanup.reason.postBookmark", "Post bookmark or note", "Post-Lesezeichen oder Notiz"),
         ("archive.cleanup.reason.readerGroup", "Reader group member", "Mitglied einer Readergruppe"),
         ("archive.cleanup.reason.galleryMetadata", "Saved rotation or video time mark", "Gespeicherte Drehung oder Video-Zeitmarke"),
+        ("archive.cleanup.reason.mediaAlbum", "Keeps a verified original for a saved album", "Bewahrt ein geprüftes Original für ein gespeichertes Album"),
         ("archive.cleanup.reason.mediaPerson", "Performer assigned to media in the thread", "Darsteller ist einem Medium im Thread zugewiesen"),
         ("archive.cleanup.reason.privateTag", "Own tag on the thread or its media", "Eigener Tag am Thread oder an seinen Medien"),
         ("archive.cleanup.reason.readingPosition", "Saved reading position", "Gespeicherte Lesestelle"),
