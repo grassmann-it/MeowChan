@@ -1091,19 +1091,37 @@ controls. Local-media rating and tagging actions do not apply to these previews.
 #### Saved watchers
 
 On the **Booru** page, open **Watchers**. **Open search in MeowChan** opens or
-reuses a search tab for that watcher's query, source and instance. **Local
-findings** takes you to the same watcher under **Downloads → Booru Watchers**.
+reuses a search tab for that watcher's query, source and instance. **View
+findings in Downloads** takes you to the same watcher under **Downloads → Booru
+Watchers**.
 On the watcher card, **Open post in browser** opens the provider page for the
 latest available finding. **Copy link** copies its address.
 
-**Downloads → Booru Watchers** lists this profile's watchers across active sources.
-Select a row to see its last check, retry reason and findings. The status filter
-shows waiting, checking, paused or blocked watchers. Right-click a watcher row,
-or focus it and press **Shift+F10** or the **Menu key**, to open its menu. Menu
-actions apply to that row. **Check once**, **Pause** or **Resume**, and **Open in
-Booru** act on the watcher for that source and instance. **Open in Booru** takes
-you to its card. If available, **Sources / Accounts** opens the account for
-that source, including Gelbooru's separate watcher approval.
+**Downloads → Booru Watchers (n)** lists this profile's watchers across active
+sources; the number in the tab title is the watcher count. **Show:** filters by
+status (**All**, **Active**, **Checking**, **Paused** and **Blocked**, each with
+its count). The filter stays hidden while there is at most one watcher and **All**
+is chosen. **+ New watcher…** opens Booru search, where you start watching.
+
+Select a row to see its source, last check and next check and its findings. Times
+are relative (for example, “5 min ago”, “in 5 min”); the tooltip shows the full
+time in your system format. The details offer **Check now**, **Pause** or
+**Resume**, **Open in Booru**, **Open latest saved file** and a **⋯** (**More
+actions**) menu. Right-click a row, or focus it and press **Shift+F10** or the
+**Menu key**, for the same actions as a context menu. Menu actions apply to that
+row. **Check now** and **Open in Booru** use the source and instance of that
+watcher; **Open in Booru** takes you to its card. If available, **Account…**
+opens the account for that source, including Gelbooru's separate watcher
+approval. A watcher that still lacks that approval cannot be checked: **Check
+now** is disabled, its tooltip gives the reason and **Account…** is offered.
+While the global session pause is on, both the Booru page and Downloads show
+automatic checks as paused.
+
+**Remove** is available here too, so you no longer need the Booru card: choose it
+in the **⋯** menu, in the row's context menu, or press **Delete** on the focused
+row. MeowChan asks “Remove the watcher for …?” in place; confirming ends only
+that watcher and the tab count updates. Downloaded media, provider metadata,
+findings and your own tags stay, exactly as with **Remove** on the Booru card.
 
 **Pause for 1 hour** and **Pause until tomorrow** in the row menu set a
 deadline, which the list shows in your local time. Tomorrow starts at local
@@ -1116,26 +1134,27 @@ Restoring a MeowChan profile backup keeps its saved pause deadlines. If an
 older MeowChan version rewrites the watcher catalog, choose **Resume** for
 watchers whose saved deadlines can no longer be matched.
 
-**Local findings** lists posts recorded for this watcher that pass your content
-rules. The newest findings appear first, eight per page. Use **Previous page**
-and **Next page** to move through the list. **Found** counts all listed posts.
-**Pending** counts requested originals that are still waiting to download or
-finish. **Cancelled** counts cancelled original downloads. **Saved locally**
-counts originals whose local files are available. When a saved link points to a
+**Findings (n)** lists posts recorded for this watcher that pass your content
+rules. The newest findings appear first, eight per page, one line each (status,
+post number and time). Use **Previous page** and **Next page** to move through
+the list. A summary line adds up all listed findings and leaves out zero values:
+**saved**, **queued**, **cancelled** and **not downloaded**; originals whose file
+cannot be found show as **unavailable locally**. When a saved link points to a
 missing file, its row shows **Local link, file unavailable**.
 
-Select **New since last visit** to show just the new findings for this watcher.
-Select it again to see all findings allowed by your content rules. The first
-visit sets the starting point for all those findings, including later pages.
-A finding previously hidden by your rules can count as new when first allowed.
+A button labelled **n new** marks findings since your last visit. Select it to
+show just those findings, and select it again to see all findings allowed by your content
+rules. The first visit sets the starting point for all those findings, including
+later pages. A finding previously hidden by your rules can count as new when
+first allowed.
 
-Select a finding and choose **Open post in MeowChan** to open or reuse a post tab
+Select a finding and choose **Open post** to open or reuse a post tab
 for its source, instance and post ID. A new search or post tab can make the
 usual request to that source. For a finding marked **Saved locally**,
 **Show in Media** takes you to the saved original.
 
-Expand **Last check results** on the Booru card or in the Downloads watcher
-details. The report lists each visible new finding with its observed queue
+Expand **Last check report** on the Booru card or at the end of the Downloads
+watcher details. The report lists each visible new finding with its observed queue
 result. A queued original shows as saved after its verified catalog link and
 local file are available. For skipped posts, the report shows the reason
 observed by the queue. The report covers one check, follows your current Booru
@@ -1144,21 +1163,39 @@ report placeholder until a new check has been recorded.
 
 **Deutsch:** Öffne auf der Seite **Booru** die **Suchbeobachtungen**. **Suche in
 MeowChan öffnen** öffnet oder verwendet einen Suchtab mit der Abfrage, Quelle
-und Instanz dieser Suchbeobachtung. **Lokale Funde** öffnet dieselbe
-Suchbeobachtung unter **Downloads → Booru-Watcher**. Auf der Karte öffnet
+und Instanz dieser Suchbeobachtung. **Funde in Downloads ansehen** öffnet
+dieselbe Suchbeobachtung unter **Downloads → Booru-Watcher**. Auf der Karte öffnet
 **Post im Browser öffnen** die Anbieterseite zum neuesten verfügbaren Fund.
 **Link kopieren** kopiert dessen Adresse.
 
-**Downloads → Booru-Watcher** zeigt die Suchbeobachtungen dieses Profils über
-aktive Quellen hinweg. Wähle eine Zeile, um die letzte Prüfung, den Wartegrund
-und die Funde zu sehen. Der Statusfilter zeigt wartende, prüfende, pausierte
-oder blockierte Suchbeobachtungen. Öffne das Menü per Rechtsklick auf eine
-Zeile oder fokussiere die Zeile und drücke **Shift+F10** oder die **Menütaste**.
-Die Menüaktionen gelten für diese Zeile. **Einmal prüfen**, **Pausieren** oder
-**Fortsetzen** und **In Booru öffnen** verwenden die Quelle und Instanz dieser
-Suchbeobachtung. **In Booru öffnen** führt zu ihrer Karte. Falls vorhanden,
-öffnet **Quellen / Konten** das Konto dieser Quelle, bei Gelbooru auch die
-separate Watcher-Freigabe.
+**Downloads → Booru-Watcher (n)** zeigt die Suchbeobachtungen dieses Profils über
+aktive Quellen hinweg; die Zahl im Reitertitel ist die Anzahl der Watcher.
+**Anzeigen:** filtert nach Status (**Alle**, **Aktiv**, **Wird geprüft**,
+**Pausiert** und **Blockiert**, jeweils mit Anzahl). Bei höchstens einem Watcher
+und gewähltem **Alle** bleibt der Filter ausgeblendet. **+ Neuer Watcher…** öffnet
+die Booru-Suche, von der aus du beobachten kannst.
+
+Wähle eine Zeile, um Quelle, letzte und nächste Prüfung sowie die Funde zu
+sehen. Zeiten erscheinen relativ (etwa „vor 5 Min.“, „in 5 Min.“); der Tooltip
+zeigt die volle Zeit im Systemformat. Die Details bieten **Jetzt prüfen**,
+**Pausieren** oder **Fortsetzen**, **In Booru öffnen**, **Neueste gespeicherte
+Datei öffnen** und das Menü **⋯** (**Weitere Aktionen**). Per Rechtsklick auf
+eine Zeile oder mit **Shift+F10** bzw. der **Menütaste** auf der fokussierten
+Zeile öffnest du dieselben Aktionen als Kontextmenü. Die Menüaktionen gelten für
+diese Zeile. **Jetzt prüfen** und **In Booru öffnen** verwenden Quelle und Instanz
+dieser Suchbeobachtung; **In Booru öffnen** führt zu ihrer Karte. Falls
+vorhanden, öffnet **Konto…** das Konto dieser Quelle, bei Gelbooru auch die
+separate Watcher-Freigabe. Fehlt diese Freigabe, lässt sich die Suchbeobachtung
+nicht prüfen: **Jetzt prüfen** ist deaktiviert, der Tooltip nennt den Grund und
+**Konto…** wird angeboten. Solange die globale Sitzungspause aktiv ist, zeigen
+die Booru-Seite und Downloads automatische Prüfungen als pausiert.
+
+**Entfernen** gibt es auch hier, du brauchst also nicht mehr die Booru-Karte:
+Wähle es im Menü **⋯**, im Kontextmenü der Zeile oder drücke **Entf** auf der
+fokussierten Zeile. MeowChan fragt direkt an der Stelle „Suchbeobachtung für …
+entfernen?“; mit der Bestätigung endet nur diese Suchbeobachtung, und die Zahl im
+Reiter wird aktualisiert. Geladene Medien, Metadaten, Funde und eigene Tags
+bleiben erhalten, genau wie bei **Entfernen** auf der Booru-Karte.
 
 **1 Stunde pausieren** und **Bis morgen pausieren** im Zeilenmenü setzen eine
 Frist. Die Liste zeigt sie in deiner Ortszeit. Morgen beginnt um Mitternacht
@@ -1171,28 +1208,29 @@ Eine MeowChan-Profilsicherung übernimmt beim Wiederherstellen die gespeicherten
 Pausenfristen. Wenn eine ältere MeowChan-Version den Watcher-Katalog neu
 schreibt, wähle für Suchbeobachtungen ohne zuordenbare Frist **Fortsetzen**.
 
-**Lokale Funde** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
-Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite.
-Mit **Vorherige Seite** und **Nächste Seite** blätterst du durch die Liste.
-**Gefunden** zählt alle aufgelisteten Posts. **Vorgemerkt** zählt angeforderte
-Originale, deren Download noch aussteht oder läuft. **Abgebrochen** zählt
-abgebrochene Original-Downloads. **Lokal gespeichert** zählt Originale, deren
-Dateien verfügbar sind. Ist eine verknüpfte Datei nicht erreichbar, steht in der
-Zeile **Lokal verknüpft, Datei nicht verfügbar**.
+**Funde (n)** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
+Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite,
+jeweils in einer Zeile (Status, Postnummer und Zeit). Mit **Vorherige Seite** und
+**Nächste Seite** blätterst du durch die Liste. Eine Summenzeile zählt alle
+aufgelisteten Funde zusammen und lässt Nullwerte weg: **gespeichert**, **in
+Warteschlange**, **abgebrochen** und **nicht geladen**; Originale, deren Datei
+nicht auffindbar ist, erscheinen als **lokal nicht verfügbar**. Ist eine
+verknüpfte Datei nicht erreichbar, steht in der Zeile **Lokal verknüpft, Datei
+nicht verfügbar**.
 
-Wähle **Neu seit dem letzten Besuch**, um nur die neuen Funde dieser
-Suchbeobachtung zu sehen. Erneutes Wählen zeigt alle nach deinen Inhaltsregeln
-zulässigen Funde. Der erste Besuch setzt den Ausgangspunkt für diese Funde
-einschließlich der Folgeseiten. Ein bisher ausgefilterter Fund kann als neu
-zählen, wenn deine Regeln ihn erstmals zulassen.
+Eine Schaltfläche mit der Beschriftung **n neu** kennzeichnet Funde seit dem
+letzten Besuch. Wähle sie, um nur diese Funde zu sehen; erneutes Wählen zeigt
+alle nach deinen Inhaltsregeln zulässigen Funde. Der erste Besuch setzt den
+Ausgangspunkt für diese Funde einschließlich der Folgeseiten. Ein bisher
+ausgefilterter Fund kann als neu zählen, wenn deine Regeln ihn erstmals zulassen.
 
-Wähle einen Fund und dann **Post in MeowChan öffnen**, um einen Posttab für
+Wähle einen Fund und dann **Post öffnen**, um einen Posttab für
 Quelle, Instanz und Post-ID zu öffnen oder wiederzuverwenden. Ein neuer Such-
 oder Posttab kann die übliche Anfrage an diese Quelle senden. Bei einem
 **Lokal gespeichert** markierten Fund führt **In Medien zeigen** zum Original.
 
-Klappe auf der Booru-Karte oder in den Details unter Downloads **Funde der letzten
-Prüfung** auf. Dort steht für jeden sichtbaren neuen Fund, wie die Warteschlange
+Klappe auf der Booru-Karte oder ganz unten in den Details unter Downloads den
+**Bericht der letzten Prüfung** auf. Dort steht für jeden sichtbaren neuen Fund, wie die Warteschlange
 ihn behandelt hat. Ein eingereihtes Original erscheint als gespeichert, sobald
 der verifizierte Kataloglink und die lokale Datei verfügbar sind. Übersprungene
 Funde zeigen den von der Warteschlange gemeldeten Grund. Die Fundbilanz umfasst
@@ -1224,7 +1262,9 @@ Prüfung ein Leerhinweis.
   deleting local data and creates a new one for the same search with a fresh
   baseline. Posts in the gap are not downloaded; files already downloaded stay.
 - **Remove.** Ends that watcher, but keeps downloaded media, provider metadata,
-  findings and your own tags. Creating a watcher later creates a new observation.
+  findings and your own tags. You can remove a watcher on the Booru card or from
+  **Downloads → Booru Watchers** (**⋯** menu, context menu or **Delete**).
+  Creating a watcher later creates a new observation.
 - **Plugin disabled or quitting.** While the Danbooru plugin is disabled or not
   running, new searches, lookups, **Download original** and watcher commands are
   refused with a notice that the plugin is not available, and no watcher check
@@ -1243,7 +1283,7 @@ setting; it is not a notification for every provider hit.
 #### Local links to Media
 
 **English:** A saved result can offer **Show in Media**. For a watcher, select a
-saved original in **Local findings** to use the same action. It applies the
+saved original in **Findings** to use the same action. It applies the
 filters for the result’s source, instance and post and focuses the matching local media tile.
 This does not fetch the post or download its original. A stale saved link or a
 missing/filtered-out local tile is reported rather than replaced with another
@@ -1252,7 +1292,7 @@ or available to enable and **Show Booru actions** is on. It opens the Booru page
 It uses the same main-page route as the footer and app menu, not a second window.
 
 **Deutsch:** Ein gespeichertes Ergebnis kann **In Medien zeigen** anbieten. Wähle
-bei einer Suchbeobachtung unter **Lokale Funde** ein gespeichertes Original, um
+bei einer Suchbeobachtung unter **Funde** ein gespeichertes Original, um
 dieselbe Aktion zu nutzen. Sie filtert nach Quelle, Instanz und Post des Treffers
 und fokussiert die passende lokale Medienkachel. Dabei wird weder
 der Post abgerufen noch sein Original heruntergeladen. Ein veralteter Speicherlink
