@@ -12,23 +12,30 @@ internal sealed partial class BooruSearchModel
     internal bool IsAIBooruGeneralOnly(BooruSearchView view) =>
         view.ProviderId == AIBooruSource.Id && _content?.HasGeneralOnlyCeiling == true;
 
-    internal bool IsMediaAllowed(BooruPostView post) => BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, post);
+    internal bool IsMediaAllowed(BooruPostView post) =>
+        BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, post)
+        && (BindingFor(post.SourceId, post.Identity.InstanceId)?.Queue.AllowsObservedContent(post) ?? true);
 
     private BooruSearchView FilterView(BooruSearchView view)
     {
-        if (view.ExecutedQuery is not null && IsAIBooruGeneralOnly(view))
+        if (!view.AIBooruGeneralOnly && view.ExecutedQuery is not null && IsAIBooruGeneralOnly(view))
             view = view with { AIBooruGeneralOnly = true };
-        return _content is null ? view : RedactRows(view, _content.Snapshot.Filter);
+        return RedactObservedRows(view);
     }
 
-    internal static BooruSearchView RedactRows(BooruSearchView view, BooruContentFilter filter)
+    internal BooruSearchView RedactObservedRows(BooruSearchView view) => RedactRows(view, IsMediaAllowed);
+
+    internal static BooruSearchView RedactRows(BooruSearchView view, BooruContentFilter filter) =>
+        RedactRows(view, post => BooruWorkspaceContent.Allows(filter, post));
+
+    private static BooruSearchView RedactRows(BooruSearchView view, Func<BooruPostView, bool> allows)
     {
         if (view.Rows.IsEmpty) return view;
         var rows = ImmutableArray.CreateBuilder<BooruResultRowView>(view.Rows.Length);
         var hidden = view.HiddenPosts.ToBuilder();
         foreach (BooruResultRowView row in view.Rows)
         {
-            if (BooruWorkspaceContent.Allows(filter, row.Post)) rows.Add(row);
+            if (allows(row.Post)) rows.Add(row);
             else hidden.Add(row.Post.Post.Id);
         }
         if (rows.Count == view.Rows.Length) return view;

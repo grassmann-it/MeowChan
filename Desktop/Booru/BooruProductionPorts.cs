@@ -52,7 +52,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken)
     {
         if (post.ObservationStamp == 0
-            || (!post.WithdrawsOriginal && !post.Post.Fields.HasFlag(BooruFieldPresence.Rating)))
+            || (!post.WithdrawsOriginal && (post.Post.Fields & (BooruFieldPresence.Rating | BooruFieldPresence.Tags
+                | BooruFieldPresence.Media)) == 0))
             return Task.FromResult<string?>(null);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
@@ -60,13 +61,19 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             return Task.FromResult<string?>(BooruCodes.MalformedPost);
         }
-        return post.WithdrawsOriginal ? ObserveOriginalWithdrawalAsync(post.Identity, cancellationToken)
-            : PersistObservationAsync(post.Identity,
-                token => _originals.ObservePendingOriginalRatingAsync(claim, post.ObservationStamp, token), cancellationToken);
+        return PersistObservationAsync(post.Identity, async token =>
+        {
+            bool withdrawn = post.WithdrawsOriginal && await _originals
+                .WithdrawOriginalAsync(post.Identity, post.ObservationStamp, token).ConfigureAwait(false);
+            return await _originals.ObserveContentAsync(claim, post.ObservationStamp, token).ConfigureAwait(false) || withdrawn;
+        }, cancellationToken);
     }
 
-    public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, CancellationToken cancellationToken) =>
-        PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, token), cancellationToken);
+    public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp,
+        CancellationToken cancellationToken) =>
+        PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
+
+    public bool AllowsObservedContent(BooruPostView post) => AllowsResultContent(post, stored: null);
 
     private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
         CancellationToken cancellationToken)
@@ -92,6 +99,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             if (!operation.IsCurrent) return BooruCodes.SourceUnavailable;
             Log.Warning(exception, "Booru post observation failed for post {PostId}", identity.PostId);
+            RaiseLocalStatesChanged();
             return BooruCodes.NotAdmitted;
         }
     }
@@ -286,6 +294,9 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     state = posts?.GetValueOrDefault(postId) is { } post
                         && post.ObservationStamp > stamp && CanPlanOriginal(post)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
+                if (state is BooruLocalState.NotLoaded or BooruLocalState.Loaded
+                    && posts?.GetValueOrDefault(postId) is { } candidate && !AllowsResultContent(candidate, record?.Post))
+                    state = BooruLocalState.ContentBlocked;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
                     && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
@@ -301,6 +312,19 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId
             || post.OriginalAccess != BooruOriginalAccess.Available) return false;
         try { return _originals.CanPlanOriginal(BooruClaimMapper.Map(post.Post, _sourceId, _instanceId)); }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private bool AllowsResultContent(BooruPostView post, BooruPostClaim? stored)
+    {
+        try
+        {
+            return _originals.AllowsResultContent(BooruClaimMapper.Map(post.Post, _sourceId, _instanceId),
+                post.ObservationStamp, stored);
+        }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return false;

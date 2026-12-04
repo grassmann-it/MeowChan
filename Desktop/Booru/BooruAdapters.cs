@@ -35,7 +35,7 @@ internal static class BooruSdkMapper
     {
         BooruPostSnapshot snapshot => BooruCallResult<BooruPostView>.Ok(BooruPostView.From(snapshot.Post)),
         BooruPostNotFound notFound => BooruCallResult<BooruPostView>.Of(BooruCallStatus.NotFound, "not-found",
-            httpStatus: notFound.HttpStatusCode) with { ConfirmedMissingPost = notFound.Post },
+            httpStatus: notFound.HttpStatusCode) with { ConfirmedMissingPost = (notFound.Post, BooruObservationClock.Next()) },
         BooruPostDeferred deferred => Deferred<BooruPostView>(deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode),
         BooruPostFailure failure => Failure<BooruPostView>(failure.Failure),
         _ => BooruCallResult<BooruPostView>.Of(BooruCallStatus.Failed, "unknown_result")

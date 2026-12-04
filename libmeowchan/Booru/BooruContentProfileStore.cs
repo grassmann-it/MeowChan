@@ -244,9 +244,10 @@ internal sealed class BooruContentProfileStore
         AtomicJsonFile.ReplaceUnderLease(_path, data, _lease.EnsureDirectoryIdentity, cancellationToken);
         try
         {
-            BooruTabSnapshot.RedactPublished(_lease, next.Filter, cancellationToken);
+            // The new rules are durable. Finish the cache step or defer it so the caller can publish this revision.
+            BooruTabSnapshot.RedactPublished(_lease, next.Filter, CancellationToken.None);
         }
-        catch (Exception error) when (error is BooruTabCacheBlockedException or ProfileDocumentTooLargeException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             PendingTabRedactions.AddOrUpdate(_lease, next.Filter);
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -260,19 +261,18 @@ internal sealed record BooruCatalogSnapshot(
     internal static BooruCatalogSnapshot Empty => new(CurrentSchemaVersion,
         Array.Empty<BooruPostRecord>(), Array.Empty<BooruWatcherRecord>());
 
-    // Posts by identity, made the first time a lookup asks and kept for as long as this (immutable) snapshot lives; the first lookup
-    // costs one pass, every later one is a dictionary hit instead of a scan over thousands of posts.
-    private static readonly ConditionalWeakTable<BooruCatalogSnapshot, Dictionary<BooruPostKey, BooruPostRecord>> ByIdentity = new();
+    // Report and deadline overlays can share the immutable post list with the original snapshot.
+    private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, Dictionary<BooruPostKey, BooruPostRecord>> ByIdentity = new();
 
     /// <summary>One post of this snapshot by identity, or null (the first one of equal identity, as a scan would find).</summary>
     internal BooruPostRecord? TryGetPost(string sourceId, string postId) => TryGetPost(BooruPostKey.FromLegacy(sourceId, postId));
 
     internal BooruPostRecord? TryGetPost(BooruPostKey identity)
     {
-        Dictionary<BooruPostKey, BooruPostRecord> index = ByIdentity.GetValue(this, snapshot =>
+        Dictionary<BooruPostKey, BooruPostRecord> index = ByIdentity.GetValue(Posts, static posts =>
         {
-            Dictionary<BooruPostKey, BooruPostRecord> made = new(snapshot.Posts.Count);
-            foreach (BooruPostRecord record in snapshot.Posts) made.TryAdd(record.Identity, record);
+            Dictionary<BooruPostKey, BooruPostRecord> made = new(posts.Count);
+            foreach (BooruPostRecord record in posts) made.TryAdd(record.Identity, record);
             return made;
         });
         return index.GetValueOrDefault(identity);
@@ -348,15 +348,22 @@ internal sealed class BooruCatalogStore
     /// </summary>
     internal const int MaximumWatcherPage = 1_000_000;
 
-    private static readonly ConditionalWeakTable<BooruCatalogSnapshot, WatcherFindingCache>
+    private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, WatcherFindingCache>
         WatcherCounts = new();
 
     private sealed class CatalogChanges
     {
+        private long _localRatingRevision;
+        internal ConcurrentDictionary<BooruPostKey, byte> UnconfirmedLocalRatings { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
 
-        internal void PublishLocalRating() => LocalRatingChanged?.Invoke();
+        internal long LocalRatingRevision => Volatile.Read(ref _localRatingRevision);
+        internal void PublishLocalRating()
+        {
+            Interlocked.Increment(ref _localRatingRevision);
+            LocalRatingChanged?.Invoke();
+        }
         internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
     }
 
@@ -393,6 +400,20 @@ internal sealed class BooruCatalogStore
     {
         add => _changes.LocalRatingChanged += value;
         remove => _changes.LocalRatingChanged -= value;
+    }
+
+    internal long LocalRatingRevision => _changes.LocalRatingRevision;
+
+    internal bool IsLocalRatingUnconfirmed(BooruPostKey key) => _changes.UnconfirmedLocalRatings.ContainsKey(key);
+
+    internal void MarkLocalRatingUnconfirmed(BooruPostKey key)
+    {
+        if (_changes.UnconfirmedLocalRatings.TryAdd(key, 0)) _changes.PublishLocalRating();
+    }
+
+    internal void ConfirmLocalRating(BooruPostKey key)
+    {
+        if (_changes.UnconfirmedLocalRatings.TryRemove(key, out _)) _changes.PublishLocalRating();
     }
 
     // This also covers pending originals and writes from another store for the same profile.
@@ -487,21 +508,21 @@ internal sealed class BooruCatalogStore
         }
     });
 
-    /// <summary>Visible findings, computed across all watcher scopes once per catalog snapshot and content filter.</summary>
+    /// <summary>Visible findings, computed once per immutable post list and content filter.</summary>
     internal static IReadOnlyDictionary<(string Source, string Instance, string Watcher), BooruWatcherFindings> WatcherFindings(
         BooruCatalogSnapshot snapshot, BooruContentFilter? filter) =>
-        WatcherCounts.GetValue(snapshot, static value => new WatcherFindingCache(value)).For(filter);
+        WatcherCounts.GetValue(snapshot.Posts, static posts => new WatcherFindingCache(posts)).For(filter);
 
     private sealed class WatcherFindingCache
     {
-        private readonly BooruCatalogSnapshot _snapshot;
+        private readonly IReadOnlyList<BooruPostRecord> _posts;
         private readonly Lazy<Dictionary<(string, string, string), BooruWatcherFindings>> _unfiltered;
         private readonly ConditionalWeakTable<BooruContentFilter, Lazy<Dictionary<(string, string, string), BooruWatcherFindings>>>
             _filtered = new();
 
-        internal WatcherFindingCache(BooruCatalogSnapshot snapshot)
+        internal WatcherFindingCache(IReadOnlyList<BooruPostRecord> posts)
         {
-            _snapshot = snapshot;
+            _posts = posts;
             _unfiltered = new(() => Compute(null));
         }
 
@@ -512,7 +533,7 @@ internal sealed class BooruCatalogStore
         {
             Dictionary<(string, string, string), BooruWatcherFindings> counts = new();
             HashSet<string> seen = new(StringComparer.Ordinal);
-            foreach (BooruPostRecord post in _snapshot.Posts)
+            foreach (BooruPostRecord post in _posts)
             {
                 if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
                     || filter?.Evaluate(post.Post).IsAllowed == false) continue;
