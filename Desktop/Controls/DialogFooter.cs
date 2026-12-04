@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 
 namespace MeowChan.Desktop.Controls;
@@ -11,6 +12,9 @@ namespace MeowChan.Desktop.Controls;
 /// commands and enabled state; the footer only orders and spaces them (8 dip, wrapping into further lines when narrow).
 /// </summary>
 /// <remarks>
+/// Rule 2.1 (polish plan 04.12.2026): feedback ("Saved.") stands at the left of the footer, never above the content; managing actions
+/// (Save filters, Rename…, Delete…) go to the left as <c>leading</c> actions, never between Cancel/Close and the primary action; on the
+/// right only Cancel or Close (<c>secondary</c>) and the primary action right-most. Tab goes left to right in that visual order.
 /// The primary slot is the dialog's default way out (Close, Save, Discard), not necessarily an accent button. × in the
 /// title bar always cancels or closes and never confirms, so a dialog whose only action is Close may leave the footer out.
 /// </remarks>
@@ -18,13 +22,16 @@ internal static class DialogFooter
 {
     internal const string StatusName = "DialogFooterStatus";
     internal const string ActionsName = "DialogFooterActions";
+    internal const string LeadingName = "DialogFooterLeading";
 
     /// <summary>
     /// Builds the footer border (class <c>workspace-dialog-footer</c>, so <see cref="DialogFrame"/> adopts it as is).
     /// <paramref name="statusAbove"/> stacks a long, multi-line status (a result summary that wraps) above the actions
     /// instead of docking it to their left, so it keeps the full width.
     /// </summary>
-    internal static Border Build(Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false)
+    /// <param name="leading">Managing actions at the left edge, before the status (rule 2.1); null or empty keeps the footer as before.</param>
+    internal static Border Build(Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false,
+        IReadOnlyList<Control>? leading = null)
     {
         WrapPanel actions = new()
         {
@@ -35,6 +42,7 @@ internal static class DialogFooter
         foreach (Control control in Order(primary, secondary)) actions.Children.Add(control);
         Border footer = new();
         footer.Classes.Add("workspace-dialog-footer");
+        if (leading is { Count: > 0 }) { footer.Child = LeadingRow(actions, leading, status, statusAbove); return footer; }
         if (status == null) { footer.Child = actions; return footer; }
         // Docked right, the actions are measured against the real width and still wrap; the status takes what is left.
         status.Name ??= StatusName;
@@ -60,16 +68,65 @@ internal static class DialogFooter
     /// <see cref="Build"/> does for code-built dialogs. The controls keep their names; they are taken out of the XAML's own
     /// panels first, so a control keeps its single parent.
     /// </summary>
-    internal static void Fill(Border host, Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false)
+    internal static void Fill(Border host, Control? primary, IReadOnlyList<Control>? secondary = null, Control? status = null, bool statusAbove = false,
+        IReadOnlyList<Control>? leading = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         host.Child = null;
         foreach (Control control in Order(primary, secondary)) Detach(control);
+        if (leading != null) foreach (Control control in leading) Detach(control);
         if (status != null) Detach(status);
-        Border built = Build(primary, secondary, status, statusAbove);
+        Border built = Build(primary, secondary, status, statusAbove, leading);
         Control? content = built.Child;
         built.Child = null;
         host.Child = content;
+    }
+
+    /// <summary>
+    /// The footer with managing actions: a left group (the leading actions, then the status) and the right-aligned actions. The left group
+    /// is laid out like a status (<see cref="DialogFooterRow"/>: above the actions when they leave it too little room), and it comes first
+    /// in the tab order although the row measures the right actions first.
+    /// </summary>
+    private static Control LeadingRow(WrapPanel actions, IReadOnlyList<Control> leading, Control? status, bool statusAbove)
+    {
+        WrapPanel lead = new()
+        {
+            Name = LeadingName, ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        lead.Classes.Add("workspace-tool-group");
+        foreach (Control control in leading)
+        {
+            ArgumentNullException.ThrowIfNull(control);
+            if (!actions.Children.Contains(control)) lead.Children.Add(control);
+        }
+        Control left = lead;
+        if (status != null)
+        {
+            status.Name ??= StatusName;
+            status.VerticalAlignment = VerticalAlignment.Center;
+            status.Margin = new Avalonia.Thickness(8, 0, 8, 0);
+            DockPanel group = new() { LastChildFill = true };
+            DockPanel.SetDock(lead, Dock.Left);
+            group.Children.Add(lead);
+            group.Children.Add(status);
+            left = group;
+        }
+        // Both groups are local tab groups, so the row orders them by their index and Tab still walks through each group in turn.
+        KeyboardNavigation.SetTabNavigation(left, KeyboardNavigationMode.Local);
+        KeyboardNavigation.SetTabNavigation(actions, KeyboardNavigationMode.Local);
+        KeyboardNavigation.SetTabIndex(left, 0);
+        KeyboardNavigation.SetTabIndex(actions, 1);
+        if (statusAbove)
+        {
+            if (status != null) status.Margin = default;
+            return new StackPanel { Spacing = 12, Children = { left, actions } };
+        }
+        DialogFooterRow row = new() { LastChildFill = true };
+        DockPanel.SetDock(actions, Dock.Right);
+        row.Children.Add(actions);
+        row.Children.Add(left);
+        return row;
     }
 
     private static void Detach(Control control)

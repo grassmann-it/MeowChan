@@ -56,8 +56,11 @@ internal static class BooruText
         };
     }
 
-    internal static string Time(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("g", Texts.Culture);
+    /// <summary>
+    /// A watcher or cooldown time inside a sentence ("Retry at {0}", "Last check: {0}"): local, in the app language and unambiguous
+    /// (rule 2.8, B6: "11/12/2026 11:30 AM" read both ways), the time alone today (<see cref="DisplayTime.Compact"/>).
+    /// </summary>
+    internal static string Time(DateTimeOffset value) => DisplayTime.Compact(value);
 
     internal static string Time(DateTimeOffset? value, string fallbackKey) =>
         value is { } time ? Time(time) : Texts.T(fallbackKey);
