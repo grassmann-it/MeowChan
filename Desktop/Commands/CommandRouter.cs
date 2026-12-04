@@ -103,9 +103,113 @@ public sealed class CommandRouter : IDisposable
         return source is Visual visual && ReferenceEquals(TopLevel.GetTopLevel(visual), top)
             && !HasOpenPopup(top);
     }
-    internal static bool HasOpenPopup(Control root) => root.GetLogicalDescendants().OfType<Control>().Prepend(root)
-        .Any(control => control.ContextMenu?.IsOpen == true || control is Button { Flyout.IsOpen: true }
-            || control is MenuItem { IsSubMenuOpen: true } || control is ComboBox { IsDropDownOpen: true });
+    /// <summary>
+    /// True when a context menu, a button flyout, a submenu or a combo box drop-down is open at <paramref name="root"/> or
+    /// below it in the logical tree. P-091: this runs for every key and many pointer events, so it no longer walks the
+    /// whole tree: the four kinds report their open state to <see cref="OpenPopups"/>, and a query checks only the few
+    /// open carriers against the root. The first query for a top level seeds the set with one full walk, so a popup
+    /// opened before tracking began is still found; a carrier whose owner cannot be resolved falls back to the walk.
+    /// </summary>
+    internal static bool HasOpenPopup(Control root)
+    {
+        OpenPopups.EnsureTracking();
+        TopLevel? top = TopLevel.GetTopLevel(root);
+        if (top == null || OpenPopups.Seed(top)) return HasOpenPopupByWalk(root);
+        return OpenPopups.Any(root, out bool unresolved) || (unresolved && HasOpenPopupByWalk(root));
+    }
+
+    private static bool IsOpenCarrier(Control control) => control.ContextMenu?.IsOpen == true || control is Button { Flyout.IsOpen: true }
+        || control is MenuItem { IsSubMenuOpen: true } || control is ComboBox { IsDropDownOpen: true };
+
+    internal static bool HasOpenPopupByWalk(Control root)
+    {
+        OpenPopups.TreeWalks++;
+        bool found = false;
+        foreach (Control control in root.GetLogicalDescendants().OfType<Control>().Prepend(root))
+        {
+            if (!IsOpenCarrier(control)) continue;
+            found = true;
+            OpenPopups.Remember(control);
+        }
+        return found;
+    }
+
+    /// <summary>The open popup carriers of all top levels (UI thread only). Entries are re-validated at every query.</summary>
+    internal static class OpenPopups
+    {
+        private static readonly List<object> Open = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, object> Seeded = new();
+        private static bool _tracking;
+
+        /// <summary>Full logical-tree walks (diagnostics and tests): the seed per top level and unresolved fallbacks.</summary>
+        internal static int TreeWalks { get; set; }
+        internal static int Count => Open.Count;
+
+        internal static void EnsureTracking()
+        {
+            if (_tracking) return;
+            _tracking = true;
+            MenuBase.IsOpenProperty.Changed.AddClassHandler<ContextMenu>((menu, change) => Track(menu, change.NewValue is true));
+            FlyoutBase.IsOpenProperty.Changed.AddClassHandler<FlyoutBase>((flyout, change) => Track(flyout, change.NewValue is true));
+            MenuItem.IsSubMenuOpenProperty.Changed.AddClassHandler<MenuItem>((item, change) => Track(item, change.NewValue is true));
+            ComboBox.IsDropDownOpenProperty.Changed.AddClassHandler<ComboBox>((box, change) => Track(box, change.NewValue is true));
+        }
+
+        /// <summary>True once per top level: the caller walks the tree that time and the walk seeds the set.</summary>
+        internal static bool Seed(TopLevel top)
+        {
+            if (Seeded.TryGetValue(top, out _)) return false;
+            Seeded.AddOrUpdate(top, Open);
+            return true;
+        }
+
+        private static void Track(object carrier, bool open)
+        {
+            if (open) { if (!Open.Contains(carrier)) Open.Add(carrier); }
+            else Open.Remove(carrier);
+        }
+
+        internal static void Remember(Control control)
+        {
+            if (control.ContextMenu is { IsOpen: true } menu) Track(menu, true);
+            if (control is Button { Flyout: { IsOpen: true } flyout }) Track(flyout, true);
+            if (control is MenuItem { IsSubMenuOpen: true } or ComboBox { IsDropDownOpen: true }) Track(control, true);
+        }
+
+        internal static bool Any(Control root, out bool unresolved)
+        {
+            unresolved = false;
+            for (int i = Open.Count - 1; i >= 0; i--)
+            {
+                object carrier = Open[i];
+                if (!StillOpen(carrier)) { Open.RemoveAt(i); continue; }
+                Control? owner = Owner(carrier);
+                if (owner == null) { unresolved = true; continue; }
+                if (ReferenceEquals(owner, root) || root.IsLogicalAncestorOf(owner)) return true;
+            }
+            return false;
+        }
+
+        private static bool StillOpen(object carrier) => carrier switch
+        {
+            ContextMenu menu => menu.IsOpen,
+            FlyoutBase flyout => flyout.IsOpen,
+            MenuItem item => item.IsSubMenuOpen,
+            ComboBox box => box.IsDropDownOpen,
+            _ => false
+        };
+
+        // The control the legacy walk would have matched: the one carrying the menu or flyout, or the item/box itself.
+        private static Control? Owner(object carrier) => carrier switch
+        {
+            // An open context menu sits in a popup whose logical parent is the control that carries it.
+            ContextMenu menu => menu.PlacementTarget is { } target && ReferenceEquals(target.ContextMenu, menu) ? target
+                : menu.GetLogicalAncestors().OfType<Control>().FirstOrDefault(ancestor => ReferenceEquals(ancestor.ContextMenu, menu)),
+            FlyoutBase flyout => flyout.Target is Button button && ReferenceEquals(button.Flyout, flyout) ? button : null,
+            Control control => control,
+            _ => null
+        };
+    }
 
     public static bool IsNativeInput(object? source, Key key) => IsNativeInput(source, key, textSelection: true);
 

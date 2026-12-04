@@ -8,19 +8,24 @@ namespace MeowChan.PluginHost.Compilation;
 /// <summary>One full verification of the delivered toolchain: toolchain.json and every file it lists were hashed
 /// completely, and each file's identity was stamped from the very handle that was hashed, before its first byte was read.
 /// The stamps never stand in for a hash: they only let a later use within the same pass prove that no verified file
-/// was replaced or written since (<see cref="Unchanged"/>). Any doubt means "changed", and the caller verifies again.</summary>
+/// was replaced or written since (<see cref="Unchanged"/>). Any doubt means "changed", and the caller verifies again.
+/// P-078: the scope names which listed files were hashed. toolchain.json is always hashed and its declared fingerprints
+/// always checked; <see cref="ToolchainScope.Sdk"/> hashes only the SDK file (all a prebuilt import or a cached build
+/// uses), <see cref="ToolchainScope.Full"/> every file, right before the compiler runs.</summary>
 internal sealed class ToolchainVerification
 {
     private readonly Entry[] _entries;
-    private ToolchainVerification(string directory, ToolchainManifest manifest, Entry[] entries)
+    private ToolchainVerification(string directory, ToolchainManifest manifest, Entry[] entries, ToolchainScope scope)
     {
         Directory = directory;
         Manifest = manifest;
         _entries = entries;
+        Scope = scope;
     }
 
     internal string Directory { get; }
     internal ToolchainManifest Manifest { get; }
+    internal ToolchainScope Scope { get; }
 
     private readonly record struct Entry(string RelativePath, string FullPath, FileStamp Stamp);
 
@@ -29,32 +34,35 @@ internal sealed class ToolchainVerification
     // gained nothing more, so more parallel I/O at startup is not worth it.
     internal static int Parallelism => Environment.ProcessorCount >= 4 ? 2 : 1;
 
-    internal static async Task<ToolchainVerification> VerifyAsync(string directory, CancellationToken cancellationToken, int? parallelism = null)
+    internal static async Task<ToolchainVerification> VerifyAsync(string directory, CancellationToken cancellationToken, int? parallelism = null,
+        ToolchainScope scope = ToolchainScope.Full)
     {
         cancellationToken.ThrowIfCancellationRequested();
         int lanes = Math.Clamp(parallelism ?? Parallelism, 1, 16);
         // Synchronous reads on a dedicated thread: no thread-pool hop per read chunk while startup keeps the pool busy.
-        return await Task.Factory.StartNew(() => Verify(directory, lanes, cancellationToken), cancellationToken,
+        return await Task.Factory.StartNew(() => Verify(directory, lanes, scope, cancellationToken), cancellationToken,
             TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default).ConfigureAwait(false);
     }
 
-    private static ToolchainVerification Verify(string directory, int parallelism, CancellationToken cancellationToken)
+    private static ToolchainVerification Verify(string directory, int parallelism, ToolchainScope scope, CancellationToken cancellationToken)
     {
         string manifestPath = CompilerWire.ResolvePath(directory, "toolchain.json");
         byte[] buffer = new byte[262144];
         (byte[] json, FileStamp manifestStamp) = ReadManifest(manifestPath, buffer, cancellationToken);
         ToolchainManifest manifest = CompilerWire.ParseToolchainManifest(json);
         ToolchainFile[] files = manifest.Files;
-        // Same path rules as the serial reader, all checked before any file is opened.
+        // Same path rules as the serial reader, all checked before any file is opened, whatever the scope.
         string[] paths = files.Select(file => CompilerWire.ResolvePath(directory, file.Path)).ToArray();
-        Result[] results = new Result[files.Length];
+        int[] selected = Enumerable.Range(0, files.Length)
+            .Where(index => scope == ToolchainScope.Full || files[index].Role == "sdk").ToArray();
+        Result[] results = new Result[selected.Length];
         long reserved = 0;
         try
         {
-            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cancellationToken },
+            Parallel.For(0, selected.Length, new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = cancellationToken },
                 () => new byte[262144], (index, loop, own) =>
                 {
-                    try { results[index] = Hash(paths[index], own, ref reserved, cancellationToken); }
+                    try { results[index] = Hash(paths[selected[index]], own, ref reserved, cancellationToken); }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception exception) { results[index] = new(0, null, default, ExceptionDispatchInfo.Capture(exception)); loop.Stop(); }
                     return own;
@@ -66,21 +74,23 @@ internal sealed class ToolchainVerification
             throw;
         }
         // Failures are reported in manifest order, as the serial reader does.
-        Entry[] entries = new Entry[files.Length + 1];
+        Entry[] entries = new Entry[selected.Length + 1];
         entries[0] = new("toolchain.json", manifestPath, manifestStamp);
-        for (int index = 0; index < files.Length; index++)
+        for (int index = 0; index < selected.Length; index++)
         {
             Result result = results[index];
+            ToolchainFile file = files[selected[index]];
             if (result.Failure is { } failure) failure.Throw();
             if (result.Sha256 is null) continue; // Not reached: a stopped loop always recorded the failure that stopped it.
-            if (result.Sha256 != files[index].Sha256)
-                throw new InvalidDataException($"Compiler toolchain integrity check failed: {files[index].Path}");
-            entries[index + 1] = new(files[index].Path, paths[index], result.Stamp);
+            if (result.Sha256 != file.Sha256)
+                throw new InvalidDataException($"Compiler toolchain integrity check failed: {file.Path}");
+            entries[index + 1] = new(file.Path, paths[selected[index]], result.Stamp);
         }
         if (results.Any(result => result.Sha256 is null))
             throw new InvalidDataException("Compiler toolchain integrity check did not complete.");
+        // Declared fingerprints are checked in every scope; for the SDK scope this binds SdkFingerprint to the hashed file.
         CompilerWire.CheckToolchainFingerprints(manifest);
-        return new(directory, manifest, entries);
+        return new(directory, manifest, entries, scope);
     }
 
     private readonly record struct Result(long Length, string? Sha256, FileStamp Stamp, ExceptionDispatchInfo? Failure);
@@ -159,6 +169,15 @@ internal sealed class ToolchainVerification
         }
         return true;
     }
+}
+
+/// <summary>Which delivered toolchain files a verification hashed (toolchain.json is always hashed).</summary>
+internal enum ToolchainScope
+{
+    /// <summary>The SDK file only: enough for a prebuilt import or a cached build, which never start the compiler.</summary>
+    Sdk,
+    /// <summary>Every listed file: required before the compiler runs.</summary>
+    Full
 }
 
 /// <summary>File identity for change detection inside one pass, never for trust. On Linux: device, inode, size and the

@@ -37,6 +37,8 @@ internal sealed class LocalTaggerWorker(LocalTaggerModelStore models, TagSuggest
                     approval.AdapterSha256, approval.LicenseEvidenceSha256),
                 VerifyAssemblyOnLoad = true,
                 ResourceRootPath = package.DirectoryPath,
+                // P-078: the weights were just hashed under the model gate, which stays held until the worker stops.
+                VerifiedResources = package.VerifiedWeights is { } weights ? [weights] : [],
                 Resources =
                 [
                     new("model-manifest", LocalTaggerModelManifest.FileName, package.ManifestSha256),

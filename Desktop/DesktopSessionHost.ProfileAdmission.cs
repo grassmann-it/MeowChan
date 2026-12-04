@@ -250,6 +250,7 @@ internal sealed partial class DesktopSessionHost
     {
         lock (_finalWrites)
         {
+            EndFinalWriteBundling(); // P-093: stopping writes the last view value without waiting for its window
             if (_finalWriteFamilyState == FinalWriteFamilyState.Open)
             {
                 _terminalFinalWriteUse = _finalWriteEpoch!.Enter();
@@ -304,6 +305,7 @@ internal sealed partial class DesktopSessionHost
                 _finalWriteFamilyState = FinalWriteFamilyState.Suspended;
             }
             uses = cleanupEpoch?.Close() ?? Task.CompletedTask;
+            EndFinalWriteBundling(); // P-093: a waiting view draft is written now, not after its bundling window
             // A handoff excludes ONLY the terminal reservation, not actual writers.
             // Their loops include real I/O, publication, use release and cleanup.
             loops = _finalWriteLoops.Values.ToArray();
@@ -327,6 +329,7 @@ internal sealed partial class DesktopSessionHost
         lock (_finalWrites)
         {
             uses = _finalWriteEpoch?.Close() ?? Task.CompletedTask;
+            EndFinalWriteBundling(); // P-093
             loops = _finalWriteLoops.Values.ToArray();
         }
         await Task.WhenAll(loops.Append(uses)).ConfigureAwait(false);

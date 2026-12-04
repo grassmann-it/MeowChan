@@ -11,6 +11,8 @@ namespace MeowChan.Http;
 /// <summary>Long-lived provider clients sharing admission and cooldown across all default providers.</summary>
 public static class ProviderHttpClientFactory
 {
+    // Keep established connections on a bounded lifetime so long sessions observe DNS changes.
+    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(10);
     private static readonly RequestPolicyState SharedPolicy = new RequestPolicyState();
     private static readonly HttpClient DefaultTransport = CreateTransport();
     // Logger identity is local to its consumer, while transport admission stays shared.
@@ -35,26 +37,69 @@ public static class ProviderHttpClientFactory
     /// </summary>
     public static HttpClient CreatePolicyClient(HttpClient transport, string source, RequestPolicyState? policy = null, ILogger? logger = null)
     {
-        HttpClient client = new HttpClient(new RequestPolicyHandler(transport, source, policy ?? SharedPolicy, logger))
+        RequestPolicyHandler? handler = null;
+        HttpClient? client = null;
+        try
         {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MeowChan");
-        return client;
+            handler = new RequestPolicyHandler(transport, source, policy ?? SharedPolicy, logger);
+            client = new HttpClient(handler, disposeHandler: true);
+            handler = null;
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MeowChan");
+            HttpClient result = client;
+            client = null;
+            return result;
+        }
+        finally
+        {
+            client?.Dispose();
+            handler?.Dispose();
+        }
     }
 
     private static HttpClient CreateTransport() => CreateTransport(TransferMeter.Shared);
 
     /// <summary>Creates the default transport with caller-owned lifetime and isolated counter storage.</summary>
-    internal static HttpClient CreateTransport(SourceRegistry registry)
+    internal static HttpClient CreateTransport(SourceRegistry registry, ConnectionTelemetry? telemetry = null)
+        => CreateTransport(registry, telemetry ?? ConnectionTelemetry.Shared,
+            DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli, useCookies: true);
+
+    // Plugin metadata bounds its own decoding and meters the visible wire bytes.
+    internal static HttpClient CreatePluginTransport() =>
+        CreateTransport(TransferMeter.Shared, ConnectionTelemetry.Shared, DecompressionMethods.None, useCookies: false);
+
+    private static HttpClient CreateTransport(SourceRegistry registry, ConnectionTelemetry telemetry,
+        DecompressionMethods decompression, bool useCookies)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        SocketsHttpHandler handler = new SocketsHttpHandler
+        SocketsHttpHandler? socket = null;
+        HttpMessageHandler? counted = null;
+        MeteringHandler? metering = null;
+        HttpClient? client = null;
+        try
         {
-            AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        };
-        return new HttpClient(new MeteringHandler(handler, registry)) { Timeout = Timeout.InfiniteTimeSpan };
+            socket = new SocketsHttpHandler();
+            socket.AllowAutoRedirect = false;
+            socket.UseCookies = useCookies;
+            socket.AutomaticDecompression = decompression;
+            socket.PooledConnectionLifetime = PooledConnectionLifetime;
+            counted = telemetry.Instrument(socket);
+            socket = null;
+            metering = new MeteringHandler(counted, registry);
+            counted = null;
+            client = new HttpClient(metering, disposeHandler: true);
+            metering = null;
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            HttpClient result = client;
+            client = null;
+            return result;
+        }
+        finally
+        {
+            client?.Dispose();
+            metering?.Dispose();
+            counted?.Dispose();
+            socket?.Dispose();
+        }
     }
 }

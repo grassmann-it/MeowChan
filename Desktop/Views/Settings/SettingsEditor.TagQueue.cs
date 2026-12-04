@@ -37,6 +37,8 @@ public partial class SettingsEditor
     public int BooruGallerySampleMiBMaximum => Config.BooruGallerySampleMiBMaximum;
     public int BooruGalleryCacheMiBMinimum => Config.BooruGalleryCacheMiBMinimum;
     public int BooruGalleryCacheMiBMaximum => Config.BooruGalleryCacheMiBMaximum;
+    public int BooruPreviewCacheMiBMinimum => Config.BooruPreviewCacheMiBMinimum;
+    public int BooruPreviewCacheMiBMaximum => Config.BooruPreviewCacheMiBMaximum;
     public int MediaTagListWidthMinimum => Config.MediaTagListWidthMinimum;
     public int MediaTagListWidthMaximum => Config.MediaTagListWidthMaximum;
     public int MediaPanelWidthMinimum => Config.MediaPanelWidthMinimum;
@@ -127,6 +129,13 @@ public partial class SettingsEditor
     public string BooruGalleryCacheMiBHint => Texts.T("settings.limits.booruGalleryCacheMiB.hint") + " " + Texts.T("settings.reader.range", Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum);
     public string BooruGalleryCacheMiBHelp => FieldHelp(nameof(BooruGalleryCacheMiBInput), BooruGalleryCacheMiBHint);
 
+    // P-081: Booru search thumbnails kept in memory (MiB, 0 keeps none).
+    private decimal? _booruPreviewCacheMiB;
+    public decimal? BooruPreviewCacheMiB { get => _booruPreviewCacheMiB; set => SetField(ref _booruPreviewCacheMiB, value, nameof(BooruPreviewCacheMiB)); }
+    public string BooruPreviewCacheMiBLabel => Texts.T("settings.limits.booruPreviewCacheMiB");
+    public string BooruPreviewCacheMiBHint => Texts.T("settings.limits.booruPreviewCacheMiB.hint") + " " + Texts.T("settings.reader.range", Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum);
+    public string BooruPreviewCacheMiBHelp => FieldHelp(nameof(BooruPreviewCacheMiBInput), BooruPreviewCacheMiBHint);
+
     // MP5: the width (dip) of the tag list. It lives in the saved media layout (MediaLayout), next to the other parts of that layout; this field
     // reads and rewrites only its width, the drag handle on the list's edge sets the same value.
     private decimal? _mediaTagListWidth;
@@ -186,6 +195,8 @@ public partial class SettingsEditor
         ResetNumber(BooruGallerySampleMiBInput, BooruGallerySampleMiB.Value);
         BooruGalleryCacheMiB = config.BooruGalleryCacheMiB;
         ResetNumber(BooruGalleryCacheMiBInput, BooruGalleryCacheMiB.Value);
+        BooruPreviewCacheMiB = config.BooruPreviewCacheMiB;
+        ResetNumber(BooruPreviewCacheMiBInput, BooruPreviewCacheMiB.Value);
         MediaPageLayout layout = MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode);
         MediaTagListWidth = layout.TagListWidth;
         ResetNumber(MediaTagListWidthInput, MediaTagListWidth.Value);
@@ -215,6 +226,7 @@ public partial class SettingsEditor
         candidate.BooruSavedResultsPerTab = GetInteger(BooruSavedResultsPerTab, BooruSavedResultsPerTabLabel, Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum);
         candidate.BooruGallerySampleMiB = GetInteger(BooruGallerySampleMiB, BooruGallerySampleMiBLabel, Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum);
         candidate.BooruGalleryCacheMiB = GetInteger(BooruGalleryCacheMiB, BooruGalleryCacheMiBLabel, Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum);
+        candidate.BooruPreviewCacheMiB = GetInteger(BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum);
         int tagListWidth = GetInteger(MediaTagListWidth, MediaTagListWidthLabel, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum);
         int panelWidth = GetInteger(MediaPanelWidth, MediaPanelWidthLabel, Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
         candidate.MediaPanelMinimumPageWidth = GetInteger(MediaPanelMinimumPageWidth, MediaPanelMinimumPageWidthLabel, Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum);
@@ -239,6 +251,7 @@ public partial class SettingsEditor
         yield return (BooruSavedResultsPerTabInput, BooruSavedResultsPerTab, BooruSavedResultsPerTabLabel, string.Empty, Config.BooruSavedResultsPerTabMinimum, Config.BooruSavedResultsPerTabMaximum, true);
         yield return (BooruGallerySampleMiBInput, BooruGallerySampleMiB, BooruGallerySampleMiBLabel, string.Empty, Config.BooruGallerySampleMiBMinimum, Config.BooruGallerySampleMiBMaximum, true);
         yield return (BooruGalleryCacheMiBInput, BooruGalleryCacheMiB, BooruGalleryCacheMiBLabel, string.Empty, Config.BooruGalleryCacheMiBMinimum, Config.BooruGalleryCacheMiBMaximum, true);
+        yield return (BooruPreviewCacheMiBInput, BooruPreviewCacheMiB, BooruPreviewCacheMiBLabel, string.Empty, Config.BooruPreviewCacheMiBMinimum, Config.BooruPreviewCacheMiBMaximum, true);
         yield return (MediaTagListWidthInput, MediaTagListWidth, MediaTagListWidthLabel, string.Empty, Config.MediaTagListWidthMinimum, Config.MediaTagListWidthMaximum, true);
         yield return (MediaPanelWidthInput, MediaPanelWidth, MediaPanelWidthLabel, string.Empty, Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum, true);
         yield return (MediaPanelMinimumPageWidthInput, MediaPanelMinimumPageWidth, MediaPanelMinimumPageWidthLabel, string.Empty, Config.MediaPanelMinimumPageWidthMinimum, Config.MediaPanelMinimumPageWidthMaximum, true);
@@ -263,6 +276,7 @@ public partial class SettingsEditor
         nameof(BooruSavedResultsPerTabLabel), nameof(BooruSavedResultsPerTabHint), nameof(BooruSavedResultsPerTabHelp),
         nameof(BooruGallerySampleMiBLabel), nameof(BooruGallerySampleMiBHint), nameof(BooruGallerySampleMiBHelp),
         nameof(BooruGalleryCacheMiBLabel), nameof(BooruGalleryCacheMiBHint), nameof(BooruGalleryCacheMiBHelp),
+        nameof(BooruPreviewCacheMiBLabel), nameof(BooruPreviewCacheMiBHint), nameof(BooruPreviewCacheMiBHelp),
         nameof(MediaTagListWidthLabel), nameof(MediaTagListWidthHint), nameof(MediaTagListWidthHelp),
         nameof(MediaPanelWidthLabel), nameof(MediaPanelWidthHint), nameof(MediaPanelWidthHelp),
         nameof(MediaPanelMinimumPageWidthLabel), nameof(MediaPanelMinimumPageWidthHint), nameof(MediaPanelMinimumPageWidthHelp),
@@ -272,6 +286,6 @@ public partial class SettingsEditor
         nameof(TagQueueLimitHelp), nameof(TagQueueFileLimitMiBHelp), nameof(TagQueueHistoryHelp),
         nameof(TagQueueGroupLimitHelp), nameof(TagQueueGroupNameLimitHelp), nameof(TagQueueConfirmAboveHelp),
         nameof(MediaTagListTopHelp), nameof(BooruResultTagsShownHelp), nameof(BooruSearchTabsHelp), nameof(BooruSavedTabsHelp), nameof(BooruSavedResultsPerTabHelp),
-        nameof(BooruGallerySampleMiBHelp), nameof(BooruGalleryCacheMiBHelp), nameof(MediaTagListWidthHelp), nameof(MediaPanelWidthHelp), nameof(MediaPanelMinimumPageWidthHelp),
+        nameof(BooruGallerySampleMiBHelp), nameof(BooruGalleryCacheMiBHelp), nameof(BooruPreviewCacheMiBHelp), nameof(MediaTagListWidthHelp), nameof(MediaPanelWidthHelp), nameof(MediaPanelMinimumPageWidthHelp),
     };
 }

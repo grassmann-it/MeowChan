@@ -49,9 +49,12 @@ internal sealed class WorkStateAccess
     private readonly IWorkStateStore _store;
     private readonly object _sync = new();
     private readonly Dictionary<string, Entry> _gates = new(StringComparer.Ordinal);
-    private const int MaximumDirtyResources = 256;
+    /// <summary>Distinct dirty resources tracked between two projections before one full, consistent reread (P-072).</summary>
+    internal const int DirtyResourceBudgetDefault = 256, DirtyResourceBudgetMinimum = 32, DirtyResourceBudgetMaximum = 4_096;
+    private int _dirtyBudget = DirtyResourceBudgetDefault;
     private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
+    private long _dirtyOverflows;
     private long _resourcePoints, _mediaPoints, _conditionalWrites, _fallbackReads, _fallbackWrites;
     internal static WorkStateAccess For(IWorkStateStore store) => Instances.GetValue(
         store is WorkStateStore sqlite ? sqlite.CoordinationIdentity : store, _ => new(store));
@@ -59,6 +62,19 @@ internal sealed class WorkStateAccess
     internal WorkQueryCounts Counts => new(Interlocked.Read(ref _resourcePoints), Interlocked.Read(ref _mediaPoints),
         Interlocked.Read(ref _conditionalWrites), Interlocked.Read(ref _fallbackReads), Interlocked.Read(ref _fallbackWrites));
     internal int GateCount { get { lock (_sync) return _gates.Count; } }
+
+    /// <summary>
+    /// A setting. Repeated changes of one resource count once: the projection reads its latest row. Only the first resource
+    /// beyond the budget turns the batch into a full reread; lowering the budget applies from the next new resource.
+    /// </summary>
+    internal int DirtyResourceBudget
+    {
+        get { lock (_sync) return _dirtyBudget; }
+        set { lock (_sync) _dirtyBudget = Math.Clamp(value, DirtyResourceBudgetMinimum, DirtyResourceBudgetMaximum); }
+    }
+
+    /// <summary>Real overflows that turned a targeted batch into a full reread (tests, diagnostics).</summary>
+    internal long DirtyOverflows => Interlocked.Read(ref _dirtyOverflows);
 
     internal WorkResource? FindResource(string url)
     {
@@ -140,7 +156,14 @@ internal sealed class WorkStateAccess
         lock (_sync)
         {
             if (_rebuild) return;
-            if (_dirty.Count == MaximumDirtyResources && !_dirty.Contains(url)) { _dirty.Clear(); _rebuild = true; }
+            if (_dirty.Count >= _dirtyBudget && !_dirty.Contains(url))
+            {
+                int tracked = _dirty.Count;
+                _dirty.Clear();
+                _rebuild = true;
+                Interlocked.Increment(ref _dirtyOverflows);
+                PerformanceDiagnostics.Record("work.dirty", "overflow", value: tracked + 1);
+            }
             else _dirty.Add(url);
         }
     }
@@ -273,11 +296,17 @@ internal sealed class WorkStateAccess
         lock (_sync)
         {
             if (acquired) entry.Gate.Release();
-            if (--entry.Users == 0) { _gates.Remove(url); entry.Gate.Dispose(); }
+            if (--entry.Users == 0) { _gates.Remove(url); entry.Dispose(); }
         }
     }
 
-    private sealed class Entry { internal readonly SemaphoreSlim Gate = new(1, 1); internal int Users; }
+    private sealed class Entry : IDisposable
+    {
+        internal readonly SemaphoreSlim Gate = new(1, 1);
+        internal int Users;
+
+        public void Dispose() => Gate.Dispose();
+    }
     private sealed class Lease(WorkStateAccess owner, string url, Entry entry) : IDisposable
     {
         private int _released;

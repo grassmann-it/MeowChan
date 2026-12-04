@@ -297,6 +297,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (_localTagStore != null) _localTagStore.LocalRatingChanged += OnSuggestionEvidenceChanged;
         foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
+        LayoutUpdated += OnClockLayoutUpdated;
         // Keep subscriptions through transient detaches: late results remain in the model and are
         // rendered here too, even if their queued notification ran while no host was attached.
         Render(force: true);
@@ -309,6 +310,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DetachSuggestionEvents();
         DismissLocalTags();
         _clock.Stop();
+        _clockParked = false;
+        LayoutUpdated -= OnClockLayoutUpdated;
         DismissResultViewer();
         LayoutUpdated -= OnListLayoutUpdated;
         base.OnDetachedFromVisualTree(e);
@@ -807,9 +810,37 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     });
 
     /// <summary>A pause or cooldown that ran out only re-renders the controls; it never sends anything.</summary>
+    // P-090: the clock only renders cooldown and pause changes someone can see. A hidden page (another workspace page,
+    // the tray or a minimized window) parks it at the next tick instead of waking every second; the first layout pass
+    // after the page is shown again restarts it and catches up once.
+    private bool _clockParked;
+
+    /// <summary>Clock ticks that compared watcher state (diagnostics and tests). Parked ticks do not count.</summary>
+    internal int ClockWorkTicks { get; private set; }
+
+    internal bool ClockRunning => _clock.IsEnabled;
+
+    private bool ClockSurfaceShown => IsEffectivelyVisible
+        && TopLevel.GetTopLevel(this) is { IsVisible: true } top && top is not Window { WindowState: WindowState.Minimized };
+
+    private void OnClockLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (!_clockParked || _closed || !_attached || !_activated || !ClockSurfaceShown) return;
+        _clockParked = false;
+        _clock.Start();
+        OnClockTick(null, EventArgs.Empty);
+    }
+
     private void OnClockTick(object? sender, EventArgs e)
     {
         if (_closed) return;
+        if (!ClockSurfaceShown)
+        {
+            _clock.Stop();
+            _clockParked = true;
+            return;
+        }
+        ClockWorkTicks++;
         BooruWatcherListModel watchers = DisplayedWatchers;
         bool paused = _model.Search.IsPaused;
         string cooling = string.Join('|', watchers.View.Rows.Where(row => watchers.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
@@ -1843,6 +1874,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         Interlocked.Increment(ref _linkActionRevision);
         _clock.Stop();
         _clock.Tick -= OnClockTick;
+        LayoutUpdated -= OnClockLayoutUpdated;
         _keyContextHost.Dispose();
         DisposeResultTagMenus();
         foreach (SearchTabControl tab in _searchItems.Values) tab.Dispose();

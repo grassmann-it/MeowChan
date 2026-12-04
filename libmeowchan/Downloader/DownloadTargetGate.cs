@@ -32,12 +32,32 @@ internal sealed class DownloadTargetGate
     private long _reserve = DefaultReserveBytes;
     private TaskCompletionSource _changed = Signal();
     private int _activeProbes;
+    private long _measurementSequence;
     private TaskCompletionSource? _drained;
     private Task? _shutdown;
     internal Func<string, long, long?, CancellationToken, Task<string?>>? ProbeOverride { get; set; }
+    // Replaces only the physical free-space read (null = unavailable). Unlike ProbeOverride it is
+    // demand-free, so overlapping probes of one entry can share it and decide their own demand.
+    internal Func<string, CancellationToken, Task<long?>>? MeasureOverride { get; set; }
     internal Func<string, string?> VolumeOverride { get; set; } = DownloadVolumeIdentity.Read;
     internal string? ReadVolume(string path) => VolumeOverride(path);
-    internal readonly record struct ProbeResult(bool Ready, string? Volume);
+    // Sequence orders the physical read behind the answer (0 = none). Physical is set only when the
+    // read is demand-free and can therefore be shared with overlapping probes of other demands.
+    internal readonly record struct ProbeResult(bool Ready, string? Volume, PhysicalMeasurement? Physical = null, long Sequence = 0);
+    /// <summary>
+    /// One physical read of a target: volume identity plus free bytes (null = unavailable).
+    /// Valid only for the entry revision and profile it was taken under; Sequence orders reads per entry.
+    /// </summary>
+    internal sealed record PhysicalMeasurement(long Revision, ProfileLease? Profile, long Reserve, string? Volume,
+        long? Available, long Sequence)
+    {
+        public string? Decide(long? expectedSize)
+        {
+            if (Available is not long available) return "target-unavailable";
+            long size = expectedSize ?? 0;
+            return available < Reserve || size > available - Reserve ? "free-space-reserve" : null;
+        }
+    }
     public event Action? Changed;
     public long Reserve { get { lock (_sync) return _reserve; } }
     public Task ChangeTask { get { lock (_sync) return _changed.Task; } }
@@ -95,14 +115,21 @@ internal sealed class DownloadTargetGate
         Changed?.Invoke();
     }
 
+    /// <param name="freshMeasurement">
+    /// Set immediately before a transfer: a ready answer then requires a physical read that began after
+    /// this call, so a remount or volume change after an earlier overlapping probe is never inherited.
+    /// </param>
     public async Task<bool> CheckAsync(string path, long? expectedSize, CancellationToken cancellationToken, bool force = false,
-        string? volume = null, ProfileLease? profile = null) =>
-        (await ProbeTargetAsync(path, expectedSize, cancellationToken, force, volume, profile: profile).ConfigureAwait(false)).Ready;
+        string? volume = null, ProfileLease? profile = null, bool freshMeasurement = false) =>
+        (await ProbeTargetAsync(path, expectedSize, cancellationToken, force, volume, profile: profile,
+            freshMeasurement: freshMeasurement).ConfigureAwait(false)).Ready;
 
     internal async Task<ProbeResult> ProbeTargetAsync(string path, long? expectedSize, CancellationToken cancellationToken,
         bool force = false, string? volume = null, bool captureVolume = false, ProfileLease? profile = null,
-        bool allowSmallerReserveProbe = false)
+        bool allowSmallerReserveProbe = false, bool freshMeasurement = false)
     {
+        long arrival;
+        lock (_sync) arrival = _measurementSequence;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -123,8 +150,19 @@ internal sealed class DownloadTargetGate
                     && entry.ProbingRevision == entry.Revision;
             }
             ProbeResult result = await check.WaitAsync(cancellationToken).ConfigureAwait(false);
-            // A successful probe for a different demand is not a transfer permit.
-            if (!matches) continue;
+            bool fresh = !freshMeasurement || result.Sequence > arrival;
+            if (matches)
+            {
+                // A blocked answer from an older read is conservative. Only a ready one needs its own read.
+                if (result.Ready && !fresh) continue;
+            }
+            else
+            {
+                // A probe for a different demand is not a transfer permit. Its physical read is
+                // shared, but this caller decides reserve and remaining demand for itself.
+                if (!fresh || !TryApplySharedMeasurement(entry, result.Physical, expectedSize, profile, force, out result))
+                    continue;
+            }
             if (captureVolume && result.Ready)
             {
                 lock (_sync)
@@ -133,6 +171,30 @@ internal sealed class DownloadTargetGate
             }
             return result;
         }
+    }
+
+    // Applies an overlapping probe's physical read to this caller's own demand, exactly as its own
+    // probe would have done. Refused after any revision change (block, reserve, revised demand).
+    private bool TryApplySharedMeasurement(Entry entry, PhysicalMeasurement? measurement, long? expectedSize,
+        ProfileLease? profile, bool recheck, out ProbeResult result)
+    {
+        result = default;
+        if (measurement == null) return false;
+        bool changed;
+        lock (_sync)
+        {
+            if (_shutdown != null || _lifetime.IsCancellationRequested) return true;
+            if (entry.Revision != measurement.Revision || !ReferenceEquals(measurement.Profile, profile)) return false;
+            // A newer read of this entry has already been applied: never let an older one overwrite it.
+            if (entry.MeasuredSequence > measurement.Sequence) return false;
+            string? reason = measurement.Decide(expectedSize);
+            WaitState previous = entry.State;
+            ApplyDecisionLocked(entry, reason, expectedSize, profile, recheck);
+            changed = PublishChangeLocked(entry, previous);
+            result = new ProbeResult(reason == null, measurement.Volume, measurement, measurement.Sequence);
+        }
+        if (changed) Changed?.Invoke();
+        return true;
     }
 
     public async Task CheckBlockedAsync(bool force, CancellationToken cancellationToken, Func<ProfileLease?, bool>? authorized = null)
@@ -252,29 +314,37 @@ internal sealed class DownloadTargetGate
                 if (entry.Revision != revision) return default;
                 expectedVolume = entry.ExpectedVolume ?? entry.ObservedVolume;
             }
+            long sequence;
+            lock (_sync) sequence = ++_measurementSequence;
             string? volume = entry.RequiresIdentity ? ReadVolume(entry.Path) : null;
-            string? reason = entry.RequiresIdentity && (volume == null || (expectedVolume != null && volume != expectedVolume))
-                ? "target-unavailable"
-                : ProbeOverride != null
-                ? await ProbeOverride(entry.Path, reserve, expectedSize, _lifetime).ConfigureAwait(false)
-                : ProbeFileSystem(entry, reserve, expectedSize);
+            bool identityFailed = entry.RequiresIdentity && (volume == null || (expectedVolume != null && volume != expectedVolume));
+            PhysicalMeasurement? measurement = null;
+            string? reason;
+            if (identityFailed)
+            {
+                reason = "target-unavailable";
+                measurement = new PhysicalMeasurement(revision, profile, reserve, volume, null, sequence);
+            }
+            else if (ProbeOverride != null)
+                reason = await ProbeOverride(entry.Path, reserve, expectedSize, _lifetime).ConfigureAwait(false);
+            else
+            {
+                long? available = MeasureOverride != null
+                    ? await MeasureOverride(entry.Path, _lifetime).ConfigureAwait(false)
+                    : MeasureFileSystem(entry);
+                measurement = new PhysicalMeasurement(revision, profile, reserve, volume, available, sequence);
+                reason = measurement.Decide(expectedSize);
+            }
             lock (_sync)
             {
                 // Keep the initial volume binding even if a reserve change invalidated the result.
                 if (entry.CaptureVolume) entry.ObservedVolume ??= volume;
                 if (entry.Revision != revision) return default;
                 WaitState previous = entry.State;
-                long reserveDemand = expectedSize ?? 0;
-                if (reason != null || recheck || entry.Reason == null)
-                    ApplyProbeLocked(entry, reason, expectedSize, profile, recheck);
-                else if (entry.ReadyThrough == null || reserveDemand > entry.ReadyThrough)
-                {
-                    // Let the proven size reach admission and its own pre-transfer
-                    // check without releasing the larger reservation.
-                    entry.ReadyThrough = reserveDemand;
-                }
+                ApplyDecisionLocked(entry, reason, expectedSize, profile, recheck);
+                entry.MeasuredSequence = Math.Max(entry.MeasuredSequence, sequence);
                 changed = PublishChangeLocked(entry, previous);
-                return new ProbeResult(reason == null, volume);
+                return new ProbeResult(reason == null, volume, measurement, sequence);
             }
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
@@ -303,6 +373,19 @@ internal sealed class DownloadTargetGate
         }
     }
 
+    private void ApplyDecisionLocked(Entry entry, string? reason, long? expectedSize, ProfileLease? profile, bool recheck)
+    {
+        long reserveDemand = expectedSize ?? 0;
+        if (reason != null || recheck || entry.Reason == null)
+            ApplyProbeLocked(entry, reason, expectedSize, profile, recheck);
+        else if (entry.ReadyThrough == null || reserveDemand > entry.ReadyThrough)
+        {
+            // Let the proven size reach admission and its own pre-transfer
+            // check without releasing the larger reservation.
+            entry.ReadyThrough = reserveDemand;
+        }
+    }
+
     private void ApplyProbeLocked(Entry entry, string? reason, long? expectedSize, ProfileLease? profile, bool recheck)
     {
         entry.Reason = reason;
@@ -327,14 +410,15 @@ internal sealed class DownloadTargetGate
         return true;
     }
 
-    private static string? ProbeFileSystem(Entry entry, long reserve, long? expectedSize)
+    // Physical part only: free bytes on the filesystem reached by the entry, or null when unavailable.
+    private static long? MeasureFileSystem(Entry entry)
     {
         string? existing = DownloadVolumeIdentity.FindExistingDirectory(entry.Path, stopAtInvalidComponent: entry.RequiresIdentity);
-        if (existing == null) return "target-unavailable";
+        if (existing == null) return null;
         long available;
         if (entry.RequiresIdentity && OperatingSystem.IsWindows())
         {
-            if (!DownloadVolumeIdentity.TryGetWindowsFreeSpace(existing, out available)) return "target-unavailable";
+            if (!DownloadVolumeIdentity.TryGetWindowsFreeSpace(existing, out available)) return null;
         }
         else
         {
@@ -345,17 +429,16 @@ internal sealed class DownloadTargetGate
                 ? new DriveInfo(existing)
                 : DriveInfo.GetDrives().Where(d => IsInside(existing, d.RootDirectory.FullName, comparison))
                 .OrderByDescending(d => d.RootDirectory.FullName.Length).FirstOrDefault();
-            if (drive == null || !drive.IsReady) return "target-unavailable";
+            if (drive == null || !drive.IsReady) return null;
             // A disappearing mounted target must not silently become a write to its parent filesystem.
             if (!entry.RequiresIdentity)
             {
-                if (entry.Volume != null && !string.Equals(entry.Volume, drive.Name, comparison)) return "target-unavailable";
+                if (entry.Volume != null && !string.Equals(entry.Volume, drive.Name, comparison)) return null;
                 entry.Volume ??= drive.Name;
             }
             available = drive.AvailableFreeSpace;
         }
-        long size = expectedSize ?? 0;
-        return available < reserve || size > available - reserve ? "free-space-reserve" : null;
+        return available;
     }
     internal static bool IsInside(string path, string root, StringComparison comparison)
     {
@@ -412,6 +495,8 @@ internal sealed class DownloadTargetGate
         public Task<ProbeResult>? Probe;
         public long Revision;
         public long ProbingRevision;
+        // Sequence of the newest physical read applied to this entry.
+        public long MeasuredSequence;
         public long? ProbingSize;
         public ProfileLease? ProbingProfile;
     }

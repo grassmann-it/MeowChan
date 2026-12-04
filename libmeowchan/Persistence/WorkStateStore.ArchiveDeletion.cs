@@ -27,7 +27,7 @@ public sealed partial class WorkStateStore
             token.ThrowIfCancellationRequested();
             _lease.EnsureDirectoryIdentity();
             ProfileSnapshot.CheckProfileEntry(_databasePath);
-            using SqliteConnection db = OpenReadOnly();
+            using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
             using SqliteCommand command = db.CreateCommand();
             command.CommandText = """
                 SELECT DISTINCT directory,volume FROM work_archive_media_storage

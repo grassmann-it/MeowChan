@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using MeowChan.Persistence;
 using SkiaSharp;
 
 namespace MeowChan.Desktop;
@@ -31,6 +35,13 @@ internal static class ImageOrientation
 
     internal static PixelSize DisplaySize(int storedWidth, int storedHeight, SKEncodedOrigin origin) =>
         SwapsAxes(origin) ? new PixelSize(storedHeight, storedWidth) : new PixelSize(storedWidth, storedHeight);
+
+    /// <summary>
+    /// The orientation filter's name for a shown size: "square", "landscape" or "portrait"; "unknown" for an empty size. Takes the
+    /// shown size, so a quarter-turn EXIF origin (5-8) exchanges the two shapes and a half turn (3) keeps them.
+    /// </summary>
+    internal static string Classify(PixelSize shown) =>
+        shown.Width <= 0 || shown.Height <= 0 ? "unknown" : shown.Width == shown.Height ? "square" : shown.Width > shown.Height ? "landscape" : "portrait";
 
     // The existing gallery inspection ceiling is also a technical allocation guard here: some thumbnail callers do not inspect
     // first. At four bytes per pixel a buffer is at most 320 MB; all stride/index arithmetic then fits in a signed Int32.
@@ -203,6 +214,40 @@ internal static class ImageOrientation
     }
 
     /// <summary>
+    /// P-063: like <see cref="DecodeToWidth(Stream, int)"/> on a codec the caller already opened (and inspected) for this decode, so
+    /// probe, orientation and pixels share one codec instead of three. The codec picks its native sampling step (JPEG 1/2, 1/4, 1/8)
+    /// before the exact resize; the orientation comes from the same header.
+    /// </summary>
+    internal static Bitmap DecodeToWidth(SKCodec codec, int displayWidth) => DecodeScaled(codec, DisplayTargetForWidth(codec, displayWidth));
+
+    /// <summary>The displayed target of <see cref="DecodeToWidth(SKCodec, int)"/>: the width given, the height in proportion.</summary>
+    internal static PixelSize DisplayTargetForWidth(SKCodec codec, int displayWidth)
+    {
+        displayWidth = Math.Max(1, displayWidth);
+        PixelSize shown = DisplaySize(codec);
+        if (shown.Width <= 0 || shown.Height <= 0) throw PixelLimit();
+        double height = Math.Max(1, Math.Round((double)displayWidth * shown.Height / shown.Width));
+        if (height > int.MaxValue || displayWidth * height > MaximumPixels) throw PixelLimit();
+        return new PixelSize(displayWidth, (int)height);
+    }
+
+    /// <summary>
+    /// Native pixel bytes a <see cref="DecodeScaled"/> to <paramref name="displayTarget"/> holds at its peak: the codec's natively scaled
+    /// buffer (source-sized for codecs without native scaling, such as PNG) plus the resized and the published buffer. Used to admit
+    /// decodes by memory (<see cref="PixelDecodeAdmission"/>); no pixels are decoded.
+    /// </summary>
+    internal static long EstimateScaledDecodeBytes(SKCodec codec, PixelSize displayTarget)
+    {
+        PixelSize target = SwapsAxes(codec.EncodedOrigin) ? new PixelSize(displayTarget.Height, displayTarget.Width) : displayTarget;
+        if (codec.Info.Width <= 0 || codec.Info.Height <= 0 || target.Width <= 0 || target.Height <= 0) return 0;
+        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)target.Width / codec.Info.Width,
+            (float)target.Height / codec.Info.Height));
+        long decoded = Math.Max(0L, (long)supported.Width * supported.Height) * 4;
+        long final = (long)target.Width * target.Height * 4;
+        return decoded + 2 * final;
+    }
+
+    /// <summary>
     /// <paramref name="codec"/> decoded to exactly <paramref name="displayTarget"/> as shown. The codec scales natively where it can;
     /// the rest is a resize of the stored pixels, which are moved last so the move touches the smaller image.
     /// </summary>
@@ -235,10 +280,137 @@ internal static class ImageOrientation
         return codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft;
     }
 
+    /// <summary>
+    /// What the header of <paramref name="bytes"/> says about the image's shape: stored size and EXIF origin of a still image,
+    /// <see cref="ImageHeaderShape.Animation"/> for an animated one (APNG, GIF, several frames), <see cref="ImageHeaderShape.Unreadable"/>
+    /// when no codec recognizes it. Reads at most <see cref="ReaderPreviewReservation.HeaderReadCeilingBytes"/>, decodes no pixels.
+    /// </summary>
+    internal static ImageHeaderShape ReadShape(Stream bytes, CancellationToken token)
+    {
+        using ReaderPreviewHeaderProbe.HeaderWindowStream header = new(bytes, ReaderPreviewReservation.HeaderReadCeilingBytes);
+        if (ApngAnimation.HasAnimationControl(header, token)) return ImageHeaderShape.Animation;
+        token.ThrowIfCancellationRequested();
+        using SKManagedStream managed = new(header, disposeManagedStream: false);
+        using SKCodec? codec = SKCodec.Create(managed);
+        if (codec == null) return ImageHeaderShape.Unreadable;
+        if (codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1) return ImageHeaderShape.Animation;
+        return new ImageHeaderShape(codec.Info.Width, codec.Info.Height, codec.EncodedOrigin, Animated: false, Readable: true);
+    }
+
     internal static SKCodec OpenCodec(SKStream stream) => SKCodec.Create(stream) ?? throw Unsupported();
 
     internal static Bitmap CopyPixels(SKBitmap bitmap) => new(PixelFormats.Bgra8888, AlphaFormat.Premul,
         bitmap.GetPixels(), new PixelSize(bitmap.Width, bitmap.Height), new Vector(96, 96), bitmap.RowBytes);
 
     private static InvalidDataException Unsupported() => new(Localization.Texts.T("gallery.image.error.unsupported"));
+}
+
+/// <summary>
+/// The shape an image header declares: the stored size and the EXIF origin of a still image, or that the image is animated or
+/// unreadable. The displayed axes follow <see cref="ImageOrientation.DisplaySize(int, int, SKEncodedOrigin)"/>: width and height
+/// are exchanged for the quarter turns (EXIF 5-8).
+/// </summary>
+internal readonly record struct ImageHeaderShape(int StoredWidth, int StoredHeight, SKEncodedOrigin Origin, bool Animated, bool Readable)
+{
+    internal static ImageHeaderShape Unreadable => new(0, 0, SKEncodedOrigin.TopLeft, Animated: false, Readable: false);
+    internal static ImageHeaderShape Animation => new(0, 0, SKEncodedOrigin.TopLeft, Animated: true, Readable: true);
+
+    internal PixelSize DisplaySize => ImageOrientation.DisplaySize(StoredWidth, StoredHeight, Origin);
+
+    /// <summary>The media filter's orientation value: landscape, portrait or square; "unknown" when unreadable; null when animated.</summary>
+    internal string? Orientation => Animated ? null : Readable ? ImageOrientation.Classify(DisplaySize) : "unknown";
+}
+
+/// <summary>
+/// Image header shapes of local files, kept for the session so that sorting or filtering by orientation again does not open the same
+/// files again (P-059). An entry belongs to the file's path, the manifest's length and SHA-256 and the file identity
+/// (<see cref="RegularProfileFile.TryGetIdentity(string)"/>: device, inode, size, modification and change time, or the Windows
+/// equivalents). It is used only while all of them are unchanged, so an exchanged or rewritten file is read again and its new shape
+/// replaces the old one. A shape is remembered only when the identity was readable, matched the expected length and was the same
+/// before and after the header was read; a read that fails or is cancelled leaves nothing behind. Nothing is written to disk: a
+/// new session (or an upgrade) simply reads the headers again. Thread-safe.
+/// </summary>
+internal sealed class ImageShapeMemo
+{
+    /// <summary>
+    /// Technical memory guard like <c>VerifiedFileMemo</c>'s, not a product limit: an entry holds the path and digest strings the
+    /// manifest view already holds plus a few numbers, so even a full memo stays in the low tens of MiB. Beyond this many files the
+    /// oldest entries give way; larger libraries still work, their oldest headers are simply read again.
+    /// </summary>
+    internal const int DefaultCapacity = 65_536;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Stamp> _files = new(StringComparer.Ordinal);
+    private readonly Queue<string> _order = new();
+    private readonly int _capacity;
+    private readonly Func<string, RegularProfileFileIdentity?> _identity;
+    private int _headerReads;
+
+    private readonly record struct Stamp(RegularProfileFileIdentity Identity, long Length, string Sha256, ImageHeaderShape Shape);
+
+    /// <param name="capacity">Most files remembered.</param>
+    /// <param name="identity">Reads a file's identity; the real <see cref="RegularProfileFile.TryGetIdentity(string)"/> by default.</param>
+    internal ImageShapeMemo(int capacity = DefaultCapacity, Func<string, RegularProfileFileIdentity?>? identity = null)
+    {
+        _capacity = Math.Max(1, capacity);
+        _identity = identity ?? RegularProfileFile.TryGetIdentity;
+    }
+
+    internal int Count { get { lock (_gate) return _files.Count; } }
+
+    /// <summary>Headers actually opened and read so far (the probe counter the tests assert on).</summary>
+    internal int HeaderReads => Volatile.Read(ref _headerReads);
+
+    /// <summary>
+    /// The header shape of the file at <paramref name="path"/>, remembered when its identity, length and digest are unchanged, else read
+    /// through <paramref name="open"/> (which verifies the bytes against <paramref name="length"/> and <paramref name="sha256"/>).
+    /// </summary>
+    internal async Task<ImageHeaderShape> GetOrReadAsync(string path, long length, string sha256,
+        Func<CancellationToken, Task<Stream>> open, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(sha256);
+        ArgumentNullException.ThrowIfNull(open);
+        token.ThrowIfCancellationRequested();
+        RegularProfileFileIdentity? before = _identity(path);
+        if (TryGet(path, before, length, sha256, out ImageHeaderShape known)) return known;
+        Interlocked.Increment(ref _headerReads);
+        ImageHeaderShape shape;
+        using (Stream bytes = await open(token).ConfigureAwait(false))
+            shape = ImageOrientation.ReadShape(bytes, token);
+        // A cancelled read may have seen a cut-off header; it is neither remembered nor reported.
+        token.ThrowIfCancellationRequested();
+        if (shape.Readable && before is { } stable && stable.Size == length && _identity(path) == stable)
+            Remember(path, new Stamp(stable, length, sha256, shape));
+        return shape;
+    }
+
+    private bool TryGet(string path, RegularProfileFileIdentity? identity, long length, string sha256, out ImageHeaderShape shape)
+    {
+        shape = default;
+        if (identity is not { } current) return false;
+        lock (_gate)
+        {
+            if (!_files.TryGetValue(path, out Stamp stamp) || stamp.Identity != current || stamp.Length != length
+                || !string.Equals(stamp.Sha256, sha256, StringComparison.OrdinalIgnoreCase)) return false;
+            shape = stamp.Shape;
+            return true;
+        }
+    }
+
+    private void Remember(string path, Stamp stamp)
+    {
+        lock (_gate)
+        {
+            // A changed file overwrites its old entry in place, so the order queue holds every path at most once.
+            if (!_files.ContainsKey(path)) _order.Enqueue(path);
+            _files[path] = stamp;
+            while (_files.Count > _capacity && _order.Count > 0) _files.Remove(_order.Dequeue());
+        }
+    }
+
+    internal void Clear()
+    {
+        lock (_gate) { _files.Clear(); _order.Clear(); }
+    }
 }

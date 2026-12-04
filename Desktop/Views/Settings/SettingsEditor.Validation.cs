@@ -160,6 +160,8 @@ public partial class SettingsEditor
     public string GalleryImageCacheMiBHelp => FieldHelp(nameof(GalleryImageCacheMiBInput), Texts.T("settings.unitMiB") + ". " + GalleryImageCacheMiBHint);
     public string GalleryPreloadAheadHelp => FieldHelp(nameof(GalleryPreloadAheadInput), Texts.T("settings.unitCount") + ". " + GalleryPreloadAheadHint);
     public string GalleryPreloadBehindHelp => FieldHelp(nameof(GalleryPreloadBehindInput), Texts.T("settings.unitCount") + ". " + GalleryPreloadBehindHint);
+    public string ImageTileDiskCacheMiBHelp => FieldHelp(nameof(ImageTileDiskCacheMiBInput), Texts.T("settings.unitMiB") + ". " + ImageTileDiskCacheMiBHint);
+    public string PixelBufferReleaseSecondsHelp => FieldHelp(nameof(PixelBufferReleaseSecondsInput), Texts.T("settings.unitSeconds") + ". " + PixelBufferReleaseSecondsHint);
     public string ImportMaxFilesPerBatchHelp => FieldHelp(nameof(ImportMaxFilesPerBatchInput), Texts.T("settings.unitCount") + ". " + ImportMaxFilesPerBatchHint);
     public string ImportMaxBatchGiBHelp => FieldHelp(nameof(ImportMaxBatchGiBInput), Texts.T("settings.unitGiB") + ". " + ImportMaxBatchGiBHint);
     public string ImportMaxFileMiBHelp => FieldHelp(nameof(ImportMaxFileMiBInput), Texts.T("settings.unitMiB") + ". " + ImportMaxFileMiBHint);
@@ -173,6 +175,7 @@ public partial class SettingsEditor
     private void NotifyFieldHelpChanged()
     {
         foreach (string property in new[] { nameof(DownloadPathHelp), nameof(RecheckTimerHelp), nameof(BandwidthInputHelp),
+            nameof(CompletedMediaVerificationHoursHelp), nameof(CompletedMediaVerificationsPerMinuteHelp),
             nameof(ParallelDownloadsHelp), nameof(ParallelDownloadsSafetyHelp), nameof(ReserveInputHelp), nameof(ProductionWorkersHelp),
             nameof(WorkerIdleMinutesHelp), nameof(SourceHeapMiBHelp), nameof(FilterHeapMiBHelp), nameof(BooruCatalogMiBHelp),
             nameof(LocalTaggerManifestKiBHelp), nameof(LocalTaggerWeightsMiBHelp), nameof(LocalTaggerInputTensorMiBHelp),
@@ -180,7 +183,7 @@ public partial class SettingsEditor
             nameof(BooruRetryAfterCooldownHoursHelp),
             nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp),
             nameof(ProfileRegistryLimitHelp),
-            nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
+            nameof(FavoriteEntryLimitHelp), nameof(FavoriteFileLimitMiBHelp), nameof(PostBookmarkLimitHelp), nameof(SavedSearchLimitHelp), nameof(ReaderGroupLimitHelp), nameof(SourcesWatchPreviewRowsHelp), nameof(ExportConfirmFilesHelp), nameof(ExportConfirmGiBHelp), nameof(PosterCacheLimitMiBHelp), nameof(PosterCacheFileLimitHelp), nameof(AudioProbeCacheLimitMiBHelp), nameof(AudioProbeCacheEntriesHelp), nameof(ThumbnailCacheTilesHelp), nameof(GalleryImageCacheMiBHelp), nameof(GalleryPreloadAheadHelp), nameof(GalleryPreloadBehindHelp), nameof(ImageTileDiskCacheMiBHelp), nameof(PixelBufferReleaseSecondsHelp), nameof(ClipboardUrlLimitHelp), nameof(ClipboardTextLimitKiBHelp), nameof(ImportMaxFilesPerBatchHelp), nameof(ImportMaxBatchGiBHelp), nameof(ImportMaxFileMiBHelp), nameof(ImportMaxTotalFilesHelp), nameof(ImportCatalogLimitMiBHelp), nameof(ImportMaxTagsPerBatchHelp), nameof(ImportMaxBatchesHelp), nameof(FolderSourceMaxFilesHelp), nameof(FolderSourceMaxRootsHelp), nameof(FolderSourceHashParallelismHelp), nameof(FolderSourceHashMaxFileGiBHelp), nameof(FolderSourceRescanMinutesHelp), nameof(FolderSourceCatalogLimitMiBHelp), nameof(FolderSourceGalleryHashWindowHelp), nameof(MediaIndexMaxEntriesHelp), nameof(MediaIndexMaxThreadsHelp) })
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         NotifyStatisticsHelpChanged();
         NotifyReaderHelpChanged();
@@ -221,6 +224,7 @@ public partial class SettingsEditor
         foreach (var field in ShutdownLimitNumericFields()) yield return field;
         yield return (RecheckTimerInput, RecheckTimer, RecheckLabel, SecondsHelp, 10, 4294967, true);
         foreach (var field in AdaptiveRecheckNumericFields()) yield return field;
+        foreach (var field in MediaVerificationNumericFields()) yield return field;
         yield return (BandwidthInput, BandwidthLimiterMB, BandwidthLabel, BandwidthHelp, 0, Config.BandwidthLimiterMaximumMiB, false);
         yield return (ParallelDownloadsInput, MaxParallelDownloads, ParallelLabel, Texts.T("settings.unitCount"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum, true);
         yield return (ParallelDownloadsSafetyInput, ParallelDownloadsSafetyLimit, ParallelSafetyLabel, Texts.T("settings.unitCount"), 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit, true);
@@ -287,6 +291,10 @@ public partial class SettingsEditor
             Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum, true);
         yield return (GalleryPreloadBehindInput, GalleryPreloadBehind, GalleryPreloadBehindLabel, Texts.T("settings.unitCount"),
             Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum, true);
+        yield return (ImageTileDiskCacheMiBInput, ImageTileDiskCacheMiB, ImageTileDiskCacheMiBLabel, Texts.T("settings.unitMiB"),
+            Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum, true);
+        yield return (PixelBufferReleaseSecondsInput, PixelBufferReleaseSeconds, PixelBufferReleaseSecondsLabel, Texts.T("settings.unitSeconds"),
+            Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum, true);
         yield return (ImportMaxFilesPerBatchInput, ImportMaxFilesPerBatch, ImportMaxFilesPerBatchLabel, Texts.T("settings.unitCount"),
             Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum, true);
         yield return (ImportMaxBatchGiBInput, ImportMaxBatchGiB, ImportMaxBatchGiBLabel, Texts.T("settings.unitGiB"),

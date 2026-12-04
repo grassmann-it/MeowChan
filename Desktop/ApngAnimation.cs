@@ -17,6 +17,21 @@ internal sealed class ApngAnimation : IDisposable
     private readonly int _imagePropertiesSize;
     private int _last = -1;
     private SKBitmap? _restore;
+    // P-087: per frame, the data chunks as ordinary IDAT chunks with their CRC, computed once instead of on every pass; a reused
+    // assembly buffer and a reused frame bitmap (pixel-exact: the codec writes every pixel of the frame rectangle).
+    private readonly FramePlan?[] _plans;
+    private byte[] _assembly = [];
+    private SKBitmap? _scratch;
+
+    private sealed class FramePlan(byte[] ihdr, (int Offset, int Length, uint Crc, bool Copy)[] chunks, int size)
+    {
+        /// <summary>The complete IHDR chunk of this frame (length, type, payload, CRC).</summary>
+        internal byte[] Ihdr { get; } = ihdr;
+        /// <summary>IDAT chunks: a default-image IDAT is copied whole; an fdAT payload is written as IDAT with the precomputed CRC.</summary>
+        internal (int Offset, int Length, uint Crc, bool Copy)[] Chunks { get; } = chunks;
+        /// <summary>Bytes of the assembled PNG.</summary>
+        internal int Size { get; } = size;
+    }
 
     private enum Disposal : byte { Keep, Background, Previous }
     private readonly record struct Frame(SKRectI Rect, int Delay, Disposal Disposal, bool BlendOver, bool UsesDefault,
@@ -33,6 +48,7 @@ internal sealed class ApngAnimation : IDisposable
     {
         _source = source;
         _frames = frames;
+        _plans = new FramePlan?[frames.Length];
         _imageProperties = properties;
         foreach (var property in properties) _imagePropertiesSize += property.Length;
         Width = width;
@@ -232,10 +248,8 @@ internal sealed class ApngAnimation : IDisposable
                 }
 
                 Frame frame = _frames[++_last];
-                SKBitmap? pixels = null;
-                try
                 {
-                    pixels = Decode(frame, output.Info, token);
+                    SKBitmap pixels = Decode(_last, output.Info, token);
                     if (frame.Disposal == Disposal.Previous)
                     {
                         _restore = Allocate(output.Info.WithSize(frame.Rect.Width, frame.Rect.Height));
@@ -246,7 +260,6 @@ internal sealed class ApngAnimation : IDisposable
                     paint.BlendMode = frame.BlendOver ? SKBlendMode.SrcOver : SKBlendMode.Src;
                     canvas.DrawBitmap(pixels, frame.Rect.Left, frame.Rect.Top, paint);
                 }
-                finally { pixels?.Dispose(); }
             }
         }
         catch
@@ -259,55 +272,102 @@ internal sealed class ApngAnimation : IDisposable
     internal void Reset()
     {
         _last = -1;
-        Dispose();
+        // The frame scratch and the chunk plans survive a loop restart (P-087); only the saved "previous" area is dropped.
+        _restore?.Dispose();
+        _restore = null;
     }
 
     public void Dispose()
     {
         _restore?.Dispose();
         _restore = null;
+        _scratch?.Dispose();
+        _scratch = null;
     }
 
-    private SKBitmap Decode(Frame frame, SKImageInfo output, CancellationToken token)
+    /// <summary>Frames whose chunk plan is computed (tests: a second pass computes nothing).</summary>
+    internal int PlannedFrames { get { int count = 0; foreach (FramePlan? plan in _plans) if (plan != null) count++; return count; } }
+
+    private FramePlan PlanOf(int index, CancellationToken token)
     {
-        // The size of this temporary is bounded by the original encoded source. Rewrite only the
-        // frame dimensions and translate the local frame data to ordinary PNG IDAT chunks.
-        int capacity = checked(45 + _imagePropertiesSize + frame.LastData - frame.FirstData);
-        using MemoryStream png = new(capacity);
-        png.Write(Signature);
-        Span<byte> ihdr = stackalloc byte[13];
-        _source.AsSpan(16, 13).CopyTo(ihdr);
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr, (uint)frame.Rect.Width);
-        BinaryPrimitives.WriteUInt32BigEndian(ihdr[4..], (uint)frame.Rect.Height);
-        WriteChunk(png, "IHDR"u8, ihdr);
-        foreach (var (offset, length) in _imageProperties) png.Write(_source, offset, length);
+        if (_plans[index] is { } known) return known;
+        Frame frame = _frames[index];
+        byte[] ihdr = new byte[25];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, 13);
+        "IHDR"u8.CopyTo(ihdr.AsSpan(4));
+        _source.AsSpan(16, 13).CopyTo(ihdr.AsSpan(8));
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(8), (uint)frame.Rect.Width);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(12), (uint)frame.Rect.Height);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(21), PreviewPngIntegrity.Crc32(ihdr.AsSpan(4, 17)));
+        List<(int, int, uint, bool)> chunks = new();
+        int size = Signature.Length + ihdr.Length + _imagePropertiesSize + 12; // + IEND
+        byte[] typed = [];
         for (int offset = frame.FirstData; offset < frame.LastData;)
         {
             token.ThrowIfCancellationRequested();
             int length = (int)U32(_source.AsSpan(offset));
             ReadOnlySpan<byte> type = _source.AsSpan(offset + 4, 4);
             if (frame.UsesDefault && type.SequenceEqual("IDAT"u8))
-                png.Write(_source, offset, length + 12);
+            {
+                chunks.Add((offset, length + 12, 0, true));
+                size = checked(size + length + 12);
+            }
             else if (!frame.UsesDefault && type.SequenceEqual("fdAT"u8))
-                WriteChunk(png, "IDAT"u8, _source.AsSpan(offset + 12, length - 4));
+            {
+                int payload = length - 4;
+                if (typed.Length < payload + 4) typed = new byte[payload + 4];
+                "IDAT"u8.CopyTo(typed);
+                _source.AsSpan(offset + 12, payload).CopyTo(typed.AsSpan(4));
+                chunks.Add((offset + 12, payload, PreviewPngIntegrity.Crc32(typed.AsSpan(0, payload + 4)), false));
+                size = checked(size + payload + 12);
+            }
             offset += length + 12;
         }
-        WriteChunk(png, "IEND"u8, []);
-        png.Position = 0;
-        SKBitmap? bitmap = null;
-        try
+        return _plans[index] = new FramePlan(ihdr, chunks.ToArray(), size);
+    }
+
+    // Writes the PNG of one frame into the reused assembly buffer; returns its length.
+    private int Assemble(FramePlan plan)
+    {
+        if (_assembly.Length < plan.Size) _assembly = new byte[plan.Size];
+        Span<byte> target = _assembly;
+        int at = 0;
+        Signature.CopyTo(target); at += Signature.Length;
+        plan.Ihdr.CopyTo(target[at..]); at += plan.Ihdr.Length;
+        foreach (var (offset, length) in _imageProperties) { _source.AsSpan(offset, length).CopyTo(target[at..]); at += length; }
+        foreach (var (offset, length, crc, copy) in plan.Chunks)
         {
-            using (SKManagedStream managed = new(png, disposeManagedStream: false))
-            using (SKCodec codec = SKCodec.Create(managed) ?? throw Invalid())
-            {
-                bitmap = Allocate(output.WithSize(frame.Rect.Width, frame.Rect.Height));
-                if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success) throw Invalid();
-            }
-            SKBitmap decoded = bitmap;
-            bitmap = null;
-            return decoded;
+            if (copy) { _source.AsSpan(offset, length).CopyTo(target[at..]); at += length; continue; }
+            BinaryPrimitives.WriteUInt32BigEndian(target[at..], (uint)length);
+            "IDAT"u8.CopyTo(target[(at + 4)..]);
+            _source.AsSpan(offset, length).CopyTo(target[(at + 8)..]);
+            BinaryPrimitives.WriteUInt32BigEndian(target[(at + 8 + length)..], crc);
+            at += length + 12;
         }
-        finally { bitmap?.Dispose(); }
+        BinaryPrimitives.WriteUInt32BigEndian(target[at..], 0);
+        "IEND"u8.CopyTo(target[(at + 4)..]);
+        BinaryPrimitives.WriteUInt32BigEndian(target[(at + 8)..], 0xAE426082); // CRC-32 of "IEND"
+        return at + 12;
+    }
+
+    // The returned bitmap is the reused scratch of this animation: do not dispose it, it is valid until the next Decode.
+    private SKBitmap Decode(int index, SKImageInfo output, CancellationToken token)
+    {
+        Frame frame = _frames[index];
+        FramePlan plan = PlanOf(index, token);
+        int length = Assemble(plan);
+        SKImageInfo info = output.WithSize(frame.Rect.Width, frame.Rect.Height);
+        if (_scratch is not { } scratch || !scratch.Info.Equals(info))
+        {
+            _scratch?.Dispose();
+            _scratch = null;
+            scratch = _scratch = Allocate(info);
+        }
+        using MemoryStream png = new(_assembly, 0, length, writable: false);
+        using SKManagedStream managed = new(png, disposeManagedStream: false);
+        using SKCodec codec = SKCodec.Create(managed) ?? throw Invalid();
+        if (codec.GetPixels(scratch.Info, scratch.GetPixels()) != SKCodecResult.Success) throw Invalid();
+        return scratch;
     }
 
     private static SKBitmap Allocate(SKImageInfo info)
@@ -316,19 +376,6 @@ internal sealed class ApngAnimation : IDisposable
         if (bitmap.GetPixels() != IntPtr.Zero) return bitmap;
         bitmap.Dispose();
         throw new InvalidDataException("Animation canvas allocation failed.");
-    }
-
-    private static void WriteChunk(MemoryStream png, ReadOnlySpan<byte> type, ReadOnlySpan<byte> payload)
-    {
-        Span<byte> number = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32BigEndian(number, (uint)payload.Length);
-        png.Write(number);
-        int start = (int)png.Position;
-        png.Write(type);
-        png.Write(payload);
-        uint crc = PreviewPngIntegrity.Crc32(png.GetBuffer().AsSpan(start, payload.Length + 4));
-        BinaryPrimitives.WriteUInt32BigEndian(number, crc);
-        png.Write(number);
     }
 }
 

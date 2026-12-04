@@ -75,7 +75,16 @@ public partial class MainWindow
         && IsDownloadsWatcherTab && _config.ShowBooruTools && !_isClosing && !_galleryCoversWorkspace && !_largeReaderOpen;
     private bool CanUseDownloadsWatchers => DownloadsWatcherTabShowing && _restoreCompleted && !WorkspaceCommandBusy
         && _session.State == DesktopSessionState.Ready && _profileDialog is null && IsEnabled;
-    private WatcherRow? SelectedDownloadsWatcher => DownloadsWatcherList.SelectedItem as WatcherRow;
+    // A time-only patch (P-090) replaces the row in place without a new ItemsSource; the selected index still names it.
+    private WatcherRow? SelectedDownloadsWatcher => DownloadsWatcherList.SelectedItem is WatcherRow item
+        && DownloadsWatcherList.SelectedIndex is int index && index >= 0 && index < _downloadsWatcherRows.Length
+        && _downloadsWatcherRows[index].Key == item.Key ? _downloadsWatcherRows[index] : DownloadsWatcherList.SelectedItem as WatcherRow;
+    private static readonly object DownloadsWatcherNextTextTag = new();
+    private bool _downloadsWatcherClockParked;
+    /// <summary>Clock ticks that rendered the watcher list, and list renders that only patched time texts (diagnostics and tests).</summary>
+    internal int DownloadsWatcherClockRenders { get; private set; }
+    internal int DownloadsWatcherTimePatches { get; private set; }
+    internal bool DownloadsWatcherClockRunning => _downloadsWatcherClock?.IsEnabled == true;
 
     private void InitializeDownloadsWatchers()
     {
@@ -104,9 +113,12 @@ public partial class MainWindow
         _downloadsWatcherClock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _downloadsWatcherClock.Tick += (_, _) =>
         {
-            if (_downloadsWatcherHasRetry && _downloadsWatcherMenu?.OpenMenu is null
-                && _downloadsWatcherDetailsMenu?.OpenMenu is null && !DownloadsWatcherFilterPicker.IsDropDownOpen)
-                RenderDownloadsWatchers();
+            // P-090: nobody reads retry countdowns in the tray or a minimized window; restore resumes and catches up once.
+            if (_shellHidden) { _downloadsWatcherClock.Stop(); _downloadsWatcherClockParked = true; return; }
+            if (!_downloadsWatcherHasRetry || _downloadsWatcherMenu?.OpenMenu is not null
+                || _downloadsWatcherDetailsMenu?.OpenMenu is not null || DownloadsWatcherFilterPicker.IsDropDownOpen) return;
+            DownloadsWatcherClockRenders++;
+            RenderDownloadsWatchers();
         };
         var tabLabel = new FuncDataTemplate<string>((label, _) => new TextBlock
         {
@@ -119,7 +131,12 @@ public partial class MainWindow
             if (row is null) return content;
             content.Children.Add(WatcherRowText(row.Query, "card-title"));
             content.Children.Add(WatcherRowText(row.Source + " · " + row.Status, "workspace-meta"));
-            if (row.Next is { } next) content.Children.Add(WatcherRowText(next, "workspace-meta"));
+            if (row.Next is { } next)
+            {
+                TextBlock time = WatcherRowText(next, "workspace-meta");
+                time.Tag = DownloadsWatcherNextTextTag; // a clock tick patches this text alone (P-090)
+                content.Children.Add(time);
+            }
             return content;
         });
         AttachDownloadsWatcherMenu();
@@ -384,6 +401,7 @@ public partial class MainWindow
         _downloadsWatcherClock?.Stop();
         DownloadsWatcherHeaderActions.IsVisible = false;
         _downloadsWatcherReport.Clear();
+        _downloadsWatcherClockParked = false;
         _downloadsWatcherDetails = null;
         ResetDownloadsWatcherFindingsVisit();
         _downloadsWatcherFindingsPage = 0;
@@ -522,6 +540,7 @@ public partial class MainWindow
     private void ReplaceDownloadsWatcherRows(List<WatcherRow> rows)
     {
         if (_downloadsWatcherRows.SequenceEqual(rows)) return;
+        if (TryPatchDownloadsWatcherTimes(rows)) return;
         _downloadsWatcherMenu?.Close();
         bool listHadFocus = DownloadsWatcherList.IsKeyboardFocusWithin;
         _downloadsWatcherRows = rows.ToArray();
@@ -536,6 +555,45 @@ public partial class MainWindow
         if (SelectedDownloadsWatcher is { } selected && !HasDownloadsWatcherDetails(selected))
             ReadDownloadsWatcherDetails();
         RefreshDownloadsToolbarEmptiness(false);
+    }
+
+    /// <summary>
+    /// P-090: a retry countdown changes only the "next check" line. When every row keeps its identity, source, query,
+    /// status and line shape, the realized cards get the new text and the rows are replaced in place: no new
+    /// ItemsSource, no rebuilt cards, and selection, focus and scroll position stay where they are.
+    /// </summary>
+    private bool TryPatchDownloadsWatcherTimes(List<WatcherRow> rows)
+    {
+        if (rows.Count != _downloadsWatcherRows.Length) return false;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            WatcherRow old = _downloadsWatcherRows[i], next = rows[i];
+            if (old with { Next = next.Next } != next || (old.Next is null) != (next.Next is null)) return false;
+        }
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (string.Equals(_downloadsWatcherRows[i].Next, rows[i].Next, StringComparison.Ordinal)) continue;
+            if (DownloadsWatcherList.ContainerFromIndex(i) is Control container
+                && container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(block => ReferenceEquals(block.Tag, DownloadsWatcherNextTextTag)) is { } time)
+            {
+                time.Text = rows[i].Next;
+                ToolTip.SetTip(time, rows[i].Next);
+            }
+            // An unrealized card reads the replaced row when it is realized.
+            _downloadsWatcherRows[i] = rows[i];
+        }
+        DownloadsWatcherTimePatches++;
+        return true;
+    }
+
+    /// <summary>Called when the shell is shown again: a parked watcher clock resumes and renders the current countdown once.</summary>
+    private void ResumeDownloadsWatcherClock()
+    {
+        if (!_downloadsWatcherClockParked) return;
+        _downloadsWatcherClockParked = false;
+        if (_downloadsWatcherVisit is null || _isClosing) return;
+        _downloadsWatcherClock?.Start();
+        if (_downloadsWatcherHasRetry) RenderDownloadsWatchers();
     }
 
     private void FocusDownloadsWatcherList()

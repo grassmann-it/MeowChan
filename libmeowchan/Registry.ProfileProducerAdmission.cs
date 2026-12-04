@@ -229,6 +229,7 @@ public sealed partial class Registry
             BindWatchOwner(key, watch, epoch);
             if (watch.Thread is BaseThread thread)
             {
+                if (_restoreRamp?.Take(key) is { } delay) thread.DelayFirstCheck(delay);
                 thread.SetLifecycleSinks((state, observed, snapshot, token) =>
                     CommitSourceEndAsync(key, thread, state, observed, snapshot, use?.Admission, token),
                     () => CommitCaptureSettledAsync(key, thread, use?.Admission));

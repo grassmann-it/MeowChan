@@ -9,27 +9,10 @@ public partial class DownloadQueue
 {
     // Path-based admission/scheduler/publication fence. Work for the same
     // watch already bound to another root can continue throughout the switch.
-    internal IDisposable? TryReserveStorageRelocation(string directory)
-    {
-        IDisposable? reservation = TryReserveArchiveCleanup([new ArchiveCleanupResource(
+    internal IDisposable? TryReserveStorageRelocation(string directory) =>
+        TryReserveArchiveCleanup([new ArchiveCleanupResource(
             new ResourceId("storage-relocation", "path", Guid.NewGuid().ToString("N")),
             string.Empty, [directory])]);
-        if (reservation != null)
-        {
-            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            string prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
-            lock (_stateLock)
-            {
-                foreach (var owner in _verifiedMediaReceipts)
-                {
-                    foreach (var key in owner.Value.Where(receipt =>
-                        receipt.Value.Stamp.OriginalPath.StartsWith(prefix, comparison)).Select(receipt => receipt.Key).ToArray())
-                        owner.Value.Remove(key);
-                }
-            }
-        }
-        return reservation;
-    }
 
     internal bool HasStorageRelocationTransfer(string directory)
     {

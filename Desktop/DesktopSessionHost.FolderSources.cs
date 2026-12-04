@@ -104,10 +104,12 @@ internal sealed partial class DesktopSessionHost
             FolderSourceCatalog catalog = FolderSourceCatalog;
             lock (_folderSourceSync)
             {
+                ObjectDisposedException.ThrowIf(_folderSourcesStopped, this);
                 if (_folderSourceHasher == null)
                 {
                     _folderSourceHasher = new(catalog);
                     _folderSourceHasher.Hashed += QueueFolderSourcesChanged;
+                    _folderSourceHasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork; // P-096
                 }
                 _folderSourceHasher.Parallelism = Config.FolderSourceHashParallelism;
                 _folderSourceHasher.MaxFileBytes = (long)Config.FolderSourceHashMaxFileGiB * 1024 * 1024 * 1024;
@@ -134,10 +136,7 @@ internal sealed partial class DesktopSessionHost
         {
             if (_folderSourcesStopped || _folderSourceManifests != null) return;
             _folderSourceLifetime = CancellationTokenSource.CreateLinkedTokenSource(_startupCancellation.Token);
-        }
-        FolderSourceHasher hasher = FolderSourceHasher;
-        lock (_folderSourceSync)
-        {
+            FolderSourceHasher hasher = FolderSourceHasher;
             _folderSourceManifests ??= new FolderSourceManifests(FolderSourceCatalog, hasher).Register();
             _folderSourceNotify ??= new Timer(_ => FlushFolderSourcesChanged(), null, Timeout.Infinite, Timeout.Infinite);
             _folderSourceRescanTimer ??= new Timer(_ => _ = RescanAllFolderSourcesOnTimerAsync(), null, Timeout.Infinite, Timeout.Infinite);
@@ -149,8 +148,13 @@ internal sealed partial class DesktopSessionHost
     internal void ApplyFolderSourceSettings()
     {
         Timer? timer;
-        lock (_folderSourceSync) { if (_folderSourcesStopped || _folderSourceManifests == null) return; timer = _folderSourceRescanTimer; }
-        FolderSourceHasher hasher = FolderSourceHasher;
+        FolderSourceHasher hasher;
+        lock (_folderSourceSync)
+        {
+            if (_folderSourcesStopped || _folderSourceManifests == null) return;
+            timer = _folderSourceRescanTimer;
+            hasher = FolderSourceHasher;
+        }
         bool anyRoot;
         try { anyRoot = FolderSourceCatalog.ReadRoots().Count > 0; }
         catch (Exception error) when (FolderSourceFailure(error)) { anyRoot = false; }
@@ -163,25 +167,30 @@ internal sealed partial class DesktopSessionHost
     /// <summary>Stops scans and hashing and unregisters the virtual manifests (shutdown).</summary>
     internal async Task StopFolderSourcesAsync()
     {
-        FolderSourceHasher? hasher;
         IDisposable? manifests;
         Timer? rescan, notify;
-        CancellationTokenSource? lifetime;
         lock (_folderSourceSync)
         {
             if (_folderSourcesStopped) return;
             _folderSourcesStopped = true;
-            (hasher, manifests, rescan, notify, lifetime) = (_folderSourceHasher, _folderSourceManifests, _folderSourceRescanTimer, _folderSourceNotify, _folderSourceLifetime);
+            (manifests, rescan, notify) = (_folderSourceManifests, _folderSourceRescanTimer, _folderSourceNotify);
             _folderSourceManifests = null;
         }
-        lifetime?.Cancel();
+        _folderSourceLifetime?.Cancel();
         rescan?.Dispose();
         notify?.Dispose();
-        // Wait for a running scan to notice the stop before the profile is released.
+        // The stop flag prevents any new waiters. Drain requests that already entered before disposing the gate.
         await _folderSourceScanGate.WaitAsync().ConfigureAwait(false);
-        _folderSourceScanGate.Release();
-        if (hasher != null) await hasher.DisposeAsync().ConfigureAwait(false);
-        manifests?.Dispose();
+        _folderSourceScanGate.Dispose();
+        try
+        {
+            if (_folderSourceHasher != null) await _folderSourceHasher.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            manifests?.Dispose();
+            _folderSourceLifetime?.Dispose();
+        }
     }
 
     /// <summary>The shadow catalog for read-only views (media index); null when it cannot be read (never "no sources").</summary>
@@ -278,7 +287,13 @@ internal sealed partial class DesktopSessionHost
     internal async Task RemoveFolderSourceAsync(Guid root, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        await _folderSourceScanGate.WaitAsync(token).ConfigureAwait(false);
+        Task entered;
+        lock (_folderSourceSync)
+        {
+            ObjectDisposedException.ThrowIf(_folderSourcesStopped, this);
+            entered = _folderSourceScanGate.WaitAsync(token);
+        }
+        await entered.ConfigureAwait(false);
         try { await Task.Run(() => FolderSourceCatalog.RemoveRoot(root, token), token).ConfigureAwait(false); }
         finally { _folderSourceScanGate.Release(); }
         _logger.Information("Folder source removed.");
@@ -294,9 +309,19 @@ internal sealed partial class DesktopSessionHost
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         CancellationToken lifetime;
-        lock (_folderSourceSync) lifetime = _folderSourceLifetime?.Token ?? _startupCancellation.Token;
+        lock (_folderSourceSync)
+        {
+            if (_folderSourcesStopped) return null;
+            lifetime = _folderSourceLifetime?.Token ?? _startupCancellation.Token;
+        }
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime);
-        await _folderSourceScanGate.WaitAsync(linked.Token).ConfigureAwait(false);
+        Task entered;
+        lock (_folderSourceSync)
+        {
+            if (_folderSourcesStopped) return null;
+            entered = _folderSourceScanGate.WaitAsync(linked.Token);
+        }
+        await entered.ConfigureAwait(false);
         try
         {
             FolderSourceCatalog catalog = FolderSourceCatalog;

@@ -38,6 +38,15 @@ internal sealed partial class PluginSession
     internal void ConfigureBooruAccounts(ProfileLease lease, Func<IBooruSecretStore>? secretStoreFactory = null)
     {
         _booruAccounts = new BooruAccountBinding(lease, secretStoreFactory?.Invoke() ?? NativeBooruSecretStore.Create());
+        _booruAccounts.SelectionChanged += OnBooruAccessChanged;
+    }
+
+    // Account changes are rare; every composed source drops previews of the old access (P-081/P-082).
+    private void OnBooruAccessChanged()
+    {
+        BooruProviderBinding[] bindings;
+        lock (_state) bindings = [.. _booruSources.Values];
+        foreach (BooruProviderBinding binding in bindings) binding.RaiseAccessChanged();
     }
 
     /// <summary>The Danbooru binding, when an active plugin declares the Danbooru post-search source; otherwise null.</summary>
@@ -97,7 +106,8 @@ internal sealed partial class PluginSession
         {
             PluginId = pluginId,
             SourceEnabled = () => IsBooruSiteOn(pluginId, source.SourceId),
-            SdkMismatchObserved = () => SdkMismatches.Record(pluginId, RunningExecutionRevision(pluginId))
+            SdkMismatchObserved = () => SdkMismatches.Record(pluginId, RunningExecutionRevision(pluginId)),
+            PreviewCacheBytes = () => _config.BooruPreviewCacheMiB * 1024L * 1024
         };
         lock (_state)
         {

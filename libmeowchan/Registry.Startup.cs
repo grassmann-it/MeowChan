@@ -68,12 +68,13 @@ public sealed partial class Registry
             try
             {
                 PrepareProfileProducers(lease);
-                startup = lease.Admission.EnterStartupWriter();
+                startup = lease.Admission.EnterStartupWriter(CancellationToken.None);
             }
             catch (Exception error) { preparationError = error; }
         }
         // Registration/async work never runs under the Registry state monitor.
-        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion));
+        // The core must settle the claimed startup even when its linked token is already cancelled.
+        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion), CancellationToken.None);
         return completion.Task;
     }
 
@@ -93,6 +94,9 @@ public sealed partial class Registry
     {
         Exception? failure = null;
         using CancellationTokenRegistration registration = cancellation.Token.Register(SealStandaloneStartup);
+        // P-029: restore, the first work-cache build and activation read the same journal rows; share validated
+        // records for identical payloads until activation has returned. Nothing is retained afterwards.
+        IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads();
         try
         {
             if (preparationError != null) throw preparationError;
@@ -127,6 +131,7 @@ public sealed partial class Registry
                 await beforeActivation().ConfigureAwait(false);
             lock (_state) ThrowIfStandaloneStartupStopped(token);
             await ActivatePreparedProfileProducersAsync(SealStandaloneStartup).ConfigureAwait(false);
+            sharedJournal?.Dispose();
             lock (_state)
             {
                 ThrowIfStandaloneStartupStopped(token);
@@ -144,6 +149,7 @@ public sealed partial class Registry
             // Actual initialization/restore/activation has returned; only now may
             // Stop take its watch snapshot and release producer ownership.
             startup?.Dispose();
+            sharedJournal?.Dispose();
             _standaloneStartupSettled!.TrySetResult();
         }
         if (failure != null)

@@ -3,51 +3,95 @@ namespace MeowChan.Storage;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json.Serialization;
 using MeowChan.Persistence;
 
-/// <summary>In-memory evidence for the exact original and manifest file verified by the media writer.</summary>
-internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfileFileIdentity File, VerifiedManifestStamp Manifest,
-    string AssetId, object? AssetVersion)
+internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string Volume, DateTimeOffset VerifiedAt);
+
+/// <summary>
+/// Evidence for the exact original and manifest file verified by the media writer. The persisted part names the
+/// manifest revision that was current at verification. While the writing watch is live, its publication record
+/// additionally vouches for later manifest revisions this writer published without changing the verified asset.
+/// </summary>
+internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfileFileIdentity File, RegularProfileFileIdentity Manifest,
+    string? AssetId = null)
 {
-    internal static VerifiedOriginalStamp? Create(string path, RegularProfileFileIdentity? file, VerifiedManifestStamp? manifest, string assetId)
+    /// <summary>In-memory only; never serialized and not part of the stamp's value.</summary>
+    [JsonIgnore]
+    internal VerifiedManifestStamp? Publications { get; init; }
+
+    internal static VerifiedOriginalStamp? Create(string path, RegularProfileFileIdentity? file, VerifiedManifestStamp? manifest, string? assetId)
     {
-        if (file is not { } original || manifest == null) return null;
-        VerifiedOriginalStamp verified = new(path, original, manifest, assetId, manifest.AssetVersion(assetId));
+        if (file is not { } original || manifest == null || assetId == null) return null;
+        VerifiedOriginalStamp verified = new(path, original, manifest.Identity, assetId) { Publications = manifest };
         return verified.Matches() ? verified : null;
     }
 
-    internal bool Matches() => RegularProfileFile.TryGetIdentity(OriginalPath) == File
-        && Manifest.Matches(RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName)),
-            AssetId, AssetVersion);
+    internal bool Matches() => OriginalMatches() && ManifestMatches();
+
+    internal bool OriginalMatches() => RegularProfileFile.TryGetIdentity(OriginalPath) == File;
+
+    /// <summary>
+    /// True when the manifest is still the verified revision, or when the live publication record (this stamp's own or
+    /// the one supplied by the writer for a stamp read back from the journal) proves that only this writer's own
+    /// publications followed and none of them changed the verified asset.
+    /// </summary>
+    internal bool ManifestMatches(VerifiedManifestStamp? publications = null)
+    {
+        RegularProfileFileIdentity? current =
+            RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName));
+        if (current == Manifest) return true;
+        publications ??= Publications;
+        return publications != null && AssetId != null && publications.Vouches(Manifest, current, AssetId);
+    }
+
+    public bool Equals(VerifiedOriginalStamp? other) =>
+        other is not null && string.Equals(OriginalPath, other.OriginalPath, StringComparison.Ordinal)
+        && File == other.File && Manifest == other.Manifest && string.Equals(AssetId, other.AssetId, StringComparison.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(StringComparer.Ordinal.GetHashCode(OriginalPath), File, Manifest,
+        AssetId is null ? 0 : StringComparer.Ordinal.GetHashCode(AssetId));
 }
 
 /// <summary>Follows this writer's own publications while retaining the proof for unchanged assets and bindings.</summary>
 internal sealed class VerifiedManifestStamp(RegularProfileFileIdentity identity)
 {
     private readonly object _sync = new();
-    private readonly Dictionary<string, object> _changedAssets = new(StringComparer.Ordinal);
+    // Every revision of the unbroken chain of own publications, with the position at which it was published.
+    private readonly Dictionary<RegularProfileFileIdentity, long> _revisions = new() { [identity] = 0 };
+    // The position of the latest own publication that changed an asset's entry.
+    private readonly Dictionary<string, long> _changedAssets = new(StringComparer.Ordinal);
     private RegularProfileFileIdentity _identity = identity;
+    private long _position;
+
+    internal RegularProfileFileIdentity Identity
+    {
+        get { lock (_sync) return _identity; }
+    }
 
     internal bool IsCurrent(RegularProfileFileIdentity identity)
     {
         lock (_sync) return _identity == identity;
     }
 
-    internal object? AssetVersion(string assetId)
+    /// <summary>
+    /// The manifest is at this record's latest revision, the verified revision belongs to the same unbroken chain,
+    /// and no publication after the verified revision changed the asset.
+    /// </summary>
+    internal bool Vouches(RegularProfileFileIdentity verified, RegularProfileFileIdentity? current, string assetId)
     {
-        lock (_sync) return _changedAssets.GetValueOrDefault(assetId);
-    }
-
-    internal bool Matches(RegularProfileFileIdentity? identity, string assetId, object? assetVersion)
-    {
-        lock (_sync) return _identity == identity && _changedAssets.GetValueOrDefault(assetId) == assetVersion;
+        lock (_sync)
+            return _identity == current && _revisions.TryGetValue(verified, out long at)
+                && (!_changedAssets.TryGetValue(assetId, out long changed) || changed <= at);
     }
 
     internal void Advance(RegularProfileFileIdentity identity, string? changedAssetId)
     {
         lock (_sync)
         {
-            if (changedAssetId != null) _changedAssets[changedAssetId] = new object();
+            _position++;
+            if (changedAssetId != null) _changedAssets[changedAssetId] = _position;
+            _revisions.TryAdd(identity, _position); // a repeated identity keeps its earliest, most conservative position
             _identity = identity;
         }
     }

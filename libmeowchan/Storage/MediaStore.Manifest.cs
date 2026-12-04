@@ -43,6 +43,14 @@ public sealed partial class MediaStore
         }
     }
 
+    /// <summary>The live publication record of a watch's media directory, if this writer still follows it.</summary>
+    internal VerifiedManifestStamp? FindVerifiedManifest(DownloadItem item)
+    {
+        if (item.WorkResourceUrl == null || !_verifiedManifests.TryGetValue(item.Thread, out var manifests)) return null;
+        string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!; // as keyed by the commit path
+        lock (manifests) return manifests.GetValueOrDefault(directory);
+    }
+
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
     private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token)
@@ -330,17 +338,19 @@ public sealed partial class MediaStore
         return bytes;
     }
 
-    private async Task SaveManifestEditAsync(string directory, ManifestRead read, Func<MediaManifest, bool> apply,
-        LocalImportTargetVolume? target = null, DownloadItem? item = null)
+    private async Task<RegularProfileFileIdentity?> SaveManifestEditAsync(string directory, ManifestRead read,
+        Func<MediaManifest, bool> apply, LocalImportTargetVolume? target = null, DownloadItem? item = null,
+        string? changedAssetId = null)
     {
         for (int attempt = 0; ; attempt++)
         {
+            VerifiedManifestStamp? verification = item == null ? null : GetVerifiedManifest(item, directory, read.Identity);
             DetachWriterManifest(directory);
             bool changed = apply(read.Manifest);
             try
             {
-                await SaveManifestAsync(directory, read, CancellationToken.None, target, item, changed: changed).ConfigureAwait(false);
-                return;
+                return await SaveManifestAsync(directory, read, CancellationToken.None, target, item, changed: changed,
+                    verifiedManifest: verification, changedAssetId: changedAssetId).ConfigureAwait(false);
             }
             catch (ManifestChangedException) when (attempt < 3)
             {

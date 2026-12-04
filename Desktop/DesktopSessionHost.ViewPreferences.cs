@@ -79,6 +79,26 @@ internal sealed partial class DesktopSessionHost
     internal Action? BeforeTerminalFinalWriteSettlementForTests { get; set; }
     internal Action? AtTerminalFinalWriteSettlementForTests { get; set; }
 
+    // P-093: rapid view changes (splitters, columns, sorting, toggles) land in one pending draft that is written once per
+    // bundling window instead of one atomic config write per change. A flush (command fence, Close, seal, profile cut)
+    // ends the window at once, so the last value is always written before the session lets go of the profile.
+    internal static TimeSpan ViewPreferenceBundlingWindow { get; set; } = TimeSpan.FromMilliseconds(250);
+    private TaskCompletionSource? _finalWriteBundlingWake;
+    private bool _finalWriteBundlingBypass;
+    private int _viewPreferenceWrites;
+    /// <summary>Atomic config writes the view-preference loop performed (diagnostics and tests).</summary>
+    internal int ViewPreferenceWrites => Volatile.Read(ref _viewPreferenceWrites);
+
+    // Caller owns _finalWrites.
+    private void EndFinalWriteBundling()
+    {
+        // Only a draft that already waits is written early; a later change starts a normal bundling window again.
+        _finalWriteBundlingBypass = _pendingFinalWrites.ContainsKey("view");
+        TaskCompletionSource? wake = _finalWriteBundlingWake;
+        _finalWriteBundlingWake = null;
+        wake?.TrySetResult();
+    }
+
     private void CompleteStartupFinalWrites(bool permittedReady)
     {
         TaskCompletionSource[] rejected = Array.Empty<TaskCompletionSource>();
@@ -211,6 +231,7 @@ internal sealed partial class DesktopSessionHost
             _frozenFinalWrites[unit][slot] = FreezePendingFinalWrite(unit);
             StartFinalWriteLoop(unit);
         }
+        EndFinalWriteBundling(); // wakes a loop that waits in its bundling window for the frozen batch
     }
     private FinalWriteWatermark SnapshotFinalWriteWatermark()
     {
@@ -230,18 +251,42 @@ internal sealed partial class DesktopSessionHost
     }
     private async Task RunFinalWriteLoopAsync(string unit)
     {
+        bool bundled = false;
         while (true)
         {
             FrozenFinalWriteBatch batch;
+            Task? bundling = null;
             lock (_finalWrites)
             {
                 var slots = _frozenFinalWrites[unit];
                 if (slots[0] is { } first)
                 { batch = first; for (int i = 1; i < slots.Length; i++) slots[i - 1] = slots[i]; slots[^1] = null; }
-                else if (_pendingFinalWrites.ContainsKey(unit)) batch = FreezePendingFinalWrite(unit);
+                else if (_pendingFinalWrites.ContainsKey(unit))
+                {
+                    if (unit == "view" && !bundled && !_finalWriteBundlingBypass && !_finalWritesSealed
+                        && ViewPreferenceBundlingWindow > TimeSpan.Zero)
+                    {
+                        _finalWriteBundlingWake ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+                        bundling = _finalWriteBundlingWake.Task;
+                        batch = null!;
+                    }
+                    else
+                    {
+                        batch = FreezePendingFinalWrite(unit);
+                        if (unit == "view") _finalWriteBundlingBypass = false; // this batch carries everything flushed so far
+                    }
+                }
                 else { _finalWriteLoops.Remove(unit); return; }
-                _activeFinalWrites[unit] = batch;
+                if (bundling == null) _activeFinalWrites[unit] = batch;
             }
+            if (bundling != null)
+            {
+                // Further changes merge into the same pending draft meanwhile; a flush completes the wake early.
+                await Task.WhenAny(bundling, Task.Delay(ViewPreferenceBundlingWindow)).ConfigureAwait(false);
+                bundled = true;
+                continue;
+            }
+            bundled = false;
             Exception? failure = null;
             try
             {
@@ -256,7 +301,8 @@ internal sealed partial class DesktopSessionHost
                         _profileLease.Admission.RunWithToken(admission, () =>
                         {
                             Config candidate = Config.Clone(); ApplyPreferenceValues(candidate, batch.Preferences); candidate.Validate();
-                            candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission); PublishConfig(candidate); return true;
+                            candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission); PublishConfig(candidate);
+                            Interlocked.Increment(ref _viewPreferenceWrites); return true;
                         }, ProfileAdmissionKind.Ordinary);
                     else await WriteReadingPositionCoreAsync(batch.Position!, batch.Generation, admission).ConfigureAwait(false);
                 }
@@ -337,6 +383,7 @@ internal sealed partial class DesktopSessionHost
                     .Concat(_failedFinalWrites.Values.Where(b => b.Error != null).Select(b => Task.FromException(b.Error!))));
             }
             RetryFailedFinalWrites();
+            EndFinalWriteBundling();
             return Task.WhenAll(SnapshotFinalWriteWatermark().Entries.Select(e => e.Task).Concat(_pendingFinalWrites.Values.Select(b => b.Completion.Task)));
         }
     }
@@ -347,6 +394,7 @@ internal sealed partial class DesktopSessionHost
         {
             bool hadAuthority = FinalWriteAuthorityOpen;
             if (hadAuthority) RetryFailedFinalWrites();
+            EndFinalWriteBundling();
             _finalWritesSealed = true;
             _finalWriteFamilyState = FinalWriteFamilyState.Sealed;
             writes = Task.WhenAll(SnapshotFinalWriteWatermark().Entries.Select(e => e.Task)

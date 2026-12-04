@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
 
@@ -101,7 +102,7 @@ public sealed class AdaptiveWatchRecheckTests
     [InlineData("""{"AdaptiveRecheckMinimumSeconds":9}""")]
     [InlineData("""{"AdaptiveRecheckMinimumSeconds":61}""")]
     [InlineData("""{"AdaptiveRecheckMaximumSeconds":59}""")]
-    [InlineData("""{"AdaptiveRecheckMaximumSeconds":901}""")]
+    [InlineData("""{"AdaptiveRecheckMaximumSeconds":3601}""")]
     public void ProfileValidationRejectsUnorderedOrOutOfRangeIntervals(string json) =>
         Assert.Throws<ArgumentOutOfRangeException>(ReadConfig(json).Validate);
 
@@ -185,12 +186,18 @@ public sealed class AdaptiveWatchRecheckTests
                 Assert.Equal(1, Grid.GetRow(row.Children[1]));
                 Assert.True(Assert.IsType<Border>(row.Parent).IsVisible);
             });
+            // The fixed interval says that it is only the fallback while the adaptive schedule decides.
+            TextBlock fallback = editor.FindControl<TextBlock>("RecheckFallbackNote")!;
+            Assert.True(fallback.IsVisible);
+            Assert.Equal(Texts.T("settings.recheckFallbackHint"), fallback.Text);
             enabled.IsChecked = false;
             Dispatcher.UIThread.RunJobs();
             Assert.All(rows, row => Assert.False(Assert.IsType<Border>(row.Parent).IsVisible));
+            Assert.False(fallback.IsVisible);
             enabled.IsChecked = true;
             Dispatcher.UIThread.RunJobs();
             Assert.All(rows, row => Assert.True(Assert.IsType<Border>(row.Parent).IsVisible));
+            Assert.True(fallback.IsVisible);
         }
         finally { window.Close(); }
     });

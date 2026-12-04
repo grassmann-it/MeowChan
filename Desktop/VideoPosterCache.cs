@@ -135,12 +135,13 @@ internal static class VideoPosterCache
             using var measurement = PerformanceDiagnostics.Measure("gallery.poster.bitmap-decode", asset: assetId);
             token.ThrowIfCancellationRequested();
             using MemoryStream stream = new(png, writable: false);
-            using SKCodec? codec = SKCodec.Create(stream);
-            if (codec == null) return null;
+            using SKManagedStream managed = new(stream, disposeManagedStream: false);
+            using SKCodec? codec = SKCodec.Create(managed);
+            if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0) return null;
             double ratio = Math.Min(1, Math.Min((double)Math.Max(1, maximumWidth) / codec.Info.Width,
                 (double)Math.Max(1, maximumHeight) / codec.Info.Height));
-            stream.Position = 0;
-            Bitmap bitmap = Bitmap.DecodeToWidth(stream, Math.Max(1, (int)(codec.Info.Width * ratio)));
+            // P-064: the codec that read the header also decodes the pixels (one PNG parse instead of two).
+            Bitmap bitmap = ImageOrientation.DecodeToWidth(codec, Math.Max(1, (int)(codec.Info.Width * ratio)));
             if (token.IsCancellationRequested) { bitmap.Dispose(); token.ThrowIfCancellationRequested(); }
             return bitmap;
         }, token);
@@ -335,6 +336,38 @@ internal static class VideoPosterCache
             return null;
         }
         catch (OperationCanceledException) { _ = operation.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted); throw; }
+    }
+
+    /// <summary>
+    /// P-064: the check in front of a warm memory hit. The same input rules as <see cref="GetPngAsync"/> (a video of this manifest
+    /// within the size limit with a well-formed hash) and a verified original (through <paramref name="verifiedFiles"/>, so an
+    /// unchanged file is not hashed again), bounded by the same request admission; the derived poster PNG is not read. False when
+    /// the original does not verify (missing, changed, unreadable) or the admission queue is full; cancellation stays observable.
+    /// </summary>
+    internal static async Task<bool> VerifyOriginalForWarmHitAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
+        VerifiedFileMemo verifiedFiles, CancellationToken token, VideoPosterAdmission? admission = null)
+    {
+        token.ThrowIfCancellationRequested();
+        if (manifest.FindById(asset.AssetId) != asset) return false;
+        if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) != SavedMediaKind.Video
+            || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
+            || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return false;
+        admission ??= Admission;
+        if (!await admission.TryEnterAsync(token).ConfigureAwait(false)) return false;
+        long request = PerformanceDiagnostics.NextId();
+        try
+        {
+            await VerifyOriginalAsync(manifest, asset, verifiedFiles, token, request).ConfigureAwait(false);
+            PerformanceDiagnostics.Record("gallery.poster", "verified-memory-hit", request, asset: asset.AssetId);
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            PerformanceDiagnostics.Record("gallery.poster", "memory-hit-refused", request, asset: asset.AssetId);
+            return false;
+        }
+        finally { admission.Exit(); }
     }
 
     private static async Task<Stream> OpenVerifiedOriginalAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,

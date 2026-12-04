@@ -1475,6 +1475,7 @@
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="RecheckFieldLabel" Text="{Binding RecheckLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock x:Name="RecheckFallbackNote" Text="{Binding RecheckFallbackHint}" Classes="workspace-help" TextWrapping="Wrap" IsVisible="{Binding AdaptiveRecheckEnabled}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="RecheckTimerInput" AutomationProperties.LabeledBy="{Binding ElementName=RecheckFieldLabel}" AutomationProperties.Name="{Binding RecheckLabel}" AutomationProperties.HelpText="{Binding RecheckTimerHelp}" Value="{Binding RecheckTimer, Mode=TwoWay}" Minimum="10" Maximum="4294967" Increment="1" />
@@ -1545,6 +1546,38 @@
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="ParallelDownloadsSafetyInput" AutomationProperties.LabeledBy="{Binding ElementName=ParallelSafetyFieldLabel}" AutomationProperties.Name="{Binding ParallelSafetyLabel}" Value="{Binding ParallelDownloadsSafetyLimit, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1" AutomationProperties.HelpText="{Binding ParallelDownloadsSafetyHelp}" />
                                 <TextBlock x:Name="ParallelDownloadsSafetyInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                <TextBlock x:Name="CompletedMediaVerificationHoursFieldLabel" Text="{Binding CompletedMediaVerificationHoursLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationHoursInput" AutomationProperties.AutomationId="CompletedMediaVerificationHoursInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationHoursFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationHoursLabel}"
+                                    AutomationProperties.HelpText="{Binding CompletedMediaVerificationHoursHelp}" Value="{Binding CompletedMediaVerificationHours, Mode=TwoWay}"
+                                    Minimum="{Binding CompletedMediaVerificationHoursMinimum}" Maximum="{Binding CompletedMediaVerificationHoursMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationHoursHint}">
+                                    <ToolTip.Tip><TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding #CompletedMediaVerificationHoursInput.Tag}" /></ToolTip.Tip>
+                                </desktop:SettingsNumberInput>
+                                <TextBlock x:Name="CompletedMediaVerificationHoursInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                <TextBlock x:Name="CompletedMediaVerificationsPerMinuteFieldLabel" Text="{Binding CompletedMediaVerificationsPerMinuteLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationsPerMinuteInput" AutomationProperties.AutomationId="CompletedMediaVerificationsPerMinuteInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationsPerMinuteFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationsPerMinuteLabel}"
+                                    AutomationProperties.HelpText="{Binding CompletedMediaVerificationsPerMinuteHelp}" Value="{Binding CompletedMediaVerificationsPerMinute, Mode=TwoWay}"
+                                    Minimum="{Binding CompletedMediaVerificationsPerMinuteMinimum}" Maximum="{Binding CompletedMediaVerificationsPerMinuteMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationsPerMinuteHint}">
+                                    <ToolTip.Tip><TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding #CompletedMediaVerificationsPerMinuteInput.Tag}" /></ToolTip.Tip>
+                                </desktop:SettingsNumberInput>
+                                <TextBlock x:Name="CompletedMediaVerificationsPerMinuteInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -1963,6 +1996,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruPreviewCacheMiBFieldLabel" Text="{Binding BooruPreviewCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruPreviewCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruPreviewCacheMiBInput" Value="{Binding BooruPreviewCacheMiB, Mode=TwoWay}" Minimum="{Binding BooruPreviewCacheMiBMinimum}" Maximum="{Binding BooruPreviewCacheMiBMaximum}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruPreviewCacheMiBFieldLabel}" AutomationProperties.Name="{Binding BooruPreviewCacheMiBLabel}" AutomationProperties.HelpText="{Binding BooruPreviewCacheMiBHelp}" />
+                                <TextBlock x:Name="BooruPreviewCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGalleryMaximumPixelsFieldLabel" Text="{Binding BooruGalleryMaximumPixelsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGalleryMaximumPixelsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
@@ -2150,6 +2195,30 @@
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="GalleryPreloadBehindInput" Value="{Binding GalleryPreloadBehind, Mode=TwoWay}" Minimum="0" Maximum="20" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=GalleryPreloadBehindFieldLabel}" AutomationProperties.Name="{Binding GalleryPreloadBehindLabel}" AutomationProperties.HelpText="{Binding GalleryPreloadBehindHelp}" />
                                 <TextBlock x:Name="GalleryPreloadBehindInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ImageTileDiskCacheMiBFieldLabel" Text="{Binding ImageTileDiskCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ImageTileDiskCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ImageTileDiskCacheMiBInput" Value="{Binding ImageTileDiskCacheMiB, Mode=TwoWay}" Minimum="0" Maximum="2048" Increment="64" AutomationProperties.LabeledBy="{Binding ElementName=ImageTileDiskCacheMiBFieldLabel}" AutomationProperties.Name="{Binding ImageTileDiskCacheMiBLabel}" AutomationProperties.HelpText="{Binding ImageTileDiskCacheMiBHelp}" />
+                                <TextBlock x:Name="ImageTileDiskCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="PixelBufferReleaseSecondsFieldLabel" Text="{Binding PixelBufferReleaseSecondsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding PixelBufferReleaseSecondsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="PixelBufferReleaseSecondsInput" Value="{Binding PixelBufferReleaseSeconds, Mode=TwoWay}" Minimum="0" Maximum="600" Increment="5" AutomationProperties.LabeledBy="{Binding ElementName=PixelBufferReleaseSecondsFieldLabel}" AutomationProperties.Name="{Binding PixelBufferReleaseSecondsLabel}" AutomationProperties.HelpText="{Binding PixelBufferReleaseSecondsHelp}" />
+                                <TextBlock x:Name="PixelBufferReleaseSecondsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>
                     </Border>

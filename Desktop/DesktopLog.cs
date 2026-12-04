@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using MeowChan.Booru;
 using Serilog;
+using Serilog.Configuration;
 using Serilog.Events;
 using Serilog.Formatting;
 using Serilog.Formatting.Display;
@@ -160,10 +161,14 @@ internal static class DesktopLog
     {
         Directory = directory;
         if (directory == null) return configuration;
-        // Shared: a second instance during single-instance handover must not fail on the same file.
-        return configuration.WriteTo.File(FileFormatter, Path.Combine(directory, FileName), rollingInterval: RollingInterval.Day,
-            fileSizeLimitBytes: fileSizeLimitBytes, rollOnFileSizeLimit: true, retainedFileCountLimit: RetainedFileCount,
-            retainedFileTimeLimit: RetainedFileAge, shared: true);
+        // Shared: a second instance during single-instance handover must not fail on the same file. A shared
+        // file is locked, appended and flushed per event, so routine lines reach it in batches (BufferedLogSink).
+        // The buffered wrapper disposes (and so closes) the file sink after writing what is left.
+        return LoggerSinkConfiguration.Wrap(configuration.WriteTo, file => new BufferedLogSink(file),
+            sinks => sinks.File(FileFormatter, Path.Combine(directory, FileName), rollingInterval: RollingInterval.Day,
+                fileSizeLimitBytes: fileSizeLimitBytes, rollOnFileSizeLimit: true, retainedFileCountLimit: RetainedFileCount,
+                retainedFileTimeLimit: RetainedFileAge, shared: true),
+            LogEventLevel.Verbose, levelSwitch: null);
     }
 
     /// <summary>

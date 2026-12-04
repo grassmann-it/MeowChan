@@ -64,6 +64,35 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private volatile bool _disposed;
 
     public Config Config { get; }
+    // The journal coordinator of this profile's work store (P-072 dirty budget).
+    private WorkStateAccess? _workStateAccess;
+    internal int WorkStateDirtyBudget => _workStateAccess?.DirtyResourceBudget ?? 0;
+
+    // P53-PERF-V3 operating limits; applied at startup and after each saved settings change.
+    private void ApplyOperatingLimits(Config config)
+    {
+        if (_workStateAccess is { } access) access.DirtyResourceBudget = config.DirtyResourceBudget;
+        // One profile per process: every session policy without its own value follows this profile's setting (P-075).
+        MeowChan.Http.RequestPolicyState.DefaultRecoveryQuietPeriod = TimeSpan.FromSeconds(config.HostRecoverySeconds);
+        if (_backgroundWork.SetEnabled(config.BackgroundProfileEnabled)) ApplyBackgroundWork();
+    }
+
+    // P-096: the opt-in background profile, driven by the window's tray state.
+    private readonly BackgroundWorkPolicy _backgroundWork = new();
+    internal BackgroundWorkPolicy BackgroundWork => _backgroundWork;
+
+    /// <summary>The main window went to the tray (hidden) or came back; deferrable background work follows the profile.</summary>
+    internal void SetWindowHiddenInTray(bool hidden)
+    {
+        if (_backgroundWork.SetWindowHidden(hidden)) ApplyBackgroundWork();
+    }
+
+    private void ApplyBackgroundWork()
+    {
+        // Same lock as the hasher's creation, which reads the current state when it is built.
+        lock (_folderSourceSync)
+            if (_folderSourceHasher is { } hasher) hasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork;
+    }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
@@ -132,6 +161,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, timeProvider: downloadClock, logger: _logger);
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
+            queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
@@ -156,12 +186,18 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             IWorkStateStore workStore = workStoreFactory?.Invoke(_profileLease.ProfileDirectory, _profileLease)
                 ?? new WorkStateStore(_profileLease.ProfileDirectory, _profileLease, _profileStartupAdmission);
             _booruWatcherVisits = workStore as WorkStateStore;
+            _workStateAccess = WorkStateAccess.For(workStore);
+            ApplyOperatingLimits(Config);
             if (readOnlyStartupSource != null)
                 ValidateReadOnlyStartupSource(readOnlyStartupSource, store, workStore);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
             _registry = new Registry(sources, queue, Config.CanonicalDownloadPath,
                 TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore)
-            { ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot };
+            {
+                ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
+                // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
+                RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
+            };
             _registry.PrepareProfileProducers(_profileLease);
             ApplyBooruCatalogLimit();
             _booruProducers = new MeowChan.Booru.BooruProducerLifecycle(_profileLease.Admission);
@@ -717,11 +753,13 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 }, admission).ConfigureAwait(false);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;
+            _downloadQueue.CompletedMediaVerificationsPerMinute = candidate.CompletedMediaVerificationsPerMinute;
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);
             _downloadQueue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyBooruCatalogLimit();
+            ApplyOperatingLimits(candidate);
             ApplyPrivateTagLimits();
             ApplyStoreLimits();
             ApplyArchivePersistenceLimits();

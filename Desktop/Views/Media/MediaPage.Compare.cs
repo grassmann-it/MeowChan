@@ -68,7 +68,7 @@ public sealed partial class MediaPage
         Func<long>? generation = includesBooru ? ReadComparisonContentGeneration : null;
         long? admittedGeneration = generation?.Invoke();
         bool Current() => !_lifetime.IsCancellationRequested && generation?.Invoke() == admittedGeneration;
-        MediaComparisonDialog dialog = new(selected, token => resolve(selected, token), Current);
+        using MediaComparisonDialog dialog = new(selected, token => resolve(selected, token), Current);
         _comparison = (dialog, includesBooru);
         try
         {

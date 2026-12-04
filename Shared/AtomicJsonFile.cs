@@ -23,6 +23,44 @@ internal static class AtomicJsonFile
         WriteAllText(filePath, contents, previousFile, cancellationToken);
     }
 
+    /// <summary>
+    /// <see cref="WriteAllText(string, string, bool, CancellationToken, bool)"/> for a document that is already UTF-8
+    /// (P53-PERF-V8 / P-062). Skips the decode to a string and the re-encode, so a large profile document is held once,
+    /// not three times. Line endings are normalized exactly like the text overload (CRLF → LF); bytes without a CR are
+    /// written as they are. The array is not modified.
+    /// </summary>
+    internal static void WriteAllUtf8(string filePath, byte[] utf8, bool backupCurrentFile, CancellationToken cancellationToken = default,
+        bool allowEquivalentWindowsAcl = false)
+    {
+        ArgumentNullException.ThrowIfNull(utf8);
+        cancellationToken.ThrowIfCancellationRequested();
+        PreviousFile previousFile = !backupCurrentFile ? PreviousFile.PreserveForRecovery
+            : allowEquivalentWindowsAcl ? PreviousFile.RotateWithEquivalentAcl : PreviousFile.RotateToBackup;
+        Write(filePath, NormalizeLineEndings(utf8), previousFile, useFixedStage: false, checkAuthority: null, cancellationToken);
+    }
+
+    internal static byte[] NormalizeLineEndings(byte[] utf8)
+    {
+        // A UTF-8 continuation or lead byte is never 0x0D/0x0A, so a byte search finds exactly the text CRLFs.
+        int first = utf8.AsSpan().IndexOf("\r\n"u8);
+        if (first < 0) return utf8;
+        byte[] buffer = new byte[utf8.Length];
+        int written = 0;
+        ReadOnlySpan<byte> rest = utf8;
+        while (true)
+        {
+            int index = rest.IndexOf("\r\n"u8);
+            if (index < 0) break;
+            rest[..index].CopyTo(buffer.AsSpan(written));
+            written += index;
+            buffer[written++] = (byte)'\n';
+            rest = rest[(index + 2)..];
+        }
+        rest.CopyTo(buffer.AsSpan(written));
+        written += rest.Length;
+        return buffer.AsSpan(0, written).ToArray();
+    }
+
     // The caller has already prepared a compatible backup of the previous snapshot.
     internal static void ReplaceAllText(string filePath, string contents, CancellationToken cancellationToken) =>
         WriteAllText(filePath, contents, PreviousFile.Replace, cancellationToken);

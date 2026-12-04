@@ -8,6 +8,7 @@ internal readonly record struct BooruSampleResult(byte[]? Bytes, bool TimedOut =
 /// host, GET, no redirects, identity encoding, image signature, the same request gate of <see cref="MaximumConcurrentRequests"/>), with two
 /// differences the caller sets: the largest body it accepts and how many bytes of samples are kept in memory. Both come from settings, so the
 /// 1 MiB thumbnail limit stays what it was. A user action asks for exactly one sample at a time; nothing here fetches a page ahead.
+/// A sample takes the next free request slot ahead of queued thumbnails, and concurrent requests for the same sample share one GET.
 /// </summary>
 public sealed partial class BooruPreviewHttp
 {
@@ -41,28 +42,37 @@ public sealed partial class BooruPreviewHttp
         if (TryGetSample(key, maximumBytes, cacheBytes, out byte[]? kept)) return new(kept);
         if (key is null) return default;
 
-        if (!await WaitForRequestAsync(cancellationToken).ConfigureAwait(false)) return default;
+        long revision = AccessRevision;
+        object? result = await JoinAsync("s\0" + revision + "\0" + maximumBytes + "\0" + key, cancellationToken,
+            token => FetchSampleAsync(url!, key, maximumBytes, responseTimeout, revision, token)).ConfigureAwait(false);
+        return result is BooruSampleResult sample ? sample : default;
+    }
+
+    private async Task<object?> FetchSampleAsync(Uri url, string key, int maximumBytes, TimeSpan responseTimeout, long revision,
+        CancellationToken token)
+    {
+        if (!await _gate.WaitAsync(highPriority: true, token).ConfigureAwait(false)) return null;
         try
         {
-            if (_disposed) return default;
-            if (TryGetSample(key, maximumBytes, cacheBytes: null, out kept)) return new(kept);
+            if (_disposed || revision != AccessRevision) return null;
+            if (TryGetSample(key, maximumBytes, cacheBytes: null, out byte[]? kept)) return new BooruSampleResult(kept);
             using CancellationTokenSource deadline = new(responseTimeout, _clock);
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             try
             {
-                (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url!, maximumBytes, linked.Token).ConfigureAwait(false);
+                (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, maximumBytes, linked.Token).ConfigureAwait(false);
                 linked.Token.ThrowIfCancellationRequested();
-                if (bytes != null) RememberSample(key, bytes, freshUntil);
-                return new(bytes);
+                if (bytes != null) RememberSample(key, bytes, freshUntil, revision);
+                return new BooruSampleResult(bytes);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                return new(null, TimedOut: deadline.IsCancellationRequested);
+                return new BooruSampleResult(null, TimedOut: deadline.IsCancellationRequested);
             }
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException
-            or ObjectDisposedException) { return default; }
-        finally { FinishRequest(); }
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException
+            or InvalidOperationException or ObjectDisposedException) { return null; }
+        finally { _gate.Release(); }
     }
 
     private bool TryGetSample(string? key, int maximumBytes, long? cacheBytes, out byte[]? bytes)
@@ -93,11 +103,11 @@ public sealed partial class BooruPreviewHttp
         }
     }
 
-    private void RememberSample(string key, byte[] bytes, DateTimeOffset freshUntil)
+    private void RememberSample(string key, byte[] bytes, DateTimeOffset freshUntil, long revision)
     {
         lock (_sampleSync)
         {
-            if (_disposed || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
+            if (_disposed || revision != AccessRevision || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
             _samples[key] = _sampleOrder.AddFirst(new CachedMedia(key, bytes, freshUntil));
             _sampleBytes += bytes.Length;
             TrimSamples();

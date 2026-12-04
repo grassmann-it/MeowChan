@@ -257,6 +257,7 @@ public partial class SettingsEditor
         ExportFilenameTemplate = defaults.ExportFilenameTemplate;
         RecheckTimer = defaults.RecheckTimer;
         LoadAdaptiveRecheckDraft(defaults);
+        LoadMediaVerificationDraft(defaults);
         MaxParallelDownloads = defaults.MaxParallelDownloads;
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;
         BandwidthLimiterMB = ResetDefaults.BandwidthLimiterMiB;

@@ -34,7 +34,7 @@ public sealed partial class WorkStateStore
         _lease.RunExclusive(() =>
         {
             token.ThrowIfCancellationRequested();
-            using SqliteConnection db = OpenReadOnly();
+            using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
             using SqliteCommand command = db.CreateCommand();
             command.CommandText = """
                 SELECT CASE WHEN typeof(p.post_id) = 'text' AND length(CAST(p.post_id AS BLOB)) <= $postBytes THEN p.post_id END,
@@ -67,7 +67,7 @@ public sealed partial class WorkStateStore
             throw new InvalidDataException("Too many posts in one Booru watcher visit.");
         _lease.RunStoreWrite(admission, () =>
         {
-            using SqliteConnection db = Open();
+            using ProfileSqliteSession.SessionConnection db = Open();
             using SqliteTransaction transaction = db.BeginTransaction();
             using SqliteCommand command = db.CreateCommand();
             command.Transaction = transaction;

@@ -205,6 +205,7 @@ public partial class ArchivePage : UserControl
         if (_ended || IsFilenameSearchOpen || !CanRead || _openReader == null || _busy) return;
         InvalidateSuggestions();
         ClosePreview();
+        InvalidateArchiveMediaCountCache(); // explicit refresh re-reads every shown row's media (P-084)
         await LoadListAsync();
     }
 
@@ -879,9 +880,10 @@ public partial class ArchivePage : UserControl
                 return await MediaTileThumbnails.LoadPosterAsync(match.Manifest, match.Asset,
                     posterCacheDirectory: null,
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
+            // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
-                () => Task.Run(() => DecodeThumbnailAsync(match, loading.Token,
-                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified), loading.Token), loading.Token).ConfigureAwait(false);
+                decodeToken => Task.Run(() => DecodeThumbnailAsync(match, decodeToken,
+                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified, persistTile: key != null), decodeToken), loading.Token).ConfigureAwait(false);
         }
         row = row with
         {
@@ -1008,8 +1010,10 @@ public partial class ArchivePage : UserControl
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
 
+    /// <param name="persistTile">P-042: keep the decoded tile on disk (<see cref="ImageTileDiskCache"/>) and use a stored one after the
+    /// original verified. Only for tile-sized decodes that are also kept in memory.</param>
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
-        VerifiedFileMemo? verifiedFiles = null)
+        VerifiedFileMemo? verifiedFiles = null, bool persistTile = false)
     {
         string extension = System.IO.Path.GetExtension(row.Asset.Path).ToLowerInvariant();
         if (extension is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp")) return null;
@@ -1020,6 +1024,20 @@ public partial class ArchivePage : UserControl
             verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
         PerformanceDiagnostics.Record("gallery.thumbnail.verified-bytes", request: request, asset: row.Asset.AssetId, value: row.Asset.Length);
         await using Stream stream = verified;
+        // P-042: the original is verified (above, through the session memo) before a stored tile may stand in for its pixels.
+        string? tilePath = null;
+        if (persistTile)
+        {
+            string tileDirectory = ImageTileDiskCache.DirectoryFor(row.Manifest);
+            ImageTileDiskCache.ClearIfDisabled(tileDirectory);
+            tilePath = ImageTileDiskCache.PathFor(tileDirectory, row.Asset, maximumWidth, maximumHeight);
+            if (tilePath != null && await ImageTileDiskCache.TryLoadAsync(tilePath, maximumWidth, maximumHeight, cancellationToken)
+                    .ConfigureAwait(false) is { } stored)
+            {
+                PerformanceDiagnostics.Record("gallery.thumbnail.disk", "hit", request, asset: row.Asset.AssetId);
+                return stored;
+            }
+        }
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
@@ -1030,10 +1048,16 @@ public partial class ArchivePage : UserControl
         if (shown.Width <= 0 || shown.Height <= 0 || (long)shown.Height > 180L * shown.Width)
             throw new InvalidDataException(Texts.T("archive.tooLarge"));
         int width = Math.Min(shown.Width, Math.Min(maximumWidth, Math.Max(1, (int)((long)maximumHeight * shown.Width / shown.Height))));
-        stream.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
-        Bitmap bitmap = ImageOrientation.DecodeToWidth(stream, width);
+        // P-063: probe, orientation and pixels use this one codec, and the decode waits until its native buffers fit next to
+        // the other running thumbnail decodes in the configured memory budget.
+        PixelSize target = ImageOrientation.DisplayTargetForWidth(codec, width);
+        using IDisposable admitted = await PixelDecodeAdmission.Shared.AcquireAsync(
+            ImageOrientation.EstimateScaledDecodeBytes(codec, target), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
+        if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);
         return bitmap;
     }
 

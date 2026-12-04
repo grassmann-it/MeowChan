@@ -100,6 +100,28 @@ internal interface IDanbooruWatcherAdmissionPort
     /// </summary>
     Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// P-066: records the claim, the watcher finding and the decided intent into <paramref name="pageBatch"/> without
+    /// a durable write of its own. A queue offer that needs the staged intent is returned as
+    /// <see cref="DanbooruWatcherStagedAdmission.Release"/>; the scheduler commits the page first. Ports without
+    /// staging admit immediately (the previous one-write-per-post contract).
+    /// </summary>
+    Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query, long stamp,
+        BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken) =>
+        DanbooruWatcherStagedAdmission.FromAsync(AdmitAsync(post, watcherId, query, stamp, cancellationToken));
+}
+
+/// <summary>
+/// One newly found post of a page (P-066). <see cref="Result"/> is final unless <see cref="Release"/> is set; then it
+/// is the provisional <see cref="DanbooruWatcherAdmissionResult.Queued"/> and the scheduler invokes exactly one of
+/// <see cref="Release"/> (after the page commit) or <see cref="Abandon"/> (page not committed).
+/// </summary>
+internal sealed record DanbooruWatcherStagedAdmission(DanbooruWatcherAdmissionResult Result,
+    Func<CancellationToken, Task<DanbooruWatcherAdmissionResult>>? Release = null, Action? Abandon = null)
+{
+    internal static async Task<DanbooruWatcherStagedAdmission> FromAsync(Task<DanbooruWatcherAdmissionResult> admitted) =>
+        new(await admitted.ConfigureAwait(false));
 }
 
 /// <summary>Scheduler options. The defaults are the product defaults; tests override them explicitly.</summary>

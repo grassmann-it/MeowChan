@@ -44,8 +44,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public int SelectedMedia => Snapshot.Work?.Media.Count ?? Snapshot.SelectedMedia;
     public int ExcludedMedia => Snapshot.Content?.ExcludedMedia ?? 0;
     public int MissingMedia => Snapshot.Work?.MissingMedia ?? Math.Max(0, SelectedMedia - CompletedMedia);
-    public int MediaErrorCount => Snapshot.Work?.Media.Count(item => item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
-        ?? Snapshot.MediaFailures.Count;
+    public int MediaErrorCount => Snapshot.Work?.ErrorMedia ?? Snapshot.MediaFailures.Count; // P-055: shared snapshot count
     public string MissingMediaText => Texts.Count("work.missingAndErrors", MediaErrorCount, MissingMedia, MediaErrorCount);
     public DateTimeOffset? EarliestRetry => Snapshot.Work?.NextDueAt;
     public string EarliestRetryText => TimestampText.Detail(EarliestRetry) ?? "—";
@@ -141,7 +140,11 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             && SameSnapshot(Snapshot, snapshot);
         // Keep the latest immutable capture even when its presentation is unchanged.
         Snapshot = snapshot;
-        if (unchanged) return;
+        if (unchanged)
+        {
+            RefreshNextCheck(DateTimeOffset.UtcNow);
+            return;
+        }
         _presentationLanguage = Texts.Language;
         _presentationLanguages = Texts.Languages;
         _presentedPaused = _isPaused;
@@ -246,7 +249,41 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
             CompactStatus = label + " · " + CompactStatus;
             ContextDetails = ContextDetails.Length == 0 ? endgameDetails : ContextDetails + Environment.NewLine + endgameDetails;
         }
+        NextCheckText = FormatNextCheck(Snapshot, _isPaused, DateTimeOffset.UtcNow);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
+
+    /// <summary>"Next check in …" while the watch waits for its next automatic check; empty otherwise.</summary>
+    public string NextCheckText { get; private set; } = string.Empty;
+
+    /// <summary>The status cell's tooltip: the status details and, while waiting, the time to the next automatic check.</summary>
+    public string StatusTip => NextCheckText.Length == 0 ? StatusDetails : StatusDetails + Environment.NewLine + NextCheckText;
+
+    /// <summary>
+    /// Recomputes <see cref="NextCheckText"/> for <paramref name="now"/>. The shell calls this from one timer that runs
+    /// only while the downloads list is on screen; it raises a change only when the shown text changes.
+    /// </summary>
+    internal bool RefreshNextCheck(DateTimeOffset now)
+    {
+        if (_disposed || IsHistorical) return false;
+        string text = FormatNextCheck(Snapshot, _isPaused, now);
+        if (text == NextCheckText) return false;
+        NextCheckText = text;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NextCheckText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StatusTip)));
+        return true;
+    }
+
+    internal static string FormatNextCheck(ThreadSnapshot snapshot, bool paused, DateTimeOffset now)
+    {
+        if (paused || snapshot.NextCheckAtUtc is not { } next || snapshot.SourceState != ThreadSourceState.Active
+            || snapshot.Activity is ThreadActivity.Checking or ThreadActivity.Stopped or ThreadActivity.SourceUnavailable)
+            return string.Empty;
+        TimeSpan remaining = next - now;
+        if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+        return remaining < TimeSpan.FromMinutes(1)
+            ? Texts.T("thread.nextCheckSeconds", (int)Math.Ceiling(remaining.TotalSeconds))
+            : Texts.T("thread.nextCheckMinutes", (int)Math.Ceiling(remaining.TotalMinutes));
     }
 
     private static bool SameSnapshot(ThreadSnapshot previous, ThreadSnapshot current) =>
@@ -257,6 +294,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         && previous.KnownMedia == current.KnownMedia && previous.CompletedMedia == current.CompletedMedia
         && previous.LastCheckFailure == current.LastCheckFailure && previous.Downloads == current.Downloads
         && previous.Content == current.Content && previous.Endgame == current.Endgame
+        && previous.NextCheckAtUtc == current.NextCheckAtUtc
         && (ReferenceEquals(previous.MediaFailures, current.MediaFailures)
             || previous.MediaFailures.SequenceEqual(current.MediaFailures))
         && SameWork(previous.Work, current.Work);

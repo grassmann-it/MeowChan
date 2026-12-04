@@ -13,6 +13,12 @@ internal sealed class PluginSourceBoard : BaseBoard
     private readonly BoardRequestGate _readGate = new();
     private SourceValidators? _validators;
     private IReadOnlyList<IThread>? _lastCatalog;
+    // P-067: the catalog facts each listed thread was built from, so an unchanged reference keeps its instance.
+    private Dictionary<string, CatalogEntry>? _lastCatalogEntries;
+    private long _reusedCatalogThreads;
+    private long _builtCatalogThreads;
+    internal (long Reused, long Built) CatalogThreadCountersForTests =>
+        (Interlocked.Read(ref _reusedCatalogThreads), Interlocked.Read(ref _builtCatalogThreads));
     private ObservedCatalogPages? _lastCatalogPages;
     private SourceValidators? _catalogProofValidators;
     private DateTimeOffset? _retryAt;
@@ -53,19 +59,34 @@ internal sealed class PluginSourceBoard : BaseBoard
             switch (result)
             {
                 case CatalogSnapshot snapshot:
-                    List<IThread> threads = new();
+                    List<IThread> threads = new(snapshot.Snapshot.Threads.Count);
+                    Dictionary<string, CatalogEntry> entries = new(snapshot.Snapshot.Threads.Count, StringComparer.Ordinal);
                     foreach (SourceThreadReference reference in snapshot.Snapshot.Threads)
                     {
                         if (!_source.Router.TryResolve(reference.Url, out SourceResourceKind kind, out string board, out string? id, out Uri? canonical)
                             || kind != SourceResourceKind.Thread || board != BoardCode || id != reference.Id.ThreadId)
                             throw new PluginWorkerException("invalid_source_result", "Catalog URL does not match its declared thread identity.");
-                        threads.Add(new PluginSourceThread(this, id, canonical!)
+                        string title = reference.Title ?? string.Empty;
+                        string opening = reference.OpeningTextFormat == SourceTextFormat.Html
+                            ? ArchiveText.PlainText(reference.OpeningText) : reference.OpeningText ?? string.Empty;
+                        // A known reference with identical catalog facts keeps its instance (the 304 path does the
+                        // same); a new or changed reference becomes a fresh thread object.
+                        PluginSourceThread thread;
+                        if (_lastCatalogEntries != null && _lastCatalogEntries.TryGetValue(id, out CatalogEntry known)
+                            && known.Canonical == canonical && known.Title == title && known.OpeningText == opening)
                         {
-                            Title = reference.Title ?? string.Empty,
-                            CatalogOpeningText = reference.OpeningTextFormat == SourceTextFormat.Html
-                                ? ArchiveText.PlainText(reference.OpeningText) : reference.OpeningText ?? string.Empty
-                        });
+                            thread = known.Thread;
+                            Interlocked.Increment(ref _reusedCatalogThreads);
+                        }
+                        else
+                        {
+                            thread = new PluginSourceThread(this, id, canonical!) { Title = title, CatalogOpeningText = opening };
+                            Interlocked.Increment(ref _builtCatalogThreads);
+                        }
+                        entries[id] = new CatalogEntry(canonical!, title, opening, thread);
+                        threads.Add(thread);
                     }
+                    _lastCatalogEntries = entries;
                     _validators = snapshot.Snapshot.Validators;
                     _retryAt = null;
                     _deferredHistory = null;
@@ -124,6 +145,8 @@ internal sealed class PluginSourceBoard : BaseBoard
             finally { _readGate.Exit(); }
         }
     }
+
+    private readonly record struct CatalogEntry(Uri Canonical, string Title, string OpeningText, PluginSourceThread Thread);
 
     private static bool SameHttpValidators(SourceValidators? left, SourceValidators right)
         => left is { } reported && (right.EntityTag != null || right.LastModified != null)

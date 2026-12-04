@@ -369,7 +369,14 @@ public sealed class PrivateTagStoreComplexityTests
         store.ReadSnapshot();
         Assert.Equal([FileName, FileName], parsed);
 
-        // A new instance (restart) does not know the backup yet: it parses it in full once.
+        // A new instance in this process shares the validated backup identity (P53-PERF-V8 / P-062).
+        List<string> shared = [];
+        PrivateTagStore sibling = new(temp.Path, lease) { DocumentParsedForTests = shared.Add };
+        sibling.SetThread(cat, Thread(10), true);
+        Assert.Equal([FileName], shared);
+
+        // A restart (no shared state) does not know the backup yet: it parses it in full once.
+        ValidatedProfileDocuments.Forget(Path.Combine(temp.Path, FileName));
         List<string> restarted = [];
         PrivateTagStore fresh = new(temp.Path, lease) { DocumentParsedForTests = restarted.Add };
         fresh.Delete(dog);

@@ -170,7 +170,8 @@ public sealed partial class MediaStore
 
             if (item.ExpectedSize.HasValue && expectedMd5 != null)
             {
-                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                FileDigest? digest = await TryHashFileAsync(destination, cancellationToken, item.ExpectedSize.Value, CountersFor(item),
+                    captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
                 if (digest != null && MatchesExpected(item, expectedMd5, digest))
                 {
                     ValidateOriginalPublicationPath(manifestRead.Manifest, destination);
@@ -181,9 +182,7 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
-                    await SaveManifestEditAsync(directory, manifestRead, current =>
-                        AddManifestEntry(current, item, destination, digest), item: item).ConfigureAwait(false);
-                    return ToResult(item, destination, digest, true);
+                    return await RestoreManifestEntryAsync(directory, manifestRead, item, destination, digest).ConfigureAwait(false);
                 }
 
                 // A failed manifest commit can leave a complete file at a conflict path. Recover
@@ -193,7 +192,7 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, candidatePath)) continue;
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
-                        item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
+                        item.ExpectedSize.Value, CountersFor(item), captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
                         || !MatchesExpected(item, expectedMd5, candidateDigest))
                     {
@@ -208,9 +207,7 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
-                    await SaveManifestEditAsync(directory, manifestRead, current =>
-                        AddManifestEntry(current, item, candidatePath, candidateDigest), item: item).ConfigureAwait(false);
-                    return ToResult(item, candidatePath, candidateDigest, true);
+                    return await RestoreManifestEntryAsync(directory, manifestRead, item, candidatePath, candidateDigest).ConfigureAwait(false);
                 }
             }
         }
@@ -640,9 +637,11 @@ public sealed partial class MediaStore
                             AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
                         }
                     }
-                    IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
+                    // The hand-over index follows the identity of the parsed manifest across successful saves.
+                    MeowChan.Tags.MediaTagHandoverIndex? handoverIndex = fresh.Length == 0 ? null : AcquireHandoverIndex(manifestRead);
+                    IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = handoverIndex == null
                         ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
-                        : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
+                        : handoverIndex.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
                     string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
                     RegularProfileFileIdentity? manifestStamp;
                     try
@@ -667,6 +666,7 @@ public sealed partial class MediaStore
                         boundAssetId = FindBoundAssetId(manifestRead.Manifest, item);
                         continue;
                     }
+                    if (handoverIndex != null) handoverIndex.Identity = manifestStamp;
                     if (stagedFile != null) verifyLocalManifest!();
                     committedPrefix = prefix != null;
                     return ToResult(item, publishedPath, digest, reused) with
@@ -1225,6 +1225,19 @@ public sealed partial class MediaStore
     private static bool PathsEqual(string first, string second)
     {
         return string.Equals(first, second, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private async Task<MediaCommitResult> RestoreManifestEntryAsync(string directory, ManifestRead read, DownloadItem item,
+        string path, FileDigest digest)
+    {
+        MediaCommitResult restored = ToResult(item, path, digest, true);
+        RegularProfileFileIdentity? revision = await SaveManifestEditAsync(directory, read,
+            current => AddManifestEntry(current, item, path, digest), item: item, changedAssetId: restored.AssetId).ConfigureAwait(false);
+        return restored with
+        {
+            PublishedFile = digest.Identity,
+            Verification = VerifiedOriginalStamp.Create(path, digest.Identity, GetVerifiedManifest(item, directory, revision), restored.AssetId)
+        };
     }
 
     private static MediaCommitResult ToResult(DownloadItem item, string path, FileDigest digest, bool reused)

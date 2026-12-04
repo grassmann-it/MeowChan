@@ -130,6 +130,8 @@ internal static class ProfileUpgrade
         {
             ProfileManifest? existing = ProfileManifest.Read(lease.ProfileDirectory);
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
+            // The inspection opens the databases read-only and exclusively shared; close the open sessions first.
+            lease.QuiesceDatabaseSessions();
             var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)
@@ -209,6 +211,9 @@ internal static class ProfileUpgrade
         {
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
+            // After a hard crash a database can still have committed transactions in its write-ahead log. Fold them in
+            // under the new lease before the read-only inspection and the scheduled backup look at the files.
+            ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(work);
             legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation, mediaLinksSkipped);
             ProfileSnapshotRequest.Process(lease, manifest, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
             return lease;

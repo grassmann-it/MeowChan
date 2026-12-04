@@ -172,7 +172,7 @@ public partial class MainWindow
     {
         if (_statusPage == null) return;
         if (_selectedPage == WorkspacePage.Status && _ioStats != null && _ioClaim?.Visibility is { } claim && claim != IoStatsVisibility.None)
-            _statusPage.ApplyRates(_ioStats.Snapshot().Rate);
+            _statusPage.ApplyRates(_ioStats.Live(withSeries: false).Rate); // P-093: no history read for the status line
         else _statusPage.ClearRates();
     }
 

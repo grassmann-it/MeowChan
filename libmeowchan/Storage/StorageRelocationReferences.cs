@@ -351,6 +351,9 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
 
     private SqliteConnection OpenArchive(SqliteOpenMode mode)
     {
+        // The catalog's own session would keep the file open in WAL mode; the exclusively shared probe below and this
+        // separate connection see a single closed file instead (the callers hold the lease monitor).
+        lease.QuiesceDatabaseSessions();
         foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
             ProfileSnapshot.CheckProfileEntry(archive.DatabasePath + suffix);
         using (RegularProfileFile.OpenRead(archive.DatabasePath)) { }

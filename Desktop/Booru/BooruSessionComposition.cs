@@ -104,7 +104,15 @@ internal sealed class BooruProviderBinding
                 () => transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), waitForCooldown: true, token));
 
     internal BooruPreviewHttp CreatePreviewHttp(TimeProvider? clock) =>
-        new(Transport, Source, Services.Http, timeProvider: clock);
+        new(Transport, Source, Services.Http, timeProvider: clock) { PreviewCacheBudget = PreviewCacheBytes };
+
+    /// <summary>P-081: the configured byte budget of kept search thumbnails; null keeps the built-in default.</summary>
+    internal Func<long>? PreviewCacheBytes { get; init; }
+
+    /// <summary>Raised (on any thread) when an account selection changed or was revoked; kept previews of the old access expire.</summary>
+    internal event Action? AccessChanged;
+
+    internal void RaiseAccessChanged() => AccessChanged?.Invoke();
 }
 
 /// <summary>
@@ -212,6 +220,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 Content = content
             };
             _binding.AvailabilityChanged += OnAvailabilityChanged;
+            _binding.AccessChanged += OnAccessChanged;
             if (_content is not null) _content.Changed += OnContentChanged;
         }
         catch
@@ -302,6 +311,9 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             }
     }
 
+    // P-081/P-082: logout, revocation or a new account must not serve previews fetched under the old access.
+    private void OnAccessChanged() => Volatile.Read(ref _previewHttp).InvalidateAccess();
+
     private void OnContentChanged() =>
         OpenActions.Start(() => StartAsync(CancellationToken.None), "booru.content.start");
 
@@ -382,6 +394,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         try
         {
             _binding.AvailabilityChanged -= OnAvailabilityChanged;
+            _binding.AccessChanged -= OnAccessChanged;
             if (_content is not null) _content.Changed -= OnContentChanged;
             ClosePortIngress();
             await _lifecycle.WaitAsync().ConfigureAwait(false);

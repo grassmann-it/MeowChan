@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -15,8 +17,11 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Error,
-        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write);
+        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey);
     private readonly List<LimitRow> _catalogLimitRows = [];
+    private sealed record ToggleRow(ToggleSwitch Input, TextBlock Label, TextBlock Hint, string Key, bool Default,
+        Func<Config, bool> Read, Action<Config, bool> Write);
+    private readonly List<ToggleRow> _catalogToggleRows = [];
 
     private void InitializeCatalogLimitRows()
     {
@@ -26,11 +31,48 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.BooruHiddenTagTooltipLimit), "budgets.booruHiddenTagTooltipLimit",
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
             config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value);
+        // P53-PERF-V3 operating limits: visible, reset/exported with the other limits.
+        AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
+            Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
+            config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
+        AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
+            Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
+            config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);
+        AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
+            Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
+            config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
+        AddCatalogLimitRow(nameof(Config.FollowUpJitterSeconds), "budgets.followUpJitterSeconds",
+            Config.FollowUpJitterSecondsDefault, Config.FollowUpJitterSecondsMinimum, Config.FollowUpJitterSecondsMaximum,
+            config => config.FollowUpJitterSeconds, (config, value) => config.FollowUpJitterSeconds = value, "settings.unitSeconds");
+        AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,
+            config => config.BackgroundProfileEnabled, (config, value) => config.BackgroundProfileEnabled = value);
         UpdateCatalogLimitTexts();
     }
 
+    private void AddCatalogToggleRow(string name, string key, bool defaultValue, Func<Config, bool> read, Action<Config, bool> write)
+    {
+        ToggleSwitch input = new()
+        {
+            Name = name + "Input", OnContent = null, OffContent = null,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+        };
+        input.PropertyChanged += (_, change) =>
+        {
+            if (_isClosed || change.Property != ToggleButton.IsCheckedProperty) return;
+            _draftRevision++;
+            RetireSavedStatus();
+        };
+        TextBlock label = new() { Classes = { "workspace-field-label" }, TextWrapping = TextWrapping.Wrap };
+        TextBlock hint = new() { Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetAutomationId(input, input.Name);
+        AutomationProperties.SetLabeledBy(input, label);
+        Controls rows = SettingsLimitsBody.Children;
+        rows.Insert(rows.IndexOf(LimitsQuickTagHeading), SettingsRowFactory.Create([label, hint], input));
+        _catalogToggleRows.Add(new(input, label, hint, key, defaultValue, read, write));
+    }
+
     private void AddCatalogLimitRow(string name, string key, int defaultValue, int minimum, int maximum,
-        Func<Config, int> read, Action<Config, int> write)
+        Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount")
     {
         SettingsNumberInput input = new() { Name = name + "Input", Minimum = minimum, Maximum = maximum };
         input.PropertyChanged += (_, change) =>
@@ -55,7 +97,7 @@ public partial class SettingsEditor
         StackPanel editor = new() { Spacing = 4, Children = { input, error } };
         Controls rows = SettingsLimitsBody.Children;
         rows.Insert(rows.IndexOf(LimitsQuickTagHeading), SettingsRowFactory.Create([label, hint], editor));
-        _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write));
+        _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write, unitKey));
     }
 
     private void UpdateCatalogLimitTexts()
@@ -66,13 +108,21 @@ public partial class SettingsEditor
             row.Hint.Text = Texts.T(row.Key + "Hint", row.Default, row.Minimum, row.Maximum);
             AutomationProperties.SetName(row.Input, row.Label.Text);
         }
+        foreach (ToggleRow row in _catalogToggleRows)
+        {
+            row.Label.Text = Texts.T(row.Key);
+            row.Hint.Text = Texts.T(row.Key + "Hint");
+            AutomationProperties.SetName(row.Input, row.Label.Text);
+            AutomationProperties.SetHelpText(row.Input, row.Hint.Text);
+        }
         UpdateCatalogLimitHelp();
     }
 
     private void UpdateCatalogLimitHelp()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!, row.Hint.Text!));
+            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!,
+                row.UnitKey == "settings.unitCount" ? row.Hint.Text! : Texts.T(row.UnitKey) + ". " + row.Hint.Text!));
     }
 
     private TextBlock? CatalogLimitError(string name) => _catalogLimitRows.FirstOrDefault(row => row.Error.Name == name)?.Error;
@@ -80,7 +130,9 @@ public partial class SettingsEditor
     private IEnumerable<DefaultSetting> CatalogLimitDefaults() => _catalogLimitRows.Select(row =>
         new DefaultSetting(row.Input.Name!, _ => row.Input.Value == row.Default
             && decimal.TryParse(row.Input.Text, row.Input.ParsingNumberStyle, row.Input.NumberFormat, out decimal draft)
-            && draft == row.Default, _ => ResetNumber(row.Input, row.Default)));
+            && draft == row.Default, _ => ResetNumber(row.Input, row.Default)))
+        .Concat(_catalogToggleRows.Select(row => new DefaultSetting(row.Input.Name!,
+            _ => (row.Input.IsChecked == true) == row.Default, _ => row.Input.IsChecked = row.Default)));
 
     private decimal? _archiveTagFilterTagsPerList = Config.ArchiveTagFilterTagsPerListDefault;
     public decimal? ArchiveTagFilterTagsPerList { get => _archiveTagFilterTagsPerList; set => SetField(ref _archiveTagFilterTagsPerList, value, nameof(ArchiveTagFilterTagsPerList)); }
@@ -155,6 +207,7 @@ public partial class SettingsEditor
     {
         if (_catalogLimitRows.Count == 0) InitializeCatalogLimitRows();
         foreach (LimitRow row in _catalogLimitRows) ResetNumber(row.Input, row.Read(config));
+        foreach (ToggleRow row in _catalogToggleRows) row.Input.IsChecked = row.Read(config);
         ArchiveTagFilterTagsPerList = config.ArchiveTagFilterTagsPerList;
         ResetNumber(ArchiveTagFilterTagsPerListInput, config.ArchiveTagFilterTagsPerList);
         UrlTextExportLimitMiB = config.UrlTextExportLimitMiB;
@@ -175,6 +228,8 @@ public partial class SettingsEditor
     {
         foreach (LimitRow row in _catalogLimitRows)
             row.Write(candidate, GetInteger(row.Input.Value, row.Label.Text!, row.Minimum, row.Maximum));
+        foreach (ToggleRow row in _catalogToggleRows)
+            row.Write(candidate, row.Input.IsChecked == true);
         candidate.ArchiveTagFilterTagsPerList = GetInteger(ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum);
         candidate.UrlTextExportLimitMiB = GetInteger(UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum);
         candidate.ExportHistorySizeMiB = GetInteger(ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum);
@@ -189,7 +244,7 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> LimitsNumericFields()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T("settings.unitCount"), row.Minimum, row.Maximum, true);
+            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T(row.UnitKey), row.Minimum, row.Maximum, true);
         yield return (ArchiveTagFilterTagsPerListInput, ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Texts.T("settings.unitCount"), Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum, true);
         yield return (UrlTextExportLimitMiBInput, UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Texts.T("settings.unitMiB"), Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum, true);
         yield return (ExportHistorySizeMiBInput, ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Texts.T("settings.unitMiB"), Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum, true);
