@@ -1,3 +1,7 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
@@ -142,6 +146,64 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Null(session.Catalog.TryGetPost(target.Key));
         Assert.Empty(cdn.Requests);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EarlierTabMasksItsPictureInGridGalleryAndViewer(bool hide) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        BooruContentSettings rules = new(BooruPostClaimRating.Explicit, "", [])
+            { SensitivePreviewTreatment = hide ? BooruPreviewTreatment.Hide : BooruPreviewTreatment.Blur };
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn, content);
+        using BooruWorkbenchModel model = new(target.Services);
+        await using BooruWorkbenchView view = new(model, ownsModel: false);
+        Window window = new() { Content = view, Width = 1100, Height = 800 };
+        window.Show();
+        try
+        {
+            view.SetResultView(BooruResultView.Grid, save: false);
+            BooruPost general = GeneralPost(target);
+            target.Answer = general with { Media = [.. general.Media!,
+                new(BooruMediaRole.Preview, new("https://static1.e621.net/42-preview.jpg"), ".jpg")] };
+            await BooruTestSupport.SearchAsync(model.Search, "cat");
+            await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded General preview");
+            Assert.Null(Assert.IsType<Border>(GridImage()!.GetVisualParent()).Effect);
+            int first = view.SearchTabs.ActiveId!.Value;
+            Assert.True(view.SearchTabs.Add(copyCurrent: false) > 0);
+            target.Answer = target.Answer with { Rating = BooruRating.Explicit, RawRating = "e" };
+            await BooruTestSupport.SearchAsync(model.Search, "cat");
+            Assert.True(view.SearchTabs.Select(first));
+            Assert.Equal(BooruRating.Explicit, Assert.Single(model.Search.View.Rows).Post.Rating);
+            await BooruTestSupport.WaitAsync(() => GridImage()?.Source is not null, "decoded earlier tab");
+            AssertMasked(Assert.IsType<Border>(GridImage()!.GetVisualParent()));
+            Assert.True(view.OpenGallery("42"));
+            AssertMasked(Assert.IsType<Border>(view.Gallery.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
+                .Single(image => image.Name == BooruGalleryPanel.ImageName).GetVisualParent()));
+            Assert.True(view.OpenResultViewer("42"));
+            var viewer = Assert.Single(window.OwnedWindows.OfType<BooruResultViewerWindow>());
+            var presentation = Assert.Single(viewer.GetVisualDescendants().OfType<BooruPreviewPresentation>());
+            AssertMasked(Assert.IsType<Border>(presentation.Children[0]));
+        }
+        finally { window.Close(); }
+
+        Avalonia.Controls.Image? GridImage() => view.GetVisualDescendants().OfType<Avalonia.Controls.Image>()
+            .SingleOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:42");
+
+        void AssertMasked(Border picture)
+        {
+            if (hide) Assert.Equal(0d, picture.Opacity);
+            else
+            {
+                Assert.IsType<BlurEffect>(picture.Effect);
+                Assert.True(picture.Opacity < 1);
+            }
+        }
+    });
 
     [Theory]
     [InlineData(false)]

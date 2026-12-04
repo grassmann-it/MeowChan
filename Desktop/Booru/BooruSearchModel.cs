@@ -393,12 +393,13 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (result.Status == BooruCallStatus.Ok && result.Value is { } post
                 && post.Identity == _view.ExecutedPostIdentity)
             {
-                follow = IsMediaAllowed(post);
+                BooruPostView? current = AllowedPost(post);
+                follow = current is not null;
                 _view = _view with
                 {
                     Status = BooruSearchStatus.Results,
                     IsEnd = true, Code = null, RetryAt = null, HiddenPosts = follow ? [] : [post.Post.Id],
-                    Rows = follow ? ImmutableArray.Create(new BooruResultRowView(post,
+                    Rows = current is not null ? ImmutableArray.Create(new BooruResultRowView(current,
                         Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading)) : []
                 };
             }

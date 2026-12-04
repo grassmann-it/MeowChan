@@ -215,6 +215,7 @@ internal sealed class BooruOriginalQueue
 
     /// <summary>Raised outside locks whenever a post's visible download state changes.</summary>
     internal event Action<BooruOriginalDownloadOutcome>? OutcomeChanged;
+    internal event Action? ContentChangedForResults;
 
     // Deterministic test observer: counts catalog links performed for a committed receipt.
     internal Action<string, string>? LinkingForTests { get; set; }
@@ -303,6 +304,13 @@ internal sealed class BooruOriginalQueue
     /// <summary>Records expressly supplied content metadata without changing media, findings, target or intent.</summary>
     internal async Task<bool> ObserveContentAsync(BooruPostClaim post, long observationStamp,
         CancellationToken cancellationToken)
+    {
+        bool changed = await RecordContentAsync(post, observationStamp, cancellationToken).ConfigureAwait(false);
+        if (changed) ContentChangedForResults?.Invoke();
+        return changed;
+    }
+
+    private async Task<bool> RecordContentAsync(BooruPostClaim post, long observationStamp, CancellationToken cancellationToken)
     {
         if (!Owns(post.Identity) || !post.Identity.IsValid)
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
@@ -416,8 +424,8 @@ internal sealed class BooruOriginalQueue
         return candidate;
     }
 
-    internal bool AllowsResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
-        AllowsContent(CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity)));
+    internal BooruPostClaim ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
+        CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
 
     private bool AllowsObservedContent(BooruPostClaim post) =>
         ContentEvidence(post.Identity).Known is not { } known

@@ -131,7 +131,7 @@ internal interface IBooruQueuePort
         Task.FromResult<string?>(null);
 
     /// <summary>Checks an open result against content metadata already observed in this session.</summary>
-    bool AllowsObservedContent(BooruPostView post) => true;
+    BooruPostView? ResolveContent(BooruPostView post) => post;
 
     /// <summary>Persists an original withdrawal for a bound post. Returns an error code if persistence fails.</summary>
     Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp, CancellationToken cancellationToken) =>

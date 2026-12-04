@@ -94,6 +94,13 @@ internal sealed record BooruPostView
         return view;
     }
 
+    internal BooruPostView WithContent(BooruPost metadata)
+    {
+        BooruPostView updated = From(metadata, Identity.InstanceId, cached: true);
+        if (ObservationStamps.TryGetValue(this, out var stamp)) ObservationStamps.Add(updated, stamp);
+        return updated;
+    }
+
     private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original) =>
         variant?.Url is { } url && url != original ? url : null;
 }

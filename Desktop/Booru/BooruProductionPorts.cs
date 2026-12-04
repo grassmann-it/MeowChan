@@ -42,6 +42,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _instanceId = instanceId;
         _availability = availability ?? new BooruPortAvailabilityGate();
         _originals.OutcomeChanged += OnOutcomeChanged;
+        _originals.ContentChangedForResults += RaiseLocalStatesChanged;
     }
 
     public event Action? LocalStatesChanged;
@@ -73,7 +74,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         CancellationToken cancellationToken) =>
         PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
 
-    public bool AllowsObservedContent(BooruPostView post) => AllowsResultContent(post, stored: null);
+    public BooruPostView? ResolveContent(BooruPostView post) => ResolveContent(post, stored: null);
 
     private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
         CancellationToken cancellationToken)
@@ -295,7 +296,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                         && post.ObservationStamp > stamp && CanPlanOriginal(post)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
                 if (state is BooruLocalState.NotLoaded or BooruLocalState.Loaded
-                    && posts?.GetValueOrDefault(postId) is { } candidate && !AllowsResultContent(candidate, record?.Post))
+                    && posts?.GetValueOrDefault(postId) is { } candidate && ResolveContent(candidate, record?.Post) is null)
                     state = BooruLocalState.ContentBlocked;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
@@ -318,16 +319,30 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         }
     }
 
-    private bool AllowsResultContent(BooruPostView post, BooruPostClaim? stored)
+    private BooruPostView? ResolveContent(BooruPostView post, BooruPostClaim? stored)
     {
         try
         {
-            return _originals.AllowsResultContent(BooruClaimMapper.Map(post.Post, _sourceId, _instanceId),
-                post.ObservationStamp, stored);
+            BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
+            BooruPostClaim current = _originals.ResultContent(claim, post.ObservationStamp, stored);
+            if (!_originals.AllowsContent(current)) return null;
+            BooruPost metadata = post.Post;
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
+                || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
+                    Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
+                || !claim.Tags.SequenceEqual(current.Tags)))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
+                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray() };
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
+                || claim.Score != current.Score))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };
+            return ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -376,6 +391,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _originals.OutcomeChanged -= OnOutcomeChanged;
+        _originals.ContentChangedForResults -= RaiseLocalStatesChanged;
     }
 }
 
