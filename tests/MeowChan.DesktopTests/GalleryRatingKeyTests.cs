@@ -783,7 +783,7 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Contains("window._favoriteChanges.Target(key, window._session.IsFavorite(entry))", window);
         Assert.Contains("window._session.GetMediaRating(key)", window);
         Assert.Contains("window.SetGalleryFavoriteAsync(entry, selected)", window);
-        Assert.Contains("window.SetGalleryRatingAsync(entry, value)", window);
+        Assert.Contains("window.SetGalleryRatingAsync(entry, value, confirmInStatusLine: false)", window);
     }
 
     [Fact]

@@ -5,8 +5,12 @@ internal static class R08dSettingsCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("setup.title", "Set up downloads", "Downloads einrichten"),
-        ("setup.intro", "Choose the download folder and two limits. You can change everything later under Settings → Downloads.", "Wähle den Downloadordner und zwei Grenzen. Alles lässt sich später unter Einstellungen → Downloads ändern."),
+        ("setup.intro", "You can change these download settings later.", "Diese Download-Einstellungen kannst du später ändern."),
         ("setup.bandwidth", "Bandwidth limit (MiB/s)", "Bandbreitenlimit (MiB/s)"),
+        ("setup.bandwidthHint", "Limits how fast files are downloaded.", "Begrenzt die Geschwindigkeit beim Herunterladen."),
+        ("setup.folderHint", "Choose an existing folder for new downloads.", "Wähle einen vorhandenen Ordner für neue Downloads."),
+        ("setup.folderPreview", "Download folder: {0}", "Downloadordner: {0}"),
+        ("setup.folderPreviewInvalid", "Enter a valid path to see the download folder.", "Gib einen gültigen Pfad ein, um den Downloadordner zu sehen."),
         ("setup.accept", "Apply and get started", "Übernehmen und loslegen"),
         ("setup.later", "Ask again next time", "Beim nächsten Start erneut fragen"),
         ("setup.close", "Close", "Schließen"),

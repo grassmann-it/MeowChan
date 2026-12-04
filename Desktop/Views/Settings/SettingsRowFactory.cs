@@ -35,4 +35,16 @@ internal static class SettingsRowFactory
         border.Classes.Add(DividerClass);
         return border;
     }
+
+    internal static Grid Actions(params Button[] buttons)
+    {
+        Grid grid = new() { Classes = { "settings-actions" } };
+        for (int index = 0; index < buttons.Length; index++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            Grid.SetColumn(buttons[index], index);
+            grid.Children.Add(buttons[index]);
+        }
+        return grid;
+    }
 }

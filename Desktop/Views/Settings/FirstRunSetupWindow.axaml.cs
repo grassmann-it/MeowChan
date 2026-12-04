@@ -127,8 +127,8 @@ internal partial class FirstRunSetupWindow : Window
     private void RefreshPreview()
     {
         DownloadDestinationResult syntax = DownloadDestinationValidator.Normalize(_draft.Current.Folder, _baseline.DownloadPathBaseDirectory);
-        SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("destination.noPreview")
-            : Texts.T("destination.normalized", syntax.NormalizedPath);
+        SetupNormalizedPath.Text = syntax.NormalizedPath == null ? Texts.T("setup.folderPreviewInvalid")
+            : Texts.T("setup.folderPreview", syntax.NormalizedPath);
         RefreshParallelLimitPreview();
     }
 
@@ -155,6 +155,8 @@ internal partial class FirstRunSetupWindow : Window
         SetupIntroduction.Text = Texts.T("setup.intro");
         SetupFolderLabel.Text = Texts.T("settings.downloadPath");
         SetupBandwidthLabel.Text = Texts.T("setup.bandwidth");
+        SetupBandwidthHint.Text = Texts.T("setup.bandwidthHint");
+        SetupDetails.Header = Texts.T("action.details");
         SetupParallelLabel.Text = Texts.T("setup.parallelRequested");
         SetupParallelSafetyHint.Text = Texts.T("setup.parallelSafetyHint");
         SetupBrowseButton.Content = Texts.T("settings.browse");
@@ -174,14 +176,14 @@ internal partial class FirstRunSetupWindow : Window
         AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text);
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
-        AutomationProperties.SetHelpText(SetupBandwidthInput, Texts.T("setup.positiveLimits"));
+        AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text + " " + Texts.T("setup.positiveLimits"));
         RefreshSourceStepLabels();
         RefreshCleanupWarning();
     }
 
     private void RefreshFolderStatus() => SetupFolderStatus.Text = _checkWait is { IsCancellationRequested: false }
         ? Texts.T("setup.checking")
-        : Texts.T("destination." + (_checkStatus?.ToString() ?? "NotChecked"));
+        : _checkStatus is { } status ? Texts.T("destination." + status) : Texts.T("setup.folderHint");
 
     private void RefreshCommitStatus() => SetupStatus.Text = _result.Outcome == FirstRunSetupOutcome.Completed
         ? Texts.T("setup.savedWithWarning", _result.Message)

@@ -394,8 +394,8 @@ internal static class SettingsPageChecks
 
     private static void RequireIconLabel(Button button, string expected)
     {
-        Require(button.Content is StackPanel panel && panel.Children.Count == 2
-            && panel.Children[0] is Control
+        Require(button.Content is Panel panel && panel.Children.Count == 2
+            && panel.Children[0] is Border { OpacityMask: not null }
             && panel.Children[1] is TextBlock label && label.Text == expected,
             $"{button.Name} lost its icon or translated action label.");
     }

@@ -80,7 +80,7 @@ internal static class CountCatalog
         ("export.resultsAction.one", "Export the {0} result", "{0} Treffer exportieren"),
         ("export.resultsFrozen.one", "{0} matching thread fixed for this export", "{0} Treffer für diesen Export festgehalten"),
         ("export.legacyFound.one", "Found {0} source-matching candidate (at most 500 folders checked). Verify the folder before explicitly associating it.", "{0} Kandidat mit passender Quelle gefunden (höchstens 500 Ordner geprüft). Ordner vor dem ausdrücklichen Zuordnen prüfen."),
-        ("setup.parallelEffective.one", "Up to {0} file downloads at the same time (you asked for {1}; upper limit {2}).", "Es lädt höchstens {0} Datei gleichzeitig (gewünscht: {1}; Obergrenze: {2})."),
+        ("setup.parallelEffective.one", "Up to {0} file at once (requested: {1}, limit: {2}).", "Bis zu {0} Datei gleichzeitig (gewünscht: {1}, Limit: {2})."),
         ("archive.cleanup.row.versions.one", "{0:N0} saved version", "{0:N0} gespeicherte Fassung"),
         ("archive.delete.filesRemoved.one", "Removed {0} local file.", "{0} lokale Datei entfernt."),
         ("import.tags.tooMany.one", "At most {0} tag per batch. Raise “{1}” under {2}.", "Höchstens {0} Tag je Stapel. Erhöhe „{1}“ unter {2}."),

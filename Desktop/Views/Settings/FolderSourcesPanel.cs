@@ -67,10 +67,12 @@ internal sealed class FolderSourcesPanel : UserControl
         _pause.Classes.Add("subtle");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
-        WrapPanel toolbar = new() { ItemSpacing = 8, LineSpacing = 4, Children = { _add, _pause } };
+        Grid toolbar = SettingsRowFactory.Actions(_add, _pause);
+        toolbar.MaxWidth = 280;
+        toolbar.HorizontalAlignment = HorizontalAlignment.Right;
         toolbar.Classes.Add("workspace-toolbar");
         Content = new StackPanel { Spacing = 8, Children = { _blocked, _status, _rows, _empty, toolbar, _error } };
-        CommandBindings.EnsureIconBeforeText(_add, "folder"); // I1b: the text stays the label; the icon is drawn before it.
+        CommandBindings.EnsureIconBeforeText(_add, "folder", wrapLabel: true);
         _add.Click += async (_, _) => await AddAsync();
         _pause.Click += (_, _) =>
         {
@@ -133,9 +135,10 @@ internal sealed class FolderSourcesPanel : UserControl
         try { paused = _services.GetPaused(); } catch (Exception error) when (error is ObjectDisposedException or InvalidOperationException) { }
         _pause.Content = Texts.T(paused ? "folderSource.section.resume" : "folderSource.section.pause");
         string icon = paused ? "play" : "pause";
-        if (IconButtons.KeyOf(_pause) != icon) CommandBindings.ShowIconBeforeText(_pause, icon);
+        if (IconButtons.KeyOf(_pause) != icon) CommandBindings.ShowIconBeforeText(_pause, icon, wrapLabel: true);
         AutomationProperties.SetName(_pause, (string)_pause.Content!);
         _pause.IsVisible = _views.Count > 0;
+        Grid.SetColumnSpan(_add, _pause.IsVisible ? 1 : 2);
         _status.Text = StatusLine(_activity, paused);
         _status.IsVisible = _status.Text.Length > 0;
         _empty.Text = Texts.T("folderSource.section.empty");
@@ -183,9 +186,9 @@ internal sealed class FolderSourcesPanel : UserControl
         // The host serializes removal with scans. Opening the question can happen while a scan is still running.
         Button remove = new() { Name = "FolderSourceRemove_" + id, Content = Texts.T("folderSource.row.remove"), IsEnabled = !_busy };
         AutomationProperties.SetAutomationId(remove, remove.Name);
-        CommandBindings.ShowIconBeforeText(rescan, "refresh-cw");
-        CommandBindings.ShowIconBeforeText(rename, "edit-2");
-        CommandBindings.ShowIconBeforeText(remove, "minus");
+        CommandBindings.ShowIconBeforeText(rescan, "refresh-cw", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(rename, "edit-2", wrapLabel: true);
+        CommandBindings.ShowIconBeforeText(remove, "minus", wrapLabel: true);
         remove.Classes.Add("subtle");
         foreach (Button button in new[] { rescan, rename, remove }) AutomationProperties.SetName(button, (string)button.Content! + " · " + root.Name);
         rescan.Click += async (_, _) => await RunAsync(() => _services.Rescan(root.Id));
@@ -194,7 +197,7 @@ internal sealed class FolderSourcesPanel : UserControl
         StackPanel row = new()
         {
             Name = "FolderSourceRow_" + id, Spacing = 4,
-            Children = { name, path, counts, scan, new WrapPanel { ItemSpacing = 8, LineSpacing = 4, Children = { rescan, rename, remove } } }
+            Children = { name, path, counts, scan, SettingsRowFactory.Actions(rescan, rename, remove) }
         };
         if (_confirmRemove == root.Id)
         {

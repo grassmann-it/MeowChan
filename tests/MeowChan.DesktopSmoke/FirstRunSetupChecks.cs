@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Testing;
@@ -127,7 +128,9 @@ internal static class FirstRunSetupChecks
             path.Text = raw;
             rate.Text = "invalid";
             count.Text = "invalid";
-            await Program.WaitUntilAsync(() => preview.Text == Texts.T("destination.normalized", folder));
+            await Program.WaitUntilAsync(() => preview.Text == Texts.T("setup.folderPreview", folder));
+            Require(!body.GetVisualDescendants().Any(control => ReferenceEquals(control, preview) && control.IsEffectivelyVisible),
+                "The folder preview should start under collapsed Details.");
             RawKeyboardInput.Press(window, Key.Tab);
             Require(Need<Button>("SetupBrowseButton").IsFocused, "Browse was not the first tab after the path.");
             RawKeyboardInput.Press(window, Key.Tab);
@@ -138,9 +141,9 @@ internal static class FirstRunSetupChecks
             Require(status.IsEffectivelyVisible && !error.IsEffectivelyVisible && path.Text == raw && attempts == 0
                 && !Directory.EnumerateFileSystemEntries(folder).Any(),
                 "Folder Check required valid limits, changed the draft, left a probe file, or applied setup.");
-            Require(Top(body) <= Top(preview) + 1 && Bottom(preview) <= Top(check) + 1 && Bottom(check) <= Top(status) + 1
+            Require(Top(body) <= Top(check) + 1 && Bottom(check) <= Top(status) + 1
                 && Bottom(status) <= Bottom(body) + 1,
-                "The path preview, Check and its result were not visible together in the scroll body.");
+                "Check and its result were not visible together in the scroll body.");
             foreach (string locale in new[] { "cs", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans", "en" })
             {
                 Texts.SetLanguage(locale);
@@ -155,7 +158,7 @@ internal static class FirstRunSetupChecks
                 && error.Text == Texts.T("settings.pathInvalid") && !status.IsEffectivelyVisible);
             path.Text = Path.Combine(profile, "missing");
             Texts.SetLanguage("fr");
-            await Program.WaitUntilAsync(() => status.IsEffectivelyVisible && status.Text == Texts.T("destination.NotChecked"));
+            await Program.WaitUntilAsync(() => status.IsEffectivelyVisible && status.Text == Texts.T("setup.folderHint"));
             RawKeyboardInput.Press(window, Key.Tab, times: 2);
             Require(check.IsFocused, "Check was no longer reachable after correcting the syntax error.");
             RawKeyboardInput.Press(window, Key.Space);
@@ -346,7 +349,7 @@ internal static class FirstRunSetupChecks
                 await Program.WaitUntilAsync(() => !window.IsWorking);
                 Require(window.DraftRevision > validatedRevision && attempts == 0 && rate.Text == (accept ? "4" : "2")
                     && path.Text == (accept ? folder : changedFolder) && count.Text == "3"
-                    && window.FindControl<TextBlock>("SetupFolderStatus")!.Text == Texts.T("destination.NotChecked")
+                    && window.FindControl<TextBlock>("SetupFolderStatus")!.Text == Texts.T("setup.folderHint")
                     && File.ReadAllBytes(Path.Combine(profile, "settings.json")).SequenceEqual(original),
                     "Actual draft edit was not invalidated or an obsolete successful probe admitted completion.");
             }

@@ -133,7 +133,7 @@ public partial class MainWindow
         public Task SetRatingAsync(GalleryEntry entry, int? value, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            return window.SetGalleryRatingAsync(entry, value);
+            return window.SetGalleryRatingAsync(entry, value, confirmInStatusLine: false);
         }
 
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason)

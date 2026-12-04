@@ -106,7 +106,7 @@ public sealed partial class MediaPage
     {
         _albums.Content = Texts.T("media.albums.openManager");
         _selAddToAlbum.Content = Texts.T("media.albums.addToAlbum");
-        IconButtons.Record(_albums, "layers");
+        IconButtons.Record(_albums, "book-open");
         IconButtons.Record(_selAddToAlbum, "plus");
         AutomationProperties.SetName(_albums, (string)_albums.Content);
         AutomationProperties.SetName(_selAddToAlbum, (string)_selAddToAlbum.Content);

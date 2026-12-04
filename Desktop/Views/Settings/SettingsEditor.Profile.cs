@@ -131,15 +131,16 @@ namespace MeowChan
                 string description = entry.BeforeUpgrade
                     ? Texts.T("profile.backup.beforeUpgrade", date, size)
                     : date + " · " + size;
-                Button open = new() { Content = Texts.T("settings.profileFolderOpen"), VerticalAlignment = VerticalAlignment.Center };
+                Button open = new() { Content = Texts.T("settings.profileFolderOpen"), Classes = { "settings-action-text" } };
                 AutomationProperties.SetAutomationId(open, "ProfileBackupOpen-" + Path.GetFileName(entry.Path));
                 AutomationProperties.SetHelpText(open, description);
                 open.Click += async (_, _) => await OpenProfileBackupAsync(entry.Path);
-                Grid row = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
-                StackPanel actions = new() { Spacing = 4, Children = { open } };
+                Grid row = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = 8 };
+                row.ColumnDefinitions[1].MaxWidth = 280;
+                Grid actions;
                 if (entry.BeforeUpgrade && TopLevel.GetTopLevel(this) is MainWindow main)
                 {
-                    Button restore = new() { Content = ProfileUpgradeCatalog.ReturnShort };
+                    Button restore = new() { Content = ProfileUpgradeCatalog.ReturnShort, Classes = { "settings-action-text" } };
                     AutomationProperties.SetAutomationId(restore, "ProfileBackupRestore-" + Path.GetFileName(entry.Path));
                     restore.Click += async (_, _) =>
                     {
@@ -147,8 +148,10 @@ namespace MeowChan
                         try { await App.OfferProfileReturnAsync(main, entry.Path); }
                         finally { restore.IsEnabled = true; }
                     };
-                    actions.Children.Add(restore);
+                    actions = SettingsRowFactory.Actions(open, restore);
                 }
+                else actions = SettingsRowFactory.Actions(open);
+                actions.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(actions, 1);
                 row.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
                 row.Children.Add(actions);

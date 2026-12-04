@@ -317,7 +317,7 @@ public sealed class SourceOnboardingTests : IDisposable
             Button skip = window.FindControl<Button>("SetupSourcesSkipButton")!;
             Click(skip);
             Assert.True(window.SourcesSkipped);
-            Assert.False(window.FindControl<StackPanel>("SetupSourcesGroups")!.IsVisible);
+            Assert.False(window.FindControl<Panel>("SetupSourcesGroups")!.IsVisible);
             // Toggle customize back on and uncheck konachan again before accepting.
             Click(skip);
             Assert.False(window.SourcesSkipped);

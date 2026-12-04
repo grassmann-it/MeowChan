@@ -129,7 +129,8 @@ public partial class MainWindow
             AddToTagQueueInGroup = AddMediaToTagQueueInGroupAsync,
             RemoveFromTagQueue = keys => TagQueueActions.RemoveAsync(_session, keys),
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
-            // MP1/MP3: the queue as the tiles, the status line and the queue term see it, and the two ways to tagging under More.
+            HasFooterNavigation = true,
+            // The queue feeds the tiles, the status line and the queue term.
             ReadTagQueue = _session.GetTagQueue,
             LoadTagQueue = () => _session.LoadTagQueueAsync(),
             OpenTagQueueWalk = () => OpenTagQueueGalleryAsync(),

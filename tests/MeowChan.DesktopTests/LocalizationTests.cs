@@ -31,6 +31,29 @@ public sealed class LocalizationTests : IDisposable
     }
 
     [Fact]
+    public void ClearSelectionUsesDeselectWordingInEveryShippedLanguage()
+    {
+        Texts.Initialize();
+        (string Code, string Full, string Short)[] labels =
+        [
+            ("en", "Clear selection", "Clear"), ("de", "Auswahl aufheben", "Aufheben"),
+            ("cs", "Zrušit výběr", "Zrušit"), ("es", "Quitar selección", "Quitar selección"),
+            ("fr", "Désélectionner tout", "Désélectionner"), ("it", "Annulla selezione", "Annulla"),
+            ("ja", "選択を解除", "解除"), ("ko", "선택 해제", "해제"), ("pl", "Odznacz wszystko", "Odznacz"),
+            ("pt-BR", "Desmarcar seleção", "Desmarcar"), ("ru", "Снять выбор", "Снять"),
+            ("zh-Hans", "取消选择", "取消选择")
+        ];
+        Assert.Equal(Texts.Languages.Select(language => language.Code).Order(), labels.Select(label => label.Code).Order());
+        foreach (var (code, full, shortLabel) in labels)
+        {
+            Texts.SetLanguage(code);
+            Assert.Equal(full, Texts.Own("media.selection.clear"));
+            Assert.Equal(shortLabel, Texts.Own("media.selection.clear.short"));
+            Assert.Equal(full, Texts.Own("archive.cleanup.clearSelection"));
+        }
+    }
+
+    [Fact]
     public void CultureIsResolvedOncePerLanguageAndFollowsLanguageChanges()
     {
         Texts.SetLanguage("de");

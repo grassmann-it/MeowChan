@@ -39,17 +39,16 @@ public sealed partial class MediaPage
             double total = widths.Values.Sum();
             if (total + (direct.Count - 1) * ToolbarGap > available)
             {
-                // Keep the work view's primary actions longest, then use the selection bar's action order within each tier.
-                Button[] demotionOrder = [_selCopyTable, _selContactSheet, _selExport, _selAddToAlbum, _selStamp, _selCompare, _selGallery, _selTag, _selQueue];
-                foreach (Button button in demotionOrder.Where(widths.ContainsKey)
-                             .OrderBy(button => WorkViewGate.Visible(button, _workView))
-                             .ThenBy(button => WorkViewPolicy.Resolve(WorkViewElement.GetId(button)!, _workView) == Presence.Required))
+                // Keep a prefix of the same action order at every width, regardless of the previous layout.
+                for (int index = direct.Count - 1; index >= 0; index--)
                 {
+                    Button button = direct[index];
                     overflow.Add(button);
-                    direct.Remove(button);
+                    direct.RemoveAt(index);
                     total -= widths[button];
                     if (total + direct.Count * ToolbarGap + WorkspaceMetrics.InputHeight <= available) break;
                 }
+                overflow.Reverse();
             }
         }
 
@@ -94,7 +93,6 @@ public sealed partial class MediaPage
         // The selection actions use CommandBindings.EnsureIconBeforeText: a 16 DIP icon and a 4 DIP gap.
         double width = _selectionLabelMeasure.DesiredSize.Width + 20
             + button.Padding.Left + button.Padding.Right + button.BorderThickness.Left + button.BorderThickness.Right;
-        if (button.IsVisible && button.IsMeasureValid) width = Math.Max(width, button.DesiredSize.Width);
         return Math.Ceiling(Math.Max(width, button.MinWidth));
     }
 }

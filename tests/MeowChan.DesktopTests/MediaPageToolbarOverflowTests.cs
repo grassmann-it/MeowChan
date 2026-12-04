@@ -1,0 +1,68 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class MediaPageToolbarOverflowTests
+{
+    [Fact]
+    public void TheMenuSeparatesNavigationBulkActionsAndManagement() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        MediaPage page = new(_ => throw new InvalidOperationException("The menu does not load the library."))
+        {
+            HasFooterNavigation = true,
+            OpenTaggingPage = () => true,
+            OpenTagQueueWalk = () => Task.CompletedTask,
+            AddToTagQueue = _ => throw new InvalidOperationException("The test only opens the menu."),
+            TagServices = new(() => new(PrivateTagLoadState.Unavailable, null, null),
+                (_, _, _, _) => throw new InvalidOperationException(), (_, _, _, _, _) => throw new InvalidOperationException()),
+            OpenMediaFoldersRequested = () => { }
+        };
+        page.AttachCollections(new MediaCollectionStore(lease));
+        page.AttachAlbums(new MediaAlbumStore(lease), (_, _, _, _) => Task.CompletedTask, () => { });
+        page.AttachBooruOverflow(() => true, () => { });
+        page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+        Window window = new() { Content = page, Width = 1200, Height = 750 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Button more = page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+            MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            flyout.ShowAt(more);
+            Assert.True(flyout.IsOpen);
+            List<List<MenuItem>> groups = [new()];
+            foreach (object? item in flyout.Items)
+            {
+                if (item is Separator) groups.Add(new List<MenuItem>());
+                else groups[^1].Add(Assert.IsType<MenuItem>(item));
+            }
+            Assert.Equal(3, groups.Count);
+            Assert.Equal(new[] { "media.toolbar.collections", "media.toolbar.albums", "media.toolbar.queue-walk" },
+                groups[0].Select(item => Assert.IsType<string>(item.Tag)));
+            Assert.Equal(Texts.T("command.media.queue.open"), groups[0][2].Header);
+            Assert.Equal("layers", MenuIcons.KeyOf(groups[0][0]));
+            Assert.Equal("book-open", MenuIcons.KeyOf(groups[0][1]));
+            Assert.Equal(4, groups[1].Count);
+            Assert.All(groups[1], item => Assert.StartsWith("All matches: ", Assert.IsType<string>(item.Header)));
+            Assert.Contains(groups[2], item => Equals(item.Header, Texts.T("command.media.folders")));
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+}

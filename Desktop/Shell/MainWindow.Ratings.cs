@@ -15,7 +15,10 @@ public partial class MainWindow
     private readonly HashSet<FavoriteAssetKey> _ratingChanges = new();
     private readonly Dictionary<FavoriteAssetKey, string> _ratingErrors = new();
     private bool _ratingManagerOpen;
-    private async Task SetMediaRatingAsync(FavoriteAssetKey key, int? value)
+    private Task SetMediaRatingAsync(FavoriteAssetKey key, int? value) =>
+        SetMediaRatingAsync(key, value, confirmInStatusLine: true);
+
+    private async Task SetMediaRatingAsync(FavoriteAssetKey key, int? value, bool confirmInStatusLine)
     {
         if (!_ratingChanges.Add(key)) return;
         _ratingErrors.Remove(key); RefreshGalleryRating();
@@ -25,7 +28,7 @@ public partial class MainWindow
             if (_isClosing) return;
             _archivePage?.RefreshMediaRatings();
             RefreshGalleryRating();
-            ConfirmGalleryRatingSaved(key); // GL6: "Rating saved" in the gallery's info line, only while the rated medium is still shown
+            if (confirmInStatusLine) ConfirmGalleryRatingSaved(key);
         }
         catch (Exception error) { _ratingErrors[key] = error.Message; throw; }
         finally { _ratingChanges.Remove(key); if (!_isClosing) RefreshGalleryRating(); }
@@ -51,10 +54,10 @@ public partial class MainWindow
         }
     }
     private Task SetGalleryLabelAsync(GalleryEntry entry, string? color) => SetMediaLabelAsync(entry, color);
-    private async Task SetGalleryRatingAsync(GalleryEntry entry, int? value)
+    private async Task SetGalleryRatingAsync(GalleryEntry entry, int? value, bool confirmInStatusLine = true)
     {
         FavoriteAssetKey key = FavoriteAssetKey.From(entry.Key.Thread, entry.Asset);
-        try { await SetMediaRatingAsync(key, value); }
+        try { await SetMediaRatingAsync(key, value, confirmInStatusLine); }
         catch (Exception)
         {
             if (_gallery != null && _galleryIndex >= 0 && _galleryIndex < _galleryEntries.Count

@@ -238,10 +238,10 @@ namespace MeowChan
             SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
             InitializeBooruListFields();
             InitializeResetIcons();
-            CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders");
+            CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(GalleryLayoutResetButton, "rotate-ccw");
             CommandBindings.EnsureIconBeforeText(ForgetReadingPositionButton, "x-circle");
-            CommandBindings.EnsureIconBeforeText(CheckDestinationButton, "check");
+            CommandBindings.EnsureIconBeforeText(CheckDestinationButton, "check", wrapLabel: true);
             CommandBindings.EnsureIconBeforeText(ProfileFolderOpenButton, CommandCatalog.Get("location.open-folder").Icon);
             CommandBindings.EnsureIconBeforeText(CancelDestinationCheckButton, "x");
             WorkspaceModeHelpButton.Source = HelpSources.WorkViews;
@@ -964,6 +964,11 @@ namespace MeowChan
                 Grid.SetRow(editor, below ? 1 : 0);
                 row.ColumnDefinitions[0].Width = new GridLength(1, GridUnitType.Star);
             }
+            DownloadPathRow.ColumnDefinitions[1].Width = new GridLength(Math.Min(width, 280));
+            DownloadPathRow.RowSpacing = narrow ? 8 : 0;
+            Grid.SetColumnSpan(DownloadPathInput, narrow ? 2 : 1);
+            Grid.SetRow(DownloadPathActions, narrow ? 1 : 0);
+            SettingsFooterActions.Width = Math.Min(width, 280);
             Grid.SetColumn(SettingsFooterActions, narrow ? 0 : 1);
             Grid.SetRow(SettingsFooterActions, narrow ? 1 : 0);
             Grid.SetColumnSpan(SettingsFooterActions, narrow ? 2 : 1);
@@ -1084,10 +1089,10 @@ namespace MeowChan
         private void ApplyCommandIcons()
         {
             MeowChan.Desktop.WorkViews.WorkViewMoreSurface.Apply(SettingsMoreButton, SettingsMoreLabel);
-            CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel);
+            CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel, describe: null, wrapLabel: true);
             CommandBindings.ApplyLabeled(AboutSettingsButton, "navigation.about", AboutLabel);
-            CommandBindings.ApplyLabeled(CancelSettingsButton, "settings.discard", CancelLabel);
-            CommandBindings.ApplyLabeled(SaveSettingsButton, "settings.save", SaveLabel);
+            CommandBindings.ApplyLabeled(CancelSettingsButton, "settings.discard", CancelLabel, describe: null, wrapLabel: true);
+            CommandBindings.ApplyLabeled(SaveSettingsButton, "settings.save", SaveLabel, describe: null, wrapLabel: true);
         }
 
         private void RefreshChoiceLabels()
