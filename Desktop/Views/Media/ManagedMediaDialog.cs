@@ -27,6 +27,8 @@ internal sealed class ManagedMediaDialog : Window
     private readonly DesktopSessionHost _host;
     private readonly Guid? _initialSelection;
     private readonly TabControl _tabs = new() { Name = "ManagedMediaTabs" };
+    private readonly TabItem _imagesTab;
+    private readonly TabItem _trashTab;
     private readonly ListBox _images = MediaList("ManagedMediaImages", "media.managed.list");
     private readonly ListBox _trash = MediaList("ManagedMediaTrash", "media.managed.trashList");
     private readonly TextBlock _emptyImages = Message("media.managed.empty");
@@ -66,8 +68,10 @@ internal sealed class ManagedMediaDialog : Window
         AutomationProperties.SetName(_tabs, Title);
         AutomationProperties.SetAutomationId(_status, "ManagedMediaStatus");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        _tabs.Items.Add(Tab("ManagedMediaImagesTab", "media.managed.open", _images, _emptyImages));
-        _tabs.Items.Add(Tab("ManagedMediaTrashTab", "media.managed.trash", _trash, _emptyTrash));
+        _imagesTab = Tab("ManagedMediaImagesTab", "media.managed.open", _images, _emptyImages);
+        _trashTab = Tab("ManagedMediaTrashTab", "media.managed.trash", _trash, _emptyTrash);
+        _tabs.Items.Add(_imagesTab);
+        _tabs.Items.Add(_trashTab);
         _tabs.SelectedIndex = 0;
         _purge.Classes.Add("danger");
         _purgeAll.Classes.Add("danger");
@@ -298,10 +302,30 @@ internal sealed class ManagedMediaDialog : Window
         return true;
     }
 
+    internal static string TabHeader(string title, int? count) =>
+        count is int value ? $"{title} ({value.ToString("N0", Texts.Culture)})" : title;
+
+    private void UpdateTabHeaders()
+    {
+        SetTabHeader(_imagesTab, "media.managed.open", _loaded ? _images.ItemCount : null);
+        SetTabHeader(_trashTab, "media.managed.trash", _loaded ? _trash.ItemCount : null);
+
+        static void SetTabHeader(TabItem tab, string key, int? count)
+        {
+            string text = TabHeader(Texts.T(key), count);
+            tab.Header = text;
+            AutomationProperties.SetName(tab, text);
+        }
+    }
+
     private async Task ReloadAfterFailureAsync()
     {
         try { await ReloadAsync(CancellationToken.None); }
-        catch (Exception error) when (IsOperationFailure(error)) { _loaded = false; }
+        catch (Exception error) when (IsOperationFailure(error))
+        {
+            _loaded = false;
+            UpdateTabHeaders();
+        }
     }
 
     private async Task ReloadAsync(CancellationToken token, Guid? select = null)
@@ -312,6 +336,7 @@ internal sealed class ManagedMediaDialog : Window
         Replace(_images, _emptyImages, images, select);
         Replace(_trash, _emptyTrash, trash, null);
         _loaded = true;
+        UpdateTabHeaders();
 
         static void Replace(ListBox list, TextBlock empty, IReadOnlyList<ManagedMediaEntry> entries, Guid? desired)
         {
@@ -476,5 +501,7 @@ internal sealed class ManagedMediaDialog : Window
         _ => Texts.T("media.managed.dbUnknown")
     };
 
-    private static string Bytes(long bytes) => bytes.ToString("N0", Texts.Culture) + " B";
+    internal static string FormatSize(long bytes) => SizeText.Format(bytes);
+
+    private static string Bytes(long bytes) => FormatSize(bytes);
 }

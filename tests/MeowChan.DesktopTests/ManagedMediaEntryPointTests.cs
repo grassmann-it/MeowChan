@@ -86,6 +86,12 @@ public sealed class ManagedMediaEntryPointTests
             Button open = Find<Button>(dialog, "ManagedMediaOpen");
             await BooruTestSupport.WaitAsync(() => open.IsEffectivelyEnabled, "managed images loaded");
             dialog.UpdateLayout();
+            TabItem imagesTab = Find<TabItem>(dialog, "ManagedMediaImagesTab");
+            TabItem trashTab = Find<TabItem>(dialog, "ManagedMediaTrashTab");
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.open"), 2), imagesTab.Header);
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.open"), 2), AutomationProperties.GetName(imagesTab));
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.trash"), 1), trashTab.Header);
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.trash"), 1), AutomationProperties.GetName(trashTab));
             ListBox images = Find<ListBox>(dialog, "ManagedMediaImages");
             Assert.Equal(Texts.T("media.managed.list"), AutomationProperties.GetName(images));
             Assert.Equal(Texts.T("media.managed.view"), AutomationProperties.GetName(open));
@@ -140,6 +146,8 @@ public sealed class ManagedMediaEntryPointTests
             dialog.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
             dialog.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
             await BooruTestSupport.WaitAsync(() => trash.ItemCount == 0 && tabs.IsEffectivelyEnabled, "restore via the focused button");
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.open"), 3), imagesTab.Header);
+            Assert.Equal(ManagedMediaDialog.TabHeader(Texts.T("media.managed.trash"), 0), trashTab.Header);
             dialog.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             await shown;
         }

@@ -126,6 +126,22 @@ public sealed class MediaPolishBTests : IDisposable
         Assert.Contains("DisplayTime.Exact(posted)", panelSource, StringComparison.Ordinal);
         Assert.DoesNotContain("entry.PostedAt?.ToString(\"g\"", panelSource, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ManagedMediaDialogFormatsTabCountsOnlyWhenLoadedAndUsesBinarySizeUnits()
+    {
+        Texts.SetLanguage("en");
+        Assert.Equal("Managed images", ManagedMediaDialog.TabHeader("Managed images", null));
+        Assert.Equal("Managed images (0)", ManagedMediaDialog.TabHeader("Managed images", 0));
+        Assert.Equal("Trash (1,200)", ManagedMediaDialog.TabHeader("Trash", 1200));
+        Assert.Equal("512 B", ManagedMediaDialog.FormatSize(512));
+        Assert.Equal("1.5 KiB", ManagedMediaDialog.FormatSize(1536));
+        Assert.Equal("2.5 MiB", ManagedMediaDialog.FormatSize(2_621_440));
+
+        Texts.SetLanguage("de");
+        Assert.Equal("Papierkorb (1.200)", ManagedMediaDialog.TabHeader("Papierkorb", 1200));
+        Assert.Equal("1,5 KiB", ManagedMediaDialog.FormatSize(1536));
+    }
 }
 
 [Collection("Avalonia global state")]
