@@ -63,6 +63,7 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
             using (ProfileLease lease = ProfileLease.Acquire(profile))
             {
                 var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, ProfileManifest.Inspect(profile), [media]);
+                ProfileSnapshot.CreatePrivateDirectory(backup, lease.ProfileDirectory, temp.Path);
                 ProfileSnapshot snapshot = manual
                     ? ProfileSnapshot.CaptureManual(lease, backup, manifest, media, null, new())
                     : ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, media, null, new());
