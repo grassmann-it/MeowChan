@@ -2692,9 +2692,11 @@ gallery** for one item; **Tag together…** and **Selection as gallery** for sev
 Use selection **More** for **Export**, **Copy as table…**, and actions that do not fit.
 The table preview lists the row count and columns before copying the displayed
 file name, bytes, stars and color label for each selected tile. An empty
-stamp is disabled there with an explanation. On the Tagging page the same
-selection wording applies; queue and group controls remain separate, and model
-suggestions in the selection bar refer to a single selected item.
+stamp is disabled there with an explanation. In Media and Tagging, the selection
+count is on the right. **Clear** in Media and the **Clear selection** × button
+in Tagging are at the far right. In Tagging,
+**Edit tags…** or **Tag together…** appears beside **Mark as finished**. Model
+suggestions appear when one selected item has stored suggestions.
 
 **Deutsch:** Unter **Mehr** in der Medien-Werkzeugleiste findest du
 **Alle Treffer zur Tagging-Warteschlange hinzufügen…**, **Alle Treffer taggen…**,
@@ -2711,7 +2713,12 @@ für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für meh
 **Exportieren** und **Als Tabelle kopieren…** stehen unter **Mehr** in der
 Auswahlzeile. Die Tabellenvorschau nennt die Zeilenzahl und die Spalten für
 Dateiname, Bytes, Sterne und Farblabel. Dort stehen auch die Aktionen,
-die bei wenig Platz nicht direkt hineinpassen.
+die bei wenig Platz nicht direkt hineinpassen. In Medien und Taggen steht die
+Anzahl der ausgewählten Dateien rechts. Ganz rechts stehen **Aufheben** in
+Medien und die ×-Schaltfläche **Auswahl aufheben** unter Taggen.
+Unter Taggen steht **Tags bearbeiten…** oder **Gemeinsam taggen…** neben
+**Als erledigt markieren**. Modellvorschläge erscheinen, wenn für eine einzelne
+ausgewählte Datei Vorschläge gespeichert sind.
 
 In **Media → More → Formats and sizes**, the overview groups all results of the
 current filter by their indexed filename extensions. Select a group to see up

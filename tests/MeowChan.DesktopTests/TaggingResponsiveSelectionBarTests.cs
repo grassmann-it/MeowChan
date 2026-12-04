@@ -1,5 +1,7 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -13,28 +15,34 @@ public sealed class TaggingResponsiveSelectionBarTests
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    public void CountAndTwoDirectActionsKeepTheirOrderInEveryWorkView(string language) => TaggingLayoutRhythmTests.WithPage(page =>
+    public void CountAndTwoDirectActionsKeepTheirOrderInEveryWorkView(string language) => TaggingPageSelectionTests.WithPage((page, window, host) =>
     {
         Texts.SetLanguage(language);
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-        TagQueueItem first = TaggingLayoutRhythmTests.Item();
-        TagQueueItem second = first with { AssetId = "asset-2", Name = "second.png" };
-        TaggingLayoutRhythmTests.RenderSnapshot(page, new TagQueueSnapshot(1, 0, [], [first, second], TagQueueLoadState.Ready));
+        Dispatcher.UIThread.RunJobs();
         TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
-        Assert.Same(page.SelectionText, row.Children[0]);
-        Assert.Same(page.SelectionClearButton, row.TrailingChild);
-        StackPanel actions = Assert.IsType<StackPanel>(row.Children[1]);
+        Assert.Equal(2, row.Children.Count);
+        StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
+        StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
+        Assert.Same(selectionEnd, row.TrailingChild);
+        Assert.Equal(new Control[] { page.SelectionText, page.SelectionClearButton }, selectionEnd.Children);
         Button suggestions = Assert.Single(actions.Children.OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) == "tagging.selection.suggestions");
         Assert.Equal(new[] { page.SelectionTagButton, page.SelectionDoneButton, suggestions, page.SelectionMoreButton }, actions.Children);
         Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(page.SelectionText));
         Assert.False(page.SelectionBar.IsVisible);
         Assert.Null(page.SelectionMenuModel());
-        page.List.SelectedIndex = 0;
+        page.ShownList.Selection.Select(0);
         Assert.Equal(CommandLabel("media.tags.edit"), page.SelectionTagButton.Content);
+        Assert.False(suggestions.IsEffectivelyVisible);
+
+        TagQueueItem first = page.Rows[0].Item;
+        TagSuggestionStore store = new(host.ProfileLeaseForTests);
+        store.CommitRuns([new(first.Sha256, first.Length, new("test-adapter", "test-tagger", "1.2", "test-model", "r1"),
+            TagSuggestionStore.TaggedOutcome, [new("river", "General", 0.9)])]);
+        Dispatcher.UIThread.RunJobs();
         Assert.True(suggestions.IsEffectivelyVisible);
         Assert.Equal(Texts.T("tagging.page.suggestions.open"), AutomationProperties.GetName(suggestions));
-        page.List.SelectedItems!.Add(page.Rows[1]);
+        page.ShownList.Selection.Select(1);
         foreach (WorkView view in WorkViewSetting.All)
         {
             page.ApplyWorkView(view);
@@ -45,8 +53,13 @@ public sealed class TaggingResponsiveSelectionBarTests
             Assert.True(page.SelectionDoneButton.IsEffectivelyVisible);
             Assert.False(suggestions.IsEffectivelyVisible);
             Assert.True(page.SelectionMoreButton.IsEffectivelyVisible);
+            window.UpdateLayout();
+            Assert.True(actions.Bounds.Right <= selectionEnd.Bounds.Left);
+            Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
+            Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
+            Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
         }
-        page.ClearSelection();
+        page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(page.SelectionBar.IsVisible);
         Assert.Equal(0, page.SelectedCount);
     });

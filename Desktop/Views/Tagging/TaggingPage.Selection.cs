@@ -62,9 +62,11 @@ public sealed partial class TaggingPage
 
         StackPanel actions = new() { Name = "TaggingSelectionActions", Orientation = Orientation.Horizontal, Spacing = 8,
             Children = { _selTag, _selDone, _selSuggestions, _selMore } };
-        _selectionRow.Children.AddRange([_selectionText, actions, _selClear]);
+        StackPanel selectionEnd = new() { Name = "TaggingSelectionEnd", Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { _selectionText, _selClear } };
+        _selectionRow.Children.AddRange([actions, selectionEnd]);
         _selectionRow.CompactActions = actions;
-        _selectionRow.TrailingChild = _selClear;
+        _selectionRow.TrailingChild = selectionEnd;
         _selectionBar.Child = _selectionRow;
         CommandBindings.ObservePresentation(_selectionBar, UpdateSelectionBar);
         return _selectionBar;

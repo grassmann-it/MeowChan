@@ -320,7 +320,7 @@ public sealed class TaggingPageSelectionTests
 
     private static void WithPage(Action<TaggingPage, Window> check) => WithPage((page, window, _) => check(page, window));
 
-    private static void WithPage(Action<TaggingPage, Window, DesktopSessionHost> check, int itemCount = 3, int width = 1100) =>
+    internal static void WithPage(Action<TaggingPage, Window, DesktopSessionHost> check, int itemCount = 3, int width = 1100) =>
         BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
