@@ -32,12 +32,11 @@ public sealed partial class MediaPage
 
     private void LocalizeCollections()
     {
-        string label = Texts.T("media.collections.title");
+        string label = Texts.T("media.collections.title") + "…";
         _collections.Content = label;
         CommandBindings.EnsureIconBeforeText(_collections, "layers");
         AutomationProperties.SetAutomationId(_collections, _collections.Name);
         AutomationProperties.SetName(_collections, label);
-        ToolTip.SetTip(_collections, label);
     }
 
     private void RequestCollections()

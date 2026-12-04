@@ -1,3 +1,7 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -51,4 +55,35 @@ public sealed class MediaPolishBTests : IDisposable
             Assert.NotEqual("Any label", label);
         }
     }
+}
+
+[Collection("Avalonia global state")]
+public sealed class MediaPolishBUiTests
+{
+    [Fact]
+    public void CollectionsToolbarActionUsesEllipsisWhileDialogTitleStaysPlain() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        MediaPage page = new(_ => throw new InvalidOperationException("No archive data needed."));
+        Window window = new() { Content = page };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Button collections = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == "MediaCollections");
+            Assert.Equal("Collections…", collections.Content);
+            Assert.Equal("Collections…", AutomationProperties.GetName(collections));
+            Assert.Null(ToolTip.GetTip(collections));
+            Assert.Equal("Collections", Texts.T("media.collections.title"));
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
 }
