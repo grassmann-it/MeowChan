@@ -1516,7 +1516,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         DateTimeOffset now = _model.Services.Clock.GetUtcNow();
         TextBlock schedule = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
         void ShowSchedule(DateTimeOffset at) => schedule.Text = WatcherSchedule(watcher, value => WatcherListTime(value, at),
-            value => DisplayTime.Compact(value, at));
+            value => DisplayTime.Compact(value, at), value => WatcherListTime(NextCheckShown(value, at), at));
         ShowSchedule(now);
         _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
@@ -1702,16 +1702,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     }
 
     private static string WatcherSchedule(BooruWatcherView watcher, Func<DateTimeOffset, string> formatCheck,
-        Func<DateTimeOffset, string> formatUntil)
+        Func<DateTimeOffset, string> formatUntil, Func<DateTimeOffset, string>? formatNext = null)
     {
         string last = watcher.LastCheckedAt is { } checkedAt ? formatCheck(checkedAt) : Texts.T("booru.ui.watcher.never");
         string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
-            : watcher.NextCheckAt is { } nextAt ? formatCheck(nextAt) : Texts.T("booru.ui.watcher.notScheduled");
+            : watcher.NextCheckAt is { } nextAt ? (formatNext ?? formatCheck)(nextAt) : Texts.T("booru.ui.watcher.notScheduled");
         string schedule = watcher.PauseUntilUtc is { } pausedUntil
             ? Texts.T("downloads.watcher.pausedUntil", formatUntil(pausedUntil))
             : Texts.T("booru.ui.watcher.nextCheck", next);
         return Texts.T("booru.ui.watcher.lastCheck", last) + " · " + schedule;
     }
+
+    /// <summary>A next check that is already due is shown as "in 1 min", never as a past time ("next check: 3 min ago").</summary>
+    internal static DateTimeOffset NextCheckShown(DateTimeOffset nextAt, DateTimeOffset now) =>
+        nextAt <= now ? now + TimeSpan.FromMinutes(1) : nextAt;
 
     private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now)
     {
