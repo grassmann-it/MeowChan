@@ -16,6 +16,7 @@ if (args[0] == "child-temp")
     return 0;
 }
 ProcessGroup.InitializeWorker();
+if (args[0] == "closed") return 0;
 using Stream output = Console.OpenStandardOutput();
 if (args[0] == "oversize")
 {
@@ -26,7 +27,6 @@ if (args[0] == "json")
 {
     await output.WriteAsync(new byte[] { 1, 0, 0, 0, (byte)'{' }); await output.FlushAsync(); await Task.Delay(5000); return 0;
 }
-if (args[0] == "closed") return 0;
 using Stream input = Console.OpenStandardInput();
 using FrameCodec codec = new(input, output);
 while (await codec.ReadAsync(CancellationToken.None) is WireEnvelope request)
