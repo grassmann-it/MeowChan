@@ -414,6 +414,10 @@ public sealed class BooruMd5LookupTests
             await BooruTestSupport.WaitAsync(() => results.Items.Count == 1, "the first MD5 match");
             Assert.Equal(0, results.SelectedIndex);
             Assert.Contains("/posts/3", ById<TextBox>(window, "booru.md5.batch.details").Text);
+            filter = new(2, new(null, "", []));
+            window.RefreshContentBoundary();
+            Assert.Empty(results.Items);
+            Assert.True(string.IsNullOrEmpty(ById<TextBox>(window, "booru.md5.batch.details").Text));
         }
         finally { window.Close(); }
     });
