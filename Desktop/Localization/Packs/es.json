@@ -3929,7 +3929,7 @@
     "media.filter.exactRating": "Exactamente {0} de 5 estrellas",
     "media.filter.label": "Etiqueta de color",
     "media.filter.anyRating": "Cualquier valoración",
-    "media.filter.anyLabel": "Todas las etiquetas",
+    "media.filter.anyLabel": "Todas las etiquetas de color",
     "media.filter.minRating": "Al menos {0} de 5",
     "media.filter.includeHint": "Mostrar solo medios con esta etiqueta, en el archivo o en su hilo",
     "media.filter.excludeHint": "Ocultar medios con esta etiqueta, en el archivo o en su hilo",
