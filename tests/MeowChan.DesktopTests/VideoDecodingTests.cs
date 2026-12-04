@@ -141,4 +141,144 @@ public sealed class VideoDecodingTests
         Assert.Null(unavailableSnapshot.Observe(30, null, TimeSpan.FromSeconds(5)));
         Assert.True(unavailableSnapshot.Finished);
     }
+
+    [Fact]
+    public void AutomaticEngineFailureReleasesThePartialAttemptAndOpensTheSameInputOnceWithSoftware()
+    {
+        List<string> steps = new();
+        InvalidOperationException failure = new("libvlc_media_player_new failed");
+        Exception? reported = null;
+        bool automatic = VideoEngineFallback.Open(automatic: true, hardware =>
+        {
+            steps.Add(hardware ? "automatic" : "software");
+            if (hardware) throw failure;
+        }, () => steps.Add("release"), error =>
+        {
+            steps.Add("fell-back");
+            reported = error;
+        });
+
+        Assert.False(automatic);
+        Assert.Equal(new[] { "automatic", "release", "fell-back", "software" }, steps);
+        Assert.Same(failure, reported);
+    }
+
+    [Fact]
+    public void EngineFallbackTriesSoftwareOnlyOnceAndNeverForCancellationOrASoftwareChoice()
+    {
+        int software = 0, releases = 0, fallbacks = 0;
+        void Fail(bool hardware)
+        {
+            if (!hardware) software++;
+            throw new InvalidOperationException(hardware ? "automatic" : "software");
+        }
+        var both = Assert.Throws<InvalidOperationException>(() =>
+            VideoEngineFallback.Open(true, Fail, () => releases++, _ => fallbacks++));
+        Assert.Equal("software", both.Message);
+        Assert.Equal((1, 1, 1), (software, releases, fallbacks));
+
+        Assert.Throws<OperationCanceledException>(() => VideoEngineFallback.Open(true,
+            hardware => { if (!hardware) software++; throw new OperationCanceledException(); },
+            () => releases++, _ => fallbacks++));
+        Assert.Equal((1, 1, 1), (software, releases, fallbacks));
+
+        Assert.Equal("software", Assert.Throws<InvalidOperationException>(() =>
+            VideoEngineFallback.Open(false, Fail, () => releases++, _ => fallbacks++)).Message);
+        Assert.Equal((2, 1, 1), (software, releases, fallbacks));
+
+        bool opened = false;
+        Assert.False(VideoEngineFallback.Open(false, hardware => opened = !hardware, () => releases++, _ => fallbacks++));
+        Assert.True(opened);
+        Assert.True(VideoEngineFallback.Open(true, hardware => opened = hardware, () => releases++, _ => fallbacks++));
+        Assert.True(opened);
+        Assert.Equal((1, 1), (releases, fallbacks));
+    }
+
+    private static VideoTimelineInteraction PlayingTimeline()
+    {
+        VideoTimelineInteraction timeline = new();
+        timeline.Reset(1);
+        Assert.True(timeline.Observe(1, timeline.Revision, 0));
+        return timeline;
+    }
+
+    // One watchdog tick of the player: a seek since the last tick restarts the check and skips the observation.
+    private static VideoDecodeFailure? Tick(VideoStartupWatch watch, int frames, TimeSpan now, out bool restarted)
+    {
+        restarted = watch.RestartAfterSeek(frames, now);
+        return restarted ? null : watch.Observe(frames, null, now);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FocusLossWithoutSeekKeepsTheFirstFrameDeadlineAndStillFallsBack(bool heldPointer)
+    {
+        VideoTimelineInteraction timeline = PlayingTimeline();
+        VideoStartupWatch watch = new(timeline, frames: 0);
+        Assert.Null(Tick(watch, 0, TimeSpan.FromMilliseconds(250), out bool restarted));
+        Assert.False(restarted);
+
+        // Window deactivation (or the timeline losing focus) cancels the seek gesture and bumps the
+        // timeline revision; with or without a pressed but unmoved thumb, no position was requested.
+        if (heldPointer) timeline.BeginGesture(pointer: true);
+        long revision = timeline.Revision;
+        timeline.Cancel();
+        Assert.NotEqual(revision, timeline.Revision);
+
+        Assert.Null(Tick(watch, 0, TimeSpan.FromSeconds(4.75), out restarted));
+        Assert.False(restarted);
+        Assert.Equal(VideoDecodeFailure.NoFrame, Tick(watch, 0, TimeSpan.FromSeconds(5), out restarted));
+        Assert.False(restarted);
+        Assert.True(watch.Probe.Finished);
+    }
+
+    [Fact]
+    public void EarlyKeyboardSeekRestartsTheCheckForTheNewPositionInsteadOfEndingIt()
+    {
+        VideoTimelineInteraction timeline = PlayingTimeline();
+        VideoStartupWatch watch = new(timeline, frames: 0);
+        Assert.Null(Tick(watch, 0, TimeSpan.FromMilliseconds(250), out _));
+
+        // An arrow key on the focused timeline moves the slider: one latest-seek request, then its readback.
+        var seek = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, 6000, 10000, seekable: true));
+        Assert.Null(Tick(watch, 0, TimeSpan.FromMilliseconds(500), out bool restarted));
+        Assert.True(restarted);
+        Assert.True(timeline.Complete(seek, 6000));
+        Assert.Null(Tick(watch, 0, TimeSpan.FromMilliseconds(750), out restarted));
+        Assert.False(restarted); // the readback is no further seek
+
+        // The original deadline has passed, the one for the new position has not.
+        Assert.Null(Tick(watch, 0, TimeSpan.FromSeconds(5.25), out _));
+        Assert.False(watch.Probe.Finished);
+        // Still no frame at the new position: the CPU restart is requested after the full window.
+        Assert.Equal(VideoDecodeFailure.NoFrame, Tick(watch, 0, TimeSpan.FromSeconds(5.5), out restarted));
+        Assert.False(restarted);
+    }
+
+    [Fact]
+    public void SeekRestartsBlackTrackingAndVisiblePixelsAtTheNewPositionConfirmContent()
+    {
+        VideoTimelineInteraction timeline = PlayingTimeline();
+        VideoStartupWatch watch = new(timeline, frames: 0);
+        TimeSpan Seconds(double value) => TimeSpan.FromSeconds(value);
+        Assert.Null(watch.Observe(3, false, Seconds(1)));
+
+        Assert.NotNull(timeline.RequestPosition(1, 3000, 10000, seekable: true));
+        Assert.True(watch.RestartAfterSeek(5, Seconds(1.5)));
+        Assert.False(watch.Probe.HasFrame);
+        Assert.Null(watch.Observe(6, false, Seconds(2)));
+        // Black before the seek does not count toward the two seconds at the new position.
+        Assert.Null(watch.Observe(9, false, Seconds(3.5)));
+        Assert.Null(watch.Observe(12, true, Seconds(3.75)));
+        Assert.True(watch.Probe.HasContent);
+        Assert.True(watch.Probe.Finished);
+
+        VideoStartupWatch dark = new(timeline, frames: 0);
+        Assert.Null(dark.Observe(3, false, Seconds(1)));
+        Assert.NotNull(timeline.RequestPosition(1, 4000, 10000, seekable: true));
+        Assert.True(dark.RestartAfterSeek(5, Seconds(1.5)));
+        Assert.Null(dark.Observe(6, false, Seconds(2)));
+        Assert.Equal(VideoDecodeFailure.BlackFrames, dark.Observe(9, false, Seconds(4)));
+    }
 }

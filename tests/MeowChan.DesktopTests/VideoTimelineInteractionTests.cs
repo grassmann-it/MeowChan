@@ -82,6 +82,24 @@ public sealed class VideoTimelineInteractionTests
         Assert.Equal(0, timeline.DisplayPosition);
     }
 
+    [Fact]
+    public void SeekRequestsCountMovesOnlyAndIgnoreFocusLossGesturesAndReadbacks()
+    {
+        var timeline = Timeline();
+        long before = timeline.SeekRequests;
+        timeline.BeginGesture(pointer: true);
+        timeline.EndGesture(pointer: true);
+        timeline.Cancel(); // window deactivation or timeline focus loss
+        Assert.Null(timeline.Request(1, 500, 10000, seekable: false));
+        Assert.Equal(before, timeline.SeekRequests);
+
+        var seek = Assert.IsType<VideoSeekRequest>(timeline.RequestPosition(1, 5000, 10000, seekable: true));
+        Assert.Equal(before + 1, timeline.SeekRequests);
+        Assert.True(timeline.Complete(seek, 5000));
+        timeline.Cancel();
+        Assert.Equal(before + 1, timeline.SeekRequests);
+    }
+
     [Theory]
     [InlineData(0, true, 500)]
     [InlineData(-1, true, 500)]

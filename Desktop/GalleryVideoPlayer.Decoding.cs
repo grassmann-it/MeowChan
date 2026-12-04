@@ -90,12 +90,14 @@ internal sealed partial class GalleryVideoPlayer
     {
         if (playback.HasUsableFrame || !playback.Automatic && playback.Fallback == null) return;
         playback.Surface?.ResetBlackProbe();
-        VideoStartupProbe probe = new(playback.Surface?.CapturedFrames ?? playback.Media.Statistics.DisplayedPictures);
-        playback.Probe = probe;
-        _ = WatchFirstFramesAsync(playback, probe, _timeline.Revision);
+        VideoStartupWatch watch = new(_timeline, playback.Surface?.CapturedFrames ?? playback.Media.Statistics.DisplayedPictures);
+        playback.Probe = watch;
+        _ = WatchFirstFramesAsync(playback, watch, Stopwatch.GetTimestamp());
     }
 
-    private async Task WatchFirstFramesAsync(Playback playback, VideoStartupProbe probe, long timelineRevision)
+    // Bound to this playback (player identity and its watch), not to the timeline revision: focus loss or an
+    // ended gesture leaves the check running, and a seek restarts it for the new position instead of ending it.
+    private async Task WatchFirstFramesAsync(Playback playback, VideoStartupWatch watch, long origin)
     {
         try
         {
@@ -105,17 +107,19 @@ internal sealed partial class GalleryVideoPlayer
                 await _operations.WaitAsync(playback.Token).ConfigureAwait(false);
                 try
                 {
-                    if (!IsCurrentPlayer(playback.Player, playback.Generation) || playback.Probe != probe
+                    if (!IsCurrentPlayer(playback.Player, playback.Generation) || playback.Probe != watch
                         || _intent.Current.Mode != VideoPlaybackMode.Playing) return;
-                    if (_timeline.Revision != timelineRevision)
-                    {
-                        playback.Probe = null;
-                        return;
-                    }
                     int frames = playback.Surface?.CapturedFrames ?? playback.Media.Statistics.DisplayedPictures;
+                    TimeSpan now = Stopwatch.GetElapsedTime(origin);
+                    if (watch.RestartAfterSeek(frames, now))
+                    {
+                        playback.Surface?.ResetBlackProbe();
+                        continue;
+                    }
                     bool? nonBlack = playback.Surface is { } surface
                         ? surface.HasNonBlackFrame : frames > 0 ? ReadNativeFrame(playback.Player) : null;
-                    VideoDecodeFailure? failure = probe.Observe(frames, nonBlack, Stopwatch.GetElapsedTime(probe.Started));
+                    VideoDecodeFailure? failure = watch.Observe(frames, nonBlack, now);
+                    VideoStartupProbe probe = watch.Probe;
                     bool confirmedSoftwarePicture = probe.HasFrame
                         && playback.Fallback is VideoDecodeFailure.BackendError or VideoDecodeFailure.NoFrame;
                     if (probe.HasContent || confirmedSoftwarePicture)
@@ -252,10 +256,75 @@ internal sealed partial class GalleryVideoPlayer
     }
 }
 
+/// <summary>
+/// Creates the native engine, media and player for one attempt. When the automatic engine, its media or its player
+/// cannot be created, the partial attempt is released first and the same verified input is opened once with the
+/// software engine, so the promised CPU path does not depend on a later playback start.
+/// </summary>
+internal static class VideoEngineFallback
+{
+    /// <returns>Whether the automatic engine is in use.</returns>
+    internal static bool Open(bool automatic, Action<bool> create, Action release, Action<Exception> fellBack)
+    {
+        if (!automatic)
+        {
+            create(false);
+            return false;
+        }
+        try
+        {
+            create(true);
+            return true;
+        }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or OperationCanceledException))
+        {
+            release();
+            fellBack(exception);
+            create(false);
+            return false;
+        }
+    }
+}
+
+/// <summary>
+/// The first-frame check of one playback. A seek requested since the last tick moves the opening to another position:
+/// the check then starts over there with a fresh frame baseline and deadline. Everything else that touches the
+/// timeline (focus loss, an ended or cancelled gesture without a seek) leaves the running check and its deadline alone.
+/// </summary>
+internal sealed class VideoStartupWatch
+{
+    private readonly VideoTimelineInteraction _timeline;
+    private long _seekRequests;
+
+    internal VideoStartupWatch(VideoTimelineInteraction timeline, int frames, TimeSpan now = default)
+    {
+        _timeline = timeline;
+        _seekRequests = timeline.SeekRequests;
+        Probe = new VideoStartupProbe(frames);
+        Started = now;
+    }
+
+    internal VideoStartupProbe Probe { get; private set; }
+    internal TimeSpan Started { get; private set; }
+
+    /// <summary>True when a seek was requested since the previous tick; the caller skips this tick's observation.</summary>
+    internal bool RestartAfterSeek(int frames, TimeSpan now)
+    {
+        long seekRequests = _timeline.SeekRequests;
+        if (seekRequests == _seekRequests) return false;
+        _seekRequests = seekRequests;
+        Probe = new VideoStartupProbe(frames);
+        Started = now;
+        return true;
+    }
+
+    internal VideoDecodeFailure? Observe(int frames, bool? nonBlack, TimeSpan now) =>
+        Probe.Observe(frames, nonBlack, now - Started);
+}
+
 internal sealed class VideoStartupProbe(int initialFrames)
 {
     internal const int BlackLevel = 16;
-    internal long Started { get; } = Stopwatch.GetTimestamp();
     private TimeSpan? _blackSince;
     private int _blackFrames;
     internal bool HasFrame { get; private set; }

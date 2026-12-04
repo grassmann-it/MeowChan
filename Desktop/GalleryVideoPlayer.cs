@@ -432,7 +432,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         internal bool MarkerArmed;
         internal volatile bool Retired;
-        internal VideoStartupProbe? Probe;
+        internal VideoStartupWatch? Probe;
         internal bool HasUsableFrame;
     }
 
@@ -863,16 +863,42 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     automatic = VideoDecoding.AllowsAutomatic(entry.Asset.Sha256, codec);
                     token.ThrowIfCancellationRequested();
                 }
-                LibVLC engine = GetVideoEngine(automatic, request, generation);
-                using (PerformanceDiagnostics.Measure("video.native.media-create", request, revision: generation))
-                    media = OpenMedia(engine, isoBaseMedia);
-                using (PerformanceDiagnostics.Measure("video.native.player-create", request, revision: generation))
-                    player = new MediaPlayer(engine);
-                VideoVolumeRequest initialVolume = _volumeIntent.Current;
-                player.Volume = initialVolume.Volume; ApplyMute(player);
-                _appliedVolumeRevision = initialVolume.Revision;
-                player.EnableKeyInput = false; player.EnableMouseInput = false;
-                if (UsesSoftwareVideo) surface = new SoftwareVideoSurface(_softwareVideo, player);
+                void CreateNative(bool automaticEngine)
+                {
+                    LibVLC engine = GetVideoEngine(automaticEngine, request, generation);
+                    using (PerformanceDiagnostics.Measure("video.native.media-create", request, revision: generation))
+                        media = OpenMedia(engine, isoBaseMedia);
+                    using (PerformanceDiagnostics.Measure("video.native.player-create", request, revision: generation))
+                        player = new MediaPlayer(engine);
+                    VideoVolumeRequest initialVolume = _volumeIntent.Current;
+                    player.Volume = initialVolume.Volume; ApplyMute(player);
+                    _appliedVolumeRevision = initialVolume.Revision;
+                    player.EnableKeyInput = false; player.EnableMouseInput = false;
+                    if (UsesSoftwareVideo) surface = new SoftwareVideoSurface(_softwareVideo, player);
+                }
+                // Neither played nor attached to a drawable yet: the verified input stays for the CPU attempt.
+                void ReleaseAutomaticAttempt()
+                {
+                    SoftwareVideoSurface? failedSurface = surface; MediaPlayer? failedPlayer = player; Media? failedMedia = media;
+                    surface = null; player = null; media = null;
+                    try { failedSurface?.Dispose(); failedPlayer?.Dispose(); failedMedia?.Dispose(); }
+                    catch (Exception exception)
+                    {
+                        // No proof that native users of the input joined: retain it like any failed cleanup.
+                        Interlocked.Increment(ref _cleanupFailures);
+                        _failedStream = stream;
+                        stream = null; input = null; nativeFile = null;
+                        RetainCleanupFailure(exception);
+                        throw;
+                    }
+                }
+                automatic = VideoEngineFallback.Open(automatic, CreateNative, ReleaseAutomaticAttempt, exception =>
+                {
+                    Serilog.Log.Warning(exception, "Automatic video decoding could not start. Opening the video with software decoding.");
+                    fallback = VideoDecodeFailure.AutomaticUnavailable;
+                    PerformanceDiagnostics.Record("video.decoding.fallback", "EngineUnavailable", request, revision: generation);
+                });
+                if (player == null || media == null) throw new InvalidOperationException("The video player was not created.");
             }
             _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
             MediaPlayer ownedPlayer = player;
