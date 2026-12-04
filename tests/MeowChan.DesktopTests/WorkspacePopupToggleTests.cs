@@ -966,7 +966,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(850d, false, false)]
-    [InlineData(880d, true, false)]
+    [InlineData(900d, false, false)]
+    [InlineData(901d, true, true)]
     [InlineData(1100d, true, true)]
     public void MergedPluginsBackFollowsTheVisibleListAndReturnsToTheOwningSource(
         double width, bool sourceListVisible, bool pluginListVisible) => OnUi(async () =>
@@ -1010,8 +1011,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
                 Layout(window);
                 Assert.Equal(OneSourcePluginKey, plugins.Selected?.Key);
                 Assert.True(pluginBack.IsEffectivelyVisible);
-                Assert.False(sourceCards.IsEffectivelyVisible);
-                pluginBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(sourceCards.IsEffectivelyVisible);
+                Click(window, pluginBack);
                 Layout(window);
                 Assert.Equal(sourceC, sourceCards.Current?.Id);
                 Assert.True(sourceCards.Realized(sourceC)?.IsFocused == true);
@@ -1051,24 +1052,24 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void SourceOverviewOpensFilteredSourcesAndReturnsFocusAcrossLayouts() => OnUi(async () =>
+    public void SourcesPageOverviewKeepsEveryIssueReachableAcrossFiltersAndLayouts() => OnUi(async () =>
     {
         using TempDirectory temp = new();
         SourcesPage sources = new();
         PluginsPage plugins = sources.PluginManagement;
-        Window window = Show(sources, width: 1440);
+        Window window = Show(sources, width: 1414);
         try
         {
             var panel = sources.FindControl<Border>("SourceOverviewPanel")!;
-            var status = sources.FindControl<TextBlock>("SourceOverviewStatus")!;
             var attention = sources.FindControl<TextBlock>("SourceOverviewAttention")!;
-            var actions = sources.FindControl<StackPanel>("SourceOverviewActions")!;
+            var activeActions = sources.FindControl<StackPanel>("SourceOverviewActions")!;
+            var inactiveActions = sources.FindControl<StackPanel>("SourceOverviewInactiveActions")!;
+            var inactive = sources.FindControl<Expander>("SourceOverviewInactive")!;
+            var disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
             var heading = sources.FindControl<TextBlock>("SourceHeading")!;
             var list = sources.FindControl<PluginSelectionList>("SourceCards")!;
             var search = plugins.FindControl<TextBox>("PluginListSearch")!;
-            var filter = plugins.FindControl<ComboBox>("PluginListFilter")!;
-            const string firstId = TwoSourcePluginSource + "-a", secondId = TwoSourcePluginSource + "-b",
-                thirdId = TwoSourcePluginSource + "-c", healthyId = "healthy-fixture";
+            const string firstId = TwoSourcePluginSource + "-a", healthyId = "healthy-fixture";
             var session = new DesktopSessionView([], [], [], DesktopSessionState.Ready, null);
 
             sources.Refresh([], session, true);
@@ -1076,74 +1077,128 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.False(panel.IsEffectivelyVisible);
             Assert.True(sources.FindControl<Button>("SourcesEmptyAdd")!.IsEffectivelyVisible);
 
-            // The collision on source A blocks both plugin activations, including their other sources B and C.
             ProviderDescriptor healthy = new(healthyId, "Healthy fixture source", new Uri("https://healthy.example.test/"),
                 ProviderCapabilities.ThreadWatch, ["healthy.example.test"], null, true);
             sources.Refresh([healthy], session, true);
-            plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true));
+            Layout(window);
+            Assert.Equal(Texts.T("sources.overview.allGood", 1, 1), attention.Text);
+            Assert.Empty(activeActions.Children);
+
+            // The collision on source A blocks both plugins. The first is switched on and has four other sources.
+            plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true));
             await sources.ActivateAsync();
             Layout(window);
             Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
             Assert.False(heading.IsEffectivelyVisible);
-            Assert.Equal(Texts.T("sources.countActive", 4, 1), status.Text);
-            Assert.Equal(Texts.T("sources.overview.attention", 3), attention.Text);
-            Assert.Equal(new[] { firstId, secondId, thirdId }, actions.Children.Cast<Button>()
-                .Select(button => Assert.IsType<string>(button.Tag)).Order(StringComparer.Ordinal));
+            Assert.InRange(list.Bounds.Width, 359, 360);
+            Assert.InRange(panel.Bounds.Width, 819, 821);
+            Assert.Equal(Texts.Count("sources.overview.attentionActive", 4), attention.Text);
+            Assert.Equal(4, activeActions.Children.Count);
+            Assert.Equal(2, inactiveActions.Children.Count);
+            Assert.False(inactive.IsExpanded);
 
-            filter.SelectedIndex = (int)PluginListFilter.Problems;
-            search.Text = firstId;
+            Assert.True(search.Focus());
+            window.KeyTextInput(firstId);
             Layout(window);
-            Assert.Equal(Texts.T("sources.countActive", 1, 0), status.Text);
-            var action = Assert.IsType<Button>(Assert.Single(actions.Children));
-            Assert.Equal(list.Matches.Single().Status, AutomationProperties.GetHelpText(action));
+            Assert.Equal(firstId, Assert.Single(list.Matches).Id);
+            Assert.Equal(4, activeActions.Children.Count);
+
+            var header = Assert.Single(inactive.GetVisualDescendants().OfType<ToggleButton>());
+            Assert.True(header.Focus());
+            PressAtFocus(window, Key.Enter);
+            Assert.True(inactive.IsExpanded);
+            Button action = Assert.Single(inactiveActions.GetVisualDescendants().OfType<Button>(), button => Equals(button.Tag, firstId));
+            Assert.Equal(Texts.T("sources.overview.conflict"), AutomationProperties.GetHelpText(action));
+            Assert.Contains(CommandCatalog.Label("plugins.details"), AutomationProperties.GetName(action));
             Assert.True(action.Focus());
             PressAtFocus(window, Key.Enter);
             Assert.Equal("Fixture source a", heading.Text);
             Assert.True(heading.IsFocused && list.IsEffectivelyVisible);
             Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<WorkspaceBanner>("SourceAttentionBanner")!.IsEffectivelyVisible);
 
             Click(window, sources.FindControl<Button>("SourceShowOverview")!);
             Assert.True(panel.IsEffectivelyVisible);
             Assert.Equal(firstId, search.Text);
-            Assert.Equal((int)PluginListFilter.Problems, filter.SelectedIndex);
             Assert.True(list.Realized(firstId)?.IsFocused == true);
 
-            filter.SelectedIndex = (int)PluginListFilter.All;
-            search.Text = healthyId;
-            Layout(window);
-            Assert.Equal(Texts.T("sources.countActive", 1, 1), status.Text);
-            Assert.Empty(actions.Children);
-            Assert.Equal(Texts.T("sources.overview.noAttention"), attention.Text);
-            Click(window, list.Realized(healthyId)!);
-            Assert.Equal(healthy.DisplayName, heading.Text);
-            Click(window, sources.FindControl<Button>("SourceShowOverview")!);
-
             Assert.True(search.Focus());
-            search.Text = "no-source-matches-this";
+            search.SelectAll();
+            window.KeyTextInput("no-source-matches-this");
             Layout(window);
-            Assert.Equal(Texts.T("sources.overview.noMatches"), status.Text);
             Assert.True(panel.IsEffectivelyVisible && search.IsFocused);
             Assert.Empty(list.Matches);
-            Assert.False(sources.FindControl<Button>("SourcesEmptyAdd")!.IsEffectivelyVisible);
+            Assert.True(sources.FindControl<TextBlock>("SourcesListNoMatches")!.IsEffectivelyVisible);
 
             window.Width = 800;
             Layout(window);
-            Assert.False(panel.IsEffectivelyVisible);
-            Assert.True(sources.FindControl<TextBlock>("SourcesListNoMatches")!.IsEffectivelyVisible);
+            Assert.True(disclosure.IsEffectivelyVisible);
+            Assert.False(activeActions.IsEffectivelyVisible);
+            Assert.True(disclosure.Focus());
+            PressAtFocus(window, Key.Space);
+            Assert.True(activeActions.IsEffectivelyVisible);
             Click(window, plugins.FindControl<Button>("PluginListReset")!);
-            Assert.Equal(4, list.Matches.Count);
+            Assert.Equal(7, list.Matches.Count);
             Click(window, list.Realized(firstId)!);
             Assert.True(heading.IsFocused);
             Assert.False(list.IsEffectivelyVisible);
-            Click(window, sources.FindControl<Button>("SourceBackButton")!);
+            PressAtFocus(window, Key.Escape);
             Assert.True(list.IsEffectivelyVisible && list.Realized(firstId)?.IsFocused == true);
-            Assert.False(panel.IsEffectivelyVisible || heading.IsEffectivelyVisible);
+            Assert.True(disclosure.IsEffectivelyVisible);
+            Assert.False(heading.IsEffectivelyVisible);
         }
         finally
         {
             window.Close();
             sources.EndLifetime();
         }
+    });
+
+    [Fact]
+    public void PluginSelectionKeepsItsSwitchInBoundsAndUsesOneKeyboardStop() => OnUi(() =>
+    {
+        var list = new PluginSelectionList { Width = 360 };
+        var first = new PluginListRow("first", "first", PluginListGroup.Chans, "Eine außergewöhnlich lange Quellenbezeichnung",
+            "", "Экспериментальный", false, false, false, false);
+        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "Перезапуск", Warning = true };
+        var before = new Button { Content = "Before" };
+        var after = new Button { Content = "After" };
+        var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { before, list, after } };
+        Grid.SetRow(list, 1);
+        Grid.SetRow(after, 2);
+        Window window = Show(grid);
+        try
+        {
+            string? toggled = null;
+            list.ToggleRequested += (row, _) => toggled = row.Id;
+            list.Present([first, second], searching: false);
+            Layout(window);
+            var row = Assert.IsType<ListBoxItem>(list.Realized(first.Id));
+            var other = Assert.IsType<ListBoxItem>(list.Realized(second.Id));
+            ToggleSwitch Switch(ListBoxItem item) => Assert.Single(item.GetVisualDescendants().OfType<ToggleSwitch>());
+            double Right(ToggleSwitch toggle) => toggle.TranslatePoint(default, list)!.Value.X + toggle.Bounds.Width;
+            Assert.InRange(Switch(row).Bounds.Width, 39, 41);
+            Assert.InRange(Right(Switch(row)), 320, 359);
+            Assert.Equal(Right(Switch(row)), Right(Switch(other)), 1);
+
+            Assert.True(before.Focus());
+            PressAtFocus(window, Key.Tab);
+            Assert.True(list.IsKeyboardFocusWithin);
+            PressAtFocus(window, Key.Home);
+            Assert.True(list.Current?.IsGroup);
+            PressAtFocus(window, Key.Left);
+            Assert.Null(list.Realized(first.Id));
+            PressAtFocus(window, Key.Right);
+            PressAtFocus(window, Key.Down);
+            Assert.True(list.Realized(first.Id)?.IsFocused == true);
+            Assert.Equal(first.Id, list.Current?.Id);
+            PressAtFocus(window, Key.Space);
+            Assert.Equal(first.Id, toggled);
+            PressAtFocus(window, Key.Tab);
+            Assert.True(after.IsFocused);
+            return Task.CompletedTask;
+        }
+        finally { window.Close(); }
     });
 
     [Theory]
@@ -1279,7 +1334,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
     // Passive catalog data over the real profile store: nothing is compiled, described or started.
     private static async Task<PluginManagementServices> TwoSourcePluginAsync(string root, bool includeOneSource = false,
-        bool ambiguousSource = false)
+        bool ambiguousSource = false, bool addActiveIssues = false)
     {
         Directory.CreateDirectory(root);
         PluginProfileStore store = new(root);
@@ -1297,12 +1352,15 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Array.Empty<InformationEntry>());
         List<PluginCandidateObservation> observations = [];
         List<PluginInstallationCandidate> installations = [];
-        Add(TwoSourcePluginKey, description, 'a');
+        Add(TwoSourcePluginKey, addActiveIssues
+            ? description with { Sources = [.. description.Sources, Source("d"), Source("e"), Source("f")] }
+            : description, 'a');
         if (includeOneSource)
             Add(OneSourcePluginKey, description with {
                 PluginId = "toggle.one-source", Name = "One fixture source", Sources = ambiguousSource ? [Source("a"), Source("c")] : [Source("c")]
             }, 'b');
-        await store.ApplyStartupAsync(observations, 0);
+        var snapshot = await store.ApplyStartupAsync(observations, 0);
+        if (addActiveIssues) await store.SetEnabledAsync(description.PluginId, true, snapshot.Revision);
         return new(store, new UnusedCompiler(), new FixedInventory(installations.ToArray()),
             root, (_, _) => throw new InvalidOperationException("The menu test described a worker."),
             (_, _, _) => throw new InvalidOperationException("The menu test started a worker."),

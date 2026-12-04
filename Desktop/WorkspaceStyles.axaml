@@ -3132,13 +3132,34 @@
     <Style Selector=":is(TopLevel).motion-off Button /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector=":is(TopLevel).motion-off ToggleButton /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Transitions" Value="{x:Null}" /></Style>
     <Style Selector="ListBox.plugin-data-list">
-        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="0" />
     </Style>
     <Style Selector="ListBox.plugin-data-list ListBoxItem">
-        <Setter Property="MinHeight" Value="40" />
-        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
+    </Style>
+    <Style Selector="ListBox.plugin-data-list ListBoxItem.plugin-group-header">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+    </Style>
+    <Style Selector="Border.plugin-list-row, Border.source-overview-row">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <Style Selector="Path.plugin-row-warning">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Warning}" />
+    </Style>
+    <Style Selector="Path.plugin-row-muted">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="Button.plugin-row-review">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
     </Style>
     <Style Selector="ListBox.plugin-data-list ToggleSwitch">
         <Setter Property="Padding" Value="0" />

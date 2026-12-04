@@ -6,29 +6,19 @@
     </Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="{StaticResource Workspace.Inset.Page}" RowSpacing="{StaticResource Workspace.Space.8}">
-    <!-- Spacing 0: each optional row brings its own 8 dip top margin, so hidden or empty rows add no gap above the list
-         (as on the Sources page, the list starts 8 dip under the subtitle). -->
     <StackPanel Spacing="0">
-      <!-- The shared page head (PageHeader): the title and subtitle on the left, the action row top right and the count right-aligned under
-           it. When the action row would leave the title less than its minimum room (it is long in German and in the Advanced view), and in any
-           case below 900 dip of page (876 dip of header), the count and the actions move under the title (count first, then the actions,
-           wrapping), so the title and description keep the full width. Help keeps the right edge. "Show" and its dropdown are one WrapPanel child. -->
       <controls:PageHeader x:Name="PluginsPageHeader" StackBelowWidth="876">
-        <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header">
-          <TextBlock x:Name="PluginsTitle" Classes="page-title" />
+        <StackPanel x:Name="PluginsTitleStack" Classes="workspace-page-header" Spacing="2">
+          <TextBlock x:Name="PluginsTitle" Classes="page-title" MinHeight="28" />
           <TextBlock x:Name="PluginsSubtitle" TextWrapping="Wrap" Classes="muted" />
         </StackPanel>
         <WrapPanel x:Name="PluginsHeaderActions" controls:PageHeader.Role="Actions" VerticalAlignment="Top" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-          <StackPanel x:Name="PluginsShowGroup" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
-            <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
-            <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
-          </StackPanel>
+          <Button x:Name="PluginsReviewRepairs" Classes="primary" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
           <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
           <Button x:Name="PluginsMarketplace" Classes="bar-flat" Click="OnMarketplaceClick" IsVisible="False" />
           <Button x:Name="PluginsLocalTagger" Classes="bar-flat" Click="OnLocalTaggerClick" IsVisible="False" />
           <Button x:Name="PluginsRefresh" Classes="bar-flat" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
           <Button x:Name="PluginsFolder" Classes="bar-flat" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
-          <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
           <!-- What the work view moved off this row (add file, plugin folder): shown only when something is there. -->
           <Button x:Name="PluginsMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnPluginsMoreClick" />
         </WrapPanel>
@@ -37,7 +27,11 @@
         <!-- The count is a statement about the list, not an action: muted, outside the button row (as the Status line). -->
         <TextBlock x:Name="PluginsCount" controls:PageHeader.Role="Aside" AutomationProperties.LiveSetting="Polite" Classes="muted tnum" TextWrapping="Wrap" Margin="0,4,0,0" />
       </controls:PageHeader>
-      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="0,8,0,0">
+      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="0,12,0,0">
+          <StackPanel x:Name="PluginsShowGroup" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}">
+            <TextBlock x:Name="SourcesShowLabel" Classes="workspace-field-label" VerticalAlignment="Center" />
+            <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
+          </StackPanel>
         <TextBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
         <ComboBox x:Name="PluginListFilter" SelectionChanged="OnListFilterChanged" wv:WorkViewElement.Id="plugins.list.filter" />
         <Button x:Name="PluginListReset" Click="OnListReset" />
@@ -61,8 +55,11 @@
         <ScrollViewer MaxHeight="96"><TextBlock x:Name="PluginPageError" TextWrapping="Wrap" Classes="workspace-error" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
       </controls:WorkspaceBanner>
     </StackPanel>
-    <!-- List and detail as on the Sources page: a 280 dip column of cards beside one detail card. -->
-    <Grid x:Name="PluginSplit" Grid.Row="1" ColumnDefinitions="280,*" ColumnSpacing="{StaticResource Workspace.Space.Card}">
+    <Grid x:Name="PluginSplit" Grid.Row="1" ColumnSpacing="{StaticResource Workspace.Space.16}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="360" />
+        <ColumnDefinition Width="*" MaxWidth="820" />
+      </Grid.ColumnDefinitions>
       <!-- The empty hint sits in the top stack: a hidden row of its own would still add the grid's row spacing twice. -->
       <Grid x:Name="PluginListPane" RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -90,20 +87,21 @@
                       <TextBlock x:Name="PluginAuthor" Classes="workspace-meta" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="False" />
                     </WrapPanel>
                   </controls:HeaderBar>
-                  <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
-                  <TextBlock x:Name="PluginDescription" TextWrapping="Wrap" />
-                  <WrapPanel x:Name="PluginCompactIdentity" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                    <Border x:Name="PluginTypeChip" Classes="chip chip-badge chip-neutral"><TextBlock x:Name="PluginType" Classes="chip-label" /></Border>
-                    <Border x:Name="PluginExperimentalChip" Classes="chip chip-badge" IsVisible="False"><TextBlock x:Name="PluginExperimental" Classes="chip-label" TextWrapping="Wrap" /></Border>
-                    <Border x:Name="PluginVersionChip" Classes="chip chip-badge chip-neutral" IsVisible="False"><TextBlock x:Name="PluginVersion" Classes="chip-label" TextWrapping="Wrap" /></Border>
-                    <!-- The one chip that acts (dead-affordance audit): a click copies the full plugin ID; the other chips state facts. -->
-                    <Button x:Name="PluginIdChip" Classes="chip" MaxWidth="260" IsVisible="False" Click="OnCopyPluginIdClick"><TextBlock x:Name="PluginCompactId" Classes="chip-label" TextTrimming="CharacterEllipsis" MaxLines="1" /></Button>
-                  </WrapPanel>
-                  <TextBlock x:Name="PluginIdCopyStatus" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
-                  <TextBlock x:Name="PluginStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                  <controls:WorkspaceBanner x:Name="PluginAttentionBanner" Type="Warning" IsVisible="False">
+                    <StackPanel Spacing="8">
+                      <TextBlock x:Name="PluginAttention" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                      <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                      <WrapPanel Classes="workspace-toolbar">
+                        <Button x:Name="PluginApproveSdkTransition" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
+                        <Button x:Name="PluginReviewRepair" Click="OnReviewBundledRepairsClick" IsVisible="False" />
+                      </WrapPanel>
+                    </StackPanel>
+                  </controls:WorkspaceBanner>
                   <!-- Installed → Enabled → Active: three chips built in code, then the one next action as a sentence. -->
                   <WrapPanel x:Name="PluginStepChips" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
-                  <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock x:Name="PluginDescriptionOrigin" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                  <TextBlock x:Name="PluginDescription" TextWrapping="Wrap" />
+                  <TextBlock x:Name="PluginStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                   <!-- Several files for one plugin: the list shows one card; the files are chosen here. -->
                   <StackPanel x:Name="PluginFilesPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                     <TextBlock x:Name="PluginFilesHeading" Classes="section-title" TextWrapping="Wrap" />
@@ -113,16 +111,20 @@
                   <WrapPanel x:Name="PluginPrimaryActions" Classes="workspace-toolbar">
                     <Button x:Name="PluginEnabled" Click="OnEnabledClick" />
                     <Button x:Name="PluginSelectCandidate" Click="OnSelectCandidateClick" />
-                    <Button x:Name="PluginApproveSdkTransition" wv:WorkViewElement.Id="plugins.detail.sdk-transition" Click="OnApproveSdkTransitionClick" IsVisible="False" />
-                    <!-- Shown only while this plugin's bundled build waits for its repair review: opens that review in one click. -->
-                    <Button x:Name="PluginReviewRepair" Click="OnReviewBundledRepairsClick" IsVisible="False" />
                     <Button x:Name="PluginWatches" BorderThickness="0,0,0,1" wv:WorkViewElement.Id="plugins.detail.watches" Click="OnWatchesClick" />
                     <Button x:Name="PluginMoreActions" Classes="icon-square" Click="OnPluginMoreActionsClick" />
                   </WrapPanel>
                   <WrapPanel x:Name="PluginAccounts" Classes="workspace-toolbar" />
+                  <WrapPanel x:Name="PluginCompactIdentity" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
+                    <Border x:Name="PluginTypeChip" Classes="chip chip-badge chip-neutral"><TextBlock x:Name="PluginType" Classes="chip-label" /></Border>
+                    <Border x:Name="PluginExperimentalChip" Classes="chip chip-badge chip-neutral" IsVisible="False"><TextBlock x:Name="PluginExperimental" Classes="chip-label" TextWrapping="Wrap" /></Border>
+                    <Border x:Name="PluginVersionChip" Classes="chip chip-badge chip-neutral" IsVisible="False"><TextBlock x:Name="PluginVersion" Classes="chip-label" TextWrapping="Wrap" /></Border>
+                    <!-- The one chip that acts (dead-affordance audit): a click copies the full plugin ID; the other chips state facts. -->
+                    <Button x:Name="PluginIdChip" Classes="chip" MaxWidth="260" IsVisible="False" Click="OnCopyPluginIdClick"><TextBlock x:Name="PluginCompactId" Classes="chip-label" TextTrimming="CharacterEllipsis" MaxLines="1" /></Button>
+                  </WrapPanel>
+                  <TextBlock x:Name="PluginIdCopyStatus" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" IsVisible="False" />
                   <TextBlock x:Name="PluginExperimentalHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
                   <TextBlock x:Name="PluginDraftSummary" Classes="workspace-status" TextWrapping="Wrap" IsVisible="False" />
-                  <TextBlock x:Name="PluginAttention" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
                   <TextBlock x:Name="PluginStatusHint" TextWrapping="Wrap" IsVisible="False" />
                   <controls:StatFooterRow x:Name="PluginStats" />
                   <TextBlock x:Name="PluginCapabilities" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />

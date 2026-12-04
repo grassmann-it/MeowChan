@@ -23,7 +23,7 @@ internal enum PluginListFilter { All, Active, Inactive, Problems, Account }
 
 internal sealed record PluginListRow(string Id, string Target, PluginListGroup Group, string Name, string Search,
     string Status, bool Active, bool Problem, bool AccountRequired, bool? Enabled, string? ToggleHelp = null,
-    string? Details = null, bool Warning = false, bool Dirty = false, bool Marked = false, bool ShowMark = false, bool CanToggle = true, bool Repair = false, bool IsGroup = false, bool Expanded = true)
+    string? Details = null, bool Warning = false, bool Dirty = false, bool Marked = false, bool ShowMark = false, bool CanToggle = true, bool Repair = false, bool IsGroup = false, bool Expanded = true, int GroupCount = 0)
 {
     internal bool Matches(string query, PluginListFilter filter) =>
         query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -72,6 +72,7 @@ public sealed class PluginSelectionList : ListBox
         Classes.Add("plugin-data-list");
         Focusable = true;
         AutoScrollToSelectedItem = false;
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Once);
         ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
         ItemTemplate = new FuncDataTemplate<PluginListRow>((_, _) => new RowView(this), supportsRecycling: true);
         ScrollViewer.SetHorizontalScrollBarVisibility(this, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
@@ -80,6 +81,7 @@ public sealed class PluginSelectionList : ListBox
         {
             if (e.Container is not ListBoxItem item || item.DataContext is not PluginListRow row) return;
             item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            item.Classes.Set("plugin-group-header", row.IsGroup);
             AutomationProperties.SetAutomationId(item, "PluginListRow:" + Uri.EscapeDataString(row.Id));
             AutomationProperties.SetName(item, AccessibleName(row));
         };
@@ -117,8 +119,8 @@ public sealed class PluginSelectionList : ListBox
         {
             bool expanded = !Collapsed.Contains(group.Key);
             string name = Texts.T("plugins.list.group." + group.Key);
-            next.Add(new("group:" + group.Key, "", group.Key, Texts.T("plugins.list.groupCount", name, group.Count()), "", "",
-                false, false, false, null, IsGroup: true, Expanded: expanded));
+            next.Add(new("group:" + group.Key, "", group.Key, name, "", "",
+                false, false, false, null, IsGroup: true, Expanded: expanded, GroupCount: group.Count()));
             if (expanded) next.AddRange(group);
         }
         if (_visible.SequenceEqual(next)) return;
@@ -228,9 +230,19 @@ public sealed class PluginSelectionList : ListBox
             FocusCursor();
             e.Handled = true;
         }
-        else if (ItemActivation.IsPrimaryKey(e) && Current is { } row)
+        else if ((ItemActivation.ItemAt<PluginListRow>(e.Source, this) ?? Current) is { } row)
         {
-            Activate(row);
+            if (ItemActivation.IsPrimaryKey(e)) Activate(row);
+            else if (row.IsGroup && e.Key is Key.Left or Key.Right)
+            {
+                if (row.Expanded == (e.Key == Key.Left)) Activate(row);
+            }
+            else if (e.Key == Key.Space && !row.IsGroup)
+            {
+                if (row.ShowMark) MarkRequested?.Invoke(row);
+                else if (row.CanToggle && row.Enabled.HasValue && Realized(row.Id) is { } item) ToggleRequested?.Invoke(row, item);
+            }
+            else return;
             e.Handled = true;
         }
     }
@@ -252,27 +264,42 @@ public sealed class PluginSelectionList : ListBox
     }
 
     private static string AccessibleName(PluginListRow row) => row.IsGroup
-        ? Texts.T(row.Expanded ? "plugins.list.expanded" : "plugins.list.collapsed", row.Name)
-        : string.Join(" · ", new[] { row.Name, row.Status, row.Details, row.Dirty ? Texts.T("plugins.draft") : null }
-            .Where(value => !string.IsNullOrEmpty(value)));
+        ? Texts.T(row.Expanded ? "plugins.list.expanded" : "plugins.list.collapsed",
+            Texts.T("plugins.list.groupCount", row.Name, row.GroupCount))
+        : string.Join(" · ", new[] { row.Name, Texts.T("plugins.list.group." + row.Group),
+            row.Enabled switch { true => Texts.T("plugins.step.enabled"), false => Texts.T("plugins.state.disabled"), _ => null },
+            row.Status, row.Dirty ? Texts.T("plugins.draft") : null }.Where(value => !string.IsNullOrEmpty(value)));
 
-    private sealed class RowView : Grid
+    private sealed class RowView : Panel
     {
         private readonly TextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly TextBlock _status = new() { Classes = { "chip-label" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        private readonly Border _chip = new() { Classes = { "chip", "chip-badge", "chip-neutral" }, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 116 };
-        private readonly Button _repair = new() { Classes = { "chip" }, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 116 };
-        private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0 };
-        private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, VerticalAlignment = VerticalAlignment.Center };
+        private readonly StatusLabel _status = new();
+        private readonly StatusLabel _repairStatus = new();
+        private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
+        private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0, IsTabStop = false };
+        private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, Width = 40, VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
+        private readonly TextBlock _groupName = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock _groupCount = new() { FontSize = 12, Classes = { "muted", "tnum" }, VerticalAlignment = VerticalAlignment.Center };
 
         internal RowView(PluginSelectionList list)
         {
-            ColumnDefinitions = new("Auto,*,Auto,Auto");
-            ColumnSpacing = WorkspaceMetrics.Space4;
-            Background = Brushes.Transparent;
-            _chip.Child = _status;
-            SetColumn(_name, 1); SetColumn(_chip, 2); SetColumn(_repair, 2); SetColumn(_toggle, 3);
-            Children.AddRange([_mark, _name, _chip, _repair, _toggle]);
+            _repair.Content = _repairStatus;
+            var statusSlot = new Panel
+            {
+                MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                Children = { _status, _repair }
+            };
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { statusSlot, _toggle } };
+            var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
+            Grid.SetColumn(_name, 1);
+            rowGrid.Children.Add(identity);
+            Grid.SetColumn(statusSlot, 1);
+            Grid.SetColumn(_toggle, 2);
+            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 3), Classes = { "plugin-list-row" } };
+            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 10, Children = { _groupName, _groupCount } };
+            Grid.SetColumn(_groupCount, 1);
+            var groupBody = new Border { Child = groupGrid, MinHeight = 32, Padding = new Thickness(12, 0) };
+            Children.AddRange([rowBody, groupBody]);
             AutomationProperties.SetAutomationId(_toggle, "PluginRowSwitch");
             AutomationProperties.SetAutomationId(_mark, "PluginRowMark");
             AutomationProperties.SetAutomationId(_repair, "PluginRowRepair");
@@ -283,7 +310,7 @@ public sealed class PluginSelectionList : ListBox
             _toggle.Click += (_, _) =>
             {
                 if (DataContext is not PluginListRow row) return;
-                _toggle.IsChecked = row.Enabled;
+                _toggle.IsChecked = row.Enabled ?? row.Active;
                 if (list.CanInteract?.Invoke() != false) list.ToggleRequested?.Invoke(row, _toggle);
             };
             _mark.Click += (_, _) =>
@@ -293,30 +320,66 @@ public sealed class PluginSelectionList : ListBox
             DataContextChanged += (_, _) =>
             {
                 if (DataContext is not PluginListRow row) return;
-                _name.Text = row.IsGroup ? (row.Expanded ? "▾  " : "▸  ") + row.Name : row.Name + (row.Dirty ? " *" : "");
-                _name.FontWeight = row.IsGroup || row.Warning ? FontWeight.SemiBold : FontWeight.Normal;
+                groupBody.IsVisible = row.IsGroup;
+                rowBody.IsVisible = !row.IsGroup;
+                if (row.IsGroup)
+                {
+                    _groupName.Text = (row.Expanded ? "▾  " : "▸  ") + row.Name;
+                    _groupCount.Text = row.GroupCount.ToString(Texts.Culture);
+                    return;
+                }
+
+                _name.Text = row.Name + (row.Dirty ? " *" : "");
+                _name.FontWeight = row.Enabled == true ? FontWeight.SemiBold : FontWeight.Normal;
+                _name.Classes.Set("muted", row.Enabled == false);
                 ToolTip.SetTip(_name, row.Name);
-                _status.Text = row.Status;
-                ToolTip.SetTip(_chip, row.Details ?? row.Status);
-                _chip.Classes.Set("chip-warning", row.Warning);
-                _chip.IsVisible = !row.IsGroup && !row.Repair;
-                _repair.IsVisible = !row.IsGroup && row.Repair;
+                _status.IsVisible = !row.Repair;
+                _repair.IsVisible = row.Repair;
                 if (row.Repair)
                 {
-                    _repair.Content = new TextBlock { Text = row.Status, TextWrapping = TextWrapping.Wrap, Classes = { "chip-label" } };
+                    _repairStatus.Present(row);
                     AutomationProperties.SetName(_repair, row.Name + " · " + Texts.T("plugins.repair.review"));
                 }
-                _toggle.IsVisible = !row.IsGroup && row.CanToggle;
-                _toggle.IsEnabled = row.Enabled.HasValue;
-                _toggle.IsChecked = row.Enabled;
+                else _status.Present(row);
+                ToolTip.SetTip(statusSlot, row.Details ?? row.Status);
+                statusSlot.IsVisible = row.Status.Length > 0;
+                _toggle.IsEnabled = row.CanToggle && row.Enabled.HasValue;
+                _toggle.IsChecked = row.Enabled ?? row.Active;
                 ToolTip.SetTip(_toggle, row.ToggleHelp);
                 AutomationProperties.SetName(_toggle, row.Name);
                 AutomationProperties.SetHelpText(_toggle, row.ToggleHelp ?? string.Empty);
-                _mark.IsVisible = !row.IsGroup && row.ShowMark;
+                _mark.IsVisible = row.ShowMark;
                 _mark.IsChecked = row.Marked;
                 AutomationProperties.SetName(_mark, Texts.T("plugins.list.mark", row.Name));
-                AutomationProperties.SetName(this, AccessibleName(row));
             };
+        }
+    }
+    private sealed class StatusLabel : StackPanel
+    {
+        private readonly TextBlock _label = new()
+        {
+            FontSize = 12, MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+        };
+        private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning, inheritForeground: false);
+
+        internal StatusLabel()
+        {
+            Orientation = Orientation.Horizontal;
+            Spacing = 4;
+            VerticalAlignment = VerticalAlignment.Center;
+            _icon.Width = _icon.Height = 14;
+            Children.AddRange([_icon, _label]);
+        }
+
+        internal void Present(PluginListRow row)
+        {
+            _label.Text = row.Status;
+            bool warning = row.Warning && row.Enabled != false;
+            _label.Classes.Set("workspace-status-warning", warning);
+            _label.Classes.Set("muted", !warning);
+            _icon.IsVisible = row.Warning;
+            _icon.Classes.Set("plugin-row-warning", warning);
+            _icon.Classes.Set("plugin-row-muted", !warning);
         }
     }
 }

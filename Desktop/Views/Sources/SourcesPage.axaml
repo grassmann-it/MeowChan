@@ -6,33 +6,49 @@
              x:Class="MeowChan.SourcesPage" SizeChanged="OnPageSizeChanged">
     <local:PluginsPage x:Name="SourcePluginManagement">
       <local:PluginsPage.SourceContent>
-    <Grid x:Name="SourcesSplit" ColumnDefinitions="280,*" ColumnSpacing="{StaticResource Workspace.Space.Card}">
-              <Grid x:Name="SourcesListPane" Grid.Column="0" RowDefinitions="Auto,*,Auto">
-                <!-- No source at all: the one empty-state pattern, with the one next step (a source comes with a plugin). -->
+    <Grid x:Name="SourcesSplit" RowDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.16}">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="360" />
+                <ColumnDefinition Width="*" MaxWidth="820" />
+              </Grid.ColumnDefinitions>
+              <Grid x:Name="SourcesListPane" Grid.Row="1" RowDefinitions="Auto,*">
                 <controls:WorkspaceEmptyState x:Name="SourcesEmptyState" IsVisible="False">
-                    <TextBlock x:Name="SourcesEmpty" Tag="sources.empty" Classes="workspace-empty-text localized" />
+                    <TextBlock x:Name="SourcesEmpty" Classes="workspace-empty-text" />
                     <Button x:Name="SourcesEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
                 <TextBlock x:Name="SourcesListNoMatches" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False"
                            AutomationProperties.LiveSetting="Polite" />
                 <plugins:PluginSelectionList x:Name="SourceCards" Grid.Row="1" />
-                <!-- Read-only media folders are no longer a section here (Settings › Storage and limits, 14.11.2026): one quiet pointer for people who look for them. -->
-                <Button x:Name="SourcesMediaFoldersLink" Grid.Row="2" Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
-                    <TextBlock Tag="sources.mediaFoldersLink" Classes="workspace-help localized" TextWrapping="Wrap" />
-                </Button>
               </Grid>
-              <Border x:Name="SourceOverviewPanel" Grid.Column="1" Classes="workspace-section" MinWidth="320" MaxWidth="560"
-                      HorizontalAlignment="Left" VerticalAlignment="Top" IsVisible="False">
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                        <TextBlock x:Name="SourceOverviewTitle" Classes="section-title" TextWrapping="Wrap" />
-                        <TextBlock x:Name="SourceOverviewStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="SourceOverviewAttention" TextWrapping="Wrap" />
-                        <StackPanel x:Name="SourceOverviewActions" Spacing="{StaticResource Workspace.Space.4}" />
-                    </StackPanel>
-                </ScrollViewer>
+              <Border x:Name="SourceOverviewPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section"
+                      VerticalAlignment="Top" IsVisible="False">
+                <Grid RowDefinitions="Auto,*">
+                    <ToggleButton x:Name="SourceOverviewDisclosure" IsVisible="False" IsCheckedChanged="OnOverviewDisclosureChanged"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Classes="bar-flat">
+                        <TextBlock x:Name="SourceOverviewSummary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                    </ToggleButton>
+                    <ScrollViewer Grid.Row="1" x:Name="SourceOverviewScroll" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="SourceOverviewTitle" Classes="section-title" TextWrapping="Wrap" />
+                            <TextBlock x:Name="SourceOverviewStatus" Classes="workspace-meta" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="SourceOverviewAttention" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <StackPanel x:Name="SourceOverviewActions" />
+                            <Expander x:Name="SourceOverviewInactive" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsVisible="False">
+                                <Expander.Header>
+                                    <TextBlock x:Name="SourceOverviewInactiveLabel" TextWrapping="Wrap" />
+                                </Expander.Header>
+                                <StackPanel x:Name="SourceOverviewInactiveActions" />
+                            </Expander>
+                            <TextBlock Tag="sources.overview.pick" Classes="workspace-help localized" TextWrapping="Wrap" />
+                            <TextBlock Tag="sources.overview.session" Classes="workspace-help localized" TextWrapping="Wrap" />
+                            <Button x:Name="SourcesMediaFoldersLink" Classes="bar-flat" HorizontalAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
+                                <TextBlock Tag="sources.mediaFoldersLink" Classes="workspace-help localized" TextWrapping="Wrap" />
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
               </Border>
-              <Border x:Name="SourceDetailsPanel" Grid.Column="1" Classes="workspace-section">
+              <Border x:Name="SourceDetailsPanel" Grid.Column="1" Grid.Row="1" Classes="workspace-section">
                 <ScrollViewer x:Name="SourcesScroll" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                     <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
@@ -41,6 +57,16 @@
                         <TextBlock x:Name="SourceHeading" Classes="section-title" TextWrapping="Wrap" Focusable="True" />
                         <Button x:Name="SourceShowOverview" controls:HeaderBar.IsEnd="True" Classes="bar-flat" IsVisible="False" Click="OnShowSourceOverviewClick" />
                     </controls:HeaderBar>
+                    <controls:WorkspaceBanner x:Name="SourceAttentionBanner" Type="Warning" ShowSeverityIcon="True" IsVisible="False">
+                        <StackPanel Spacing="8">
+                            <TextBlock x:Name="SourceAttentionReason" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <WrapPanel Classes="workspace-toolbar">
+                                <Button x:Name="SourcePluginSdk" Click="OnSourcePluginSdkClick" IsVisible="False" />
+                                <Button x:Name="SourcePluginReview" Click="OnSourcePluginReviewClick" IsVisible="False" />
+                                <Button x:Name="SourceAttentionDetails" Click="OnPluginClick" IsVisible="False" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </controls:WorkspaceBanner>
                     <TextBlock x:Name="SourceMeta" Classes="workspace-meta" TextWrapping="Wrap" />
                     <TextBlock x:Name="SourceExperimental" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
                     <StackPanel x:Name="SourceMediaIntegrityPanel" wv:WorkViewElement.Id="sources.detail.media-integrity" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
@@ -112,8 +138,6 @@
                             <WrapPanel Classes="workspace-toolbar">
                                 <Button x:Name="SourcePluginEnabled" Click="OnSourcePluginEnabledClick" />
                                 <Button x:Name="SourcePluginCandidate" Click="OnSourcePluginCandidateClick" />
-                                <Button x:Name="SourcePluginSdk" Click="OnSourcePluginSdkClick" />
-                                <Button x:Name="SourcePluginReview" Click="OnSourcePluginReviewClick" IsVisible="False" />
                                 <Button x:Name="SourcePluginButton" wv:WorkViewElement.Id="sources.detail.plugin" Click="OnPluginClick" />
                                 <Button x:Name="SourcePluginMore" Classes="icon-square" Click="OnSourcePluginMoreClick" />
                             </WrapPanel>

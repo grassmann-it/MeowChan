@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -50,7 +51,7 @@ public partial class SourcesPage : UserControl
     /// <summary>The "Sources page: watch rows per source" setting; read on every render so a saved change shows on the next visit.</summary>
     internal Func<int>? GetWatchPreviewRows { get; set; }
     private Action? _openMediaFolders;
-    /// <summary>Opens Settings at the media folders group; set by the shell. While it is null the pointer under the source list stays hidden.</summary>
+    /// <summary>Opens Settings at the media folders group; set by the shell. While it is null the link in the overview stays hidden.</summary>
     internal Action? OpenMediaFolders
     {
         get => _openMediaFolders;
@@ -107,19 +108,22 @@ public partial class SourcesPage : UserControl
     private void PresentSourceRows()
     {
         bool empty = _rows.Count == 0;
-        this.FindControl<TextBlock>("SourcesEmpty")!.IsVisible = empty;
+        Grid.SetColumnSpan(this.FindControl<Grid>("SourcesListPane")!, empty && !_narrow ? 2 : 1);
+        this.FindControl<TextBlock>("SourcesEmpty")!.Text = Texts.T(SourcePluginManagement.HasPluginInventory && SourcePluginManagement.CatalogEntries.Count == 0
+            ? "plugins.noPlugins" : "sources.empty");
+        SourceList.IsVisible = !empty;
         this.FindControl<Desktop.Controls.WorkspaceEmptyState>("SourcesEmptyState")!.IsVisible = empty;
-        SourcePluginManagement.PresentSourceRows(_rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
-            .ThenBy(row => row.Id, StringComparer.Ordinal).Select(CreateListRow).ToArray());
+        _sourceListRows = _rows.OrderBy(row => row.Name, StringComparer.Create(Texts.Culture, ignoreCase: true))
+            .ThenBy(row => row.Id, StringComparer.Ordinal).Select(CreateListRow).ToArray();
+        SourcePluginManagement.PresentSourceRows(_sourceListRows);
     }
 
     private PluginListRow CreateListRow(SourceListRow row)
     {
         var entry = row.Plugin;
-        bool problem = false, dirty = false, repair = false;
-        string? status = row.Ambiguous ? Texts.T("plugins.list.ambiguous") : null;
-        if (row.Ambiguous) problem = true;
-        if (entry != null) status = SourcePluginManagement.SourcePluginRowStatus(entry, out problem, out dirty, out repair) ?? status;
+        bool dirty = false, repair = false;
+        string? status = row.Ambiguous ? Texts.T("plugins.problem") : null;
+        if (entry != null) status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair) ?? status;
         var warning = row.Badges.Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
             .OrderByDescending(badge => badge.Warning).FirstOrDefault();
         bool? site = entry?.PluginId is { } owner ? GetSourceSiteEnabled?.Invoke(owner, row.Id) : null;
@@ -131,10 +135,10 @@ public partial class SourcesPage : UserControl
         string activationText = Texts.T(row.IsActive ? "plugins.list.filter.Active" : "plugins.list.filter.Inactive");
         return new(row.Id, row.Id, group, row.Name,
             string.Join(' ', new[] { row.Id, row.Name, row.Address, entry?.Name, entry?.PluginId }.Concat(row.Descriptor.SupportedHosts)),
-            status ?? (warning?.Warning == true ? warning.ChipText : null) ?? activationText,
-            row.IsActive, problem, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
+            status ?? (row.Classification?.Maturity == SourceWordingMaturity.Experimental ? Texts.T("sources.maturity.experimental") : string.Empty),
+            row.IsActive, status != null, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
             Details: warning != null ? activationText + " · " + warning.ChipText : null,
-            Warning: status != null || warning?.Warning == true, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
+            Warning: status != null, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
     }
 
     private void SetSelectedSource(string? sourceId)
@@ -160,8 +164,9 @@ public partial class SourcesPage : UserControl
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
         bool navigationHadFocus = ContainsFocus(back) || ContainsFocus(overview);
-        details.IsVisible = row != null && _showDetails;
-        list.IsVisible = !_narrow || !details.IsVisible;
+        bool pluginDetails = SourcePluginManagement.ShowingSourcePluginDetails;
+        details.IsVisible = row != null && _showDetails && !pluginDetails;
+        list.IsVisible = !_narrow || (!details.IsVisible && !pluginDetails);
         back.IsVisible = details.IsVisible && !list.IsVisible;
         overview.IsVisible = details.IsVisible && list.IsVisible;
         overview.IsEnabled = !IsBusy;
@@ -169,7 +174,7 @@ public partial class SourcesPage : UserControl
         RenderSourceOverview();
         if (listHadFocus && !list.IsVisible)
             FocusSourceControlAfterLayout(back);
-        else if (detailsHadFocus && !details.IsVisible)
+        else if (detailsHadFocus && !details.IsVisible && !pluginDetails)
             SourcePluginManagement.FocusListOrFilter();
         else if (navigationHadFocus && focused?.IsEffectivelyVisible == false && details.IsVisible)
             FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
@@ -193,8 +198,9 @@ public partial class SourcesPage : UserControl
         Button emptyAdd = this.FindControl<Button>("SourcesEmptyAdd")!;
         emptyAdd.Content = PluginsPage.IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, Texts.T("plugins.add.help"));
         if (row == null || !details.IsVisible) return;
-        RenderSourcePluginBlock();
         this.FindControl<TextBlock>("SourceHeading")!.Text = row.Name;
+        RenderSourceAttention(row);
+        RenderSourcePluginBlock();
         RenderSourceMediaIntegrity(row);
         RenderSourceAccount(row);
         this.FindControl<TextBlock>("SourceIdentity")!.Text = Texts.T("sources.identity", row.Id, row.Address);
@@ -479,8 +485,7 @@ public partial class SourcesPage : UserControl
         Border details = this.FindControl<Border>("SourceDetailsPanel")!;
         bool listHadFocus = ContainsFocus(list);
         bool detailsHadFocus = ContainsFocus(details);
-        // The detail grid needs 520 DIP after list, gutters and panel padding.
-        bool narrow = Bounds.Width < PluginsPage.NarrowPaneWidth - 24;
+        bool narrow = Bounds.Width <= PluginsPage.NarrowPaneWidth;
         if (_narrow == narrow) return;
         // A focus request queued by the preceding wide layout must not win over the
         // control that owns focus at this breakpoint transition.
@@ -489,9 +494,13 @@ public partial class SourcesPage : UserControl
         _narrow = narrow;
         Grid split = this.FindControl<Grid>("SourcesSplit")!;
         // Preserve the track collection while SizeChanged runs inside layout.
-        split.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : 280);
+        split.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : PluginsPage.ListPaneWidth);
+        split.ColumnDefinitions[1].MaxWidth = narrow ? double.PositiveInfinity : PluginsPage.DetailPaneMaxWidth;
         split.ColumnSpacing = narrow ? 0 : _wideColumnSpacing;
         Grid.SetColumn(list, narrow ? 1 : 0);
+        Grid.SetColumnSpan(list, !narrow && _rows.Count == 0 ? 2 : 1);
+        Grid.SetRow(this.FindControl<Border>("SourceOverviewPanel")!, narrow ? 0 : 1);
+        this.FindControl<ToggleButton>("SourceOverviewDisclosure")!.IsChecked = false;
         RenderDetails();
         // RenderDetails schedules the same handoff for ordinary visibility changes;
         // keep this explicit breakpoint path based on the actual FocusManager owner

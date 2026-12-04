@@ -9,7 +9,7 @@ internal static class SourcesPluginsCatalog
         ("command.navigation.sources", "Plugins", "Plugins"),
         ("command.navigation.plugins", "Show all plugins", "Alle Plugins anzeigen"),
         ("sources.show", "Show", "Anzeigen"),
-        ("sources.subtitle", "Websites, what you watch there and the plugins behind them. Status describes this session, not website availability.", "Websites, was du dort beobachtest, und die Plugins dahinter. Der Status beschreibt diese Sitzung, nicht die Erreichbarkeit der Websites."),
+        ("sources.subtitle", "Websites MeowChan loads from, and the plugins behind them.", "Websites, von denen MeowChan lädt, und die Plugins dahinter."),
         ("sources.mediaFoldersLink", "Media folders are in Settings › Storage and limits", "Medienordner stehen unter Einstellungen › Speicher und Grenzen"),
         ("sources.pluginDetails", "Plugin details", "Plugin-Details"),
         ("sources.pluginSummary", "Plugin: {0} · {1}", "Plugin: {0} · {1}"),
@@ -21,5 +21,13 @@ internal static class SourcesPluginsCatalog
         ("sources.overview.attention", "Needs attention: {0}", "Eingriff erforderlich: {0}"),
         ("sources.overview.noAttention", "No sources here need attention. Select a source to see its details.", "Hier benötigt keine Quelle einen Eingriff. Wähle eine Quelle, um ihre Details zu sehen."),
         ("sources.overview.noMatches", "No sources match the search and status filter.", "Keine Quellen entsprechen der Suche und dem Statusfilter."),
+        ("sources.overview.attentionActive", "{0} active sources need attention", "{0} aktive Quellen brauchen Aufmerksamkeit"),
+        ("sources.overview.attentionActive.one", "{0} active source needs attention", "{0} aktive Quelle braucht Aufmerksamkeit"),
+        ("sources.overview.attentionOff", "{0} inactive sources with open issues", "{0} inaktive Quellen mit offenem Hinweis"),
+        ("sources.overview.attentionOff.one", "{0} inactive source with an open issue", "{0} inaktive Quelle mit offenem Hinweis"),
+        ("sources.overview.allGood", "All good. {0} of {1} sources are active.", "Alles in Ordnung. {0} von {1} Quellen sind aktiv."),
+        ("sources.overview.pick", "Select a source for details, settings and accounts.", "Wähle eine Quelle für Details, Einstellungen und Konten."),
+        ("sources.overview.session", "Status describes this app session. Website availability is not checked here.", "Der Status beschreibt diese Sitzung. Ob eine Website erreichbar ist, wird hier nicht geprüft."),
+        ("sources.overview.conflict", "More than one plugin declares this source.", "Mehrere Plugins geben dieselbe Quelle an."),
     ];
 }

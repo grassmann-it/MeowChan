@@ -74,7 +74,7 @@ public partial class PluginsPage
 
     private bool DeveloperAreaNeedsAttention() => Selected is { } entry
         && (entry.Diagnostics.Count > 0 || C<StackPanel>("PluginBuildDiagnostics").Children.Count > 0
-            || !string.IsNullOrEmpty(C<TextBox>("PluginProbeResult").Text) || C<TextBlock>("PluginAttention").IsVisible);
+            || !string.IsNullOrEmpty(C<TextBox>("PluginProbeResult").Text) || PluginAttentionReason(ListPresentation(entry)) != null);
 
     // What a disclosure of the selected plugin shows before the user touches it in this view.
     private bool DefaultOpen(string policyId) =>

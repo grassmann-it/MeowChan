@@ -1,71 +1,181 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Media;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 
 namespace MeowChan;
 
 public partial class SourcesPage
 {
-    private const int SourceOverviewPreviewCount = 3;
-    private sealed record SourceOverviewAction(string Id, string Name, string Status);
-    private SourceOverviewAction[] _overviewActions = Array.Empty<SourceOverviewAction>();
+    private sealed record SourceOverviewAction(string Id, string Name, string Reason, PluginNextAction Next, string? Label);
+    private IReadOnlyList<PluginListRow> _sourceListRows = Array.Empty<PluginListRow>();
+    private SourceOverviewAction[] _overviewActive = [];
+    private SourceOverviewAction[] _overviewInactive = [];
 
     private void RenderSourceOverview()
     {
         var panel = this.FindControl<Border>("SourceOverviewPanel")!;
         var noMatches = this.FindControl<TextBlock>("SourcesListNoMatches")!;
-        var matches = SourceList.Matches;
-        bool showingDetails = this.FindControl<Border>("SourceDetailsPanel")!.IsVisible;
-        bool showOverview = !_narrow && !showingDetails && _rows.Count > 0;
+        bool showingDetails = this.FindControl<Border>("SourceDetailsPanel")!.IsVisible || SourcePluginManagement.ShowingSourcePluginDetails;
         bool overviewHadFocus = panel.IsKeyboardFocusWithin;
-        panel.IsVisible = showOverview;
-
-        string noMatchesText = Texts.T("sources.overview.noMatches");
-        noMatches.Text = noMatchesText;
-        noMatches.IsVisible = !showOverview && _rows.Count > 0 && matches.Count == 0;
-        if (!showOverview)
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        panel.IsVisible = !showingDetails && _sourceListRows.Count > 0;
+        var disclosure = this.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+        disclosure.IsVisible = _narrow;
+        var scroll = this.FindControl<ScrollViewer>("SourceOverviewScroll")!;
+        scroll.IsVisible = !_narrow || disclosure.IsChecked == true;
+        scroll.MaxHeight = _narrow ? 220 : double.PositiveInfinity;
+        noMatches.Text = Texts.T("sources.overview.noMatches");
+        noMatches.IsVisible = _sourceListRows.Count > 0 && SourceList.Matches.Count == 0;
+        if (!panel.IsVisible)
         {
             if (overviewHadFocus && !showingDetails) SourcePluginManagement.FocusListOrFilter();
             return;
         }
 
-        var attention = matches.Where(row => row.Problem || row.Repair)
-            .OrderByDescending(row => row.Repair).ThenByDescending(row => row.Enabled == true).ToArray();
-        this.FindControl<TextBlock>("SourceOverviewTitle")!.Text = Texts.T("sources.overview.title");
-        this.FindControl<TextBlock>("SourceOverviewStatus")!.Text = matches.Count == 0 ? noMatchesText
-            : Texts.T("sources.countActive", matches.Count, matches.Count(row => row.Active));
-        var attentionText = this.FindControl<TextBlock>("SourceOverviewAttention")!;
-        attentionText.IsVisible = matches.Count > 0;
-        attentionText.Text = attention.Length == 0 ? Texts.T("sources.overview.noAttention")
-            : Texts.T("sources.overview.attention", attention.Length);
+        // The overview reports the saved activation state of every source, independently of the list filters.
+        var byId = _rows.ToDictionary(row => row.Id, StringComparer.Ordinal);
+        var issues = _sourceListRows.Where(row => row.Warning)
+            .Select(row => (Row: row, Action: DescribeAttention(byId[row.Id]))).ToArray();
+        SourceOverviewAction[] active = issues.Where(item => item.Row.Enabled ?? item.Row.Active).Select(item => item.Action).ToArray();
+        SourceOverviewAction[] inactive = issues.Where(item => !(item.Row.Enabled ?? item.Row.Active)).Select(item => item.Action).ToArray();
+        int enabled = _sourceListRows.Count(row => row.Enabled ?? row.Active);
+        string allGood = Texts.T("sources.overview.allGood", enabled, _sourceListRows.Count);
+        string activeText = Texts.Count("sources.overview.attentionActive", active.Length);
+        string inactiveText = Texts.Count("sources.overview.attentionOff", inactive.Length);
 
-        var actions = this.FindControl<StackPanel>("SourceOverviewActions")!;
-        actions.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
-        var preview = attention.Take(SourceOverviewPreviewCount).Select(row => new SourceOverviewAction(row.Id, row.Name, row.Status)).ToArray();
-        if (_overviewActions.SequenceEqual(preview)) return; // A live refresh should keep the existing buttons and their focus.
-        _overviewActions = preview;
-        string? focusedId = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button)?.Tag as string;
-        actions.Children.Clear();
-        foreach (SourceOverviewAction action in preview)
+        this.FindControl<TextBlock>("SourceOverviewTitle")!.Text = Texts.T("sources.overview.title");
+        var status = this.FindControl<TextBlock>("SourceOverviewStatus")!;
+        status.Text = Texts.T("sources.countActive", _sourceListRows.Count, enabled);
+        status.IsVisible = active.Length + inactive.Length > 0;
+        var attention = this.FindControl<TextBlock>("SourceOverviewAttention")!;
+        attention.Text = active.Length + inactive.Length == 0 ? allGood : activeText;
+        attention.Classes.Set("workspace-status-warning", active.Length > 0);
+        string summary = inactive.Length == 0 ? attention.Text!
+            : activeText + " · " + inactiveText;
+        this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = (_narrow && disclosure.IsChecked == true ? "▾  " : "▸  ") + summary;
+        AutomationProperties.SetName(disclosure, summary);
+
+        var inactiveGroup = this.FindControl<Expander>("SourceOverviewInactive")!;
+        this.FindControl<TextBlock>("SourceOverviewInactiveLabel")!.Text = inactiveText;
+        if (inactive.Length == 0 && inactiveGroup.IsKeyboardFocusWithin)
         {
-            var button = new Button
-            {
-                Content = new TextBlock { Text = action.Name, TextWrapping = TextWrapping.Wrap },
-                Tag = action.Id
-            };
-            AutomationProperties.SetName(button, action.Name);
-            AutomationProperties.SetHelpText(button, action.Status);
-            ToolTip.SetTip(button, action.Status);
-            button.Click += (_, _) =>
-            {
-                if (SourceList.Matches.Any(row => row.Id == action.Id)) SelectSource(action.Id);
-            };
-            actions.Children.Add(button);
-            if (overviewHadFocus && action.Id == focusedId) FocusSourceControlAfterLayout(button);
+            if (!_narrow || !disclosure.Focus()) SourcePluginManagement.FocusListOrFilter();
         }
-        if (overviewHadFocus && !preview.Any(action => action.Id == focusedId)) SourcePluginManagement.FocusListOrFilter();
+        inactiveGroup.IsVisible = inactive.Length > 0;
+
+        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewActions")!, active, ref _overviewActive);
+        RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewInactiveActions")!, inactive, ref _overviewInactive);
+        if (overviewHadFocus && focused?.IsEffectivelyVisible == false)
+        {
+            if (_narrow) FocusSourceControlAfterLayout(disclosure);
+            else SourcePluginManagement.FocusListOrFilter();
+        }
+    }
+
+    private void OnOverviewDisclosureChanged(object? sender, RoutedEventArgs e) => RenderSourceOverview();
+
+    private SourceOverviewAction DescribeAttention(SourceListRow row)
+    {
+        var (reason, next) = row.Plugin is { } entry ? SourcePluginManagement.DescribeSourceAttention(entry)
+            : (Texts.T("sources.overview.conflict"), PluginNextAction.FixProblem);
+        string? label = next switch
+        {
+            PluginNextAction.ReviewRepair => Texts.T("plugins.repair.review"),
+            PluginNextAction.ApproveSdkTransition => Texts.T("plugins.sdkTransition.action"),
+            PluginNextAction.RestartToRegister or PluginNextAction.RestartToUse or PluginNextAction.SavedChangesApplyAtRestart => null,
+            _ => CommandCatalog.Label("plugins.details")
+        };
+        return new(row.Id, row.Name, reason, next, label);
+    }
+
+    private void RenderOverviewActions(StackPanel panel, SourceOverviewAction[] actions, ref SourceOverviewAction[] previous)
+    {
+        panel.IsEnabled = !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen;
+        if (previous.SequenceEqual(actions)) return;
+        previous = actions;
+        bool hadFocus = panel.IsKeyboardFocusWithin;
+        string? focusedId = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Button)?.Tag as string;
+        panel.Children.Clear();
+        Button? restoreFocus = null;
+        foreach (SourceOverviewAction action in actions)
+        {
+            var name = new TextBlock { Text = action.Name, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+            var reason = new TextBlock { Text = action.Reason, TextWrapping = TextWrapping.Wrap };
+            var content = new Grid { ColumnDefinitions = new("*,2*,Auto"), ColumnSpacing = 12,
+                Children = { name, reason } };
+            content.ColumnDefinitions[0].MaxWidth = 150;
+            name.VerticalAlignment = reason.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(reason, 1);
+            if (action.Label is { } label)
+            {
+                var button = new Button
+                {
+                    Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    MaxWidth = 160,
+                    Tag = action.Id
+                };
+                AutomationProperties.SetName(button, action.Name + " · " + label);
+                AutomationProperties.SetHelpText(button, action.Reason);
+                button.Click += (_, _) => OpenOverviewAction(action);
+                Grid.SetColumn(button, 2);
+                content.Children.Add(button);
+                if (action.Id == focusedId) restoreFocus = button;
+            }
+            panel.Children.Add(new Border
+            {
+                Child = content, MinHeight = 44, Padding = new Thickness(0, 8),
+                Classes = { "source-overview-row" }
+            });
+        }
+        if (hadFocus)
+        {
+            if (restoreFocus != null) FocusSourceControlAfterLayout(restoreFocus);
+            else SourcePluginManagement.FocusListOrFilter();
+        }
+    }
+
+    private void OpenOverviewAction(SourceOverviewAction action)
+    {
+        if (IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen || !_rows.Any(row => row.Id == action.Id)) return;
+        SelectSource(action.Id);
+        if (Selected?.Plugin is not { } entry || Selected.Id != action.Id) return;
+        switch (action.Next)
+        {
+            case PluginNextAction.ReviewRepair:
+                SourcePluginManagement.ReviewSourceRepair(entry.ChangeReview);
+                break;
+            case PluginNextAction.ApproveSdkTransition:
+                SourcePluginManagement.ApproveSourceSdk();
+                break;
+            default:
+                SourcePluginManagement.SelectSourcePlugin(entry.Key, details: true);
+                break;
+        }
+    }
+
+    private void RenderSourceAttention(SourceListRow row)
+    {
+        var banner = this.FindControl<WorkspaceBanner>("SourceAttentionBanner")!;
+        banner.IsVisible = _sourceListRows.Any(item => item.Id == row.Id && item.Warning);
+        if (!banner.IsVisible) return;
+        SourceOverviewAction action = DescribeAttention(row);
+        this.FindControl<TextBlock>("SourceAttentionReason")!.Text = action.Reason;
+        Button details = this.FindControl<Button>("SourceAttentionDetails")!;
+        details.IsVisible = row.Plugin != null && action.Label != null
+            && action.Next is not (PluginNextAction.ReviewRepair or PluginNextAction.ApproveSdkTransition);
+        details.IsEnabled = !IsBusy;
+        CommandBindings.ApplyLabeled(details, "plugins.details", CommandCatalog.Label("plugins.details"));
     }
 }

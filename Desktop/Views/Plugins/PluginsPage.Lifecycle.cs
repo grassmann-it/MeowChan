@@ -11,8 +11,6 @@ namespace MeowChan;
 
 public partial class PluginsPage
 {
-
-
     /// <summary>
     /// Installed → Enabled → Active (after restart) as three chips and the one next action as a sentence. A pure display of the
     /// facts the status line and buttons already use: it adds no action, so approval, consent, activation, SDK transition and
@@ -21,8 +19,17 @@ public partial class PluginsPage
     private void RenderLifecycle(PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
         RenderLifecycleSteps(C<WrapPanel>("PluginStepChips"), entry, presentation);
-        PluginLifecycleView view = PluginLifecycleSteps.Create(entry, presentation);
-        string? next = view.Next switch
+        string? next = LifecycleNextText(entry, presentation);
+        TextBlock line = C<TextBlock>("PluginLifecycleNext");
+        line.Text = next ?? string.Empty;
+        line.IsVisible = next != null;
+        AutomationProperties.SetName(line, next ?? string.Empty);
+    }
+    internal static string? LifecycleNextText(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+        => LifecycleNextText(PluginLifecycleSteps.Create(entry, presentation).Next, presentation);
+
+    private static string? LifecycleNextText(PluginNextAction next, PluginEntryPresentation presentation)
+        => next switch
         {
             PluginNextAction.FileMissing => Texts.T("plugins.step.next.missing", Texts.T("plugins.add")),
             PluginNextAction.FixProblem => Texts.T("plugins.step.next.fix"),
@@ -41,11 +48,45 @@ public partial class PluginsPage
             PluginNextAction.SavedChangesApplyAtRestart => Texts.T("plugins.step.next.saved"),
             _ => null
         };
-        TextBlock line = C<TextBlock>("PluginLifecycleNext");
-        line.Text = next ?? string.Empty;
-        line.IsVisible = next != null;
-        AutomationProperties.SetName(line, next ?? string.Empty);
+
+    private void RefreshPluginAttention(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    {
+        string? reason = PluginAttentionReason(presentation);
+        bool warning = reason != null || ExceptionalStatus(presentation, entry.Diagnostics.Count > 0) != null;
+        TextBlock next = C<TextBlock>("PluginLifecycleNext");
+        TextBlock attention = C<TextBlock>("PluginAttention");
+        attention.Text = reason ?? (warning && !next.IsVisible ? Texts.T("plugins.step.next.fix") : null);
+        attention.IsVisible = attention.Text != null && attention.Text != next.Text;
+        var banner = C<WorkspaceBanner>("PluginAttentionBanner");
+        banner.Classes.Set(WorkspaceBanner.WarningClass, warning);
+        banner.ShowSeverityIcon = warning;
+        banner.IsVisible = warning || next.IsVisible;
     }
+
+    private static string? PluginAttentionReason(PluginEntryPresentation presentation)
+    {
+        string reasons = string.Join("\n", new[] { presentation.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : null,
+            presentation.CandidateProblem, presentation.VisibleActivationProblem,
+            presentation.HasWorkerProblem ? presentation.Worker?.FailureMessage : null }
+            .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal));
+        return reasons.Length > 0 ? reasons : null;
+    }
+
+    internal (string Reason, PluginNextAction Next) DescribeSourceAttention(PluginCatalogEntry entry)
+    {
+        var presentation = ListPresentation(entry);
+        var next = PluginLifecycleSteps.Create(entry, presentation).Next;
+        if (presentation.NeedsRepairReview) next = PluginNextAction.ReviewRepair;
+        else if (presentation.HasAutomaticSdkTransition) next = PluginNextAction.ApproveSdkTransition;
+        else if (next is (PluginNextAction.None or PluginNextAction.Enable) && presentation.PendingKind != PluginPendingKind.None)
+            next = PluginNextAction.SavedChangesApplyAtRestart;
+        return (AttentionNextText(next, presentation), next);
+    }
+
+    private static string AttentionNextText(PluginNextAction next, PluginEntryPresentation presentation) =>
+        next is PluginNextAction.None or PluginNextAction.Enable ? PluginAttentionReason(presentation) ?? Texts.T("plugins.step.next.fix")
+            : LifecycleNextText(next, presentation) ?? Texts.T("plugins.step.next.fix");
+
     private static void RenderLifecycleSteps(WrapPanel panel, PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
         if (panel.Children.Count == 0)

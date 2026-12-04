@@ -460,6 +460,58 @@ public sealed class PageHeaderContractTests
         }
     }
 
+    [Theory]
+    [InlineData("de", 900)]
+    [InlineData("de", 1100)]
+    [InlineData("de", 1414)]
+    [InlineData("ru", 900)]
+    [InlineData("ru", 1100)]
+    [InlineData("ru", 1414)]
+    public void PluginsPageSearchStartsAfterTheCompleteSubtitle(string language, double width) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            string previousLanguage = Texts.Language;
+            Texts.SetLanguage(language);
+            using PluginsPage page = new();
+            Window window = new() { Width = width, Height = 760, Content = page };
+            try
+            {
+                window.Show();
+                LayoutPluginHeader();
+                var subtitle = page.FindControl<TextBlock>("PluginsSubtitle")!;
+                var search = page.FindControl<TextBox>("PluginListSearch")!;
+                Assert.Equal(Texts.T("sources.subtitle"), subtitle.Text);
+                Assert.Single(subtitle.TextLayout.TextLines);
+                CheckGap();
+
+                // Exercise PageHeader's finite-width measure both beside the actions and in the stacked layout.
+                subtitle.Text = string.Join(" ", Enumerable.Repeat(subtitle.Text, 5));
+                LayoutPluginHeader();
+                Assert.True(subtitle.TextLayout.TextLines.Count > 1);
+                CheckGap();
+
+                void LayoutPluginHeader()
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
+                }
+
+                void CheckGap()
+                {
+                    Rect textBounds = BoundsWithin(subtitle, page);
+                    Assert.True(subtitle.TextLayout.Height <= textBounds.Height + 1);
+                    Assert.True(BoundsWithin(search, page).Top >= textBounds.Bottom + 11);
+                }
+            }
+            finally
+            {
+                window.Close();
+                Texts.SetLanguage(previousLanguage);
+            }
+        });
+
     [Fact]
     public void ThePluginsHeaderNoLongerMovesItsPartsFromCode()
     {
