@@ -48,8 +48,10 @@ public sealed class MediaAlbumKeyboardTests
                 Press(PhysicalKey.Tab);
                 Assert.Same(direction < 0 ? down : up, dialog.FocusManager.GetFocusedElement());
                 Assert.Equal(keys[1], Assert.Single((await store.ReadAsync()).Albums).Members[moved]);
-                dialog.Close();
-                await closed;
+                Assert.True(focusedRow.Focus(NavigationMethod.Tab));
+                Press(PhysicalKey.Enter);
+                var opened = Assert.IsType<MediaAlbumOpenRequest>(await closed.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Equal(keys[1], opened.StartMember);
             }
             finally
             {

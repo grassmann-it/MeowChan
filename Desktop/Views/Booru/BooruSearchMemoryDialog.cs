@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
@@ -105,7 +106,7 @@ internal sealed class BooruSearchMemoryDialog
         };
         _window.Closed += (_, _) => _closed = true;
         _list.SelectionChanged += (_, _) => RefreshActions();
-        _list.KeyDown += (_, e) => { if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _use.IsEnabled) { e.Handled = true; Use(); } };
+        _list.AddHandler(KeyDownEvent, OnUseSelectionKeyDown, RoutingStrategies.Tunnel);
         _tag.TextChanged += (_, _) => RefreshActions();
         _tag.KeyDown += async (_, e) =>
         {
@@ -142,6 +143,13 @@ internal sealed class BooruSearchMemoryDialog
 
     internal Task<T> ShowDialog<T>(Window owner) => DialogWindow.ShowActiveDialogAsync<T>(_window, owner);
     internal void Close() { if (!_closed) _window.Close(); }
+
+    private void OnUseSelectionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_use.IsEnabled) return;
+        e.Handled = true;
+        Use();
+    }
 
     private static void Identify(Control control, string id, string label)
     {

@@ -11,6 +11,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -117,12 +118,7 @@ internal sealed class MediaAlbumsDialog : Window
             if (!_updatingAlbums) await ResolveMembersAsync();
         };
         _members.SelectionChanged += (_, _) => RefreshActions();
-        _members.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
-            e.Handled = true;
-            OpenGallery();
-        };
+        _members.AddHandler(KeyDownEvent, OnOpenMemberKeyDown, RoutingStrategies.Tunnel);
         _name.TextChanged += (_, _) => RefreshActions();
         Opened += async (_, _) => await ReadAsync();
         Closed += (_, _) =>
@@ -132,6 +128,13 @@ internal sealed class MediaAlbumsDialog : Window
         };
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
+    }
+
+    private void OnOpenMemberKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
+        e.Handled = true;
+        OpenGallery();
     }
 
     private Control BuildBody()

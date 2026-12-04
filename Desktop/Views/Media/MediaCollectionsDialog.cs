@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -103,16 +104,18 @@ internal sealed class MediaCollectionsDialog : Window
         _confirm.Click += async (_, _) => await CommitAsync();
         _list.SelectionChanged += (_, _) => RefreshActions();
         _name.TextChanged += (_, _) => RefreshActions();
-        _list.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
-            e.Handled = true;
-            OpenSelected();
-        };
+        _list.AddHandler(KeyDownEvent, OnOpenCollectionKeyDown, RoutingStrategies.Tunnel);
         Opened += async (_, _) => await ReadAsync();
         Closed += (_, _) => _closed = true;
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
+    }
+
+    private void OnOpenCollectionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
+        e.Handled = true;
+        OpenSelected();
     }
 
     private static Button Action(string suffix, string key)
