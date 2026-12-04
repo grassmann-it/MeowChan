@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
@@ -13,6 +14,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly IPluginHostServices _services;
     private readonly PluginWorkerOptions _options;
     private readonly AsyncAdmission _serial;
+    [SuppressMessage("Usage", "CA2213", Justification = "The gate never allocates a wait handle. In-flight calls and idle sweeps can still enter or release it during shutdown.")]
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime;
     private readonly Queue<DateTimeOffset> _restarts = new();
@@ -196,7 +198,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             // A failed evaluation must not leave its process/copies occupying the shared
             // staging budget after the caller observes failure and starts another candidate.
-            await _connectionGate.WaitAsync().ConfigureAwait(false);
+            await _connectionGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
                 if (_connection is { IsAlive: false })

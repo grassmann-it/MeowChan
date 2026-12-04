@@ -31,6 +31,8 @@ internal sealed record ReaderGroupsDialogOrigin(Guid? GroupId, ResourceId? Membe
     ReaderGroupsNoticeReason? NoticeReason = null);
 internal sealed record ReaderGroupReadRequest(Guid GroupId, IReadOnlyList<ResourceId> Threads, ReaderGroupsDialogOrigin Origin);
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "The window disposes the command router and lifetime token on Closed. Each active search owns its own linked token.")]
 public partial class ReaderGroupsDialog : Window
 {
     private readonly DesktopSessionHost _host;
@@ -129,7 +131,7 @@ public partial class ReaderGroupsDialog : Window
             if (action == "delete" || action == "remove-member") button.Classes.Add("danger");
             _buttons[id] = button;
             C<WrapPanel>(panel).Children.Add(button);
-            _router.Register(new CommandRegistration(id, this, () => IsVisible && !_closed && !_confirming,
+            _router.RegisterOwned(new CommandRegistration(id, this, () => IsVisible && !_closed && !_confirming,
                 () => CanExecute(id), () => _ = ExecuteCommandAsync(id), Priority: 300));
         }
         _reload.Click += async (_, _) => { if (await DiscardAsync()) await LoadAsync(); };

@@ -21,6 +21,8 @@ using MeowChan.Persistence;
 
 namespace MeowChan;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "Closed disposes the lifetime, router, registrations and row menu at the end of the window lifetime.")]
 public partial class SavedArchiveSearchesDialog : Window
 {
     private enum EditKind { None, Create, Rename, Replace, Delete, Apply, Recover, Discard }
@@ -155,6 +157,7 @@ public partial class SavedArchiveSearchesDialog : Window
             _page.SearchStateChanged -= OnPageStateChanged; _host.StateChanged -= OnHostStateChanged; Texts.Changed -= OnLanguageChanged;
             foreach (IDisposable registration in _registrations) registration.Dispose();
             _router.Dispose(); _rowMenu?.Dispose();
+            _lifetime.Dispose();
         };
         SizeChanged += (_, _) => ArrangeWorkspace();
         Localize(); Refresh(); ArrangeWorkspace();

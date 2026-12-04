@@ -20,6 +20,8 @@ namespace MeowChan.Desktop;
 /// or discard each one. The active value is never changed here; every decision is explicit, and
 /// discarding needs a second confirmation that names the size.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001",
+    Justification = "Closed cancels and disposes the token source owned by the window.")]
 internal sealed class MediaConflictsDialog : Window
 {
     private const int PageSize = 100;

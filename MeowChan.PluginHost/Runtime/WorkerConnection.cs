@@ -39,6 +39,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private bool _temporaryWatcherDirty;
     private bool _temporaryMonitorCompleted;
     private int _watcherFallbackPolling;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213",
+        Justification = "DisposeWorkspaceWatcher atomically takes ownership and disposes the watcher from the monitor or connection teardown.")]
     private FileSystemWatcher? _workspaceWatcher;
     private readonly string _workingDirectory;
     private long _observedTemporaryBytes;

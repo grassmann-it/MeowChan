@@ -30,11 +30,11 @@ public partial class MainWindow
     private void RegisterReaderGroupCommands()
     {
         if (_shortcutRouter == null || _archivePage == null) return;
-        _shortcutRouter.Register(new CommandRegistration("reader-groups.open-manager", this,
+        _shortcutRouter.RegisterOwned(new CommandRegistration("reader-groups.open-manager", this,
             () => !_largeReaderOpen && _gallery == null,
             () => CanOpenReaderGroups, () => OpenActions.Start(() => OpenReaderGroupsAsync(), "readerGroups.open"), Priority: 0));
         Control pane = _archivePage.FindControl<Control>("ArchiveReaderPane")!;
-        _shortcutRouter.Register(new CommandRegistration("reader.skip-unavailable-group-member", pane,
+        _shortcutRouter.RegisterOwned(new CommandRegistration("reader.skip-unavailable-group-member", pane,
             () => _largeReaderOpen && (_gallery == null || _gallerySuspended),
             () => _archivePage.CanSkipUnavailableGroupMember,
             () => _ = _archivePage.SkipUnavailableGroupMemberAsync(), Priority: 200));
