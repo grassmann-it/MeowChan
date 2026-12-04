@@ -16,7 +16,7 @@ namespace MeowChan.Desktop;
 /// <summary>
 /// Presents LibVLC software-decoded frames through Avalonia on macOS and Linux,
 /// avoiding native CGL/GLX and VAAPI/VDPAU output dependencies across compositor
-/// changes. One queued frame bounds memory and drops frames if the UI is busy.
+/// changes. One pending frame keeps the latest picture available when the UI is busy.
 /// </summary>
 internal sealed class SoftwareVideoSurface : IDisposable
 {
@@ -41,7 +41,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
     private readonly MediaPlayer.LibVLCVideoDisplayCb _display;
     private readonly List<FrameBuffer> _allocations = new();
     private GCHandle _root;
-    private int _queued, _disposed, _presented, _nonUniform;
+    // The allocation lock also serializes display callbacks and ownership of the pending copy.
+    private (byte[] Bytes, FrameBuffer Buffer)? _pending;
+    private int _disposed, _presented, _nonUniform;
     private WriteableBitmap? _bitmap;
 
     private sealed record FrameBuffer(IntPtr Allocation, IntPtr Pixels, int Width, int Height, int Pitch)
@@ -53,7 +55,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     internal int PresentedFrames => Volatile.Read(ref _presented);
     internal bool NonUniform => Volatile.Read(ref _nonUniform) != 0;
 
-    internal SoftwareVideoSurface(Image image, MediaPlayer player)
+    private SoftwareVideoSurface(Image image)
     {
         _image = image;
         _format = Format;
@@ -61,6 +63,10 @@ internal sealed class SoftwareVideoSurface : IDisposable
         _lock = Lock;
         _unlock = (_, _, _) => { };
         _display = (opaque, _) => Capture(opaque);
+    }
+
+    internal SoftwareVideoSurface(Image image, MediaPlayer player) : this(image)
+    {
         // Keep delegates and unmanaged buffers alive independently until native
         // MediaPlayer.Dispose has joined every callback (see Dispose contract).
         _root = GCHandle.Alloc(this);
@@ -158,23 +164,40 @@ internal sealed class SoftwareVideoSurface : IDisposable
 
     private void Capture(IntPtr opaque)
     {
-        if (Volatile.Read(ref _disposed) != 0 || Interlocked.CompareExchange(ref _queued, 1, 0) != 0) return;
-        byte[]? bytes = null;
-        try
+        lock (_allocations)
         {
-            FrameBuffer buffer = Resolve(opaque);
-            int width = buffer.Width, height = buffer.Height, pitch = buffer.Pitch;
-            int length = checked(pitch * height);
-            bytes = ArrayPool<byte>.Shared.Rent(length);
-            Marshal.Copy(buffer.Pixels, bytes, 0, length);
-            byte[] frame = bytes;
-            Dispatcher.UIThread.Post(() => Present(frame, buffer), DispatcherPriority.Render);
+            if (Volatile.Read(ref _disposed) != 0) return;
+            byte[]? bytes = null;
+            try
+            {
+                FrameBuffer buffer = Resolve(opaque);
+                if (Volatile.Read(ref buffer.Retired) != 0) return;
+                int length = checked(buffer.Pitch * buffer.Height);
+                bytes = ArrayPool<byte>.Shared.Rent(length);
+                Marshal.Copy(buffer.Pixels, bytes, 0, length);
+                // A populated slot already has a dispatcher job waiting to take it.
+                if (_pending is { } replaced)
+                    ArrayPool<byte>.Shared.Return(replaced.Bytes);
+                else
+                    Dispatcher.UIThread.Post(PresentPending, DispatcherPriority.Render);
+                _pending = (bytes, buffer);
+            }
+            catch
+            {
+                if (bytes != null) ArrayPool<byte>.Shared.Return(bytes);
+            }
         }
-        catch
+    }
+
+    private void PresentPending()
+    {
+        (byte[] Bytes, FrameBuffer Buffer)? pending;
+        lock (_allocations)
         {
-            if (bytes != null) ArrayPool<byte>.Shared.Return(bytes);
-            Volatile.Write(ref _queued, 0);
+            pending = _pending;
+            _pending = null;
         }
+        if (pending is { } frame) Present(frame.Bytes, frame.Buffer);
     }
 
     private void Present(byte[] bytes, FrameBuffer buffer)
@@ -209,7 +232,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
                     }
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(bytes); Volatile.Write(ref _queued, 0); }
+        finally { ArrayPool<byte>.Shared.Return(bytes); }
     }
 
     // Worker only, after the native player was successfully released. If release
@@ -217,12 +240,17 @@ internal sealed class SoftwareVideoSurface : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (FrameBuffer buffer in _allocations)
+        lock (_allocations)
         {
-            Marshal.FreeHGlobal(buffer.Allocation);
-            buffer.Root.Free();
+            if (_pending is { } pending) ArrayPool<byte>.Shared.Return(pending.Bytes);
+            _pending = null;
+            foreach (FrameBuffer buffer in _allocations)
+            {
+                Marshal.FreeHGlobal(buffer.Allocation);
+                buffer.Root.Free();
+            }
+            _allocations.Clear();
         }
-        _allocations.Clear();
         if (_root.IsAllocated) _root.Free();
         Dispatcher.UIThread.Post(() =>
         {
