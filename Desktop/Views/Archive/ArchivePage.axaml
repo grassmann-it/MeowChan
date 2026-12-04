@@ -437,7 +437,7 @@
                                       AutomationProperties.AutomationId="ReaderFindListToggle" IsVisible="False"
                                       Click="OnThreadFindListToggleClick" />
                         <ListBox x:Name="ReaderFindResults" AutomationProperties.AutomationId="ReaderFindResults"
-                                 MaxHeight="180" IsVisible="False"
+                                 MaxHeight="180" IsVisible="False" Focusable="True" IsTabStop="False"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                         <Button x:Name="ReaderFindShowHit" AutomationProperties.AutomationId="ReaderFindShowHit"
                                 HorizontalAlignment="Left" IsVisible="False" Click="OnThreadFindShowHit" />
