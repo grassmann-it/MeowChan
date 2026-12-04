@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Interfaces;
 using Texts = MeowChan.Desktop.Localization.Texts;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -29,7 +30,11 @@ internal static class ArchivePaginationFocusChecks
         {
             using ProfileLease lease = ProfileLease.Acquire(directory);
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory, lease);
-            for (int i = 0; i < 559; i++)
+            ResourceId anchorId = new("focus", "x", "0");
+            await catalog.CaptureAsync(new CapturedThreadSnapshot(anchorId, "https://pagination.fixture.invalid/0",
+                "000", ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory,
+                [new CapturedPost("1", 0, PostFieldPresence.Html, Html: "<p>Open reader while paging the archive.</p>")]));
+            for (int i = 1; i < 559; i++)
                 await catalog.RegisterThreadAsync(new ArchiveThreadRegistration(new ResourceId("focus", "x", i.ToString()),
                     "https://pagination.fixture.invalid/" + i, i.ToString("D3"), directory, true));
             page = new ArchivePage(async token =>
@@ -158,7 +163,10 @@ internal static class ArchivePaginationFocusChecks
             page.ArchiveSplitPreference = 560;
             ArchiveThreadRow anchor = (ArchiveThreadRow)rows.Items[0]!;
             rows.SelectedItem = anchor;
-            await Program.WaitUntilAsync(() => !page.IsBusy && markerLabel.IsVisible && navigation.Bounds.Width >= 392);
+            await Program.WaitUntilAsync(() => !page.IsBusy && markerLabel.IsVisible && navigation.Bounds.Width >= 392
+                && page.CurrentThread is { PostCount: 1 } thread && thread.Summary.Id == anchorId,
+                () => $"Selected anchor {anchor.Summary.Id.Thread}, reader {page.CurrentThread?.Summary.Id.Thread}, posts {page.CurrentThread?.PostCount}.");
+            var shownThread = page.CurrentThread;
             string markedAnchor = Texts.T("archive.selectionPage", 1, anchor.Summary.Id.Thread);
             check(markerLabel.Text == markedAnchor && VisibleButtons().Count(button => button.Page > 0) == 12
                 && !Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled,
@@ -183,13 +191,15 @@ internal static class ArchivePaginationFocusChecks
             check(middle is > 1 and < 12 && AutomationProperties.GetName(gap) == Texts.T("archive.jumpForward"),
                 "archive-pager-gap-is-labelled-and-targets-omitted-page", State("gap", middle));
             await Activate(gap);
-            check(!markerLabel.IsVisible && rows.ItemCount == 50 && Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled
+            check(!markerLabel.IsVisible && rows.ItemCount == 50 && ReferenceEquals(page.CurrentThread, shownThread)
+                && Button(ArchivePagerPanel.ButtonKind.Previous).IsEffectivelyEnabled
                 && AutomationProperties.GetName(Button(ArchivePagerPanel.ButtonKind.Page, middle))?.Contains(Texts.T("archive.currentPage")) == true,
                 "archive-pager-middle-clears-prior-page-marker", State("middle", middle));
             Program.CaptureWindow(host, "smoke-archive-pager-narrow-middle.png");
 
             await Activate(Button(ArchivePagerPanel.ButtonKind.Page, 12));
-            check(rows.ItemCount == 9 && !Button(ArchivePagerPanel.ButtonKind.Next).IsEffectivelyEnabled,
+            check(rows.ItemCount == 9 && ReferenceEquals(page.CurrentThread, shownThread)
+                && !Button(ArchivePagerPanel.ButtonKind.Next).IsEffectivelyEnabled,
                 "archive-pager-last-page-size-and-boundary", State("last", 12));
             CheckGeometry("last");
             Program.CaptureWindow(host, "smoke-archive-pager-narrow-last.png");
