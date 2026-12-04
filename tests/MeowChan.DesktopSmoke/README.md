@@ -230,6 +230,44 @@ DesktopSmoke assembly via `--assembly` and a fresh local directory via
 `--output`. Use `--scene media-760-dark-de` for a single scene or
 `--generate-only` for a synthetic profile without screenshots.
 
+## Interactive offline demo / Interaktive Offline-Demo
+
+Run the DesktopSmoke assembly in an active desktop session. The last argument
+chooses the language. Without it, the demo uses German on German desktops and
+English everywhere else.
+
+Mit der DesktopSmoke-Assembly in einer laufenden Desktop-Sitzung starten. Das
+letzte Argument wählt die Sprache. Ohne Angabe verwendet die Demo auf einem
+deutschsprachigen Desktop Deutsch und sonst Englisch.
+
+```sh
+dotnet tests/MeowChan.DesktopSmoke/bin/Debug/net10.0/MeowChan.DesktopSmoke.dll --offline-demo en
+dotnet tests/MeowChan.DesktopSmoke/bin/Debug/net10.0/MeowChan.DesktopSmoke.dll --offline-demo de
+```
+
+- In **Archive**, open either synthetic thread to read saved posts. **Media**
+  shows eight generated PNGs. In **Tagging**, start a review and edit private
+  tags on the queued images.
+- Open **Downloads → Watchers** and select `synthetic landscape`. **Check now**
+  simulates two hits. Try pausing and resuming the watcher.
+- Close the demo window to discard the temporary profile. Each launch starts
+  with the same sample content in a fresh directory. Imageboard and plugin
+  providers are absent, watcher operations are simulated in memory, and update
+  checks are disabled. The demo uses its own profile even while your usual
+  MeowChan window is open.
+
+- Im **Archiv** einen der beiden Beispielthreads öffnen, um gespeicherte
+  Beiträge zu lesen. Unter **Medien** liegen acht generierte PNGs. In
+  **Tagging** eine Sichtung beginnen und private Tags an den vorgemerkten
+  Bildern bearbeiten.
+- Unter **Downloads → Watcher** den Eintrag `synthetic landscape` auswählen.
+  **Jetzt prüfen** simuliert zwei Treffer. Den Watcher pausieren und fortsetzen.
+- Das Demo-Fenster schließen, um das temporäre Profil zu verwerfen. Jeder
+  Start erzeugt dieselben Beispieldaten in einem frischen Verzeichnis.
+  Watcher-Aktionen laufen simuliert im Speicher. Quellenplugins und
+  Updateprüfungen sind deaktiviert. Das normale MeowChan-Fenster kann
+  parallel geöffnet bleiben.
+
 ## Dialog gallery (`dialog-gallery`)
 
 `MEOWCHAN_DIALOG_GALLERY_ONLY=1` is an evidence run, not a check. It opens every dialog, modal, secondary window, popup,

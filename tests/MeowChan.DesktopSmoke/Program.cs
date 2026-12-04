@@ -56,6 +56,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--offline-demo")
+            return OfflineDemo.Run(args);
         if (args is ["--review-fixtures"] or ["--review-fixture-generate"])
             return ReviewFixtureScenes.Run(args[0] == "--review-fixture-generate");
         if (args is ["--aj-native-receiver", string receiverDirectory])

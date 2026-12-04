@@ -30,6 +30,7 @@ public partial class MainWindow
     internal string? ProfileRegistryPath { get; set; }
     internal Window? ProfileDialogWindow => _profileDialog;
     internal bool TemporaryFolderSession { get; set; }
+    internal bool ProfileSwitchingDisabled { get; set; }
     private bool _folderDiscardPromptOpen;
 
     private async Task<bool> ConfirmTemporaryFolderCloseAsync()
@@ -46,7 +47,7 @@ public partial class MainWindow
         finally { _folderDiscardPromptOpen = false; }
     }
 
-    private bool CanUseProfiles => _restoreCompleted && !_isClosing && IsEnabled && _session.State == DesktopSessionState.Ready
+    private bool CanUseProfiles => !ProfileSwitchingDisabled && _restoreCompleted && !_isClosing && IsEnabled && _session.State == DesktopSessionState.Ready
         && !WorkspaceCommandBusy && !HasVisibleShellDialog() && _profileDialog == null;
 
     private void InitializeProfileMenu()
