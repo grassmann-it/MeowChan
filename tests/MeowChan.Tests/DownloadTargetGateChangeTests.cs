@@ -112,12 +112,12 @@ public sealed class DownloadTargetGateChangeTests(ITestOutputHelper output)
     public async Task QueueAdmitsSmallerDownloadKeepsLargerWaitingAndResumesItAfterReserveChange()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = new(new DelegateHandler((request, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith("/small", StringComparison.Ordinal)
                     ? [1, 2, 3] : [1, 2, 3, 4, 5, 6])
-            })));
+            }));
         DownloadQueue queue = new(1, 1L << 30);
         queue.UpdateMinimumFreeSpaceBytes(7);
         queue.TargetGate.ProbeOverride = (_, reserve, size, _) =>
