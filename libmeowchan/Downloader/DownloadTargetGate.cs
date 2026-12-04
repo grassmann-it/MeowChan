@@ -78,6 +78,7 @@ internal sealed class DownloadTargetGate
         if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
         lock (_sync)
         {
+            if (_reserve == bytes) return;
             _reserve = bytes;
             foreach (Entry entry in _targets.Values)
             {
@@ -146,8 +147,9 @@ internal sealed class DownloadTargetGate
                 lock (_sync) { revision = entry.Revision; profile = entry.BlockedProfile; }
                 // Profile validation may take queue/kernel locks. Do not hold the target lock.
                 bool permitted = authorized?.Invoke(profile) ?? true;
-                Task<ProbeResult> check;
-                bool matches;
+                Task<ProbeResult>? check = null;
+                bool matches = false;
+                bool changed = false;
                 lock (_sync)
                 {
                     if (_shutdown != null || _lifetime.IsCancellationRequested) return;
@@ -155,13 +157,23 @@ internal sealed class DownloadTargetGate
                     if (entry.Revision != revision || !ReferenceEquals(entry.BlockedProfile, profile)) continue;
                     if (!permitted)
                     {
-                        if (!force) entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
-                        break;
+                        if (force) break;
+                        WaitState previous = entry.State;
+                        entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
+                        changed = PublishChangeLocked(entry, previous);
                     }
-                    cancellationToken.ThrowIfCancellationRequested();
-                    check = entry.Probe ?? StartProbeLocked(entry, entry.ExpectedSize, profile, recheck: true);
-                    matches = entry.ProbingRevision == revision && entry.ProbingSize == entry.ExpectedSize
-                        && ReferenceEquals(entry.ProbingProfile, profile);
+                    else
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        check = entry.Probe ?? StartProbeLocked(entry, entry.ExpectedSize, profile, recheck: true);
+                        matches = entry.ProbingRevision == revision && entry.ProbingSize == entry.ExpectedSize
+                            && ReferenceEquals(entry.ProbingProfile, profile);
+                    }
+                }
+                if (check == null)
+                {
+                    if (changed) Changed?.Invoke();
+                    break;
                 }
                 // Keep the caller's producer Use until the physical check has finished.
                 await check.ConfigureAwait(false);
@@ -175,19 +187,21 @@ internal sealed class DownloadTargetGate
 
     public void Block(string path, Exception failure, string? volume = null, long? expectedSize = null, ProfileLease? profile = null)
     {
+        bool changed;
         lock (_sync)
         {
             if (_shutdown != null) return;
             Entry entry = GetEntryLocked(path, volume);
+            WaitState previous = entry.State;
             entry.Revision++;
             if (entry.Reason == null) entry.ExpectedSize = expectedSize;
             entry.BlockedProfile = profile;
             entry.ReadyThrough = null;
             entry.Reason = IsDiskFull(failure) ? "disk-full" : "target-unavailable";
             if (!entry.RevisedDemand) entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
-            PulseLocked();
+            changed = PublishChangeLocked(entry, previous);
         }
-        Changed?.Invoke();
+        if (changed) Changed?.Invoke();
     }
 
     public static bool IsTargetFailure(Exception failure)
@@ -224,6 +238,7 @@ internal sealed class DownloadTargetGate
         bool recheck)
     {
         bool entered = false;
+        bool changed = false;
         try
         {
             await _probes.WaitAsync(_lifetime).ConfigureAwait(false);
@@ -245,6 +260,7 @@ internal sealed class DownloadTargetGate
                 // Keep the initial volume binding even if a reserve change invalidated the result.
                 if (entry.CaptureVolume) entry.ObservedVolume ??= volume;
                 if (entry.Revision != revision) return default;
+                WaitState previous = entry.State;
                 long reserveDemand = expectedSize ?? 0;
                 if (reason != null || recheck || entry.Reason == null)
                     ApplyProbeLocked(entry, reason, expectedSize, profile, recheck);
@@ -253,8 +269,8 @@ internal sealed class DownloadTargetGate
                     // Let the proven size reach admission and its own pre-transfer
                     // check without releasing the larger reservation.
                     entry.ReadyThrough = reserveDemand;
-                    PulseLocked();
                 }
+                changed = PublishChangeLocked(entry, previous);
                 return new ProbeResult(reason == null, volume);
             }
         }
@@ -262,7 +278,12 @@ internal sealed class DownloadTargetGate
         {
             lock (_sync)
             {
-                if (entry.Revision == revision) ApplyProbeLocked(entry, "target-unavailable", expectedSize, profile, recheck);
+                if (entry.Revision == revision)
+                {
+                    WaitState previous = entry.State;
+                    ApplyProbeLocked(entry, "target-unavailable", expectedSize, profile, recheck);
+                    changed = PublishChangeLocked(entry, previous);
+                }
             }
             return default;
         }
@@ -270,7 +291,7 @@ internal sealed class DownloadTargetGate
         {
             if (entered) _probes.Release();
             lock (_sync) { entry.Probe = null; entry.ProbingProfile = null; }
-            try { Changed?.Invoke(); }
+            try { if (changed) Changed?.Invoke(); }
             finally
             {
                 lock (_sync)
@@ -294,7 +315,13 @@ internal sealed class DownloadTargetGate
         else if (entry.ReadyThrough >= size) entry.ReadyThrough = size - 1;
         entry.LastUsed = _clock.GetUtcNow();
         entry.NextCheckAt = entry.LastUsed + RecheckInterval;
+    }
+
+    private bool PublishChangeLocked(Entry entry, WaitState previous)
+    {
+        if (entry.State == previous) return false;
         PulseLocked();
+        return true;
     }
 
     private static string? ProbeFileSystem(Entry entry, long reserve, long? expectedSize)
@@ -351,6 +378,9 @@ internal sealed class DownloadTargetGate
     }
     private void PulseLocked() { TaskCompletionSource old = _changed; _changed = Signal(); old.TrySetResult(); }
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly record struct WaitState(string? Reason, DateTimeOffset NextCheckAt, long? ReadyThrough,
+        long? ExpectedSize, bool RevisedDemand, ProfileLease? Profile);
+
     private sealed class Entry(string path, string? expectedVolume, bool captureVolume)
     {
         public string Path { get; } = path;
@@ -366,6 +396,10 @@ internal sealed class DownloadTargetGate
         public bool RevisedDemand;
         public ProfileLease? BlockedProfile;
         public long? ReadyThrough;
+        public WaitState State => Reason == null ? default :
+            Reason == "free-space-reserve" && !RevisedDemand
+                ? new(Reason, NextCheckAt, ReadyThrough, ExpectedSize ?? 0, false, BlockedProfile)
+                : new(Reason, NextCheckAt, null, null, RevisedDemand, BlockedProfile);
         // A larger job can re-block a shared target before a smaller job gets
         // its worker. Let the smaller one reach its own fresh physical check.
         public bool Blocks(long? size) => Reason != null

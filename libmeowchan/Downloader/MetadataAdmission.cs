@@ -12,7 +12,7 @@ internal sealed class MetadataAdmission
     private readonly object _sync = new();
     private readonly LinkedList<Waiter> _waiting = new();
     private readonly Dictionary<string, Source> _sources = new(StringComparer.Ordinal);
-    private TaskCompletionSource _changed = Signal();
+    private TaskCompletionSource? _overflowChanged;
     private int _active;
     private long _round;
     private bool _preferManual = true;
@@ -25,57 +25,105 @@ internal sealed class MetadataAdmission
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         if (!Enum.IsDefined(priority)) throw new ArgumentOutOfRangeException(nameof(priority));
-        LinkedListNode<Waiter>? node = null;
-        try
+        LinkedListNode<Waiter> node;
+        while (true)
         {
-            while (true)
+            token.ThrowIfCancellationRequested();
+            Task overflowChanged;
+            lock (_sync)
             {
-                token.ThrowIfCancellationRequested();
-                Task changed;
-                lock (_sync)
+                if (_closed) throw new QueueStoppingException(token);
+                if (_waiting.Count < MaximumWaiters)
                 {
-                    if (_closed) throw new QueueStoppingException(token);
-                    // Overflow callers retain only their own async frame, never another task/list per catalog entry.
-                    if (node == null && _waiting.Count < MaximumWaiters)
-                    {
-                        if (!_sources.TryGetValue(sourceId, out Source? source))
-                            _sources.Add(sourceId, source = new Source { LastDispatch = _round });
-                        source.Waiters++;
-                        node = _waiting.AddLast(new Waiter(sourceId, source, priority));
-                    }
-                    if (node != null && !_paused && _active < 4 && ReferenceEquals(ChooseLocked(), node))
-                    {
-                        Waiter next = node.Value;
-                        _waiting.Remove(node);
-                        node = null;
-                        next.Source.Waiters--;
-                        next.Source.Active = true;
-                        next.Source.LastDispatch = ++_round;
-                        _active++;
-                        _preferManual = priority != DownloadPriority.Manual;
-                        PulseLocked();
-                        return new Lease(this, sourceId, next.Source);
-                    }
-                    changed = _changed.Task;
+                    if (!_sources.TryGetValue(sourceId, out Source? source))
+                        _sources.Add(sourceId, source = new Source { LastDispatch = _round });
+                    if (_waiting.Count == 0 && !_paused && _active < 4 && !source.Active)
+                        return GrantLocked(sourceId, source, priority);
+
+                    source.Waiters++;
+                    node = _waiting.AddLast(new Waiter(sourceId, source, priority, token));
+                    if (!source.Active) DispatchLocked();
+                    break;
                 }
-                await changed.WaitAsync(token).ConfigureAwait(false);
+                // Only overflow callers share a signal, and only while registration is full.
+                overflowChanged = (_overflowChanged ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             }
+            await overflowChanged.WaitAsync(token).ConfigureAwait(false);
         }
-        finally
+
+        using CancellationTokenRegistration cancellation = token.UnsafeRegister(_ => Cancel(node), null);
+        return await node.Value.Admitted.Task.ConfigureAwait(false);
+    }
+
+    public void SetPaused(bool paused)
+    {
+        lock (_sync)
         {
-            if (node != null) lock (_sync)
+            _paused = paused;
+            if (!paused) DispatchLocked();
+        }
+    }
+
+    public void Close()
+    {
+        lock (_sync)
+        {
+            _closed = true;
+            while (_waiting.First is { } node)
             {
-                _waiting.Remove(node);
-                node.Value.Source.Waiters--;
-                RetireLocked(node.Value.Id, node.Value.Source);
-                PulseLocked();
+                Waiter waiter = RemoveLocked(node);
+                RetireLocked(waiter.Id, waiter.Source);
+                waiter.Admitted.SetException(new QueueStoppingException(waiter.Token));
             }
         }
     }
 
-    public void SetPaused(bool paused) { lock (_sync) { _paused = paused; PulseLocked(); } }
+    private void DispatchLocked()
+    {
+        while (!_closed && !_paused && _active < 4 && ChooseLocked() is { } node)
+        {
+            Waiter waiter = RemoveLocked(node);
+            if (waiter.Token.IsCancellationRequested)
+            {
+                RetireLocked(waiter.Id, waiter.Source);
+                waiter.Admitted.SetCanceled(waiter.Token);
+                continue;
+            }
+            waiter.Admitted.SetResult(GrantLocked(waiter.Id, waiter.Source, waiter.Priority));
+        }
+    }
 
-    public void Close() { lock (_sync) { _closed = true; PulseLocked(); } }
+    private Lease GrantLocked(string id, Source source, DownloadPriority priority)
+    {
+        source.Active = true;
+        source.LastDispatch = ++_round;
+        _active++;
+        _preferManual = priority != DownloadPriority.Manual;
+        return new Lease(this, id, source);
+    }
+
+    private void Cancel(LinkedListNode<Waiter> node)
+    {
+        lock (_sync)
+        {
+            // A granted lease belongs to the acquire call. Cancelling a queued
+            // request cannot take a slot back from its new owner.
+            if (node.List == null) return;
+            Waiter waiter = RemoveLocked(node);
+            RetireLocked(waiter.Id, waiter.Source);
+            waiter.Admitted.SetCanceled(waiter.Token);
+        }
+    }
+
+    private Waiter RemoveLocked(LinkedListNode<Waiter> node)
+    {
+        _waiting.Remove(node);
+        TaskCompletionSource? overflowChanged = _overflowChanged;
+        _overflowChanged = null;
+        overflowChanged?.SetResult();
+        node.Value.Source.Waiters--;
+        return node.Value;
+    }
 
     private LinkedListNode<Waiter>? ChooseLocked()
     {
@@ -99,17 +147,18 @@ internal sealed class MetadataAdmission
             source.Active = false;
             _active--;
             RetireLocked(id, source);
-            PulseLocked();
+            DispatchLocked();
         }
     }
     private void RetireLocked(string id, Source source)
     {
         if (!source.Active && source.Waiters == 0) _sources.Remove(id);
     }
-    private void PulseLocked() { TaskCompletionSource old = _changed; _changed = Signal(); old.TrySetResult(); }
-    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private sealed class Source { public bool Active; public int Waiters; public long LastDispatch; }
-    private sealed record Waiter(string Id, Source Source, DownloadPriority Priority);
+    private sealed record Waiter(string Id, Source Source, DownloadPriority Priority, CancellationToken Token)
+    {
+        public TaskCompletionSource<IDisposable> Admitted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
     private sealed class Lease(MetadataAdmission owner, string id, Source source) : IDisposable
     {
         private MetadataAdmission? _owner = owner;
