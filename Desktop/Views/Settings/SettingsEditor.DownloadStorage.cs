@@ -47,7 +47,8 @@ public partial class SettingsEditor
         if (!IsEditable || _isClosed || _getDownloadStorage == null || TopLevel.GetTopLevel(this) is not Window owner) return;
         await OpenActions.RunAsync(async () =>
         {
-            using var dialog = new DownloadStorageWindow(_config.DownloadPath, _getDownloadStorage(null, null));
+            using var dialog = new DownloadStorageWindow(_config.DownloadPath, _getDownloadStorage(null, null),
+                confirmedRoot: _config.ConfirmedDownloadRoot);
             await dialog.ShowDialog(owner);
         }, "settings.downloadStorage");
     }

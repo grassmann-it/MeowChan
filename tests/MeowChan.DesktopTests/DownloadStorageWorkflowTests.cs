@@ -80,6 +80,9 @@ public sealed class DownloadStorageWorkflowTests
         try
         {
             await BooruTestSupport.WaitAsync(() => Find<TextBlock>(management, "DownloadStorageStatus").Text == Texts.T("downloadStorage.noOperation"), "real journal status");
+            Click(Find<Button>(management, "DownloadStorageCheckVolume"));
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(management, "DownloadStorageVolumeStatus").Text ==
+                Texts.T("downloadStorage.volumeMatched"), "saved drive at the configured destination");
             Assert.False(Find<Button>(management, "DownloadStorageResume").IsVisible);
             Assert.False(Find<Button>(management, "DownloadStorageRelease").IsVisible);
             Click(Find<Button>(management, "DownloadStoragePreview"));
@@ -92,6 +95,38 @@ public sealed class DownloadStorageWorkflowTests
             Assert.False(Find<Button>(management, "DownloadStorageCopy").IsVisible);
         }
         finally { management.Close(); }
+    });
+
+    [Fact]
+    public void VolumeCheckReportsForeignAndUnavailableDriveWithoutWritingToTheFolder() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var root = new TempDirectory();
+        string destination = Path.Combine(root.Path, "downloads");
+        Directory.CreateDirectory(destination);
+        Window owner = new() { Width = 900, Height = 750 };
+        owner.Show();
+        using var dialog = new DownloadStorageWindow(destination, null, confirmedRoot: new(destination, "foreign-fixture-volume"));
+        Task shown = dialog.ShowDialog(owner);
+        try
+        {
+            Button check = Find<Button>(dialog, "DownloadStorageCheckVolume");
+            TextBlock status = Find<TextBlock>(dialog, "DownloadStorageVolumeStatus");
+            Click(check);
+            await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("downloadStorage.volumeMismatch"), "foreign drive");
+            Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+
+            Directory.Delete(destination);
+            Click(check);
+            await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("downloadStorage.volumeUnavailable"), "missing destination");
+            Assert.False(Directory.Exists(destination));
+        }
+        finally
+        {
+            dialog.Close();
+            await shown;
+            owner.Close();
+        }
     });
 
     [Fact]

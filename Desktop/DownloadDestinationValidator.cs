@@ -21,7 +21,7 @@ public sealed record DownloadDestinationResult(DownloadDestinationStatus Status,
 }
 
 /// <summary>
-/// Explicit Check/Apply only. Normalization is lexical, not a filesystem/symlink check.
+/// Explicit destination probes only. Normalization is lexical, not a filesystem/symlink check.
 /// A timeout/cancellation ends the caller's wait, NOT an in-flight OS operation.
 /// Physical slots remain occupied until that operation and its owned-file cleanup finish.
 /// </summary>
@@ -62,6 +62,20 @@ public sealed class DownloadDestinationValidator
         TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         if (reserveBytes < 0) throw new ArgumentOutOfRangeException(nameof(reserveBytes));
+        return await RunProbeAsync(path, baseDirectory, timeout, cancellationToken, normalized => _probe(normalized, reserveBytes))
+            .ConfigureAwait(false);
+    }
+
+    internal Task<DownloadDestinationResult> ReadVolumeAsync(DownloadRootBinding saved, TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        RunProbeAsync(saved.Path, saved.Path, timeout, cancellationToken, path =>
+            DownloadRootBinding.Capture(path) is { } current
+                ? new(DownloadDestinationStatus.Ready, path) { VerifiedRoot = current }
+                : new(DownloadDestinationStatus.Unavailable, path));
+
+    private async Task<DownloadDestinationResult> RunProbeAsync(string path, string baseDirectory, TimeSpan timeout,
+        CancellationToken cancellationToken, Func<string, DownloadDestinationResult> probe)
+    {
         if (timeout <= TimeSpan.Zero || timeout > TimeSpan.FromSeconds(30)) throw new ArgumentOutOfRangeException(nameof(timeout));
         DownloadDestinationResult syntax = Normalize(path, baseDirectory);
         if (syntax.Status != DownloadDestinationStatus.NotChecked) return syntax;
@@ -76,7 +90,7 @@ public sealed class DownloadDestinationValidator
             {
                 try
                 {
-                    DownloadDestinationResult result = _probe(normalized, reserveBytes);
+                    DownloadDestinationResult result = probe(normalized);
                     if (result.Status == DownloadDestinationStatus.CleanupFailed)
                     {
                         Volatile.Write(ref _lastCleanupFailurePath, result.CleanupPath);
