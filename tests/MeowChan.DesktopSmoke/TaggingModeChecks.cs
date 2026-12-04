@@ -95,16 +95,27 @@ internal static class TaggingModeChecks
                 "Undo with the panel closed must keep the same medium and queue state.");
             KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
             Raise(viewer, Key.T, primary | KeyModifiers.Shift);
-            await UntilAsync(() => viewer.IsTagPanelOpen, "Tags could not be reopened after the hidden-panel undo.");
+            await UntilAsync(() => viewer.IsTagPanelOpen && viewer.TagSurface?.Session.Ready == true,
+                "Tags could not be reopened with a ready target after the hidden-panel undo.");
             Console.WriteLine("SMOKE tagging mode: Escape closed the Tags panel and Backspace undid its tag without changing the walk.");
 
-            // Stamp & next: the stamp tag lands on the bound medium, the medium is done and the gallery shows the next one.
-            Raise(viewer, Key.Enter, primary | KeyModifiers.Shift);
-            await UntilAsync(() => State(host, 0) == TagQueueState.Done && Shown(viewer) == looseA.EntryKey, "Stamp & next did not finish the first medium.");
+            // The tag store can publish the undo before the walk has left its saving state.
+            // Send the shortcut when its actual action is available again, without replaying it on failure.
+            await UntilAsync(() => viewer.TaggingStampButton.IsEffectivelyEnabled && viewer.IsKeyboardFocusWithin,
+                "Stamp & next did not regain availability and gallery focus after the hidden-panel undo.");
+            Control stampOrigin = (Control)window.FocusManager!.GetFocusedElement()!;
+            var stampKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, KeyModifiers = primary | KeyModifiers.Shift };
+            stampOrigin.RaiseEvent(stampKey);
+            Require(stampKey.Handled, "Stamp & next did not consume its shortcut from " + stampOrigin.GetType().Name + ".");
+            await UntilAsync(() => host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "stamped"),
+                "Stamp & next consumed its shortcut but did not save the stamp tag.");
+            await UntilAsync(() => State(host, 0) == TagQueueState.Done, "Stamp & next saved its tag but did not finish the first medium.");
+            await UntilAsync(() => Shown(viewer) == looseA.EntryKey, "Stamp & next finished the first medium but did not show the next one.");
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Select(tag => tag.Name.Display).SequenceEqual(new[] { "stamped" }),
                 "The stamp was not given to the bound medium.");
             Require(viewer.PositionText == "Queue 2 of 3", "The header did not follow: " + viewer.PositionText);
             CheckPill(2);
+            Console.WriteLine("SMOKE tagging mode: Stamp & next from settled " + stampOrigin.GetType().Name + " saved the stamp, recorded Done and advanced once.");
 
             // Primary+Enter on the picture finishes; Shift+Space plays or pauses and never decides; S skips the last open medium and the walk is through.
             viewer.Focus();
