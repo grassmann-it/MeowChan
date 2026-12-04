@@ -39,6 +39,8 @@ public sealed class StoreLimitSettingsTests
         (nameof(Config.GalleryImageCacheMiB), 256, 0, 4_096, "galleryImageCacheMiB"),
         (nameof(Config.GalleryPreloadAhead), 3, 0, 20, "galleryPreloadAhead"),
         (nameof(Config.GalleryPreloadBehind), 2, 0, 20, "galleryPreloadBehind"),
+        (nameof(Config.ImageTileDiskCacheMiB), 128, 0, 2_048, "imageTileDiskCacheMiB"),
+        (nameof(Config.PixelBufferReleaseSeconds), 30, 0, 600, "pixelBufferReleaseSeconds"),
         (nameof(Config.ImportMaxFilesPerBatch), 2_000, 1, 20_000, "importFiles"),
         (nameof(Config.ImportMaxBatchGiB), 50, 1, 16_384, "importBatchGiB"),
         (nameof(Config.ImportMaxFileMiB), 4_096, 1, 1_048_576, "importFileMiB"),

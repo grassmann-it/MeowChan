@@ -165,4 +165,18 @@ internal sealed partial class GalleryViewer
         ApplyPan();
         return true;
     }
+
+    /// <summary>
+    /// P-065: back at an automatic fit, the full-resolution detail decode is no longer drawn at more than the fit buffer's sharpness,
+    /// so it is given back (to the shared cache or disposed) once the fit buffer covers the current fit target. Zooming in again
+    /// decodes the detail anew. A manual zoom, an animation or a fit buffer that does not cover the target keeps the detail.
+    /// </summary>
+    private void ReleaseDetailAtFit()
+    {
+        if (_manualZoom || _highBitmap is not { } high || _fitBitmap is not { } fit || _info is not { } info || _gif != null) return;
+        if (!GalleryFitTarget.Covers(fit.PixelSize, GalleryFitTarget.Calculate(info, CurrentFitRequest()))) return;
+        _highBitmap = null;
+        _image.Source = fit; // Switch Source before releasing the old backing pixels.
+        DisposeBitmap(high, _entry?.Key, _navigationId, AssociationRevision);
+    }
 }

@@ -130,6 +130,7 @@ internal sealed partial class GalleryViewer
     {
         Adopt(placement);
         ApplyTransform();
+        if (!IsVideoView) ReleaseDetailAtFit(); // P-065
         if (!IsVideoView) _ = RequestDecodeAsync(CurrentFitRequest(), debounce: !retry, retry: retry);
     }
 

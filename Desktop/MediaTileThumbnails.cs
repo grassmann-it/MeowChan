@@ -37,6 +37,8 @@ internal static class MediaTileThumbnails
         Cache.BudgetBytes = MediaThumbnailCache.ByteBudgetForTiles(effectiveTiles);
         Cache.Capacity = effectiveTiles;
         Verified.Capacity = effectiveTiles * VerifiedFilesPerPreview;
+        // P-063: running thumbnail decodes together may hold at most as many native pixel bytes as the retained previews.
+        PixelDecodeAdmission.Shared.BudgetBytes = Cache.BudgetBytes;
     }
 
     /// <summary>Decoded storage charged to a bitmap: Avalonia's 32-bit pixel buffer dimensions, not its compressed source size.</summary>
@@ -95,6 +97,42 @@ internal static class MediaTileThumbnails
     internal static Task<Bitmap?> KeepGatedAsync(ThumbnailDecodeGate gate, ThumbnailDecodePriority priority, string? key,
         Func<Task<Bitmap?>> decode, CancellationToken token) => KeepGatedAsync(Cache, gate, priority, key, decode, token);
 
+    /// <summary>Running decodes of <see cref="Cache"/>, one per key (P-063).</summary>
+    internal static ThumbnailInflight<Bitmap> Inflight { get; } = new(Cache);
+
+    /// <summary>
+    /// P-063: like <see cref="KeepGatedAsync{T}(MediaThumbnailCache{T}, ThumbnailDecodeGate, ThumbnailDecodePriority, string?, Func{Task{T}}, CancellationToken)"/>,
+    /// but views that miss the same key at the same time share one decode. <paramref name="decode"/> gets the shared decode's token
+    /// (cancelled only when the last waiting view left) and must use it instead of a view's own token. Each view gets its own
+    /// lease; a later view with a higher priority moves a still queued decode forward. Without a key nothing is shared or kept.
+    /// </summary>
+    internal static async Task<T?> KeepGatedAsync<T>(MediaThumbnailCache<T> cache, ThumbnailInflight<T> inflight, ThumbnailDecodeGate? gate,
+        ThumbnailDecodePriority priority, string? key, Func<CancellationToken, Task<T?>> decode, CancellationToken token) where T : class, IDisposable
+    {
+        token.ThrowIfCancellationRequested();
+        if (key == null)
+            return gate == null ? await decode(token).ConfigureAwait(false)
+                : await gate.RunAsync(priority, () => decode(token), token).ConfigureAwait(false);
+        if (cache.TryAcquire(key) is { } hit) return hit;
+        return await inflight.RunAsync(key, priority, async (ticket, decodeToken) =>
+        {
+            async Task<T?> Produce()
+            {
+                // Another view may have stored the same bytes while this decode was queued.
+                if (cache.TryAcquire(key) is { } stored) return stored;
+                T? decoded = await decode(decodeToken).ConfigureAwait(false);
+                if (decoded != null && decodeToken.IsCancellationRequested) { decoded.Dispose(); decodeToken.ThrowIfCancellationRequested(); }
+                return decoded == null ? null : cache.Add(key, decoded);
+            }
+            return gate == null ? await Produce().ConfigureAwait(false)
+                : await gate.RunAsync(ticket.Priority, Produce, decodeToken, ticket).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
+    internal static Task<Bitmap?> KeepGatedAsync(ThumbnailDecodeGate? gate, ThumbnailDecodePriority priority, string? key,
+        Func<CancellationToken, Task<Bitmap?>> decode, CancellationToken token) =>
+        KeepGatedAsync(Cache, Inflight, gate, priority, key, decode, token);
+
     internal static string? PosterKey(MediaAssetReference asset, int width, int height) =>
         ByteKey(asset, $"@poster{width}x{height}");
 
@@ -106,16 +144,29 @@ internal static class MediaTileThumbnails
             cancellation => allowsMedia?.Invoke() == false ? Task.FromResult<byte[]?>(null)
                 : VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, cancellation, Verified, useFailureBackoff: useFailureBackoff),
             (png, cancellation) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-                : VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation), token, gate);
+                : VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation), token, gate,
+            verifiedOriginal: cancellation => allowsMedia?.Invoke() == false ? Task.FromResult(false)
+                : VideoPosterCache.VerifyOriginalForWarmHitAsync(manifest, asset, Verified, cancellation));
 
     // The lease ordering is independent of Avalonia so warm-cache/integrity/cancellation cases can be exercised without a GUI.
     // The identity check (verifiedPoster) always comes first and is bounded by the poster cache itself; a page gate, when given,
     // only bounds the bitmap decode after a memory miss, at poster priority, so a memory hit never waits for a slot.
+    // P-064: with verifiedOriginal, a preview already kept in memory is leased after the current original verified (session memo)
+    // and the media gate allowed it, without reading and checking the derived poster PNG at all; the decoded preview is keyed by the
+    // verified bytes, so the original check alone authorizes it. A failed check shows no poster. When the preview is pushed out in
+    // the meantime, the regular path (poster PNG, then decode) runs.
     internal static async Task<T?> KeepVerifiedPosterAsync<T>(MediaThumbnailCache<T> cache, string? key,
         Func<CancellationToken, Task<byte[]?>> verifiedPoster, Func<byte[], CancellationToken, Task<T?>> decode,
-        CancellationToken token, ThumbnailDecodeGate? gate = null) where T : class, IDisposable
+        CancellationToken token, ThumbnailDecodeGate? gate = null, Func<CancellationToken, Task<bool>>? verifiedOriginal = null)
+        where T : class, IDisposable
     {
         token.ThrowIfCancellationRequested();
+        if (verifiedOriginal != null && key != null && cache.Contains(key))
+        {
+            if (!await verifiedOriginal(token).ConfigureAwait(false)) return null;
+            token.ThrowIfCancellationRequested();
+            if (cache.TryAcquire(key) is { } warm) return warm;
+        }
         byte[]? png = await verifiedPoster(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (png == null) return null;
@@ -157,8 +208,8 @@ internal static class MediaTileThumbnails
         if (asset == null) return null;
         if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video)
             return await LoadLibraryPosterAsync(tile, openManifest, posterCacheDirectory, token).ConfigureAwait(false);
-        return await KeepAsync(MediaLibraryGrouping.ByteKey(entry), () =>
-            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), token, verifiedFiles: Verified)).ConfigureAwait(false);
+        return await KeepGatedAsync(null, ThumbnailDecodePriority.Image, MediaLibraryGrouping.ByteKey(entry), decodeToken =>
+            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), decodeToken, verifiedFiles: Verified, persistTile: true), token).ConfigureAwait(false);
     }
 
     private static async Task<Bitmap?> LoadLibraryPosterAsync(MediaLibraryTile tile, ManifestOpener openManifest,

@@ -72,6 +72,57 @@ internal static partial class RegularProfileFile
         return true;
     }
 
+    /// <summary>
+    /// P-041: the Windows identity of an opened media original that a session memo of verified previews may rely on, or null.
+    /// Only a handle identity counts (volume serial number and a real 128-bit file id from FileIdInfo, never the path fallback
+    /// whose device and inode are zero), and only for a handle that denies write sharing: when such an open succeeds no writer
+    /// handle is open, so NTFS has published the last-write and change time of every earlier write, and no one can change the
+    /// bytes while the handle is held. A replaced file has another file id; a file whose id cannot be read is hashed again.
+    /// Timestamps alone can survive a same-length rewrite, so the identity is only returned together with the file's last
+    /// change-journal record (USN); without a journal record the caller hashes the file.
+    /// </summary>
+    internal static (RegularProfileFileIdentity Identity, long ChangeSequence)? TryGetStableWindowsHandleIdentity(FileStream file,
+        bool deniesWriters)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        if (!deniesWriters) return null;
+        if (TryGetIdentity(file) is not { } identity || !IsStableWindowsHandleIdentity(identity)) return null;
+        try
+        {
+            return TryReadWindowsChangeSequence(file.SafeFileHandle) is { } sequence ? (identity, sequence) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException
+            or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The update sequence number of the file's last change-journal record (FSCTL_READ_FILE_USN_DATA), or null.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static long? TryReadWindowsChangeSequence(SafeFileHandle file)
+    {
+        const uint readFileUsnData = 0x000900EB;
+        byte[] record = new byte[1024]; // USN_RECORD header and one NTFS filename
+        if (!WindowsDeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out int size, IntPtr.Zero)
+            || size < 8) return null;
+        int offset = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(4)) switch { 2 => 24, 3 => 40, _ => -1 };
+        if (offset < 0 || size < offset + sizeof(long)) return null;
+        long sequence = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(offset));
+        return sequence > 0 ? sequence : null;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsDeviceIoControl(SafeFileHandle handle, uint code, IntPtr input, int inputSize,
+        [Out] byte[] output, int outputSize, out int bytesReturned, IntPtr overlapped);
+
+    /// <summary>Whether an identity came from a handle with a usable file id (not the path fallback, not an unknown id).</summary>
+    internal static bool IsStableWindowsHandleIdentity(RegularProfileFileIdentity identity) =>
+        (identity.Inode != 0 || identity.InodeHigh != 0)
+        && !(identity.Inode == -1 && identity.InodeHigh == -1) // FILE_INVALID_FILE_ID
+        && identity.Device != 0;
+
     internal static bool IsWindowsRegularFile(FileAttributes attributes) => (attributes & WindowsNonRegularAttributes) == 0;
 
     /// <summary>

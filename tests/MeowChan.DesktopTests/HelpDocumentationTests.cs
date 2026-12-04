@@ -100,6 +100,8 @@ public sealed class HelpDocumentationTests
             { "Gallery image cache (MiB)", c.GalleryImageCacheMiB, Config.GalleryImageCacheMiBMinimum, Config.GalleryImageCacheMiBMaximum },
             { "Gallery images decoded ahead", c.GalleryPreloadAhead, Config.GalleryPreloadAheadMinimum, Config.GalleryPreloadAheadMaximum },
             { "Gallery images decoded behind", c.GalleryPreloadBehind, Config.GalleryPreloadBehindMinimum, Config.GalleryPreloadBehindMaximum },
+            { "Image tile disk cache (MiB)", c.ImageTileDiskCacheMiB, Config.ImageTileDiskCacheMiBMinimum, Config.ImageTileDiskCacheMiBMaximum },
+            { "Unused image memory released after (seconds)", c.PixelBufferReleaseSeconds, Config.PixelBufferReleaseSecondsMinimum, Config.PixelBufferReleaseSecondsMaximum },
             { "Sound check cache: size (MiB)", c.AudioProbeCacheLimitMiB, Config.AudioProbeCacheLimitMiBMinimum, Config.AudioProbeCacheLimitMiBMaximum },
             { "Sound check cache: videos", c.AudioProbeCacheEntries, Config.AudioProbeCacheEntriesMinimum, Config.AudioProbeCacheEntriesMaximum },
             { "Media previews kept in memory", c.ThumbnailCacheTiles, Config.ThumbnailCacheTilesMinimum, Config.ThumbnailCacheTilesMaximum },

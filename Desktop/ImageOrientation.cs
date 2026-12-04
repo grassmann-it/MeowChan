@@ -214,6 +214,40 @@ internal static class ImageOrientation
     }
 
     /// <summary>
+    /// P-063: like <see cref="DecodeToWidth(Stream, int)"/> on a codec the caller already opened (and inspected) for this decode, so
+    /// probe, orientation and pixels share one codec instead of three. The codec picks its native sampling step (JPEG 1/2, 1/4, 1/8)
+    /// before the exact resize; the orientation comes from the same header.
+    /// </summary>
+    internal static Bitmap DecodeToWidth(SKCodec codec, int displayWidth) => DecodeScaled(codec, DisplayTargetForWidth(codec, displayWidth));
+
+    /// <summary>The displayed target of <see cref="DecodeToWidth(SKCodec, int)"/>: the width given, the height in proportion.</summary>
+    internal static PixelSize DisplayTargetForWidth(SKCodec codec, int displayWidth)
+    {
+        displayWidth = Math.Max(1, displayWidth);
+        PixelSize shown = DisplaySize(codec);
+        if (shown.Width <= 0 || shown.Height <= 0) throw PixelLimit();
+        double height = Math.Max(1, Math.Round((double)displayWidth * shown.Height / shown.Width));
+        if (height > int.MaxValue || displayWidth * height > MaximumPixels) throw PixelLimit();
+        return new PixelSize(displayWidth, (int)height);
+    }
+
+    /// <summary>
+    /// Native pixel bytes a <see cref="DecodeScaled"/> to <paramref name="displayTarget"/> holds at its peak: the codec's natively scaled
+    /// buffer (source-sized for codecs without native scaling, such as PNG) plus the resized and the published buffer. Used to admit
+    /// decodes by memory (<see cref="PixelDecodeAdmission"/>); no pixels are decoded.
+    /// </summary>
+    internal static long EstimateScaledDecodeBytes(SKCodec codec, PixelSize displayTarget)
+    {
+        PixelSize target = SwapsAxes(codec.EncodedOrigin) ? new PixelSize(displayTarget.Height, displayTarget.Width) : displayTarget;
+        if (codec.Info.Width <= 0 || codec.Info.Height <= 0 || target.Width <= 0 || target.Height <= 0) return 0;
+        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)target.Width / codec.Info.Width,
+            (float)target.Height / codec.Info.Height));
+        long decoded = Math.Max(0L, (long)supported.Width * supported.Height) * 4;
+        long final = (long)target.Width * target.Height * 4;
+        return decoded + 2 * final;
+    }
+
+    /// <summary>
     /// <paramref name="codec"/> decoded to exactly <paramref name="displayTarget"/> as shown. The codec scales natively where it can;
     /// the rest is a resize of the stored pixels, which are moved last so the move touches the smaller image.
     /// </summary>

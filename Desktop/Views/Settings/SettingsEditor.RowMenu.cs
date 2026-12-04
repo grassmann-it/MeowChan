@@ -162,6 +162,8 @@ public partial class SettingsEditor
             Number(HeaderTaglineIntervalMinutesInput, () => HeaderTaglineIntervalMinutes, value => HeaderTaglineIntervalMinutes = value, config => config.HeaderTaglineIntervalMinutes),
             Number(GalleryPreloadAheadInput, () => GalleryPreloadAhead, value => GalleryPreloadAhead = value, config => config.GalleryPreloadAhead),
             Number(GalleryPreloadBehindInput, () => GalleryPreloadBehind, value => GalleryPreloadBehind = value, config => config.GalleryPreloadBehind),
+            Number(ImageTileDiskCacheMiBInput, () => ImageTileDiskCacheMiB, value => ImageTileDiskCacheMiB = value, config => config.ImageTileDiskCacheMiB),
+            Number(PixelBufferReleaseSecondsInput, () => PixelBufferReleaseSeconds, value => PixelBufferReleaseSeconds = value, config => config.PixelBufferReleaseSeconds),
             Number(ImportMaxFilesPerBatchInput, () => ImportMaxFilesPerBatch, value => ImportMaxFilesPerBatch = value, config => config.ImportMaxFilesPerBatch),
             Number(ImportMaxBatchGiBInput, () => ImportMaxBatchGiB, value => ImportMaxBatchGiB = value, config => config.ImportMaxBatchGiB),
             Number(ImportMaxFileMiBInput, () => ImportMaxFileMiB, value => ImportMaxFileMiB = value, config => config.ImportMaxFileMiB),

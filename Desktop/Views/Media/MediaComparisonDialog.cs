@@ -31,7 +31,13 @@ internal sealed class MediaComparisonDialog : Window
         internal readonly TextBlock Caption = new() { TextTrimming = TextTrimming.CharacterEllipsis };
         internal Size OrientedSize;
         internal MediaComparisonPane Dimensions => new(Viewport.Bounds.Size, OrientedSize);
+        // P-088: the verified entry for sharper decodes while zooming, and the one running (at most one per pane).
+        internal GalleryEntry? Entry;
+        internal CancellationTokenSource? Detail;
+        internal Size DetailTarget;
     }
+
+    private readonly CancellationTokenSource _lifetime = new();
 
     private readonly Pane _left = new();
     private readonly Pane _right = new();
@@ -76,6 +82,7 @@ internal sealed class MediaComparisonDialog : Window
         };
         Closed += (_, _) =>
         {
+            _lifetime.Cancel(); // P-088: no sharper decode is adopted after close
             ReleasePane(_left);
             ReleasePane(_right);
         };
@@ -176,12 +183,15 @@ internal sealed class MediaComparisonDialog : Window
                 _status.Text = Texts.T("media.compare.failed");
                 return;
             }
-            GalleryDecodeRequest.Fit decode = new(4096, 4096);
+            // P-088: each pane is decoded at its physical size; zooming in decodes a sharper one when needed (EnsureSharpness).
+            double scaling = RenderScaling;
+            Size leftTarget = MediaComparisonDecode.Initial(_left.Viewport.Bounds.Size, scaling);
+            Size rightTarget = MediaComparisonDecode.Initial(_right.Viewport.Bounds.Size, scaling);
             GalleryImageInfo leftInfo, rightInfo;
-            (left, leftInfo) = await GalleryImageDecoder.DecodeAsync(entries[0], decode, token);
+            (left, leftInfo) = await GalleryImageDecoder.DecodeAsync(entries[0], new GalleryDecodeRequest.Fit(leftTarget.Width, leftTarget.Height), token);
             token.ThrowIfCancellationRequested();
             if (!current()) { Close(); return; }
-            (right, rightInfo) = await GalleryImageDecoder.DecodeAsync(entries[1], decode, token);
+            (right, rightInfo) = await GalleryImageDecoder.DecodeAsync(entries[1], new GalleryDecodeRequest.Fit(rightTarget.Width, rightTarget.Height), token);
             token.ThrowIfCancellationRequested();
             if (!current()) { Close(); return; }
             SetCaption(_left, selected[0].Name ?? selected[0].AssetId);
@@ -190,6 +200,8 @@ internal sealed class MediaComparisonDialog : Window
             _right.OrientedSize = new Size(rightInfo.Width, rightInfo.Height);
             _left.Image.Source = left;
             _right.Image.Source = right;
+            _left.Entry = entries[0];
+            _right.Entry = entries[1];
             left = right = null;
             _status.Text = string.Empty;
             SetView(MediaComparisonView.Fit);
@@ -215,6 +227,51 @@ internal sealed class MediaComparisonDialog : Window
         Place(_right);
         _fit.IsEnabled = _zoomOut.IsEnabled = _view.Zoom > 1;
         _zoomIn.IsEnabled = _view.Zoom < MediaComparisonView.MaximumZoom;
+        EnsureSharpness(_left);
+        EnsureSharpness(_right);
+    }
+
+    private double RenderScaling => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+
+    // P-088: a pane drawn larger than its decoded pixels gets one sharper decode (debounced while zooming, a newer one replaces a
+    // running one); the shown bitmap is swapped only when the sharper one is ready, then the old one is disposed.
+    private void EnsureSharpness(Pane pane)
+    {
+        if (pane.Entry is not { } entry || pane.Image.Source is not Bitmap shown) return;
+        Size needed = MediaComparisonDecode.Needed(pane.Dimensions, _view.Zoom, RenderScaling);
+        if (!MediaComparisonDecode.NeedsSharper(shown.PixelSize, pane.OrientedSize, needed)) return;
+        if (pane.Detail != null && pane.DetailTarget.Width >= needed.Width && pane.DetailTarget.Height >= needed.Height) return;
+        pane.Detail?.Cancel();
+        CancellationTokenSource detail = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        pane.Detail = detail;
+        pane.DetailTarget = needed;
+        _ = LoadSharperAsync(pane, entry, needed, detail);
+    }
+
+    private async Task LoadSharperAsync(Pane pane, GalleryEntry entry, Size needed, CancellationTokenSource detail)
+    {
+        Bitmap? sharper = null;
+        try
+        {
+            await Task.Delay(150, detail.Token); // zoom steps in quick succession decode once
+            (sharper, _) = await GalleryImageDecoder.DecodeAsync(entry, new GalleryDecodeRequest.Fit(needed.Width, needed.Height), detail.Token);
+            if (detail.IsCancellationRequested || !ReferenceEquals(pane.Entry, entry)) return;
+            Bitmap? previous = pane.Image.Source as Bitmap;
+            pane.Image.Source = sharper;
+            sharper = null;
+            previous?.Dispose(); // Source is switched first, then the old pixels go.
+        }
+        catch (OperationCanceledException) when (detail.IsCancellationRequested) { }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The pane keeps its current pixels; only the extra sharpness is missing.
+        }
+        finally
+        {
+            sharper?.Dispose();
+            if (ReferenceEquals(pane.Detail, detail)) { pane.Detail = null; pane.DetailTarget = default; }
+            detail.Dispose();
+        }
     }
 
     private void Place(Pane pane)
@@ -235,6 +292,8 @@ internal sealed class MediaComparisonDialog : Window
 
     private static void ReleasePane(Pane pane)
     {
+        pane.Entry = null;
+        pane.Detail?.Cancel();
         SetCaption(pane, null);
         Bitmap? image = pane.Image.Source as Bitmap;
         pane.Image.Source = null;
