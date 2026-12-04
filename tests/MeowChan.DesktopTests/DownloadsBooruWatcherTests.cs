@@ -1051,6 +1051,12 @@ public sealed class DownloadsBooruWatcherTests
             await page.ActivateAsync();
             Assert.True(await page.View.ShowWatcherAsync(services.Search, watcherId, () => true));
             Button CardButton(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == prefix + watcherId);
+            if (grantWatcher)
+                Assert.DoesNotContain(page.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == BooruWorkbenchView.WatcherAccountPrefix + watcherId);
+            else
+                Assert.Equal(Texts.T("downloads.watcher.account"),
+                    CardButton(BooruWorkbenchView.WatcherAccountPrefix).Content);
             Button CheckButton() => CardButton(BooruWorkbenchView.CheckPrefix);
             string? CardStatus() => page.GetVisualDescendants().OfType<Border>().Single(card => card.Name == "BooruWatcher:" + watcherId)
                 .GetVisualDescendants().OfType<Border>().Single(badge => badge.Classes.Contains("workspace-status"))

@@ -1640,10 +1640,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             unavailableReason: account.CheckProblem is null ? null : Texts.T(account.CheckProblem));
         RegisterWorkViewAction(check, "booru.watcher.check-now", _watcherWorkViewActions);
         actions.Children.Add(check);
-        if (account.Scope is { } scope && OpenWatcherAccount is { } openAccount)
+        if (accountBlocked && account.Scope is { } scope && OpenWatcherAccount is { } openAccount)
         {
             bool StillRequested() => CurrentTarget(model.View) && ResolveWatcherAccount?.Invoke(binding.Services).Scope == scope;
-            actions.Children.Add(WatcherButton(WatcherAccountPrefix + watcher.WatcherId, "booru.accounts.title",
+            actions.Children.Add(WatcherButton(WatcherAccountPrefix + watcher.WatcherId, "downloads.watcher.account",
                 "plugins.list.accountFor", binding.Source.ProviderName, BooruWatcherBlock.None, null, () =>
                 {
                     if (IsEffectivelyVisible && CanNavigate() && StillRequested()) openAccount(scope, StillRequested);
