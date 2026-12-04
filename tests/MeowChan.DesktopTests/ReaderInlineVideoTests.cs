@@ -69,8 +69,9 @@ public sealed class ReaderInlineVideoTests : IDisposable
         {
             releases++;
             await controller.ReleaseAllAsync();
-        });
-        Task second = gate.EnterGalleryAsync(() => throw new InvalidOperationException("duplicate gallery handoff"));
+        }, out long firstClaim);
+        Task second = gate.EnterGalleryAsync(() => throw new InvalidOperationException("duplicate gallery handoff"), out long secondClaim);
+        Assert.NotEqual(firstClaim, secondClaim);
 
         Assert.Same(first, second);
         await first;
@@ -93,7 +94,7 @@ public sealed class ReaderInlineVideoTests : IDisposable
         var video = Video();
 
         // The gallery claims the gate before its release handoff; a click queued after that point must not create a new player.
-        Task galleryRelease = gate.EnterGalleryAsync(controller.ReleaseAllAsync);
+        Task galleryRelease = gate.EnterGalleryAsync(controller.ReleaseAllAsync, out _);
         Task<bool> queuedPlay = controller.PlayAsync(video.Owner, video.Create);
         Assert.False(await queuedPlay);
         await galleryRelease;
@@ -101,6 +102,49 @@ public sealed class ReaderInlineVideoTests : IDisposable
         Assert.Equal(0, controller.LiveCount);
         Assert.Empty(video.Players);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RevokedGalleryVisitReturnsPlaybackUnlessASuccessorHasClaimedIt(bool withSuccessor) =>
+        DownloadWindowFixture.Run(async fixture =>
+        {
+            PlaybackArbitrationGate gate = fixture.WindowField<PlaybackArbitrationGate>("_playbackGate");
+            ReaderInlineVideoController reader = await Controller(On());
+            reader.PlaybackGate = gate;
+            var video = Video();
+            Assert.True(await reader.PlayAsync(video.Owner, video.Create));
+
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task releaseTask = gate.EnterGalleryAsync(async () =>
+            {
+                await release.Task;
+                await reader.ReleaseAllAsync();
+            }, out _);
+            bool visitCurrent = true;
+            MeowChan.Gallery.GalleryEntryKey start = new(new(new("offline", "a", "1"), "", "fixture"), null, null);
+            var pending = fixture.Window.OpenMediaGalleryAsync([], start, stillRequested: () => visitCurrent);
+            Assert.False(pending.IsCompleted);
+
+            visitCurrent = false;
+            long successor = 0;
+            if (withSuccessor)
+                Assert.Same(releaseTask, gate.EnterGalleryAsync(
+                    () => throw new InvalidOperationException("The same inline release must be shared."), out successor));
+            release.SetResult();
+            Assert.Null(await pending);
+            Assert.Equal(0, reader.LiveCount);
+            Assert.Equal(withSuccessor, gate.GalleryOwnsPlayback);
+            Assert.Equal(!withSuccessor, await reader.PlayAsync(video.Owner, video.Create));
+
+            if (withSuccessor)
+            {
+                Assert.True(gate.IsCurrentGalleryClaim(successor));
+                gate.ExitGallery(successor);
+                Assert.True(await reader.PlayAsync(video.Owner, video.Create));
+            }
+            await reader.ReleaseAllAsync();
+        });
 
     // ---- settings ----------------------------------------------------------------------------------------------------------
 
