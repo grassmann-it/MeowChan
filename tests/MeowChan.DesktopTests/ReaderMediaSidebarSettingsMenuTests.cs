@@ -51,7 +51,8 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             const string autoHideCommand = "media.sidebar.autohide";
             const string factsCommand = "media.sidebar.info";
             var autoHideAlias = ShortcutGesture.Parse("Primary+Shift+F8");
-            var factsAlias = ShortcutGesture.Parse("Primary+Shift+F9");
+            // Facts also runs in Booru, where Primary+Shift+F9 opens preview privacy.
+            var factsAlias = ShortcutGesture.Parse("Primary+Shift+F6");
             var bindings = new ShortcutBindingsSection()
                 .Set(autoHideCommand, [ShortcutGesture.Parse("Shift+A"), autoHideAlias])
                 .Set(factsCommand, [ShortcutGesture.Parse("Shift+I"), factsAlias]);
@@ -62,7 +63,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
             var menu = Assert.IsType<MenuFlyout>(gear.Flyout);
             var mac = EffectiveShortcutBindings.Build(bindings, ShortcutPlatform.MacOS);
             Assert.Equal("⇧A / ⇧⌘F8 (Fn)", CommandCatalog.ShortcutTooltipDisplay(autoHideCommand, macOS: true, keyContext, mac));
-            Assert.Equal("⇧I / ⇧⌘F9 (Fn)", CommandCatalog.ShortcutTooltipDisplay(factsCommand, macOS: true, keyContext, mac));
+            Assert.Equal("⇧I / ⇧⌘F6 (Fn)", CommandCatalog.ShortcutTooltipDisplay(factsCommand, macOS: true, keyContext, mac));
             var displayPlatform = OperatingSystem.IsMacOS() ? ShortcutPlatform.MacOS : ShortcutPlatform.Windows;
 
             (MenuItem AutoHide, MenuItem Facts) Open()
