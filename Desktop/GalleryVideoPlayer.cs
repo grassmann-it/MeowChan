@@ -57,7 +57,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly VideoOperationGate _operations = new();
     private readonly VideoPlaybackLifetime _lifetime;
     private GCHandle _failedCleanupRoot;
-    private Stream? _failedStream;
+    private (MediaPlayer? Player, Media? Media, MediaInput? Input, Stream? Stream,
+        VerifiedVideoFile? NativeFile, SoftwareVideoSurface? Surface) _failedPlaybackResources;
     private LibVLC? _engine, _softwareEngine;
     internal VideoDecodingSession VideoDecoding { get; init; } = new();
     private Playback? _playback;
@@ -839,6 +840,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     NativeVideoRuntime.EnsureInitialized();
                 automatic = fallback == null && VideoDecoding.AllowsAutomatic(entry.Asset.Sha256);
                 bool isoBaseMedia = VideoStreamDemux.HasIsoBaseMediaHeader(stream);
+#pragma warning disable CA2000 // The finally block releases these inputs or transfers them to Playback. Failed native release retains them with the owning callbacks.
                 if (VideoNativeInput.UsesFileInput)
                 {
                     // The private file preserves the Intel macOS demuxer's input and seek behavior.
@@ -846,6 +848,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                         nativeFile = await VideoNativeInput.MaterializeAsync(stream, entry.Asset.Path, token).ConfigureAwait(false);
                 }
                 else input = new StreamMediaInput(stream);
+#pragma warning restore CA2000
 
                 if (automatic && VideoDecoding.HasCodecFailures)
                 {
@@ -887,7 +890,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                     {
                         // No proof that native users of the input joined: retain it like any failed cleanup.
                         Interlocked.Increment(ref _cleanupFailures);
-                        _failedStream = stream;
+                        _failedPlaybackResources = (failedPlayer, failedMedia, input, stream, nativeFile, failedSurface);
                         stream = null; input = null; nativeFile = null;
                         RetainCleanupFailure(exception);
                         throw;
@@ -1044,7 +1047,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 try { surface?.Dispose(); media?.Dispose(); input?.Dispose(); nativeFile?.Dispose(); stream?.Dispose(); }
                 catch (Exception exception)
                 {
-                    _failedStream = stream;
+                    _failedPlaybackResources = (player, media, input, stream, nativeFile, surface);
                     RetainCleanupFailure(exception);
                     throw;
                 }

@@ -174,8 +174,10 @@ internal static class ArchiveCleanupExecutionFiles
                 using SafeFileHandle? staged = alreadyStaged
                     ? LegacyMediaPosixFile.TryOpenPrivateChild(media, journal!.StageName!)
                         ?? throw new InvalidDataException("The recorded cleanup stage is missing.") : null;
+#pragma warning disable CA2000 // The using declaration always releases the stream. Windows closes it sooner to commit the deletion inside DeleteFile.
                 using FileStream held = staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
                     : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(file.Path), forDelete: OperatingSystem.IsWindows());
+#pragma warning restore CA2000
                 string path = alreadyStaged ? StagedPath(directory.Evidence, file)! : file.Path;
                 RegularProfileFileIdentity identity = await VerifyAsync(file, held, path,
                     alreadyStaged ? directory.Evidence.StagedIdentity : file.Identity, token).ConfigureAwait(false);

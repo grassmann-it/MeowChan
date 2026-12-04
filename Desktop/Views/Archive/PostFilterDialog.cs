@@ -480,7 +480,7 @@ internal sealed class PostFilterDialog : Window
         if (_model.IsBusy || !_model.CanWrite) return;
         IInputElement? focused = FocusManager?.GetFocusedElement();
         bool lost = focused == null || ReferenceEquals(focused, this)
-            || focused is Visual visual && (visual.GetVisualRoot() == null || focused is InputElement { IsEffectivelyEnabled: false });
+            || focused is Visual visual && (!visual.IsAttachedToVisualTree() || focused is InputElement { IsEffectivelyEnabled: false });
         if (!lost) return;
         string key = wanted.Key;
         if (key.Length == 0)
