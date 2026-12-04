@@ -42,26 +42,13 @@ internal static partial class ArchiveSql
     {
         Dictionary<string, int> result = postIds?.ToDictionary(id => id, _ => 0, StringComparer.Ordinal)
             ?? new(StringComparer.Ordinal);
-        if (GetPragma(connection, "user_version", transaction) == 1)
+        bool indexedText = GetPragma(connection, "user_version", transaction) >= 2;
+        if (!indexedText || !HasCurrentQuoteIndex(connection, transaction))
         {
-            // Scan the legacy archive once for the requested posts.
-            int total = ReadPage(connection, transaction, 0, 1).TotalCount;
-            for (int start = 0; start < total; start += 500)
-            {
-                foreach (ArchiveThreadSummary summary in ReadPage(connection, transaction, start, 500).Items)
-                {
-                    token.ThrowIfCancellationRequested();
-                    ArchivedThreadView view = ReadThread(connection, transaction, summary.Id)!;
-                    foreach (CapturedPost post in view.Posts)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(summary.Id, summary.Url, post))
-                            if (quote.Target is { } target && target.Thread == thread
-                                && (postIds == null || result.ContainsKey(target.PostId)))
-                                result[target.PostId] = checked(result.GetValueOrDefault(target.PostId) + 1);
-                    }
-                }
-            }
+            foreach ((ArchiveQuote quote, _) in ReadBodyQuotes(connection, transaction, thread.Source, indexedText, token))
+                if (quote.Target is { } target && target.Thread == thread
+                    && (postIds == null || result.ContainsKey(target.PostId)))
+                    result[target.PostId] = checked(result.GetValueOrDefault(target.PostId) + 1);
             return new ReadOnlyDictionary<string, int>(result);
         }
         string filter = postIds == null ? string.Empty

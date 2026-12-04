@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 
@@ -70,20 +68,36 @@ internal static partial class ArchiveSql
             INSERT INTO archive_post_search(archive_post_search) VALUES('rebuild');
             """);
         rebuild.ExecuteNonQuery();
-        List<ResourceId> ids = new List<ResourceId>();
-        using (SqliteCommand list = Command(connection, transaction, "SELECT source,board,thread FROM archive_threads"))
-        using (SqliteDataReader rows = list.ExecuteReader())
-            while (rows.Read()) ids.Add(new ResourceId(rows.GetString(0), rows.GetString(1), rows.GetString(2)));
-        foreach (ResourceId id in ids)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            ArchivedThreadView view = ReadThread(connection, transaction, id)!;
-            foreach (CapturedPost post in view.Posts)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                WriteQuotes(connection, transaction, view.Summary, post);
-            }
-        }
+        RebuildQuotes(connection, transaction, cancellationToken);
+    }
+
+    // The existing table shape is unchanged. Record the parser revision only after the rebuild succeeds.
+    internal static void EnsureCurrentQuoteIndex(SqliteConnection connection, SqliteTransaction transaction, bool rebuild, CancellationToken token)
+    {
+        if (HasCurrentQuoteIndex(connection, transaction)) return;
+        if (rebuild) RebuildQuotes(connection, transaction, token);
+        using SqliteCommand stamp = Command(connection, transaction, """
+            CREATE TABLE IF NOT EXISTS archive_quote_index_version (version INTEGER PRIMARY KEY);
+            INSERT INTO archive_quote_index_version(version) VALUES(2);
+            """);
+        stamp.ExecuteNonQuery();
+    }
+
+    internal static bool HasCurrentQuoteIndex(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using SqliteCommand schema = Command(connection, transaction,
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='archive_quote_index_version'");
+        if (schema.ExecuteScalar() is not 1L) return false;
+        using SqliteCommand stamp = Command(connection, transaction, "SELECT 1 FROM archive_quote_index_version WHERE version=2");
+        return stamp.ExecuteScalar() is 1L;
+    }
+
+    private static void RebuildQuotes(SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        using SqliteCommand clear = Command(connection, transaction, "DELETE FROM archive_quotes");
+        clear.ExecuteNonQuery();
+        foreach (var entry in ReadBodyQuotes(connection, transaction, null, indexedText: true, token))
+            WriteQuote(connection, transaction, entry);
     }
 
     internal static void WriteQuotes(SqliteConnection connection, SqliteTransaction transaction, ArchiveThreadSummary thread, CapturedPost post)
@@ -93,25 +107,28 @@ internal static partial class ArchiveSql
         AddId(clear, thread.Id);
         clear.Parameters.AddWithValue("$post", post.PostId);
         clear.ExecuteNonQuery();
-        IReadOnlyList<ArchiveQuote> quotes = ArchiveQuoteParser.Parse(thread.Id, thread.Url, post);
-        for (int position = 0; position < quotes.Count; position++)
-        {
-            ArchiveQuote quote = quotes[position];
-            using SqliteCommand insert = Command(connection, transaction, """
-                INSERT INTO archive_quotes(source,board,thread,post,position,target_source,target_board,target_thread,target_post,label,url,is_external)
-                VALUES($source,$board,$thread,$post,$position,$ts,$tb,$tt,$tp,$label,$url,$external)
-                """);
-            AddId(insert, thread.Id);
-            insert.Parameters.AddWithValue("$post", post.PostId);
-            insert.Parameters.AddWithValue("$position", position);
-            insert.Parameters.AddWithValue("$ts", (object?)quote.Target?.Thread.Source ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$tb", (object?)quote.Target?.Thread.Board ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$tt", (object?)quote.Target?.Thread.Thread ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$tp", (object?)quote.Target?.PostId ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$label", quote.Label);
-            insert.Parameters.AddWithValue("$url", (object?)quote.Url ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$external", quote.IsExternal ? 1 : 0);
-            insert.ExecuteNonQuery();
-        }
+        int position = 0;
+        foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(thread.Id, thread.Url, post))
+            WriteQuote(connection, transaction, (quote, position++));
+    }
+
+    private static void WriteQuote(SqliteConnection connection, SqliteTransaction transaction, (ArchiveQuote Quote, int Position) entry)
+    {
+        (ArchiveQuote quote, int position) = entry;
+        using SqliteCommand insert = Command(connection, transaction, """
+            INSERT INTO archive_quotes(source,board,thread,post,position,target_source,target_board,target_thread,target_post,label,url,is_external)
+            VALUES($source,$board,$thread,$post,$position,$ts,$tb,$tt,$tp,$label,$url,$external)
+            """);
+        AddId(insert, quote.Origin.Thread);
+        insert.Parameters.AddWithValue("$post", quote.Origin.PostId);
+        insert.Parameters.AddWithValue("$position", position);
+        insert.Parameters.AddWithValue("$ts", (object?)quote.Target?.Thread.Source ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$tb", (object?)quote.Target?.Thread.Board ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$tt", (object?)quote.Target?.Thread.Thread ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$tp", (object?)quote.Target?.PostId ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$label", quote.Label);
+        insert.Parameters.AddWithValue("$url", (object?)quote.Url ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$external", quote.IsExternal ? 1 : 0);
+        insert.ExecuteNonQuery();
     }
 }

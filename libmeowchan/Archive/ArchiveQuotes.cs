@@ -21,22 +21,31 @@ public sealed record ArchiveQuoteResolution(ArchiveQuote Quote, ArchiveQuoteStat
 }
 public sealed record ArchiveQuotePage(IReadOnlyList<ArchiveQuote> Items, int TotalCount, int Offset);
 
-/// <summary>Recognizes source quote anchors from the supported 4chan/8kun formats and same-thread fragments.</summary>
+/// <summary>Recognizes quote anchors and falls back to numeric references in the decoded post body.</summary>
 public static class ArchiveQuoteParser
 {
     private static readonly Regex Anchors = new Regex("""<a\b(?<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>(?<label>[\s\S]*?)</a\s*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
-    private static readonly Regex ThreadPath = new Regex(@"^/(?<board>[^/]+)/(?:thread/(?<thread>[0-9]+)(?:/[^/]*)?|res/(?<thread>[0-9]+)\.html)/?$",
+    private static readonly Regex ThreadPath = new Regex(@"^/(?<board>[^/]+)/(?:thread/(?<thread>[0-9]+)(?:\.html|/[^/]*)?|res/(?<thread>[0-9]+)\.html)/?$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
+    private static readonly Regex TextReferences = new Regex(@">>(?:>/(?<board>[^/<>\s]+)/)?(?<post>[0-9]+)",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
 
-    public static IReadOnlyList<ArchiveQuote> Parse(ResourceId thread, string threadUrl, CapturedPost post)
+    public static IReadOnlyList<ArchiveQuote> Parse(ResourceId thread, string threadUrl, CapturedPost post) =>
+        Parse(thread, threadUrl, post, null);
+
+    internal static IReadOnlyList<ArchiveQuote> Parse(ResourceId thread, string threadUrl, CapturedPost post, string? plainText)
     {
         ArchiveValidation.ValidateId(thread);
         ArgumentNullException.ThrowIfNull(post);
         if (!Uri.TryCreate(threadUrl, UriKind.Absolute, out Uri? source)
             || source.Scheme is not ("http" or "https")) throw new ArgumentException("A thread URL must use HTTP(S).", nameof(threadUrl));
+        plainText ??= ArchiveText.PlainText(post.Html);
+        if (!plainText.Contains(">>", StringComparison.Ordinal)) return Array.Empty<ArchiveQuote>();
+
         ArchivePostId origin = new ArchivePostId(thread, post.PostId);
         List<ArchiveQuote> result = new List<ArchiveQuote>();
+        HashSet<string> linkedLabels = new(StringComparer.Ordinal);
         foreach (Match anchor in Anchors.Matches(ArchiveText.WithoutActiveContent(post.Html)))
         {
             string? attribute = HrefAttribute(anchor.Groups["attributes"].Value);
@@ -44,18 +53,28 @@ public static class ArchiveQuoteParser
             string href = WebUtility.HtmlDecode(attribute).Trim();
             string label = ArchiveText.PlainText(anchor.Groups["label"].Value);
             if (!label.StartsWith(">>", StringComparison.Ordinal)) continue;
+            Match reference = TextReferences.Match(label);
+            bool numeric = reference.Success && reference.Index == 0 && HasTextBoundary(label, reference);
             Uri? url = Uri.TryCreate(source, href, out Uri? resolved) && resolved.Scheme is "http" or "https" ? resolved : null;
+            // Some engines use a placeholder href and attach their own click handler.
+            if (numeric && (url == null || href is "" or "#")) continue;
+            if (numeric) linkedLabels.Add(reference.Value);
             ArchivePostId? target = null;
             if (url != null && url.Fragment.Length > 1)
             {
                 string postId = Uri.UnescapeDataString(url.Fragment[1..]);
-                if (thread.Source is "4chan" or "8kun" && postId.StartsWith('p') && postId.Length > 1 && postId[1..].All(char.IsAsciiDigit)) postId = postId[1..];
+                if (postId.StartsWith('p') && postId.Length > 1 && postId.AsSpan(1).IndexOfAnyExceptInRange('0', '9') < 0
+                    && (thread.Source is "4chan" or "8kun" || numeric && postId.AsSpan(1).SequenceEqual(reference.Groups["post"].Value)))
+                    postId = postId[1..];
                 bool validPost = postId.Length is > 0 and <= 256 && !postId.Any(char.IsControl);
                 bool samePage = url.Host.Equals(source.Host, StringComparison.OrdinalIgnoreCase) && url.AbsolutePath == source.AbsolutePath;
                 if (validPost && samePage) target = new ArchivePostId(thread, postId);
                 else if (validPost && IsSourceHost(thread.Source, url.Host, source.Host))
                 {
-                    Match path = ThreadPath.Match(url.AbsolutePath);
+                    string pathText = url.AbsolutePath;
+                    if (thread.Source == "dobrochan" && pathText.StartsWith("/vichan/", StringComparison.Ordinal))
+                        pathText = pathText[7..];
+                    Match path = ThreadPath.Match(pathText);
                     if (path.Success) target = new ArchivePostId(new ResourceId(thread.Source,
                         Uri.UnescapeDataString(path.Groups["board"].Value), path.Groups["thread"].Value), postId);
                 }
@@ -68,7 +87,29 @@ public static class ArchiveQuoteParser
             result.Add(new ArchiveQuote(origin, target, label, url?.AbsoluteUri)
             { IsExternal = url != null && !IsSourceHost(thread.Source, url.Host, source.Host) });
         }
+        foreach (Match reference in TextReferences.Matches(plainText))
+        {
+            if (!HasTextBoundary(plainText, reference) || !linkedLabels.Add(reference.Value)) continue;
+            Group board = reference.Groups["board"], postId = reference.Groups["post"];
+            // Text alone supplies the post number, but only the current thread is an available thread identity.
+            ArchivePostId? target = postId.Length <= 256 && (!board.Success || board.Value == thread.Board)
+                ? new ArchivePostId(thread, postId.Value) : null;
+            result.Add(new ArchiveQuote(origin, target, reference.Value, null));
+        }
         return Array.AsReadOnly(result.Distinct().ToArray());
+    }
+
+    internal static int NumericReferenceLength(string label)
+    {
+        Match reference = TextReferences.Match(label);
+        return reference.Success && reference.Index == 0 && HasTextBoundary(label, reference) ? reference.Length : 0;
+    }
+
+    private static bool HasTextBoundary(string text, Match reference)
+    {
+        int end = reference.Index + reference.Length;
+        return (reference.Index == 0 || text[reference.Index - 1] != '>')
+            && (end == text.Length || !char.IsLetterOrDigit(text[end]));
     }
 
     private static string? HrefAttribute(string attributes)
@@ -98,6 +139,8 @@ public static class ArchiveQuoteParser
     {
         "4chan" => host is "boards.4chan.org" or "boards.4channel.org",
         "8kun" => host is "8kun.top" or "www.8kun.top",
+        "endchan" => host is "endchan.net" or "endchan.org",
+        "magrathea" => host is "magrathea.endchan.net" or "magrathea.endchan.org",
         _ => false
     };
 }
