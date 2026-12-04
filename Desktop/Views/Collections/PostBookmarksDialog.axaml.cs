@@ -37,6 +37,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private bool _targetAvailable;
     private Vector? _overviewOffset;
     private Window? _overviewOwner;
+    private Size? _overviewClientSize;
     private readonly SemaphoreSlim _rowResolves = new(4);
     private int _activeRowResolves;
     private bool _closed;
@@ -424,6 +425,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         {
             _overviewOffset = List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.Offset;
             _overviewOwner = Owner as Window;
+            _overviewClientSize = WindowState == WindowState.Normal ? ClientSize : null;
             Hide();
             bool opened = await _open(_key!, _lifetimeToken);
             if (!opened && !_closed) { ShowOverview(); SetStatus("bookmarks.missing"); }
@@ -438,6 +440,14 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         if (_overviewOwner is { IsVisible: true } owner) Show(owner);
         else Show();
         _overviewOwner = null;
+        if (_overviewClientSize is not { } clientSize) return;
+        _overviewClientSize = null;
+        // A remap can make the old client size the new frame size with drawn decorations.
+        // Restore the user's client request through the regular monitor fit and window layout.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closed && IsVisible) DialogFit.Apply(this, clientSize);
+        }, DispatcherPriority.Background);
     }
 
     internal async void ReturnFromReader()
