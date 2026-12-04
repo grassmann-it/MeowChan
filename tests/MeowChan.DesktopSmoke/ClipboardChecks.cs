@@ -50,6 +50,25 @@ internal static class ClipboardChecks
         return true;
     }
 
+    internal static async Task<bool> ReadFixtureTextAsync(Window window, string text, Func<Task> triggerRead)
+    {
+        if (_clipboard is not { } clipboard) return false;
+        if (!ReferenceEquals(window.Clipboard, clipboard))
+            throw new InvalidOperationException("The read is not isolated from the native desktop clipboard.");
+        var previous = clipboard.Read;
+        int reads = clipboard.ReadCount;
+        clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData(text));
+        try
+        {
+            await triggerRead();
+            await WaitUntilAsync(() => clipboard.ReadCount > reads);
+            if (clipboard.ReadCount != reads + 1)
+                throw new InvalidOperationException("The clipboard action must read the prepared fixture exactly once.");
+        }
+        finally { clipboard.Read = previous; }
+        return true;
+    }
+
     internal static async Task<bool> CheckIsolatedCopyAsync(Window window, Func<Task> copy,
         IReadOnlyList<string> requiredValues, IReadOnlyList<string> forbiddenValues, string? exactText = null)
     {
