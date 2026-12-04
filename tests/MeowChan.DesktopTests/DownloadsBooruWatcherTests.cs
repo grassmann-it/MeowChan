@@ -1054,7 +1054,8 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
             "empty findings loaded");
         Control query = window.FindControl<Control>("DownloadsWatcherQuery")!;
-        Assert.True(query.IsFocused || list.IsKeyboardFocusWithin);
+        await BooruTestSupport.WaitAsync(() => query.IsKeyboardFocusWithin || list.IsKeyboardFocusWithin,
+            "focus on the watcher query or list after the empty findings layout");
         Assert.False(window.FindControl<ToggleButton>("DownloadsWatcherNewFindings")!.IsEffectivelyVisible);
         Assert.Equal(Texts.T("booru.ui.watcher.checkNow"), window.FindControl<Button>("DownloadsWatcherCheck")!.Content);
         setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

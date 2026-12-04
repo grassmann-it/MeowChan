@@ -62,6 +62,10 @@ public partial class MainWindow
             QueueDownloadsWatcherVisitCheck();
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
         };
+        DownloadsWatcherQuery.EffectiveViewportChanged += (_, _) =>
+        {
+            if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
+        };
         Activated += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherNewFindings.Click += (_, _) =>
         {
@@ -141,11 +145,21 @@ public partial class MainWindow
 
     private void FocusDownloadsWatcherArrival(WatcherRow target)
     {
-        DownloadsWatcherQuery.BringIntoView();
-        if (!DownloadsWatcherQuery.Focus()) FocusDownloadsWatcherList();
+        _ = TryFocusDownloadsWatcherArrivalFallback();
         // The Downloads controls can still be waiting for their first layout after navigation.
         _downloadsWatcherArrival = new(target, FocusManager?.GetFocusedElement());
         QueueDownloadsWatcherArrivalFocus(target);
+    }
+
+    private bool TryFocusDownloadsWatcherArrivalFallback()
+    {
+        if (DownloadsWatcherQuery.IsEffectivelyVisible && DownloadsWatcherQuery.IsEffectivelyEnabled && DownloadsWatcherQuery.Focus())
+        {
+            DownloadsWatcherQuery.BringIntoView();
+            return true;
+        }
+        FocusDownloadsWatcherList();
+        return DownloadsWatcherList.IsKeyboardFocusWithin || DownloadsWatcherList.Focus();
     }
 
     private void QueueDownloadsWatcherArrivalFocus(WatcherRow target)
@@ -153,36 +167,35 @@ public partial class MainWindow
         if (_downloadsWatcherArrival is not { } arrival || arrival.Target.Key != target.Key
             || !ReferenceEquals(arrival.Target.Owner, target.Owner) || !HasDownloadsWatcherDetails(target)) return;
 
-        if (_downloadsWatcherFindingsVisit is null or { Baseline: null, Unavailable: false }) return;
-        if (_downloadsWatcherFindingsVisit is not { NewRows.Length: > 0 } visit)
-        {
-            _downloadsWatcherArrival = null;
-            return;
-        }
+        if (_downloadsWatcherFindingsVisit is { Baseline: null, Unavailable: false }) return;
 
-        // Wait for the newly visible toggle to be laid out and leave any focus the user moved intact.
+        // Wait for the destination to be laid out, including when there are no new findings.
         Dispatcher.UIThread.Post(() =>
         {
-            if (!ReferenceEquals(_downloadsWatcherArrival, arrival)) return;
+            if (!ReferenceEquals(_downloadsWatcherArrival, arrival)
+                || !CanUseDownloadsWatchers || SelectedDownloadsWatcher is not { } selected || !IsDownloadsWatcherCurrent(selected)
+                || arrival.Target.Key != selected.Key || !ReferenceEquals(arrival.Target.Owner, selected.Owner)
+                || !HasDownloadsWatcherDetails(selected)) return;
             IInputElement? focused = FocusManager?.GetFocusedElement();
             bool listFallback = ReferenceEquals(focused, DownloadsWatcherList)
-                || SelectedDownloadsWatcher is { } selectedFallback
-                    && ReferenceEquals(focused, DownloadsWatcherList.ContainerFromItem(selectedFallback));
+                || ReferenceEquals(focused, DownloadsWatcherList.ContainerFromItem(selected));
             if (focused is not null && !ReferenceEquals(focused, arrival.Fallback)
-                && !DownloadsWatcherQuery.IsFocused && !listFallback)
+                && !DownloadsWatcherQuery.IsKeyboardFocusWithin && !listFallback)
             {
                 _downloadsWatcherArrival = null;
                 return;
             }
-            if (CanUseDownloadsWatchers && SelectedDownloadsWatcher is { } selected && IsDownloadsWatcherCurrent(selected)
-                && MatchesDownloadsWatcherVisit(visit, selected)
-                && ReferenceEquals(_downloadsWatcherFindingsVisit, visit) && visit.NewRows.Length > 0
-                && HasDownloadsWatcherDetails(selected) && DownloadsWatcherNewFindings.IsEffectivelyVisible
-                && DownloadsWatcherNewFindings.IsEffectivelyEnabled && DownloadsWatcherNewFindings.Focus())
+            if (_downloadsWatcherFindingsVisit is { Baseline: null, Unavailable: false }) return;
+            if (_downloadsWatcherFindingsVisit is { NewRows.Length: > 0 } visit && MatchesDownloadsWatcherVisit(visit, selected))
             {
-                _downloadsWatcherArrival = null;
-                DownloadsWatcherNewFindings.BringIntoView();
+                if (DownloadsWatcherNewFindings.IsEffectivelyVisible && DownloadsWatcherNewFindings.IsEffectivelyEnabled
+                    && DownloadsWatcherNewFindings.Focus())
+                {
+                    _downloadsWatcherArrival = null;
+                    DownloadsWatcherNewFindings.BringIntoView();
+                }
             }
+            else if (TryFocusDownloadsWatcherArrivalFallback()) _downloadsWatcherArrival = null;
         }, DispatcherPriority.Loaded);
     }
 
