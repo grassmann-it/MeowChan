@@ -175,9 +175,8 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
-                    DetachWriterManifest(directory);
-                    bool changed = AddManifestEntry(manifestRead.Manifest, item, destination, digest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
+                    await SaveManifestEditAsync(directory, manifestRead, current =>
+                        AddManifestEntry(current, item, destination, digest), item: item).ConfigureAwait(false);
                     return ToResult(item, destination, digest, true);
                 }
 
@@ -203,9 +202,8 @@ public sealed partial class MediaStore
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
-                    DetachWriterManifest(directory);
-                    bool changed = AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item, changed: changed).ConfigureAwait(false);
+                    await SaveManifestEditAsync(directory, manifestRead, current =>
+                        AddManifestEntry(current, item, candidatePath, candidateDigest), item: item).ConfigureAwait(false);
                     return ToResult(item, candidatePath, candidateDigest, true);
                 }
             }
@@ -569,40 +567,63 @@ public sealed partial class MediaStore
                     };
                 }
 
-                AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
-                    reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
-                VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.Identity);
-                // Download commits only add bindings. The selected asset's metadata can also change.
-                MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
-                    ? savedAsset.Entry with { } : null;
-                bool manifestChanged;
-                if (boundAssetId == null)
+                for (int attempt = 0; ; attempt++)
                 {
-                    DetachWriterManifest(directory);
-                    manifestChanged = AddManifestEntry(manifestRead.Manifest, item, publishedPath, digest, acceptanceLease?.Snapshot);
-                }
-                else
-                {
-                    bool needsEvidence = manifestRead.Manifest.Assets[boundAssetId].Entry.Sha1 == null;
-                    manifestChanged = fresh.Length != 0 || needsEvidence;
-                    if (manifestChanged)
+                    AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
+                        reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
+                    VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.Identity);
+                    // Download commits only add bindings. The selected asset's metadata can also change.
+                    MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
+                        ? savedAsset.Entry with { } : null;
+                    bool manifestChanged;
+                    if (boundAssetId == null)
                     {
                         DetachWriterManifest(directory);
-                        AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
+                        manifestChanged = AddManifestEntry(manifestRead.Manifest, item, publishedPath, digest, acceptanceLease?.Snapshot);
                     }
+                    else
+                    {
+                        bool needsEvidence = manifestRead.Manifest.Assets[boundAssetId].Entry.Sha1 == null;
+                        manifestChanged = fresh.Length != 0 || needsEvidence;
+                        if (manifestChanged)
+                        {
+                            DetachWriterManifest(directory);
+                            AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
+                        }
+                    }
+                    IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
+                        ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
+                        : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
+                    string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
+                    RegularProfileFileIdentity? manifestStamp;
+                    try
+                    {
+                        manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
+                            item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
+                            verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
+                    }
+                    catch (ManifestChangedException) when (attempt < 3)
+                    {
+                        manifestRead = await ReadWriterManifestAsync(directory, CancellationToken.None, item: item,
+                            localTargetRoot: localTargetRoot).ConfigureAwait(false);
+                        if (manifestRead.Corrupt) throw new InvalidDataException("The replacement media manifest is damaged.");
+                        string? latestBound = BoundPathForCommit(manifestRead.Manifest, item, digest, directory);
+                        if (latestBound != null && !PathsEqual(latestBound, publishedPath))
+                            throw new InvalidDataException("The replacement manifest bound the attachment to another file.");
+                        bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
+                        if (HasConflictingBinding(publishedPath))
+                            throw new InvalidDataException("The replacement manifest records other bytes for this path.");
+                        ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
+                        ValidateBindingCollisions(manifestRead.Manifest, item, assetId, actual);
+                        boundAssetId = FindBoundAssetId(manifestRead.Manifest, item);
+                        continue;
+                    }
+                    return ToResult(item, publishedPath, digest, reused) with
+                    {
+                        AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
+                        Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, GetVerifiedManifest(item, directory, manifestStamp), assetId)
+                    };
                 }
-                IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
-                    ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
-                    : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
-                string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
-                RegularProfileFileIdentity? manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
-                    item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
-                    verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
-                return ToResult(item, publishedPath, digest, reused) with
-                {
-                    AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
-                    Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, GetVerifiedManifest(item, directory, manifestStamp), assetId)
-                };
             }
             finally
             {
@@ -692,7 +713,7 @@ public sealed partial class MediaStore
         string directory = Path.GetDirectoryName(destination)!;
         string manifestPath = Path.Combine(directory, ManifestFileName);
         string legacyManifestPath = Path.Combine(directory, LegacyManifestFileName);
-        if (File.Exists(manifestPath) || Directory.Exists(manifestPath)
+        if (File.Exists(manifestPath) || File.Exists(Path.Combine(directory, ClaimedManifest)) || Directory.Exists(manifestPath)
             || File.Exists(legacyManifestPath) || Directory.Exists(legacyManifestPath))
         {
             return true;
