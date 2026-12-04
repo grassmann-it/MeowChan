@@ -4,6 +4,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
