@@ -469,9 +469,17 @@ newest saved place elsewhere.
 Primary actions stay at the left of the toolbar; presentation controls sit at the
 right when there is room. In Archive these are **Columns** and the compact
 **List/Table** pair; in Downloads, **Choose columns** and **Show details**; in
-Tagging, **Choose columns**, **List/Grid** and **Help**. In narrow windows,
-overflow contains the available actions that no longer fit. An overflow button
-with no available actions is hidden rather than opening an empty menu.
+Tagging, **Choose columns**, **List/Grid** and **Help**.
+
+Actions stay directly on the toolbar as long as they fit, so a wide window shows
+more of them than a narrow one. Only when the width runs out do actions move
+into the **More** menu (the **…** button at the end of the bar), in a fixed order
+for each toolbar: the same width and the same state always give the same bar,
+and an action that fits again returns to the bar. The **More** button appears
+only when the menu holds at least one available action; it never opens empty.
+Rare or secondary actions stay in a menu even in a wide window. Where this guide
+says that a toolbar action is under **More**, it can sit directly on the bar when
+there is room.
 
 ### Integrated work-view behavior
 
@@ -2909,10 +2917,11 @@ Esc exits focus before clearing selection. Focus mode is not saved.
 
 ### Fixed media albums / Feste Medienalben
 
-Select media tiles, then choose **More → Add to album…** in the selection bar.
+Select media tiles, then choose **Add to album…** in the selection bar (under **More**
+when the bar is narrow).
 Choose **Add selection** for an existing album or **New album…** to create a named
 album with the selection. To browse or create an empty album, choose
-**More → Albums…** in the Media toolbar. Select a member and use **Move up** or
+**Albums…** in the Media toolbar (under **More** when space is tight). Select a member and use **Move up** or
 **Move down** to set its position, or choose **Remove from album**. **Open in
 gallery** opens available members in album order, starting at the selected
 available member. Album membership and order are saved in the current profile.
@@ -2920,10 +2929,10 @@ The current Media filters and sort apply to the grid. An album can use another
 available occurrence of the same file. Unavailable members stay in place until
 removed. Removing a member or deleting the album leaves the media files in place.
 
-Markiere Medienkacheln und wähle in der Auswahlleiste **Mehr → Zu Album
-hinzufügen…**. Wähle **Auswahl hinzufügen** für ein vorhandenes Album oder
+Markiere Medienkacheln und wähle in der Auswahlleiste **Zu Album
+hinzufügen…** (bei schmaler Leiste unter **Mehr**). Wähle **Auswahl hinzufügen** für ein vorhandenes Album oder
 **Neues Album…**, um eines mit der Auswahl anzulegen. In der Medienleiste öffnet
-**Mehr → Alben…** die vorhandenen Alben und bietet das Anlegen eines leeren Albums
+**Alben…** (bei wenig Platz unter **Mehr**) die vorhandenen Alben und bietet das Anlegen eines leeren Albums
 an. Wähle ein Mitglied und ändere seine Position über **Nach oben** oder **Nach
 unten**, oder wähle **Aus Album entfernen**. **In Galerie öffnen** zeigt die
 verfügbaren Mitglieder in Albumreihenfolge und beginnt beim ausgewählten
@@ -3618,7 +3627,7 @@ In niedrigen Fenstern bleibt der Filmstreifen verborgen. Die Tastenkürzel funkt
 Esc bringt dich zur Liste oder zum Raster mit dem bisherigen Filter und den darin noch sichtbaren ausgewählten Einträgen.
 In the list, Enter continues at the selected entry, Delete removes it, Alt+Up/Down
 moves it, and the context menu changes its state. **Remove finished** and
-**Clear queue…** (under **More** above the list) change only the queue: media tags, favorites and ratings stay.
+**Clear queue…** (above the list, or under **More** when space is tight) change only the queue: media tags, favorites and ratings stay.
 **Walk through tagging queue** in the app menu’s tools also resumes a walk. Missing
 files stay in the queue and are reported rather than silently marked finished.
 
