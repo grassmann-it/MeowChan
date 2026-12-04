@@ -107,7 +107,7 @@ public static class CommandBindings
     /// <summary>Number of presentations currently registered for a shortcut-snapshot refresh (tests: it must not grow on re-apply).</summary>
     internal static int ObserverCount => ShortcutService.ObserverCount;
 
-    private sealed record ButtonContent(string Id, int Size, bool WithLabel, Control Root, TextBlock? Label);
+    private sealed record ButtonContent(string Id, int Size, bool WithLabel, bool WrapLabel, Control Root, TextBlock? Label);
 
     public static MenuItem CreateMenuItem(string id, Action execute, Func<bool>? canExecute = null,
         Func<string?>? unavailableReason = null, Func<string>? label = null, bool showShortcut = true) =>
@@ -229,12 +229,12 @@ public static class CommandBindings
         ApplyLabeled(button, id, visibleLabel, null, iconSize);
 
     internal static void ApplyLabeled(Button button, string id, string visibleLabel, Func<string, string>? describe,
-        int iconSize = 16, string? keyContext = null)
+        int iconSize = 16, string? keyContext = null, bool wrapLabel = false)
     {
         Track(button, id);
-        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext));
+        Observe(button, () => ApplyLabeled(button, id, visibleLabel, describe, iconSize, keyContext, wrapLabel));
         button.Classes.Set("command-icon", true);
-        ApplyButtonContent(button, id, iconSize, visibleLabel);
+        ApplyButtonContent(button, id, iconSize, visibleLabel, wrapLabel);
         string tip = CommandCatalog.ShortcutTooltipDisplay(id, keyContext) is string shortcut
             ? visibleLabel + " · " + shortcut : visibleLabel;
         tip = describe?.Invoke(tip) ?? tip;
@@ -243,11 +243,11 @@ public static class CommandBindings
         AutomationProperties.SetHelpText(button, tip);
     }
 
-    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label)
+    private static void ApplyButtonContent(Button button, string id, int iconSize, string? label, bool wrapLabel = false)
     {
         bool withLabel = label != null;
         if (ButtonContents.TryGetValue(button, out ButtonContent? current)
-            && current.Id == id && current.Size == iconSize && current.WithLabel == withLabel
+            && current.Id == id && current.Size == iconSize && current.WithLabel == withLabel && current.WrapLabel == wrapLabel
             && ReferenceEquals(button.Content, current.Root))
         {
             if (current.Label != null) current.Label.Text = label;
@@ -257,7 +257,11 @@ public static class CommandBindings
         TextBlock? text = withLabel
             ? new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } : null;
         Control content = ButtonIcon(id, iconSize, text);
-        if (text != null)
+        if (text != null && wrapLabel)
+        {
+            content = WrappingIconLabel(content, text);
+        }
+        else if (text != null)
         {
             StackPanel panel = new()
             {
@@ -271,7 +275,22 @@ public static class CommandBindings
         }
         button.Content = content;
         ButtonContents.Remove(button);
-        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, content, text));
+        ButtonContents.Add(button, new ButtonContent(id, iconSize, withLabel, wrapLabel, content, text));
+    }
+
+    private static Grid WrappingIconLabel(Control icon, TextBlock label)
+    {
+        label.TextWrapping = TextWrapping.Wrap;
+        label.TextAlignment = TextAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(label, 1);
+        return new Grid
+        {
+            ColumnDefinitions = new("Auto,*"),
+            ColumnSpacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { icon, label }
+        };
     }
 
     private static string CompactLabel(string id)
@@ -403,19 +422,22 @@ public static class CommandBindings
     /// action of a toolbar carries an icon (the Reader toolbar rule) whatever sets its label. A button that holds a control as
     /// content (a button of <see cref="ApplyLabeled"/>) is not templated.
     /// </summary>
-    internal static void ShowIconBeforeText(Button button, string icon, int size = 16, bool closeWhenChecked = false, IObservable<bool>? showLabel = null)
+    internal static void ShowIconBeforeText(Button button, string icon, int size = 16, bool closeWhenChecked = false,
+        IObservable<bool>? showLabel = null, bool wrapLabel = false)
     {
         MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
         button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
             TextBlock text = new() { Text = content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
+            Control visual = ButtonIcon(icon, size, text, byKey: true);
+            if (wrapLabel) return WrappingIconLabel(visual, text);
             StackPanel panel = new()
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center,
-                Children = { ButtonIcon(icon, size, text, byKey: true), text }
+                Children = { visual, text }
             };
             // F17: a toggle tool shows a small x inside its own button while it is on (the bar it opened closes with it).
             if (closeWhenChecked)
@@ -446,9 +468,9 @@ public static class CommandBindings
     /// <see cref="ShowIconBeforeText"/> once: for a button whose string label is set again with every language refresh, so the template
     /// is not rebuilt each time and a template that is already there (an icon chosen earlier) stays.
     /// </summary>
-    internal static void EnsureIconBeforeText(Button button, string icon, int size = 16)
+    internal static void EnsureIconBeforeText(Button button, string icon, int size = 16, bool wrapLabel = false)
     {
-        if (button.ContentTemplate == null) ShowIconBeforeText(button, icon, size);
+        if (button.ContentTemplate == null) ShowIconBeforeText(button, icon, size, wrapLabel: wrapLabel);
     }
 
     internal static Control ButtonIcon(string id, int size, TextBlock? label = null, bool byKey = false)
