@@ -40,7 +40,9 @@ public sealed class ManagedMediaEntryPointTests
             Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
             Assert.True(open.IsEffectivelyVisible && open.IsEffectivelyEnabled && HeaderBar.GetIsEnd(open));
-            Assert.Equal(Texts.T("media.managed.open"), AutomationProperties.GetName(open));
+            Assert.False(open.Classes.Contains("ghost"));
+            Assert.NotNull(open.ContentTemplate);
+            Assert.Equal(Texts.T("media.managed.open") + "…", AutomationProperties.GetName(open));
             Assert.True(open.Focus(NavigationMethod.Tab));
             window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);

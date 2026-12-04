@@ -6,6 +6,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
@@ -19,7 +20,7 @@ public sealed partial class MediaPage
     private readonly HeaderBar _mediaTitleBar = new() { Name = "MediaTitleBar" };
     private readonly Button _managedImages = new()
     {
-        Name = "MediaManagedImages", Classes = { "ghost" }, IsVisible = false,
+        Name = "MediaManagedImages", IsVisible = false,
         VerticalAlignment = VerticalAlignment.Center
     };
     private Func<Task>? _openManagedImages;
@@ -52,8 +53,9 @@ public sealed partial class MediaPage
 
     private void LocalizeManagedImages()
     {
-        string name = Texts.T("media.managed.open");
+        string name = Texts.T("media.managed.open") + "…";
         _managedImages.Content = name;
+        CommandBindings.EnsureIconBeforeText(_managedImages, "image");
         AutomationProperties.SetName(_managedImages, name);
     }
 

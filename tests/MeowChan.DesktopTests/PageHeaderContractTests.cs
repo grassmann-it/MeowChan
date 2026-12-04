@@ -289,8 +289,8 @@ public sealed class PageHeaderContractTests
             Assert.Equal(new Visual[] { title, open, subtitle, toolbar },
                 contents.Where(item => item == title || item == open || item == subtitle || item == toolbar));
             Assert.Equal(Texts.T("media.title"), title.Text);
-            Assert.Equal("Verwaltete Bilder", AutomationProperties.GetName(open));
-            TextBlock label = Assert.Single(open.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Verwaltete Bilder");
+            Assert.Equal("Verwaltete Bilder…", AutomationProperties.GetName(open));
+            TextBlock label = Assert.Single(open.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Verwaltete Bilder…");
 
             BoundsWithin(header, page);
             Rect titleBounds = BoundsWithin(title, header), openBounds = BoundsWithin(open, header);
