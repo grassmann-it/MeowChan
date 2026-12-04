@@ -535,7 +535,7 @@ public sealed class BooruSearchDestinationTests
     });
 
     [Fact]
-    public void ThePlusScrollsBesideTheLastSearchBeforeWatchersAndMiddleClickClosesOnlyItsTarget() => BooruComponentDispatcher.Run(() =>
+    public void ThePlusFollowsTheLastVisibleTabAndMiddleClickClosesOnlyItsTarget() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
@@ -571,9 +571,11 @@ public sealed class BooruSearchDestinationTests
                 Texts.SetLanguage(language);
                 Settle(window);
                 Rect lastBox = Bounds(lastItem), plusBox = Bounds(plusItem), watchersBox = Bounds(watchers);
-                Assert.InRange(plusBox.Left - lastBox.Right, 3, 5);
-                Assert.InRange(watchersBox.Left - plusBox.Right, 3, 5);
-                Assert.Equal(Texts.T("booru.ui.search"), plus.Content);
+                Assert.InRange(watchersBox.Left - lastBox.Right, 3, 5);
+                Assert.InRange(plusBox.Left - watchersBox.Right, 3, 5);
+                Assert.Contains("icon-only", plus.Classes);
+                Assert.Equal("plus", IconButtons.KeyOf(plus));
+                Assert.IsAssignableFrom<Control>(plus.Content);
                 Assert.Equal(Texts.T("booru.tabs.new"), AutomationProperties.GetName(plus));
                 Assert.Equal(AutomationProperties.GetName(plus), ToolTip.GetTip(plus));
             }

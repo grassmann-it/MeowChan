@@ -64,7 +64,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly Border _portabilityHost = new() { Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
     private readonly StackPanel _searchNotices = new() { Spacing = WorkspaceTokens.Space(8), IsVisible = false };
     private readonly Dictionary<int, (IBooruSearchPort Source, BooruQueryPortability Query)> _portableQueries = new();
-    private readonly Button _newTabButton = new() { Name = NewSearchTabName, Classes = { "booru-add-tab-button" } };
+    private readonly Button _newTabButton = new() { Name = NewSearchTabName, VerticalAlignment = VerticalAlignment.Center };
     private readonly TabItem _addTab = new() { Focusable = false, IsTabStop = false, Classes = { "booru-add-tab" } };
     private readonly Control _watchersContent;
     private readonly Dictionary<int, SearchTabControl> _searchItems = new();
@@ -109,7 +109,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
         _addTab.Header = _newTabButton;
         _tabs.Items.Add(_addTab);
-        CommandBindings.EnsureIconBeforeText(_newTabButton, "plus");
+        ViewportToolTip.OpenAbove(_newTabButton);
         _newTabButton.Click += (_, _) =>
         {
             if (OpenSearchTab()) return;
@@ -600,6 +600,7 @@ internal sealed partial class BooruWorkbenchView
                 _portableDisabledQueries.Remove(id);
                 if (_autoSubmitOnEnableTabId == id) _autoSubmitOnEnableTabId = null;
             }
+            TabItem nextItem = _tabs.Items.Contains(_watchersTab) ? _watchersTab : _addTab;
             foreach (int id in ids)
             {
                 if (_searchItems.ContainsKey(id)) continue;
@@ -618,10 +619,10 @@ internal sealed partial class BooruWorkbenchView
                     RequestSearchTabRename(id);
                 };
                 _searchItems[id] = new(item, header, () => BuildSearchTabMenu(id), FocusSearchInput);
-                _tabs.Items.Insert(_tabs.Items.IndexOf(_addTab), item);
+                _tabs.Items.Insert(_tabs.Items.IndexOf(nextItem), item);
             }
 
-            if (_watchersOpen && !_tabs.Items.Contains(_watchersTab)) _tabs.Items.Add(_watchersTab);
+            if (_watchersOpen && !_tabs.Items.Contains(_watchersTab)) _tabs.Items.Insert(_tabs.Items.IndexOf(_addTab), _watchersTab);
             if (!_watchersOpen) _tabs.Items.Remove(_watchersTab);
             _tabs.SelectedItem = keepWatchers ? _watchersTab : ActiveSearchItem;
             SyncTabContent();
@@ -764,10 +765,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(_openWatchers, watchersTip);
         ToolTip.SetTip(_openWatchers, watchersTip);
         RenderTabLimitNotice();
-        string newName = Texts.T("booru.tabs.new");
-        _newTabButton.Content = Texts.T("booru.ui.search");
-        AutomationProperties.SetName(_newTabButton, newName);
-        ToolTip.SetTip(_newTabButton, newName);
+        IconButtons.Apply(_newTabButton, "plus", Texts.T("booru.tabs.new"));
 
         BooruSearchModel model = _model.Search;
         BooruBulkView bulk = model.Bulk;

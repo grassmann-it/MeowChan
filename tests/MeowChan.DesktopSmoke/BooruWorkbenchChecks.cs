@@ -897,7 +897,8 @@ internal static partial class BooruWorkbenchChecks
         TabItem first = (TabItem)tabs.SelectedItem!;
         Rect firstBounds = SearchLayoutBounds(first, owner);
         Rect addBounds = SearchLayoutBounds(add, owner);
-        Require(Math.Abs(firstBounds.Height - addBounds.Height) <= 1 && addBounds.Width >= 44 && addBounds.Left > firstBounds.Right,
+        Require(Math.Abs(firstBounds.Center.Y - addBounds.Center.Y) <= 1
+            && addBounds.Size == new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight) && addBounds.Left > firstBounds.Right,
             $"Add-tab button does not line up with the tabs: first={firstBounds}, add={addBounds}");
         Click(add);
         await SettleAsync(owner);
