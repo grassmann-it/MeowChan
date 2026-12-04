@@ -269,6 +269,21 @@ public sealed class DanbooruWatcherCheckReportTests
         Assert.Null(assigned.LastCheckReport);
     }
 
+    [Fact]
+    public async Task RepeatedReadsWithCheckReportsShareTheWatcherFindingCounts()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        await RunCheckWithFindingAsync(profile);
+
+        BooruCatalogSnapshot first = BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog);
+        BooruCatalogSnapshot second = BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog);
+        Assert.NotNull(Assert.Single(first.Watchers).LastCheckReport);
+        Assert.NotSame(first, second);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "", []));
+        Assert.Same(BooruCatalogStore.WatcherFindings(first, filter), BooruCatalogStore.WatcherFindings(second, filter));
+    }
+
     private static async Task RunCheckWithFindingAsync(SchedulerProfile profile)
     {
         SchedulerClock clock = new(Start);

@@ -557,7 +557,7 @@ public sealed class DownloadsBooruWatcherTests
         async Task ReclassifyAsync(string id)
         {
             BooruPostClaim explicitRating = general with { PostId = id, Rating = BooruPostClaimRating.Explicit, RawRating = "e" };
-            Assert.True(await Task.Run(() => composition.Originals.ObservePendingOriginalRatingAsync(
+            Assert.True(await Task.Run(() => composition.Originals.ObserveContentAsync(
                 explicitRating, BooruObservationClock.Next(), CancellationToken.None)));
         }
     });

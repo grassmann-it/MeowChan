@@ -14,7 +14,7 @@ using MeowChan.Tests.Shared;
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class BooruOriginalWithdrawalTests
+public sealed partial class BooruOriginalWithdrawalTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private static readonly byte[] Image = [0xff, 0xd8, 0xff, 1, 2, 3, 4];

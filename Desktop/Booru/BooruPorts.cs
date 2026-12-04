@@ -38,7 +38,7 @@ internal sealed record BooruCallResult<T>(BooruCallStatus Status, T? Value = def
     DateTimeOffset? RetryAt = null, string? Code = null, int? HttpStatus = null)
 {
     /// <summary>The identity from a validated provider absence, distinct from a failed lookup.</summary>
-    internal BooruPostId? ConfirmedMissingPost { get; init; }
+    internal (BooruPostId Post, long ObservationStamp)? ConfirmedMissingPost { get; init; }
 
     internal static BooruCallResult<T> Ok(T value) => new(BooruCallStatus.Ok, value);
     internal static BooruCallResult<T> Of(BooruCallStatus status, string? code = null,
@@ -90,9 +90,10 @@ internal interface IBooruSearchPort
         if (result.Status == BooruCallStatus.Ok && result.Value is { } post
             && post.Identity == identity)
             error = await queue.ObservePostAsync(post, CancellationToken.None).ConfigureAwait(false);
-        else if (result.Status == BooruCallStatus.NotFound
-            && result.ConfirmedMissingPost == new BooruPostId(ProviderId, postId))
-            error = await queue.ObserveOriginalWithdrawalAsync(identity, CancellationToken.None).ConfigureAwait(false);
+        else if (result.Status == BooruCallStatus.NotFound && result.ConfirmedMissingPost is { } missing
+            && missing.Post == new BooruPostId(ProviderId, postId))
+            error = await queue.ObserveOriginalWithdrawalAsync(identity, missing.ObservationStamp,
+                CancellationToken.None).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return error is null ? result : ObservationFailure<BooruPostView>(error);
     }
@@ -125,12 +126,12 @@ internal interface IBooruQueuePort
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
         CancellationToken cancellationToken) => LoadOriginalAsync(post, origin, cancellationToken);
 
-    /// <summary>Persists original withdrawal or rating evidence. Returns an error code if persistence fails.</summary>
+    /// <summary>Records original withdrawal and content evidence. Returns an error code if persistence fails.</summary>
     Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
 
     /// <summary>Persists an original withdrawal for a bound post. Returns an error code if persistence fails.</summary>
-    Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, CancellationToken cancellationToken) =>
+    Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
 
     /// <summary>Durably cancels a queued or in-flight original request without cancelling unrelated queue work.</summary>

@@ -90,7 +90,8 @@ namespace MeowChan.Desktop
     {
         internal Booru.BooruWorkspaceContent LocalMediaContent => Booru.BooruWorkspaceContent.ForProfile(_profileLease);
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
-        internal Booru.LocalBooruPreviewPolicy CreateLocalBooruPreviewPolicy() => new(LocalMediaContent, ReadBooruCatalog);
+        internal Booru.LocalBooruPreviewPolicy CreateLocalBooruPreviewPolicy() =>
+            new(LocalMediaContent, ReadBooruCatalog, LocalMediaCatalog);
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
 
         internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>

@@ -117,6 +117,44 @@ public sealed class BooruContentDialogTests
     });
 
     [Fact]
+    public async Task QuickSwitchPublishesTheStricterProfileWhileSavedTabRedactionIsBlocked()
+    {
+        if (OperatingSystem.IsWindows()) return; // Creating a symlink can require elevated rights on Windows.
+        using TempDirectory profile = new();
+        await using DesktopSessionHost host = CreateSession(profile.Path,
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
+        await host.StartAsync();
+        BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(host.ProfileLeaseForTests);
+        BooruWorkbenchServices ports = new BooruUiHarness().Services;
+        host.BooruServices = new(ports.Search, ports.Queue, ports.Watchers, ports.Previews) { Content = content };
+        BooruContentProfileSnapshot initial = content.Snapshot;
+        Guid strictId = Guid.NewGuid();
+        BooruContentProfileSnapshot named = await host.SaveBooruContentProfilesAsync(new(initial, initial.ActiveProfileId,
+            [.. initial.Profiles, new(strictId, "General", initial.Settings with { MaximumRating = BooruPostClaimRating.General })]));
+
+        var tabs = new BooruSearchTabStore(host.ProfileLeaseForTests);
+        BooruPostView explicitPost = BooruUiFixtures.Post("42", BooruOriginalAccess.NotOffered,
+            rating: BooruRating.Explicit, preview: false);
+        tabs.Write(new(0, [new("danbooru", "default", null, "cat", Rows: [new(explicitPost.Post, null)])]));
+        string tabFile = Path.Combine(host.ProfileDirectory, BooruSearchTabStore.FileName);
+        string detached = Path.Combine(host.ProfileDirectory, "detached-tabs.json");
+        File.Move(tabFile, detached);
+        File.CreateSymbolicLink(tabFile, detached);
+
+        BooruContentProfileSnapshot switched = await host.SwitchBooruContentProfileAsync(strictId, named.Revision);
+        Assert.Equal(strictId, switched.ActiveProfileId);
+        Assert.Equal(switched.Revision, new BooruContentProfileStore(host.ProfileLeaseForTests).Load().Revision);
+        Assert.Same(switched, content.Snapshot);
+        Assert.False(content.Allows(explicitPost));
+        await Assert.ThrowsAsync<InvalidDataException>(tabs.RestoreAsync);
+
+        File.Delete(tabFile);
+        File.Move(detached, tabFile);
+        BooruSearchTabState restored = Assert.IsType<BooruSearchTabState>(await tabs.RestoreAsync());
+        Assert.True(Assert.Single(Assert.Single(restored.Tabs)!.Rows!).IsKeyOnly);
+    }
+
+    [Fact]
     public void DialogUsesTheSharedDialogLanguageAndHasNoImplicitDefaultAction() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
