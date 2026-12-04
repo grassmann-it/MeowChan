@@ -166,6 +166,31 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("future.key", Texts.T("future.key"));
     }
 
+    [Theory]
+    [InlineData("es")]
+    [InlineData("es-MX")]
+    public void UserPackWithTagSummaryFormatsFromV113RemainsSelectable(string code)
+    {
+        using TempDirectory directory = new TempDirectory();
+        WritePack(directory, code, new Dictionary<string, string>
+        {
+            ["tags.dialog.summary"] = "En este archivo multimedia: {0} · etiquetas propias: {1}",
+            ["tags.dialog.summaryMany"] = "En todas las apariciones marcadas: {0}, en algunas: {1} · etiquetas propias: {2}",
+            ["settings.title"] = "Mis preferencias"
+        });
+
+        Texts.Initialize(directory.Path);
+
+        Assert.Contains(Texts.Languages, language => language.Code == code);
+        Texts.SetLanguage(code);
+        Assert.Equal(code, Texts.Language);
+        Assert.Empty(Texts.Warnings);
+        Assert.Equal("Mis preferencias", Texts.T("settings.title"));
+        Assert.Equal("En este archivo multimedia: 2 · etiquetas propias: 5", Texts.T("tags.dialog.summary", 2, 5));
+        Assert.Equal("En todas las apariciones marcadas: 2, en algunas: 3 · etiquetas propias: 5",
+            Texts.T("tags.dialog.summaryMany", 2, 3, 5));
+    }
+
     [Fact]
     public void TranslationCanReorderPlaceholdersAndUseEscapedBraces()
     {
