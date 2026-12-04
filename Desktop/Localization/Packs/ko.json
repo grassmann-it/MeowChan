@@ -2209,7 +2209,7 @@
     "work.retry": "누락된 미디어 재시도",
     "work.retryAccepted": "미디어 파일 {0}개에 대해 재시도를 한 번 요청했습니다. 대기열 및 소스 한도는 계속 적용됩니다.",
     "work.retryPaused": "미디어 파일 {0}개에 대해 재시도를 한 번 요청했습니다. 전송은 세션이 다시 시작될 때까지 대기하며 소스 한도는 계속 적용됩니다.",
-    "work.retryFailed": "미디어 재시도를 예약할 수 없습니다: {0}",
+    "work.retryFailed": "미디어 재시도를 예약할 수 없습니다.",
     "work.retryNoneRemoved": "재시도할 항목 없음: 이 감시는 제거되었습니다.",
     "work.retryNoneStopped": "재시도할 항목 없음: 이 스레드의 감시가 중지되었습니다.",
     "work.retryNoneComplete": "재시도할 항목 없음: 이 스레드에 누락된 미디어가 남아 있지 않습니다.",

@@ -2344,7 +2344,7 @@
     "work.retry": "Reintentar medios ausentes",
     "work.retryAccepted": "Se solicitó un reintento de {0} archivos multimedia. Siguen vigentes la cola y los límites de las fuentes.",
     "work.retryPaused": "Se solicitó un reintento de {0} archivos multimedia. Las transferencias esperan a que se reanude la sesión; siguen vigentes los límites de las fuentes.",
-    "work.retryFailed": "No se pudo programar el reintento de medios: {0}",
+    "work.retryFailed": "No se pudo programar el reintento de medios.",
     "work.retryNoneRemoved": "Nada que reintentar: se quitó este seguimiento.",
     "work.retryNoneStopped": "Nada que reintentar: se detuvo el seguimiento de este hilo.",
     "work.retryNoneComplete": "Nada que reintentar: este hilo ya no tiene medios ausentes.",

@@ -1874,7 +1874,7 @@
     "work.retryNoneQueued": "Niente da riprovare: tutti i media mancanti sono già in coda.",
     "work.retryNoneUnavailable": "Nuovo tentativo non possibile al momento: questo monitoraggio non è attivo nella sessione.",
     "work.nextStep": "Passo successivo: {0}.",
-    "work.retryFailed": "Impossibile programmare il nuovo tentativo sui media: {0}",
+    "work.retryFailed": "Impossibile programmare il nuovo tentativo sui media.",
     "watch.removed": "Monitoraggio interrotto: {0} · le voci archiviate e i file scaricati restano disponibili",
     "watch.undo": "Annulla",
     "watch.undoDone": "Di nuovo in monitoraggio: {0}. Aggiunto come nuovo monitoraggio; posizione e priorità non vengono ripristinate.",
