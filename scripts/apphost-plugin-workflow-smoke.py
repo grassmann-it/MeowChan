@@ -11,7 +11,6 @@ import json
 import hashlib
 import struct
 import uuid
-import zlib
 import os
 from pathlib import Path
 import re
@@ -28,6 +27,7 @@ _spec = importlib.util.spec_from_file_location('provider_workflow', Path(__file_
 workflow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(workflow)
 desktop = workflow.desktop
+boundary = workflow.playback.boundary
 REQUESTS = {'https://lainchan.org/demo/res/123.json', 'https://kohlchan.net/demo/res/123.json',
             'https://lainchan.org/demo/src/1000-0.png', 'https://lainchan.org/demo/src/1001-1.png',
             'https://kohlchan.net/.media/landscape.png', 'https://kohlchan.net/.media/portrait.png',
@@ -65,7 +65,6 @@ COMMON = {'delivered-plugins-activated', 'archive-verified', 'filter-match-and-n
 
 
 
-BUNDLE_SIGNATURE = bytes.fromhex('8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae')
 REQUIRED_ASSEMBLIES = {'MeowChan', 'libmeowchan'}
 
 
@@ -147,98 +146,29 @@ def module_version_id(data):
 
 
 def bundle_inventory(apphost):
-    """Parse supported .NET v6 bundles, including bounded raw-deflate entries.
-
-    An absent/zero bundle offset denotes unbundled delivery. Any populated but
-    unsupported or corrupt header fails closed rather than falling back to DLLs.
-    """
+    """Bind the contents and managed identities of an SDK bundle to the archive."""
     if apphost.stat().st_size > workflow.MAX_CLOSURE_FILE_BYTES:
         raise ValueError('Apphost exceeds closure byte limit')
     data = apphost.read_bytes()
-    marker = data.find(BUNDLE_SIGNATURE)
-    if marker < 0:
+    manifest = boundary.bundle_manifest(data)
+    if manifest is None:
         return None
-    if marker < 8 or data.find(BUNDLE_SIGNATURE, marker + 1) >= 0:
-        raise ValueError('Ambiguous apphost bundle marker')
-    header, = struct.unpack_from('<q', data, marker - 8)
-    if header == 0:
-        return None
-    if not marker + len(BUNDLE_SIGNATURE) <= header < len(data):
-        raise ValueError('Bundle header does not follow apphost marker')
-    cursor = header
 
-    def read(fmt):
-        nonlocal cursor
-        size = struct.calcsize(fmt)
-        if cursor < 0 or cursor + size > len(data):
-            raise ValueError('Bundle header outside apphost')
-        value = struct.unpack_from(fmt, data, cursor)
-        cursor += size
-        return value
-
-    def text():
-        nonlocal cursor
-        length = 0
-        for shift in range(0, 35, 7):
-            byte, = read('<B')
-            length |= (byte & 127) << shift
-            if not byte & 128:
-                break
-        else:
-            raise ValueError('Bundle string length invalid')
-        if not 0 < length <= 4096 or cursor + length > len(data):
-            raise ValueError('Bundle string outside header')
-        value = data[cursor:cursor + length].decode('utf-8')
-        cursor += length
-        return value
-
-    major, minor, count = read('<IIi')
-    if (major, minor) != (6, 0) or not 0 < count <= 20000:
-        raise ValueError('Unsupported .NET bundle header')
-    bundle_id = text()
-    deps_offset, deps_size, config_offset, config_size, flags = read('<qqqqQ')
-    if flags & ~1:
-        raise ValueError('Unsupported .NET bundle flags')
-    entries, spans, total_bytes = {}, [], 0
-    for _ in range(count):
-        offset, size, compressed = read('<qqq')
-        kind, = read('<B')
-        name = workflow.normalized_member(text())
-        length = compressed or size
-        if (name in entries or not 0 <= kind <= 5 or offset < 0 or size <= 0
-                or size > workflow.MAX_CLOSURE_FILE_BYTES or compressed < 0
-                or offset + length > header):
+    required = {name + '.dll' for name in REQUIRED_ASSEMBLIES}
+    entries = {}
+    for entry in manifest['entries'].values():
+        name = workflow.normalized_member(entry['path'])
+        if name in entries or not entry['bytes']:
             raise ValueError('Invalid or duplicate .NET bundle entry')
-        total_bytes += size
-        if total_bytes > workflow.MAX_CLOSURE_BYTES or offset < marker + len(BUNDLE_SIGNATURE):
-            raise ValueError('Bundle payload exceeds bounds')
-        spans.append((offset, offset + length))
-        raw = data[offset:offset + length]
-        if compressed:
-            inflater = zlib.decompressobj(-15)
-            raw = inflater.decompress(raw, size + 1)
-            if not inflater.eof or inflater.unused_data or inflater.unconsumed_tail:
-                raise ValueError('Invalid/oversized compressed bundle entry')
-        if len(raw) != size:
-            raise ValueError('Bundle entry size mismatch')
-        record = {'path': name, 'type': kind, 'offset': offset, 'bytes': size,
-                  'compressedBytes': compressed, 'sha256': hashlib.sha256(raw).hexdigest()}
-        if kind == 1 and name in {value + '.dll' for value in REQUIRED_ASSEMBLIES}:
+        raw = boundary.bundle_entry_payload(data, entry)
+        record = dict(entry, path=name, sha256=hashlib.sha256(raw).hexdigest())
+        if entry['type'] == 1 and name in required:
             record['moduleVersionId'] = module_version_id(raw)
         entries[name] = record
-    ordered = sorted(spans)
-    if any(left[1] > right[0] for left, right in zip(ordered, ordered[1:])):
-        raise ValueError('Overlapping .NET bundle entries')
-    for name, offset, size, kind in (('MeowChan.deps.json', deps_offset, deps_size, 3),
-                                     ('MeowChan.runtimeconfig.json', config_offset, config_size, 4)):
-        entry = entries.get(name, {})
-        if entry.get('offset') != offset or entry.get('bytes') != size or entry.get('type') != kind:
-            raise ValueError('Bundle runtime metadata header/entry mismatch')
-    for name in REQUIRED_ASSEMBLIES:
-        if 'moduleVersionId' not in entries.get(name + '.dll', {}):
+    for name in required:
+        if 'moduleVersionId' not in entries.get(name, {}):
             raise ValueError('Required managed assembly absent from bundle')
-    return {'majorVersion': major, 'minorVersion': minor, 'bundleId': bundle_id,
-            'entries': list(entries.values())}
+    return dict(manifest, entries=list(entries.values()))
 
 
 def plugin_archive_closure(archive, root, member_name, apphost):

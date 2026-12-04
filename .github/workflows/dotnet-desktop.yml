@@ -1497,6 +1497,8 @@ jobs:
           sudo apt-get install --yes libvlc5 libvlccore9 vlc-plugin-base vlc-plugin-video-output vlc-data patchelf binutils gcc dpkg-dev squashfs-tools
           dpkg-query -W > artifacts/linux-evidence/host-packages.txt
       - name: Test Debug acceptance routing contracts
+        env:
+          MEOWCHAN_BOUNDARY_FIXTURE_RID: ${{ matrix.runtime }}
         run: python3 scripts/test-apphost-acceptance-boundary.py -v
       - name: Check Linux packaging, provenance and isolated runner contracts
         shell: bash

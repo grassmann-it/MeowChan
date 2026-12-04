@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Routing/configuration contracts using synthetic bytes; not platform acceptance."""
+"""Test acceptance routing with bundle fixtures and optional SDK-published apphosts."""
 import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import struct
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 import zipfile
+import zlib
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -24,13 +28,38 @@ boundary = load('apphost-acceptance-boundary.py')
 DEBUG = b'RunDevelopmentHost\x01\x00\x05Debug\x00\x00' + b''.join(
     value.encode('utf-16-le') for value in boundary.SWITCHES.values())
 RELEASE = b'\x01\x00\x07Release\x00\x00'
+FORBIDDEN_SWITCH = '--smoke-boundary-fixture'
+SDK_RUNTIME = os.environ.get('MEOWCHAN_BOUNDARY_FIXTURE_RID')
+
+
+def bundle_bytes(entries, host_prefix=b'fixture host'):
+    def text(value):
+        utf8 = value.encode('utf-8')
+        return bytes([len(utf8)]) + utf8  # All fixture names fit in one length byte.
+
+    data = bytearray(host_prefix + bytes(8) + boundary.BUNDLE_SIGNATURE)
+    records = []
+    for name, kind, payload, compressed in [
+        *entries, ('MeowChan.deps.json', 3, b'{}', False),
+        ('MeowChan.runtimeconfig.json', 4, b'{}', False)
+    ]:
+        packed = zlib.compress(payload)[2:-4] if compressed else payload
+        records.append((name, kind, len(data), len(payload), len(packed) if compressed else 0))
+        data.extend(packed)
+    struct.pack_into('<q', data, len(host_prefix), len(data))
+    data += struct.pack('<IIi', 6, 0, len(records)) + text('fixture')
+    deps, config = records[-2:]
+    data += struct.pack('<qqqqQ', deps[2], deps[3], config[2], config[3], 0)
+    for name, kind, offset, size, packed_size in records:
+        data += struct.pack('<qqqB', offset, size, packed_size, kind) + text(name)
+    return data
 
 
 class BoundaryTests(unittest.TestCase):
     def test_every_runner_dry_run_checks_its_switch_and_starts_no_ui(self):
         with tempfile.TemporaryDirectory() as temporary:
             apphost = Path(temporary) / 'MeowChan'
-            apphost.write_bytes(DEBUG)
+            apphost.write_bytes(bundle_bytes([('MeowChan.dll', 1, DEBUG, True)]))
             for filename, switch in boundary.SWITCHES.items():
                 with self.subTest(runner=filename):
                     runner = load(filename)
@@ -43,32 +72,134 @@ class BoundaryTests(unittest.TestCase):
                     self.assertFalse(proof['acceptanceExecuted'])
                     self.assertFalse(proof['shippingArtifactExecuted'])
                     # Every runner must reject Release, not merely print a changed claim.
-                    apphost.write_bytes(RELEASE)
+                    apphost.write_bytes(bundle_bytes([('MeowChan.dll', 1, RELEASE, True)]))
                     with self.assertRaisesRegex(ValueError, 'Debug apphost'):
                         runner.main([str(apphost), '--dry-run'])
-                    apphost.write_bytes(DEBUG)
+                    apphost.write_bytes(bundle_bytes([('MeowChan.dll', 1, DEBUG, True)]))
 
     def test_configuration_and_hook_and_requested_switch_are_all_required(self):
         with tempfile.TemporaryDirectory() as temporary:
             apphost = Path(temporary) / 'MeowChan'
+            managed = apphost.with_suffix('.dll')
+            apphost.write_bytes(b'thin apphost' + bytes(8) + boundary.BUNDLE_SIGNATURE)
             runner, switch = next(iter(boundary.SWITCHES.items()))
             for bad in (RELEASE, DEBUG.replace(b'RunDevelopmentHost', b'other'),
                         DEBUG.replace(b'\x05Debug', b'\x07Release'),
                         DEBUG.replace(switch.encode('utf-16-le'), b'other')):
-                apphost.write_bytes(bad)
+                managed.write_bytes(bad)
                 with self.assertRaises(ValueError):
                     boundary.require_debug(apphost, runner)
-            apphost.write_bytes(RELEASE)
+            managed.write_bytes(RELEASE)
             boundary.require_release(apphost)
-            apphost.write_bytes(DEBUG)
+            managed.write_bytes(DEBUG)
             with self.assertRaises(ValueError):
                 boundary.require_release(apphost)
 
     def test_release_rejects_even_unregistered_smoke_switches(self):
-        for payload in (RELEASE + b'RunDevelopmentHost',
-                        RELEASE + '--smoke-future-probe'.encode('utf-16-le')):
-            with self.subTest(payload=payload), self.assertRaises(ValueError):
-                boundary.require_release_payload(payload)
+        with tempfile.TemporaryDirectory() as temporary:
+            apphost = Path(temporary) / 'MeowChan'
+            for marker in (b'RunDevelopmentHost', FORBIDDEN_SWITCH.encode('utf-16-le')):
+                with self.subTest(marker=marker):
+                    apphost.write_bytes(bundle_bytes([
+                        ('MeowChan.dll', 1, RELEASE + marker, True)
+                    ], host_prefix=RELEASE))
+                    with self.assertRaisesRegex(ValueError, 'Shipping artifacts'):
+                        boundary.require_release(apphost)
+
+    def test_only_the_manifest_product_controls_the_boundary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            apphost = Path(temporary) / 'MeowChan.exe'
+            sibling = apphost.with_suffix('.dll')
+            runner = 'apphost-workflow-smoke.py'
+            for compressed in (True, False):
+                with self.subTest(compressed=compressed):
+                    sibling.write_bytes(RELEASE)
+                    apphost.write_bytes(bundle_bytes([('MeowChan.dll', 1, DEBUG, compressed)]))
+                    boundary.require_debug(apphost, runner)
+                    with self.assertRaisesRegex(ValueError, 'Shipping artifacts'):
+                        boundary.require_release(apphost)
+                    sibling.write_bytes(DEBUG)
+                    apphost.write_bytes(bundle_bytes([
+                        ('Other.dll', 1, DEBUG, False), ('MeowChan.dll', 1, RELEASE, compressed)
+                    ], host_prefix=DEBUG))
+                    boundary.require_release(apphost)
+                    with self.assertRaisesRegex(ValueError, 'Debug apphost'):
+                        boundary.require_debug(apphost, runner)
+
+    def test_missing_ambiguous_or_damaged_product_cannot_use_an_external_dll(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            apphost = Path(temporary) / 'MeowChan'
+            apphost.with_suffix('.dll').write_bytes(RELEASE)
+            product = ('MeowChan.dll', 1, RELEASE, True)
+            damaged = bundle_bytes([product])
+            first_payload = len(b'fixture host') + 8 + len(boundary.BUNDLE_SIGNATURE)
+            damaged[first_payload] = 0xff  # Invalid raw DEFLATE block type.
+            wrong_kind = ('MeowChan.dll', 5, RELEASE, True)
+            for case, data in [('missing entry', bundle_bytes([])),
+                               ('wrong type', bundle_bytes([wrong_kind])),
+                               ('duplicate name', bundle_bytes([product, product])),
+                               ('truncated manifest', bundle_bytes([product])[:-1]),
+                               ('invalid DEFLATE', damaged)]:
+                with self.subTest(case=case):
+                    apphost.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        boundary.require_release(apphost)
+
+    def test_raw_host_bytes_cannot_stand_in_for_the_product(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            apphost = Path(temporary) / 'MeowChan'
+            apphost.write_bytes(RELEASE)
+            with self.assertRaisesRegex(ValueError, 'MeowChan.dll missing'):
+                boundary.require_release(apphost)
+
+    @unittest.skipUnless(SDK_RUNTIME, 'SDK bundle fixtures require MEOWCHAN_BOUNDARY_FIXTURE_RID')
+    def test_sdk_published_compressed_debug_and_release_bundles(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project = root / 'MeowChan.csproj'
+            project.write_text('''<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="padding.bin" />
+  </ItemGroup>
+</Project>
+''', encoding='utf-8')
+            # Ensure the managed entry meets the SDK's compression threshold in both configurations.
+            (root / 'padding.bin').write_bytes(bytes(16384))
+            debug_body = '\n'.join(f'    Console.WriteLine("{switch}");' for switch in boundary.SWITCHES.values())
+            (root / 'Program.cs').write_text(f'''using System;
+#if DEBUG
+RunDevelopmentHost();
+static void RunDevelopmentHost()
+{{
+{debug_body}
+}}
+#else
+Console.WriteLine("{FORBIDDEN_SWITCH}");
+#endif
+''', encoding='utf-8')
+            for configuration in ('Debug', 'Release'):
+                with self.subTest(configuration=configuration):
+                    output = root / configuration
+                    subprocess.run(['dotnet', 'publish', str(project), '-c', configuration, '-r', SDK_RUNTIME,
+                                    '--self-contained', 'true', '-p:PublishSingleFile=true',
+                                    '-p:EnableCompressionInSingleFile=true', '-o', str(output)],
+                                   cwd=SCRIPTS.parent, check=True, timeout=300)
+                    apphost = output / ('MeowChan.exe' if SDK_RUNTIME.startswith('win-') else 'MeowChan')
+                    manifest = boundary.bundle_manifest(apphost.read_bytes())
+                    self.assertGreater(manifest['entries']['MeowChan.dll']['compressedBytes'], 0)
+                    if configuration == 'Debug':
+                        for runner in boundary.SWITCHES:
+                            boundary.require_debug(apphost, runner)
+                    else:
+                        payload = boundary.managed_payload(apphost)
+                        self.assertIn(RELEASE, payload)
+                        self.assertIn(FORBIDDEN_SWITCH.encode('utf-16-le'), payload)
+                        with self.assertRaisesRegex(ValueError, 'Shipping artifacts'):
+                            boundary.require_release(apphost)
 
     def test_thin_mac_host_is_not_enough_product_payload_must_match(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -90,7 +221,7 @@ class BoundaryTests(unittest.TestCase):
             (root / 'AppRun').write_text('launcher')
             product = root / 'usr/lib/meowchan/MeowChan'
             product.parent.mkdir(parents=True)
-            product.write_bytes(DEBUG)
+            product.write_bytes(bundle_bytes([('MeowChan.dll', 1, DEBUG, True)]))
             boundary.require_debug(root / 'AppRun', 'apphost-workflow-smoke.py')
 
     def test_workflow_routes_every_in_app_probe_to_acceptance_paths(self):

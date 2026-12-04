@@ -307,7 +307,7 @@ def bundle_bytes(entries, compressed=False):
     def text(value):
         value = value.encode()
         return bytes([len(value)]) + value  # all fixture names are shorter than 128 bytes
-    data = bytearray(b'HOST1234' + bytes(8) + runner.BUNDLE_SIGNATURE)
+    data = bytearray(b'HOST1234' + bytes(8) + runner.boundary.BUNDLE_SIGNATURE)
     records = []
     for name, kind, raw in entries:
         payload = zlib.compress(raw)[2:-4] if compressed and kind == 1 else raw
