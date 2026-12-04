@@ -2,6 +2,7 @@ namespace MeowChan.Downloader;
 
 using System;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Serilog;
 
@@ -23,7 +24,7 @@ public class BandwidthLimiter
     // waits for its budget, while at high limits many chunks share one timer.
     private static readonly decimal BurstSeconds = 0.010m;
     private const long MaximumBurstBytes = 1024 * 1024;
-    private readonly SemaphoreSlim _turn = new SemaphoreSlim(1, 1);
+    private readonly Channel<bool> _turn = Channel.CreateBounded<bool>(1);
     private readonly object _budgetLock = new object();
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
@@ -73,6 +74,7 @@ public class BandwidthLimiter
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? Serilog.Core.Logger.None;
         _accountedAt = _timeProvider.GetTimestamp();
+        _turn.Writer.TryWrite(true);
     }
 
     public void UpdateMaxBytesPerSecond(long newMax)
@@ -138,7 +140,7 @@ public class BandwidthLimiter
 
     private async Task WaitForBudgetAsync(int bytesDownloaded, CancellationToken cancellationToken)
     {
-        await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _turn.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -188,7 +190,7 @@ public class BandwidthLimiter
         {
             // Bytes are already read by the caller. Cancelling its wait therefore
             // leaves unpaid debt for the following transfer instead of resetting it.
-            _turn.Release();
+            if (!_turn.Writer.TryWrite(true)) throw new InvalidOperationException("The bandwidth turn was returned twice.");
         }
     }
 

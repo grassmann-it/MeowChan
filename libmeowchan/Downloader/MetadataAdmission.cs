@@ -89,7 +89,14 @@ internal sealed class MetadataAdmission
                 waiter.Admitted.SetCanceled(waiter.Token);
                 continue;
             }
-            waiter.Admitted.SetResult(GrantLocked(waiter.Id, waiter.Source, waiter.Priority));
+            Lease? lease = null;
+            try
+            {
+                lease = GrantLocked(waiter.Id, waiter.Source, waiter.Priority);
+                waiter.Admitted.SetResult(lease);
+                lease = null; // AcquireAsync delivers the lease to the admitted caller.
+            }
+            finally { lease?.Dispose(); }
         }
     }
 
