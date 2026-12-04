@@ -49,7 +49,7 @@ internal static class ThemeColorsCatalog
         ("settings.userThemes.duplicateName", "A theme with this name already exists.", "Ein Theme mit diesem Namen ist bereits vorhanden."),
         ("settings.userThemes.presetHint", "Choose an accent for this theme.", "Wähle einen Akzent für dieses Theme."),
         ("settings.userThemes.discardQuestion", "Discard this theme draft?", "Diesen Theme-Entwurf verwerfen?"),
-        ("settings.userThemes.saved", "Theme applied.", "Theme übernommen."),
+        ("settings.userThemes.saved", "Theme saved and applied immediately.", "Theme direkt gespeichert und übernommen."),
         ("theme.colors.title", "Customize colors", "Farben anpassen"),
         ("theme.colors.intro", "Your own colors apply separately to Light and Dark and take effect at once, without a restart. Text needs a contrast of at least 4.5 : 1.", "Eigene Farben gelten getrennt für Hell und Dunkel und wirken sofort, ohne Neustart. Text braucht einen Kontrast von mindestens 4,5 : 1."),
         ("theme.colors.variantLabel", "Edit colors for", "Farben bearbeiten für"),

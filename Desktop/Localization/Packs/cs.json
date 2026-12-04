@@ -6258,7 +6258,7 @@
     "settings.userThemes.duplicateName": "Motiv s tímto názvem již existuje.",
     "settings.userThemes.presetHint": "Vyberte barvu zvýraznění pro tento motiv.",
     "settings.userThemes.discardQuestion": "Zahodit rozpracovaný motiv?",
-    "settings.userThemes.saved": "Motiv byl použit.",
+    "settings.userThemes.saved": "Motiv byl ihned uložen a použit.",
     "theme.colors.title": "Přizpůsobení barev",
     "theme.colors.intro": "Vlastní barvy platí zvlášť pro světlý a tmavý motiv a projeví se okamžitě, bez restartu. Text potřebuje kontrast alespoň 4,5 : 1.",
     "theme.colors.variantLabel": "Upravit barvy pro",

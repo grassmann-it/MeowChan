@@ -6196,7 +6196,7 @@
     "settings.userThemes.duplicateName": "Ya existe un tema con este nombre.",
     "settings.userThemes.presetHint": "Elige un color de acento para este tema.",
     "settings.userThemes.discardQuestion": "¿Descartar este borrador de tema?",
-    "settings.userThemes.saved": "Tema aplicado.",
+    "settings.userThemes.saved": "Tema guardado y aplicado al momento.",
     "theme.colors.title": "Personalizar colores",
     "theme.colors.intro": "Los colores propios se aplican por separado a Claro y Oscuro y surten efecto al instante, sin reiniciar. El texto necesita un contraste de al menos 4,5 : 1.",
     "theme.colors.variantLabel": "Editar colores de",

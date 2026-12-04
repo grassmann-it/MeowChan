@@ -6196,7 +6196,7 @@
     "settings.userThemes.duplicateName": "Un thème porte déjà ce nom.",
     "settings.userThemes.presetHint": "Choisissez une couleur d’accent pour ce thème.",
     "settings.userThemes.discardQuestion": "Abandonner ce brouillon de thème ?",
-    "settings.userThemes.saved": "Thème appliqué.",
+    "settings.userThemes.saved": "Thème enregistré et appliqué immédiatement.",
     "theme.colors.title": "Personnaliser les couleurs",
     "theme.colors.intro": "Vos couleurs s’appliquent séparément à Clair et Sombre et prennent effet immédiatement, sans redémarrage. Le texte exige un contraste d’au moins 4,5 : 1.",
     "theme.colors.variantLabel": "Modifier les couleurs de",

@@ -6236,7 +6236,7 @@
     "settings.userThemes.duplicateName": "Тема с таким названием уже существует.",
     "settings.userThemes.presetHint": "Выберите акцентный цвет для этой темы.",
     "settings.userThemes.discardQuestion": "Отменить изменения в черновике темы?",
-    "settings.userThemes.saved": "Тема применена.",
+    "settings.userThemes.saved": "Тема сразу сохранена и применена.",
     "theme.colors.title": "Настройка цветов",
     "theme.colors.intro": "Собственные цвета действуют отдельно для светлой и тёмной темы и применяются сразу, без перезапуска. Для текста нужен контраст не ниже 4,5 : 1.",
     "theme.colors.variantLabel": "Редактировать цвета:",

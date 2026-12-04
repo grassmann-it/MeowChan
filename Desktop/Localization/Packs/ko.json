@@ -6044,7 +6044,7 @@
     "settings.userThemes.duplicateName": "이 이름의 테마가 이미 있습니다.",
     "settings.userThemes.presetHint": "이 테마에 사용할 강조색을 선택하세요.",
     "settings.userThemes.discardQuestion": "이 테마 초안을 버릴까요?",
-    "settings.userThemes.saved": "테마를 적용했습니다.",
+    "settings.userThemes.saved": "테마를 즉시 저장하고 적용했습니다.",
     "theme.colors.title": "색상 사용자 지정",
     "theme.colors.intro": "사용자 지정 색상은 밝음과 어두움에 따로 적용되며 다시 시작하지 않아도 바로 반영됩니다. 글자에는 4.5 : 1 이상의 대비가 필요합니다.",
     "theme.colors.variantLabel": "편집할 테마",

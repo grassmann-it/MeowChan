@@ -6202,7 +6202,7 @@
     "settings.userThemes.duplicateName": "Esiste già un tema con questo nome.",
     "settings.userThemes.presetHint": "Scegli un colore di accento per questo tema.",
     "settings.userThemes.discardQuestion": "Scartare questa bozza del tema?",
-    "settings.userThemes.saved": "Tema applicato.",
+    "settings.userThemes.saved": "Tema salvato e applicato subito.",
     "theme.colors.title": "Personalizza i colori",
     "theme.colors.intro": "I colori personalizzati valgono separatamente per Chiaro e Scuro e hanno effetto subito, senza riavvio. Il testo richiede un contrasto di almeno 4,5 : 1.",
     "theme.colors.variantLabel": "Modifica i colori per",

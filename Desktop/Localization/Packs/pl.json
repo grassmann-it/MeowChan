@@ -6258,7 +6258,7 @@
     "settings.userThemes.duplicateName": "Motyw o tej nazwie już istnieje.",
     "settings.userThemes.presetHint": "Wybierz kolor akcentu dla tego motywu.",
     "settings.userThemes.discardQuestion": "Odrzucić wersję roboczą motywu?",
-    "settings.userThemes.saved": "Motyw został zastosowany.",
+    "settings.userThemes.saved": "Motyw został od razu zapisany i zastosowany.",
     "theme.colors.title": "Dostosowanie kolorów",
     "theme.colors.intro": "Własne kolory obowiązują osobno dla jasnego i ciemnego motywu i działają od razu, bez ponownego uruchamiania. Tekst wymaga kontrastu co najmniej 4,5 : 1.",
     "theme.colors.variantLabel": "Edytuj kolory dla",

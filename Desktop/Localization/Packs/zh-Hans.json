@@ -6044,7 +6044,7 @@
     "settings.userThemes.duplicateName": "已存在同名主题。",
     "settings.userThemes.presetHint": "为此主题选择一种强调色。",
     "settings.userThemes.discardQuestion": "要放弃此主题草稿吗？",
-    "settings.userThemes.saved": "已应用主题。",
+    "settings.userThemes.saved": "主题已立即保存并应用。",
     "theme.colors.title": "自定义颜色",
     "theme.colors.intro": "自定义颜色分别适用于浅色和深色，立即生效，无需重启。文字对比度至少需要 4.5 : 1。",
     "theme.colors.variantLabel": "编辑以下主题的颜色",

@@ -6044,7 +6044,7 @@
     "settings.userThemes.duplicateName": "同じ名前のテーマがすでにあります。",
     "settings.userThemes.presetHint": "このテーマのアクセントカラーを選んでください。",
     "settings.userThemes.discardQuestion": "編集中のテーマを破棄しますか？",
-    "settings.userThemes.saved": "テーマを適用しました。",
+    "settings.userThemes.saved": "テーマをすぐに保存して適用しました。",
     "theme.colors.title": "色のカスタマイズ",
     "theme.colors.intro": "独自の色はライトとダークで別々に適用され、再起動なしですぐに反映されます。文字には 4.5 : 1 以上のコントラストが必要です。",
     "theme.colors.variantLabel": "編集するテーマ",
