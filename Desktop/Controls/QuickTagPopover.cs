@@ -223,6 +223,7 @@ internal sealed class QuickTagPopover
     internal Control? Origin => _origin;
     /// <summary>The favourite and rating row on top; null when the host offered no decision.</summary>
     internal GalleryDecisionRow? DecisionRow => _decisionRow;
+    internal Task DecisionWrite { get; private set; } = Task.CompletedTask;
     internal bool IsOpen => _shown && !_closed;
     internal bool IsClosed => _closed;
     /// <summary>How it closed; null while open.</summary>
@@ -398,15 +399,20 @@ internal sealed class QuickTagPopover
     private void WireDecision(GalleryDecisionRow? row)
     {
         if (row == null || _options.Decision is not { } decision) return;
-        row.RatingRequested += value => _ = RunDecisionAsync(row, decision, () => decision.SetRating(value));
-        if (decision.SetFavorite is { } setFavorite) row.FavoriteRequested += selected => _ = RunDecisionAsync(row, decision, () => setFavorite(selected));
+        row.RatingRequested += value => Start(() => decision.SetRating(value));
+        if (decision.SetFavorite is { } setFavorite) row.FavoriteRequested += selected => Start(() => setFavorite(selected));
+
+        void Start(Func<Task> write)
+        {
+            if (_decisionRunning) { row.Show(SafeView(decision)); return; }
+            DecisionWrite = RunDecisionAsync(row, decision, write);
+        }
     }
 
     private async Task RunDecisionAsync(GalleryDecisionRow row, QuickTagPopoverDecision decision, Func<Task> write)
     {
         CheckCurrent();
         if (_closed) return;
-        if (_decisionRunning) { row.Show(SafeView(decision)); return; }
         _decisionRunning = true;
         row.SetError(null);
         try

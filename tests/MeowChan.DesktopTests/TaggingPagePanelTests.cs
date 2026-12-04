@@ -425,13 +425,17 @@ public sealed class TaggingPagePanelTests
             ? fixture.FindOrDefault<MediaBadgeView>(entry, "TaggingTileBadges") : null;
     }, macOS: macOS);
 
-    [Fact]
-    public void RatingAloneFromTheTaggingRateAndTagPopoverRefreshesTheQueueRow() => WithPage(false, async fixture =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RatingAloneFromTheTaggingRateAndTagPopoverRefreshesTheQueueRow(bool closeDuringWrite) => WithPage(false, async fixture =>
     {
         Control entry = fixture.Entry(1);
         fixture.Click(entry);
         FavoriteAssetKey key = AssetKey(fixture.Items[0]);
         bool changed = false;
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Page.DecisionForEntries = (entries, initialFocus) =>
         {
             Assert.Equal(QuickTagInitialFocus.TagInput, initialFocus);
@@ -442,6 +446,8 @@ public sealed class TaggingPagePanelTests
                 View = () => new GalleryDecisionView(1, GalleryDecisionCoverage.None, fixture.Session.GetMediaRating(key), false, true),
                 SetRating = async rating =>
                 {
+                    writing.TrySetResult();
+                    if (closeDuringWrite) await finish.Task;
                     await fixture.Session.SetMediaRatingAsync(key, rating);
                     changed = true;
                 },
@@ -452,13 +458,30 @@ public sealed class TaggingPagePanelTests
         Task open = fixture.Page.RateAndTagByKeyAsync(entry);
         Control popup = await fixture.WaitForPopoverAsync();
         fixture.Click(fixture.Find<ToggleButton>(popup, "TaggingTagPopoverDecisionRating3"));
-        await fixture.WaitAsync(() => changed, "the star-only write");
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        try
+        {
+            await fixture.WaitAsync(() => writing.Task.IsCompleted, "the star write started");
+            if (!closeDuringWrite) await fixture.WaitAsync(() => changed, "the star-only write");
+            fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+            if (closeDuringWrite)
+            {
+                await fixture.WaitAsync(() => QuickTagPopover.Current == null, "the popover closed before the write");
+                fixture.Click(fixture.Entry(2));
+                Assert.Equal(2, fixture.FocusedNumber());
+                Assert.Null(fixture.Session.GetMediaRating(key));
+            }
+        }
+        finally { finish.TrySetResult(); }
         await open;
 
         await fixture.WaitAsync(() => fixture.Find<TextBlock>(fixture.Entry(1), "TaggingQueueRowRating").Text == "3",
             "the refreshed rating on the same queue row");
         Assert.Empty(fixture.StoredTags(1));
+        if (closeDuringWrite)
+        {
+            Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[1])));
+            Assert.Equal(2, fixture.FocusedNumber());
+        }
     });
 
     [Fact]
