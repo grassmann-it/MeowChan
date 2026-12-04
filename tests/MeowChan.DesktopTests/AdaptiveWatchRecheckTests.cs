@@ -25,9 +25,10 @@ public sealed class AdaptiveWatchRecheckTests
     public async Task ADesktopWatchUsesAdaptiveDefaultsAndCanSwitchToItsFixedProfileInterval()
     {
         using var profile = new TempDirectory();
-        string media = Directory.CreateDirectory(Path.Combine(profile.Path, "media")).FullName;
+        string media = Path.Combine(profile.Path, "media");
         var config = new Config { AutomaticUpdateChecks = false, DownloadsPaused = false, DownloadPath = media, RecheckTimer = 75 };
         config.SaveConfig(profile.Path);
+        Directory.CreateDirectory(media);
         string settingsPath = Path.Combine(profile.Path, "settings.json");
         JsonObject legacySettings = JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
         legacySettings.Remove(nameof(Config.AdaptiveRecheckEnabled));
