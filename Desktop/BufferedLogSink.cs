@@ -3,41 +3,38 @@ using System.Collections.Generic;
 using System.Threading;
 using Serilog.Core;
 using Serilog.Events;
-using Serilog.Parsing;
 
 namespace MeowChan.Desktop;
 
+internal interface ILogBatchSink : IDisposable
+{
+    void WriteBatch(IReadOnlyList<LogEvent> events);
+}
+
 /// <summary>
-/// Keeps routine log lines off the calling thread. The shared file sink locks, appends and flushes the file
-/// per event; routine events are collected and written together after <see cref="FlushDelay"/> or once
-/// <see cref="FlushThreshold"/> are pending. A warning or worse is written at once, after every earlier
-/// pending line, so an error is never later in the file than the routine lines that preceded it and is
-/// already on disk when the process is ended abruptly. Disposal writes what is left.
+/// Collects routine events for <see cref="FlushDelay"/> or until <see cref="FlushThreshold"/> are pending.
+/// A warning or worse is written synchronously in the same batch as any earlier pending lines.
+/// Disposal writes what is left.
 /// </summary>
 internal sealed class BufferedLogSink : ILogEventSink, IDisposable
 {
     internal static readonly TimeSpan FlushDelay = TimeSpan.FromSeconds(1);
     internal const int FlushThreshold = 256;
-    // Beyond this the oldest routine lines are dropped instead of growing without limit.
-    internal const int MaximumPending = 10_000;
-
-    private readonly ILogEventSink _inner;
+    private readonly ILogBatchSink _inner;
     private readonly object _gate = new();
-    private readonly Queue<LogEvent> _pending = new();
+    // Emit and drain share the gate: the list cannot grow past the threshold.
+    private readonly List<LogEvent> _pending = new();
     private readonly Timer _timer;
+    private readonly TimeSpan _flushDelay;
     private bool _timerArmed;
     private bool _disposed;
-    private long _dropped;
-    private long _writes;
 
-    internal BufferedLogSink(ILogEventSink inner)
+    internal BufferedLogSink(ILogBatchSink inner, TimeSpan? flushDelay = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        _flushDelay = flushDelay ?? FlushDelay;
         _timer = new Timer(static state => ((BufferedLogSink)state!).Flush(), this, Timeout.Infinite, Timeout.Infinite);
     }
-
-    /// <summary>Calls into the wrapped sink; a test can tell batched writes from per-event writes.</summary>
-    internal long InnerWrites => Interlocked.Read(ref _writes);
 
     internal int Pending { get { lock (_gate) return _pending.Count; } }
 
@@ -47,23 +44,12 @@ internal sealed class BufferedLogSink : ILogEventSink, IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            if (logEvent.Level >= LogEventLevel.Warning)
-            {
-                DrainLocked();
-                Write(logEvent);
-                return;
-            }
-            if (_pending.Count >= MaximumPending)
-            {
-                _pending.Dequeue();
-                _dropped++;
-            }
-            _pending.Enqueue(logEvent);
-            if (_pending.Count >= FlushThreshold) DrainLocked();
+            _pending.Add(logEvent);
+            if (logEvent.Level >= LogEventLevel.Warning || _pending.Count >= FlushThreshold) DrainLocked();
             else if (!_timerArmed)
             {
                 _timerArmed = true;
-                _timer.Change(FlushDelay, Timeout.InfiniteTimeSpan);
+                _timer.Change(_flushDelay, Timeout.InfiniteTimeSpan);
             }
         }
     }
@@ -87,26 +73,15 @@ internal sealed class BufferedLogSink : ILogEventSink, IDisposable
             _disposed = true;
         }
         _timer.Dispose();
-        (_inner as IDisposable)?.Dispose();
+        _inner.Dispose();
     }
 
     private void DrainLocked()
     {
-        if (_dropped > 0)
-        {
-            long dropped = _dropped;
-            _dropped = 0;
-            Write(new LogEvent(DateTimeOffset.Now, LogEventLevel.Warning, null,
-                new MessageTemplate([new TextToken($"{dropped} routine log lines were dropped while the log file was not keeping up.")]), []));
-        }
-        while (_pending.TryDequeue(out LogEvent? pending)) Write(pending);
-    }
-
-    private void Write(LogEvent logEvent)
-    {
-        Interlocked.Increment(ref _writes);
-        // A failing file must not throw into the logging caller; Serilog's own sinks report to SelfLog.
-        try { _inner.Emit(logEvent); }
+        if (_pending.Count == 0) return;
+        // A failing file must not throw into the logging caller or escape the timer callback.
+        try { _inner.WriteBatch(_pending); }
         catch (Exception error) { Serilog.Debugging.SelfLog.WriteLine("Buffered log write failed: {0}", error); }
+        finally { _pending.Clear(); }
     }
 }
