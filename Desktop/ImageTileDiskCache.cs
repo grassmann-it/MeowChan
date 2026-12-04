@@ -32,7 +32,6 @@ internal static class ImageTileDiskCache
     private static long _budgetBytes = (long)Config.ImageTileDiskCacheMiBDefault * 1024 * 1024;
     private static readonly object LedgerLock = new();
     private static readonly Dictionary<string, long> EstimatedBytes = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Touched = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Cleared = new(StringComparer.Ordinal);
 
     /// <summary>The disk budget in bytes; 0 means off.</summary>
@@ -78,7 +77,7 @@ internal static class ImageTileDiskCache
                 byte[] bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
                 if (PreviewPngIntegrity.IsIntactStored(bytes, MaximumPngBytes, maximumWidth, maximumHeight))
                 {
-                    TouchOnce(path);
+                    TouchIfStale(path, length, written);
                     return bytes;
                 }
             }
@@ -148,7 +147,6 @@ internal static class ImageTileDiskCache
             try { File.Delete(temporary); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
         }
-        lock (LedgerLock) Touched.Add(path);
         TrimAfterPublish(directory, path, png.Length);
     }
 
@@ -180,7 +178,7 @@ internal static class ImageTileDiskCache
     }
 
     /// <summary>
-    /// Evicts the least recently used tiles (by write time, which a hit advances once per session) until at most
+    /// Evicts the least recently used tiles (by write time, refreshed at most once a day on hits) until at most
     /// <paramref name="targetBytes"/> remain, never <paramref name="protectedPath"/>. Returns the bytes that remain.
     /// </summary>
     internal static long Trim(string directory, long targetBytes, string? protectedPath)
@@ -217,11 +215,18 @@ internal static class ImageTileDiskCache
         return bytes;
     }
 
-    // A hit counts as a use for eviction; once per file and session is enough and keeps hits from writing metadata each time.
-    private static void TouchOnce(string path)
+    // Use the persisted timestamp to throttle metadata writes without retaining a history of tile paths in RAM.
+    private static void TouchIfStale(string path, long length, DateTime written)
     {
-        lock (LedgerLock) if (!Touched.Add(path)) return;
-        try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
+        DateTime now = DateTime.UtcNow;
+        if (written >= now.AddDays(-1)) return;
+        try
+        {
+            FileInfo current = new(path);
+            if (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) == 0
+                && current.Length == length && current.LastWriteTimeUtc == written)
+                current.LastWriteTimeUtc = now;
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 

@@ -274,6 +274,24 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
     }
 
     [Fact]
+    public async Task ReadingAnOldTileRefreshesItsTimestampWithoutTouchingItAgainImmediately()
+    {
+        using TempDirectory temp = new();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        string path = ImageTileDiskCache.PathFor(temp.Path, Asset(new string('e', 64)), 160, 120)!;
+        byte[] png = Png(16, 16);
+        ImageTileDiskCache.Publish(path, png);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-2));
+        DateTime old = File.GetLastWriteTimeUtc(path);
+
+        Assert.Equal(png, await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+        DateTime refreshed = File.GetLastWriteTimeUtc(path);
+        Assert.True(refreshed > old.AddDays(1));
+        Assert.Equal(png, await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+        Assert.Equal(refreshed, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
     public void TheDiskBudgetEvictsTheLeastRecentlyUsedTilesButNeverTheOneJustSaved()
     {
         using TempDirectory temp = new();
