@@ -682,6 +682,17 @@ namespace MeowChan
         internal const int GalleryPreloadBehindDefault = Desktop.GalleryImageCache.DefaultPreloadBehind;
         internal const int GalleryPreloadBehindMinimum = 0;
         internal const int GalleryPreloadBehindMaximum = 20;
+        /// <summary>Disk space in MiB for persisted image tiles (P-042), so a reopened view reuses them instead of decoding again; 0 turns the disk cache off.</summary>
+        public int ImageTileDiskCacheMiB { get; set; } = ImageTileDiskCacheMiBDefault;
+        internal const int ImageTileDiskCacheMiBDefault = 128;
+        internal const int ImageTileDiskCacheMiBMinimum = 0;
+        internal const int ImageTileDiskCacheMiBMaximum = 2048;
+        /// <summary>Seconds after which unused decoded pixel buffers of the gallery, the tiles and the booru preview are released (P-065);
+        /// 0 releases them as soon as nothing uses them. Shown images and active loans are always kept.</summary>
+        public int PixelBufferReleaseSeconds { get; set; } = PixelBufferReleaseSecondsDefault;
+        internal const int PixelBufferReleaseSecondsDefault = 30;
+        internal const int PixelBufferReleaseSecondsMinimum = 0;
+        internal const int PixelBufferReleaseSecondsMaximum = 600;
 
         // Reader P1: persisted values share the component limits, keep old defaults and are applied only after save.
         // Reading clamps these preference values; a newly edited candidate must pass Validate without coercion.
@@ -2121,6 +2132,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(GalleryPreloadAhead), "GalleryPreloadAhead is outside its supported range (" + GalleryPreloadAheadMinimum + " to " + GalleryPreloadAheadMaximum + ").");
             if (GalleryPreloadBehind is < GalleryPreloadBehindMinimum or > GalleryPreloadBehindMaximum)
                 throw new ArgumentOutOfRangeException(nameof(GalleryPreloadBehind), "GalleryPreloadBehind is outside its supported range (" + GalleryPreloadBehindMinimum + " to " + GalleryPreloadBehindMaximum + ").");
+            if (ImageTileDiskCacheMiB is < ImageTileDiskCacheMiBMinimum or > ImageTileDiskCacheMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ImageTileDiskCacheMiB), "ImageTileDiskCacheMiB is outside its supported range (" + ImageTileDiskCacheMiBMinimum + " to " + ImageTileDiskCacheMiBMaximum + ").");
+            if (PixelBufferReleaseSeconds is < PixelBufferReleaseSecondsMinimum or > PixelBufferReleaseSecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PixelBufferReleaseSeconds), "PixelBufferReleaseSeconds is outside its supported range (" + PixelBufferReleaseSecondsMinimum + " to " + PixelBufferReleaseSecondsMaximum + ").");
             if (ReaderThumbnailWidth is < ReaderThumbnailWidthMinimum or > ReaderThumbnailWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderThumbnailWidth), "ReaderThumbnailWidth is outside its supported range.");
             if (ReaderFoldLines is < ReaderFoldLinesMinimum or > ReaderFoldLinesMaximum)
@@ -2416,6 +2431,8 @@ namespace MeowChan
                 GalleryImageCacheMiB = GalleryImageCacheMiB,
                 GalleryPreloadAhead = GalleryPreloadAhead,
                 GalleryPreloadBehind = GalleryPreloadBehind,
+                ImageTileDiskCacheMiB = ImageTileDiskCacheMiB,
+                PixelBufferReleaseSeconds = PixelBufferReleaseSeconds,
                 ImportMaxFilesPerBatch = ImportMaxFilesPerBatch,
                 ImportMaxBatchGiB = ImportMaxBatchGiB,
                 ImportMaxFileMiB = ImportMaxFileMiB,
@@ -2755,6 +2772,8 @@ namespace MeowChan
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;
+            ImageTileDiskCacheMiB = source.ImageTileDiskCacheMiB;
+            PixelBufferReleaseSeconds = source.PixelBufferReleaseSeconds;
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;
@@ -3063,6 +3082,8 @@ namespace MeowChan
             GalleryImageCacheMiB = source.GalleryImageCacheMiB;
             GalleryPreloadAhead = source.GalleryPreloadAhead;
             GalleryPreloadBehind = source.GalleryPreloadBehind;
+            ImageTileDiskCacheMiB = source.ImageTileDiskCacheMiB;
+            PixelBufferReleaseSeconds = source.PixelBufferReleaseSeconds;
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch;
             ImportMaxBatchGiB = source.ImportMaxBatchGiB;
             ImportMaxFileMiB = source.ImportMaxFileMiB;

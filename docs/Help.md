@@ -1869,6 +1869,8 @@ minimum confidence and the suggestion store limit.
 | Gallery image cache (MiB) | 256 | 0 to 4096 |
 | Gallery images decoded ahead | 3 | 0 to 20 |
 | Gallery images decoded behind | 2 | 0 to 20 |
+| Image tile disk cache (MiB) | 128 | 0 to 2048 |
+| Unused image memory released after (seconds) | 30 | 0 to 600 |
 | Sound check cache: size (MiB) | 64 | 16 to 128 |
 | Sound check cache: videos | 400000 | 50000 to 1000000 |
 | Media previews kept in memory | 384 | 32 to 8192 |
@@ -2526,6 +2528,11 @@ The gallery keeps decoded images in memory and prepares the next three and previ
 moving either direction can show them immediately. The cache is 256 MiB by default; set it to 0 to keep nothing.
 **Gallery image cache**, **Gallery images decoded ahead** and **Gallery images decoded behind** are under Settings →
 **Storage and limits**; their allowed ranges are 0–4096 MiB, 0–20 and 0–20.
+**Image tile disk cache** (default 128 MiB, 0–2048 MiB) is the disk space for image tiles already decoded for previews,
+so a view opened again does not decode the images once more; 0 turns it off. **Unused image memory released after**
+(default 30 seconds, 0–600) is how long decoded images of the gallery, the tiles and the booru preview stay in memory
+once nothing uses them; 0 releases them at once. Images on screen and images still in use are always kept. Both are
+under Settings → **Storage and limits** as well.
 The optional filmstrip shows neighbouring media. Click a thumbnail to jump to
 it or press **Shift+L** to show or hide the strip. It sits above the video bar
 and tools by default. If docked at the top, it sits below **Back to …**, the

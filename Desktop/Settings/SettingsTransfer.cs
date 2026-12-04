@@ -178,6 +178,8 @@ public static class SettingsTransfer
             GalleryImageCacheMiB = source.GalleryImageCacheMiB,
             GalleryPreloadAhead = source.GalleryPreloadAhead,
             GalleryPreloadBehind = source.GalleryPreloadBehind,
+            ImageTileDiskCacheMiB = source.ImageTileDiskCacheMiB,
+            PixelBufferReleaseSeconds = source.PixelBufferReleaseSeconds,
             ImportMaxFilesPerBatch = source.ImportMaxFilesPerBatch,
             ImportMaxBatchGiB = source.ImportMaxBatchGiB,
             ImportMaxFileMiB = source.ImportMaxFileMiB,

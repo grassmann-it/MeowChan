@@ -47,6 +47,8 @@ public partial class SettingsEditor
         GalleryImageCacheMiB = config.GalleryImageCacheMiB;
         GalleryPreloadAhead = config.GalleryPreloadAhead;
         GalleryPreloadBehind = config.GalleryPreloadBehind;
+        ImageTileDiskCacheMiB = config.ImageTileDiskCacheMiB;
+        PixelBufferReleaseSeconds = config.PixelBufferReleaseSeconds;
         ImportMaxFilesPerBatch = config.ImportMaxFilesPerBatch;
         ImportMaxBatchGiB = config.ImportMaxBatchGiB;
         ImportMaxFileMiB = config.ImportMaxFileMiB;
@@ -97,6 +99,8 @@ public partial class SettingsEditor
         ResetNumber(GalleryImageCacheMiBInput, config.GalleryImageCacheMiB);
         ResetNumber(GalleryPreloadAheadInput, config.GalleryPreloadAhead);
         ResetNumber(GalleryPreloadBehindInput, config.GalleryPreloadBehind);
+        ResetNumber(ImageTileDiskCacheMiBInput, config.ImageTileDiskCacheMiB);
+        ResetNumber(PixelBufferReleaseSecondsInput, config.PixelBufferReleaseSeconds);
         ResetNumber(ImportMaxFilesPerBatchInput, config.ImportMaxFilesPerBatch);
         ResetNumber(ImportMaxBatchGiBInput, config.ImportMaxBatchGiB);
         ResetNumber(ImportMaxFileMiBInput, config.ImportMaxFileMiB);
