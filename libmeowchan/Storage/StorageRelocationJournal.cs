@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
@@ -25,7 +26,8 @@ internal sealed record RelocationStage(Guid Id, string Source, string SourceIden
 
 internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocationRequest Request, string ProfileIdentity, string TargetIdentity,
     Dictionary<string, string> SourceIdentities, RelocationSelection Selection, RelocationStage[] Completed, RelocationStage? Current,
-    StorageRelocationState State, bool ReleaseRequested, StorageRelocationIssue[] Findings);
+    StorageRelocationState State, bool ReleaseRequested, StorageRelocationIssue[] Findings,
+    string? TargetVolume = null, string? ProfileVolume = null);
 
 internal sealed class StorageRelocationJournal(ProfileLease lease)
 {
@@ -148,7 +150,9 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
     }
 
     internal bool IsOwner(RelocationJournal journal) =>
-        ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity;
+        (journal.ProfileVolume == null || DownloadVolumeIdentity.Read(lease.ProfileDirectory, true) == journal.ProfileVolume)
+        && ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.MatchesRelocationToken(journal.ProfileIdentity,
+            confirmedVolume: journal.ProfileVolume != null) == true;
 
     private static void Validate(RelocationJournal journal)
     {
