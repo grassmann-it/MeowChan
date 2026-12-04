@@ -3000,7 +3000,7 @@
     "command.location.open-folder": "Apri cartella",
     "command.location.open-source": "Apri fonte nel browser",
     "command.selection.copy-links": "Copia link",
-    "command.watch.copy-all-links": "Copia tutti gli URL",
+    "command.watch.copy-all-links": "Copia URL della sessione",
     "command.watch.remove": "Interrompi il monitoraggio",
     "command.archive.delete-permanently": "Elimina dall’archivio…",
     "command.archive.previous-page": "Pagina di risultati precedente",

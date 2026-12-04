@@ -3395,7 +3395,7 @@
     "command.location.open-folder": "Abrir carpeta",
     "command.location.open-source": "Abrir la fuente en el navegador",
     "command.selection.copy-links": "Copiar enlace(s)",
-    "command.watch.copy-all-links": "Copiar todas las URL",
+    "command.watch.copy-all-links": "Copiar URL de la sesión",
     "command.watch.remove": "Dejar de seguir",
     "command.archive.delete-permanently": "Eliminar del archivo…",
     "command.archive.previous-page": "Página anterior de resultados",

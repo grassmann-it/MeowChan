@@ -3022,7 +3022,7 @@
     "command.location.open-folder": "Otevřít složku",
     "command.location.open-source": "Otevřít zdroj v prohlížeči",
     "command.selection.copy-links": "Kopírovat odkaz(y)",
-    "command.watch.copy-all-links": "Kopírovat všechny adresy URL",
+    "command.watch.copy-all-links": "Kopírovat adresy URL relace",
     "command.watch.remove": "Ukončit sledování",
     "command.archive.delete-permanently": "Smazat z archivu…",
     "command.archive.previous-page": "Předchozí stránka výsledků",

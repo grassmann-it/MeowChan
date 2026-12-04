@@ -3229,7 +3229,7 @@
     "command.location.open-folder": "폴더 열기",
     "command.location.open-source": "브라우저에서 소스 열기",
     "command.selection.copy-links": "링크 복사",
-    "command.watch.copy-all-links": "모든 URL 복사",
+    "command.watch.copy-all-links": "세션 URL 복사",
     "command.watch.remove": "감시 중지",
     "command.archive.delete-permanently": "보관함에서 삭제…",
     "command.archive.previous-page": "이전 결과 페이지",

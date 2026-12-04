@@ -3412,7 +3412,7 @@
     "command.location.open-folder": "Открыть папку",
     "command.location.open-source": "Открыть источник в браузере",
     "command.selection.copy-links": "Копировать ссылку(и)",
-    "command.watch.copy-all-links": "Копировать все URL",
+    "command.watch.copy-all-links": "Копировать URL сеанса",
     "command.watch.remove": "Прекратить наблюдение",
     "command.archive.delete-permanently": "Удалить из архива…",
     "command.archive.previous-page": "Предыдущая страница результатов",

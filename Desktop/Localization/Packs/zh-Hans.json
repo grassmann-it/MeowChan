@@ -3229,7 +3229,7 @@
     "command.location.open-folder": "打开文件夹",
     "command.location.open-source": "在浏览器中打开来源",
     "command.selection.copy-links": "复制链接",
-    "command.watch.copy-all-links": "复制所有 URL",
+    "command.watch.copy-all-links": "复制会话 URL",
     "command.watch.remove": "取消关注",
     "command.archive.delete-permanently": "从归档中删除…",
     "command.archive.previous-page": "上一结果页",

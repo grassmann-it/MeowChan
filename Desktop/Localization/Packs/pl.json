@@ -3021,7 +3021,7 @@
     "command.location.open-folder": "Otwórz folder",
     "command.location.open-source": "Otwórz źródło w przeglądarce",
     "command.selection.copy-links": "Kopiuj link(i)",
-    "command.watch.copy-all-links": "Kopiuj wszystkie URL",
+    "command.watch.copy-all-links": "Kopiuj adresy URL sesji",
     "command.watch.remove": "Przestań obserwować",
     "command.archive.delete-permanently": "Usuń z archiwum…",
     "command.archive.previous-page": "Poprzednia strona wyników",
