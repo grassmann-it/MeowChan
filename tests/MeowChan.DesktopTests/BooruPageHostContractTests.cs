@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
@@ -97,6 +98,29 @@ public sealed class BooruPageHostContractTests
         foreach (string property in new[] { nameof(BooruPage.Services), nameof(BooruPage.View), nameof(BooruPage.Model) })
             Assert.Null(typeof(BooruPage).GetProperty(property, BindingFlags.Instance | BindingFlags.NonPublic)!.GetSetMethod(true));
         Assert.Throws<ArgumentNullException>(() => new BooruPage(null!));
+    });
+
+    [Fact]
+    public void CooldownResetSitsBesideTheWatcherHelpAndPauseKeepsItsFrame() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        Control[] controls = page.View.Body.GetLogicalDescendants().OfType<Control>().ToArray();
+        Button reset = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.ResetCooldownName);
+        Grid header = Assert.IsType<Grid>(reset.Parent);
+        Assert.Contains(header.Children, child => child is TextBlock && child.Classes.Contains("workspace-help"));
+        Assert.Equal(1, Grid.GetColumn(reset));
+        Assert.Equal(HorizontalAlignment.Right, reset.HorizontalAlignment);
+        Assert.DoesNotContain("primary", reset.Classes);
+        Assert.True(ToolTip.GetShowOnDisabled(reset));
+
+        Button pause = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.PausePrefix + "w1");
+        Assert.DoesNotContain("ghost", pause.Classes);
     });
 
     [Fact]

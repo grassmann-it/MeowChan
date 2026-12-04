@@ -149,14 +149,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private readonly Border _noticeHost = new();
     private readonly TextBlock _noticeText = new() { Name = NoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _results = new() { Name = ResultsName, Spacing = 8 };
-    private readonly TextBlock _watchersIntro = new() { Classes = { "workspace-help" } };
+    private readonly TextBlock _watchersIntro = new()
+    {
+        Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly Border _removeNoteHost = new() { Name = RemoveNoteName, Classes = { "workspace-status" } };
     private readonly TextBlock _removeNote = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _watcherNoticeHost = new();
     private readonly TextBlock _watcherNoticeText = new() { Name = WatcherNoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _watchersState = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _watchersReload = new();
-    private readonly Button _resetCooldown = new() { Name = ResetCooldownName };
+    private readonly Button _resetCooldown = new()
+    {
+        Name = ResetCooldownName, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center
+    };
     private readonly StackPanel _watchers = new() { Name = WatchersName, Spacing = 8 };
     private readonly TextBlock _linkNote = new() { Name = LinkNoteName, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
@@ -698,16 +704,23 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
         CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward");
+        ToolTip.SetShowOnDisabled(_resetCooldown, true);
+        ViewportToolTip.OpenAbove(_resetCooldown);
         _watchersReload.Click += async (_, _) => await DisplayedWatchers.RefreshAsync();
         _resetCooldown.Click += async (_, _) => await DisplayedWatchers.ResetProviderCooldownAsync();
-        StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        tab.Children.Add(_watchersIntro);
+        Grid header = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceTokens.Space(16),
+            Children = { _watchersIntro, _resetCooldown }
+        };
+        Grid.SetColumn(_resetCooldown, 1);
+        StackPanel tab = new() { Spacing = WorkspaceTokens.Space(8), Margin = new Thickness(0, WorkspaceTokens.Space(12), 0, 0) };
+        tab.Children.Add(header);
         // The same repair route as on the Search tab: watcher checks fail the same way while the build mismatches.
         tab.Children.Add(BuildWatcherRepair());
         tab.Children.Add(_removeNoteHost);
         tab.Children.Add(_watcherNoticeHost);
         tab.Children.Add(_storageHost);
-        tab.Children.Add(_resetCooldown);
         tab.Children.Add(_watchersState);
         tab.Children.Add(_watchersReload);
         tab.Children.Add(_watchers);
@@ -1026,11 +1039,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _ => string.Empty
         };
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
-        _resetCooldown.Content = Texts.T("booru.ui.watchers.resetCooldown", provider);
+        string resetLabel = Texts.T("booru.ui.watchers.resetCooldown", provider);
+        _resetCooldown.Content = resetLabel;
         _resetCooldown.IsEnabled = !view.Resetting && (view.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);
-        AutomationProperties.SetName(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldown", provider));
-        AutomationProperties.SetHelpText(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldownHint", provider));
-        ToolTip.SetTip(_resetCooldown, Texts.T("booru.ui.watchers.resetCooldownHint", provider));
+        string resetHelp = _resetCooldown.IsEnabled ? Texts.T("booru.ui.watchers.resetCooldownHint", provider)
+            : view.Resetting ? Texts.T("menu.unavailable.busy") : _watchersState.Text ?? string.Empty;
+        AutomationProperties.SetName(_resetCooldown, resetLabel);
+        AutomationProperties.SetHelpText(_resetCooldown, resetHelp);
+        ToolTip.SetTip(_resetCooldown, resetHelp);
         _watchersReload.Content = Texts.T("booru.ui.watchers.retry");
         _watchersReload.IsVisible = view.Status == BooruWatcherListStatus.Failed;
 
@@ -1584,7 +1600,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 {
                     if (Current() && (!CanNavigate() || !showFindings(binding.Source, watcher.WatcherId))) ReportUnavailable();
                     return Task.CompletedTask;
-                }, "list", ghost: true));
+                }, "list"));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
         Button check = WatcherButton(CheckPrefix + watcher.WatcherId, BooruText.WatcherCheckLabel(watcher), BooruText.WatcherCheckName(watcher),
             watcher.Query, checkBlock, cooling, async () => await model.CheckNowAsync(watcher.WatcherId), CommandCatalog.Get("watch.check").Icon);
@@ -1596,14 +1612,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             Button resume = WatcherButton(ResumePrefix + watcher.WatcherId,
                 timed ? "downloads.watcher.resumeNow" : "booru.ui.watcher.resume",
                 timed ? "downloads.watcher.resumeNowFor" : "booru.ui.watcher.resumeFor",
-                watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume, ghost: true);
+                watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume);
             RegisterWorkViewAction(resume, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(resume);
         }
         else
         {
             Button pause = WatcherButton(PausePrefix + watcher.WatcherId, "booru.ui.watcher.pause", "booru.ui.watcher.pauseFor",
-                watcher.Query, model.PauseBlock(row), cooling, async () => await model.PauseAsync(watcher.WatcherId), CardMenuIcons.Pause, ghost: true);
+                watcher.Query, model.PauseBlock(row), cooling, async () => await model.PauseAsync(watcher.WatcherId), CardMenuIcons.Pause);
             RegisterWorkViewAction(pause, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(pause);
         }
@@ -1616,7 +1632,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (BooruWatcherListModel.CanRestartFromNow(watcher))
         {
             Button restart = WatcherButton(RestartPrefix + watcher.WatcherId, "booru.ui.watcher.restart", "booru.ui.watcher.restartFor",
-                watcher.Query, model.RestartBlock(row), cooling, async () => await model.RestartFromNowAsync(watcher.WatcherId), CardMenuIcons.Restart, ghost: true);
+                watcher.Query, model.RestartBlock(row), cooling, async () => await model.RestartFromNowAsync(watcher.WatcherId), CardMenuIcons.Restart);
             RegisterWorkViewAction(restart, "booru.watcher.restart", _watcherWorkViewActions);
             actions.Children.Add(restart);
         }
@@ -1657,12 +1673,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     }
 
     private static Button WatcherButton(string name, string labelKey, string nameKey, string query, BooruWatcherBlock block,
-        DateTimeOffset? cooling, Func<Task> action, string icon, bool ghost = false)
+        DateTimeOffset? cooling, Func<Task> action, string icon)
     {
         Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = block == BooruWatcherBlock.None };
         CommandBindings.EnsureIconBeforeText(button, icon);
-        // Check and Run search keep their outlines. Remove has its own danger style.
-        if (ghost) button.Classes.Add("ghost");
         string accessible = Texts.T(nameKey, query);
         AutomationProperties.SetAutomationId(button, name);
         AutomationProperties.SetName(button, accessible);
