@@ -165,7 +165,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         // Read the exact manifest from the pinned target to distinguish requested names from published files.
         RelocationFile? copiedManifest = stage.Files.FirstOrDefault(file => file.Name == MediaStore.ManifestFileName)
             ?? stage.Files.FirstOrDefault(file => file.Name == MediaStore.LegacyManifestFileName);
-        if (copiedManifest == null) return (null, originals);
+        if (copiedManifest == null) return (volume, originals);
         var snapshot = MediaAssetReader.OpenInDirectoryAsync(target, root, CancellationToken.None).GetAwaiter().GetResult();
         if (snapshot.Status != MediaManifestStatus.Available
             || !string.Equals(snapshot.Generation, copiedManifest.Sha256, StringComparison.OrdinalIgnoreCase))
