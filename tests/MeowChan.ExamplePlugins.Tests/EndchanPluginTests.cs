@@ -20,16 +20,24 @@ public sealed class EndchanPluginTests
         Assert.Equal(new Uri("https://endchan.net/"), source.BaseUri);
         Assert.Equal(SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia, source.Capabilities);
         Assert.Equal(PostOrderKind.DecimalPostId, source.PostOrder);
-        Assert.Equal(4, source.Routes.Count);
+        Assert.Equal(7, source.Routes.Count);
         foreach (SourceResourceKind kind in new[] { SourceResourceKind.Board, SourceResourceKind.Thread })
         {
             UrlRoute canonical = Assert.Single(source.Routes, route => route.Kind == kind && route.IsCanonical);
             Assert.Equal("endchan.net", canonical.Host);
-            UrlRoute alias = Assert.Single(source.Routes, route => route.Kind == kind && !route.IsCanonical);
-            Assert.Equal("endchan.org", alias.Host);
+            UrlRoute alias = Assert.Single(source.Routes, route => route.Kind == kind && route.Host == "endchan.org");
+            Assert.False(alias.IsCanonical);
             Assert.Equal(canonical.PathTemplate, alias.PathTemplate);
             Assert.Equal(kind == SourceResourceKind.Board ? "/{board}/" : "/{board}/res/{thread}.html", canonical.PathTemplate);
         }
+        // magrathea.endchan.net serves the same boards, thread numbers and media through lynxphp,
+        // so only its observed link forms are aliases; it is never canonical, metadata or media host.
+        UrlRoute[] magrathea = source.Routes.Where(route => route.Host == "magrathea.endchan.net").ToArray();
+        Assert.All(magrathea, route => Assert.False(route.IsCanonical));
+        Assert.Equal(new[] { "/{board}/", "/{board}/catalog.html" },
+            magrathea.Where(route => route.Kind == SourceResourceKind.Board).Select(route => route.PathTemplate));
+        Assert.Equal("/{board}/thread/{thread}.html", Assert.Single(magrathea, route => route.Kind == SourceResourceKind.Thread).PathTemplate);
+        Assert.False(Assert.Single(magrathea, route => route.PathTemplate == "/{board}/catalog.html").AllowTrailingSlash);
         Assert.All(source.Routes, route =>
         {
             Assert.Equal(RouteIdentifierKind.AsciiWord, route.BoardIdentifierKind);

@@ -15,15 +15,16 @@ public sealed class EndchanPlugin : ISourcePlugin
 {
     public const string SourceId = "endchan";
     private const string Host = "endchan.net";
+    private const string MagratheaHost = "magrathea.endchan.net";
     private static readonly Uri Origin = new Uri("https://" + Host + "/");
     private static readonly SettingsSchema EmptySchema = new SettingsSchema("1", Array.Empty<SettingDefinition>());
 
     public PluginDescription Describe() => new PluginDescription("meowchan.source.endchan", "Endchan",
-        "1.0.0", SdkContract.Version,
+        "1.0.1", SdkContract.Version,
         "Reads Endchan threads and board catalogs, including post text and original-file links.",
         [Description()], Array.Empty<FilterDescription>(), EmptySchema,
         [new InformationEntry("support", "Accepted links", InformationKind.Text,
-            "Accepts endchan.net board and thread links. Matching endchan.org links use endchan.net."),
+            "Accepts endchan.net board and thread links. Matching endchan.org links and magrathea.endchan.net board, catalog and thread links use endchan.net."),
          new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list or previews. Catalogs may be incomplete. Archived threads are not detected.")],
         Author: "MeowChan contributors", DocumentationUrl: new Uri("https://endchan.net/"));
 
@@ -36,6 +37,14 @@ public sealed class EndchanPlugin : ISourcePlugin
          new UrlRoute(SourceResourceKind.Board, "endchan.org", "/{board}/")
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
          new UrlRoute(SourceResourceKind.Thread, "endchan.org", "/{board}/res/{thread}.html", AllowTrailingSlash: false)
+            { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal },
+         // magrathea.endchan.net is a lynxphp frontend over the same Endchan boards, thread numbers and media
+         // (README: 2026-12-04 comparison). Its links are aliases of the endchan.net resources, not a second archive.
+         new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/")
+            { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
+         new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/catalog.html", AllowTrailingSlash: false)
+            { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
+         new UrlRoute(SourceResourceKind.Thread, MagratheaHost, "/{board}/thread/{thread}.html", AllowTrailingSlash: false)
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal }],
         [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
         EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };

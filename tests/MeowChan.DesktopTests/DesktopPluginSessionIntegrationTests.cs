@@ -628,7 +628,12 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             (Source: "wizchan", Input: "https://wizchan.org/demo/res/123.html#p124", Kind: SourceResourceKind.Thread, Canonical: "https://wizchan.org/demo/res/123.html"),
             (Source: "endchan", Input: "https://endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
             (Source: "endchan", Input: "https://endchan.org/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
-            (Source: "endchan", Input: "https://endchan.org/demo/res/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html")
+            (Source: "endchan", Input: "https://endchan.org/demo/res/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html"),
+            // magrathea.endchan.net (lynxphp) serves the same Endchan boards and thread numbers.
+            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
+            (Source: "endchan", Input: "https://magrathea.endchan.net/demo", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
+            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/catalog.html", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
+            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/thread/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html")
         })
         {
             var source = host.Plugins!.Sources.Single(source => source.Name == route.Source);
@@ -661,6 +666,18 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.False(endchan.Router.TryResolve(new Uri("https://endchan.net/demo+other/res/123.html"), out _, out _, out _, out _));
         foreach (string hostName in new[] { "endchan.gg", "endchan.eu" })
             Assert.False(endchan.Router.TryResolve(new Uri("https://" + hostName + "/demo/res/123.html"), out _, out _, out _, out _));
+        // Only magrathea's observed board, catalog and thread link forms are aliases; its backend port is not a page.
+        foreach (string input in new[]
+        {
+            "https://magrathea.endchan.net/demo/res/123.html",
+            "https://magrathea.endchan.net/demo/thread/123.html/",
+            "https://magrathea.endchan.net/demo/thread/not-decimal.html",
+            "https://magrathea.endchan.net/demo/catalog.html/",
+            "https://magrathea.endchan.net/demo/page/2",
+            "https://magrathea.endchan.net:8443/demo/thread/123.html",
+            "https://magrathea.endchan.net/demo+other/thread/123.html"
+        })
+            Assert.False(endchan.Router.TryResolve(new Uri(input), out _, out _, out _, out _), input);
         Assert.Empty(host.Plugins.Runtime.GetSnapshots());
     }
 
