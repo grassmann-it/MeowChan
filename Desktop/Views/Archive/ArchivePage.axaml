@@ -316,6 +316,11 @@
                                 </DataGridTemplateColumn>
                                 <!-- Relevance: where the search text was found; appended after the favourite key so saved layouts keep their meaning, shown only for a ranked result. -->
                                 <DataGridTemplateColumn Header="Found in" SortMemberPath="FoundInSortKey" Width="140" MinWidth="90" IsVisible="False"><DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="desktop:ArchiveThreadRow"><TextBlock Text="{Binding FoundIn}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" ToolTip.Tip="{Binding FoundIn}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Reading place" Width="140" MinWidth="100" IsVisible="False" CanUserSort="False">
+                                    <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="desktop:ArchiveThreadRow">
+                                        <controls:TrimTipTextBlock Text="{Binding ReadingPlaceText}" />
+                                    </DataTemplate></DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
                             </DataGrid.Columns>
                             <DataGrid.ContextMenu><ContextMenu Opening="OnArchiveSelectionMenuOpening" /></DataGrid.ContextMenu>
                         </controls:RowFocusDataGrid>

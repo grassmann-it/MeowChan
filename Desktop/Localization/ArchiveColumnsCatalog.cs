@@ -12,6 +12,8 @@ internal static class ArchiveColumnsCatalog
         ("archive.columns.favorite", "Favorite", "Favorit"),
         ("archive.columns.identity", "Source / board", "Quelle / Board"),
         ("archive.columns.title", "Title / ID", "Titel / ID"),
+        ("archive.columns.readingPlace", "Reading place", "Lesestand"),
+        ("archive.columns.readingPlace.at", "At >>{0}", "Bei >>{0}"),
         ("archive.columns.posts", "Posts", "Posts"),
         ("archive.columns.media", "Saved versions", "Gespeicherte Versionen"),
         ("archive.media.countLoading", "Saved media versions: counting…", "Gespeicherte Medienversionen: werden gezählt…"),

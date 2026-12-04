@@ -281,6 +281,7 @@ public partial class ArchivePage : UserControl
             if (_ended || token.IsCancellationRequested || generation != _contentRequest) return false;
             ApplyMatchGroups(rows, result.MatchTiers, result.MatchTierCounts);
             ConfigureThreadFavoriteRows(rows);
+            UpdateArchiveReadingPlaceRows(rows);
             ConfigurePrivateTagRows(rows);
             _updatingList = true;
             try
@@ -434,11 +435,14 @@ public partial class ArchivePage : UserControl
                     if (Projection is { Count: > 0 } shown)
                     {
                         string? initialPost = initialReadingPosition is { } saved
+                            && ReadingPositionCaptureAllowed?.Invoke() != false
                             && thread.FindPostIndex(saved.PostId) >= 0
                             && shown.PositionOf(saved.PostId) >= 0
                             ? saved.PostId : null;
                         if (initialPost != null)
                         {
+                            _unreadMark = ResumeUnreadMark(thread, initialReadingPosition!, fallback: false);
+                            if (UnreadBoundary().Count > 0) RenderThread();
                             // Restore the saved scroll/selection anchor without treating this passive
                             // entry as a new conscious reading-position write.
                             await RestoreReaderAnchorAsync(new ReaderAnchor(id, initialPost,
@@ -1235,6 +1239,7 @@ public partial class ArchivePage : UserControl
         Control<Button>("ArchiveLayoutTable").Content = Texts.T("gallery.table");
         RefreshArchiveResultActions();
         LocalizeArchiveColumns();
+        UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
         CommandBindings.Apply(SearchArchiveButton, "archive.search", iconOnly: true);
         CommandBindings.Apply(ArchiveBackButton, "archive.back-to-list", iconWithLabel: true);
         CommandBindings.Apply(PreviousThreadsButton, "archive.previous-page", iconOnly: true);
