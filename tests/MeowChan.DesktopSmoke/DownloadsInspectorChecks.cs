@@ -475,8 +475,10 @@ internal static class DownloadsInspectorChecks
         Border frame = tile.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("inspector-preview-tile"));
         Image image = frame.GetVisualDescendants().OfType<Image>().Single(candidate => candidate.Source is Bitmap);
         double scale = window.RenderScaling;
+        Thickness outline = tile.BorderThickness;
+        Require(tile.IsSelected, "The square preview check must exercise the selected tile.");
         string dimensions = $"scale={scale}, columns={panel.Columns}, layout={panel.ItemWidth:F6}×{panel.ItemHeight:F6} DIP, "
-            + $"container={tile.Bounds.Size} DIP, frame={frame.Bounds.Size} DIP, image slot={image.Bounds.Size} DIP";
+            + $"container={tile.Bounds.Size} DIP, selection outline={outline}, frame={frame.Bounds.Size} DIP, image slot={image.Bounds.Size} DIP";
         Console.WriteLine("SMOKE inspector square preview: " + dimensions);
 
         // Shared pixel edges divide a remainder among columns and rows. Any arranged side may differ by one device pixel.
@@ -484,6 +486,7 @@ internal static class DownloadsInspectorChecks
         bool Square(Size size) => size.Width > 0 && size.Height > 0
             && Math.Abs(size.Width - size.Height) * scale <= 1 + precision;
         Require(Math.Abs(panel.ItemWidth - panel.ItemHeight) <= precision
+            && Math.Abs(outline.Left + outline.Right - outline.Top - outline.Bottom) <= precision
             && Square(tile.Bounds.Size) && Square(frame.Bounds.Size) && Square(image.Bounds.Size),
             "The preview was not square to device-pixel precision. " + dimensions);
     }
