@@ -135,6 +135,7 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     private const int PrefixBytes = 4;
     private const int InitialBytes = 16 * 1024;
     private const int LimitBytes = PrefixBytes + ProtocolVersion.MaximumFrameBytes;
+    private const long MaximumBufferRequestBytes = LimitBytes * 6L;
     private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(InitialBytes);
     private int _written = PrefixBytes;
 
@@ -186,12 +187,12 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     {
         byte[] buffer = _buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer));
         int required = Math.Max(sizeHint, 1);
+        // Allow pessimistic JSON escaping hints while bounding the rent before Advance checks the actual bytes.
+        long minimumSize = (long)_written + required;
+        if (minimumSize > MaximumBufferRequestBytes) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
         if (buffer.Length - _written >= required) return;
-        // The writer's hint can exceed the bytes it will produce (worst-case escaping),
-        // so growth honours the hint but doubles only up to the frame limit.
         long doubled = Math.Min((long)buffer.Length * 2, LimitBytes);
-        long size = Math.Max((long)_written + required, doubled);
-        if (size > Array.MaxLength) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
+        long size = Math.Max(minimumSize, doubled);
         byte[] next = ArrayPool<byte>.Shared.Rent((int)size);
         buffer.AsSpan(0, _written).CopyTo(next);
         _buffer = next;

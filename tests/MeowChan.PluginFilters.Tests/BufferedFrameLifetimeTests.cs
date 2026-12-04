@@ -138,6 +138,16 @@ public sealed class BufferedFrameLifetimeTests
     }
 
     [Fact]
+    public void OversizedJsonWriterHintIsRejectedBeforeGrowingTheFrame()
+    {
+        using FrameBuffer frame = FrameBuffer.Serialize(Envelope("hint", string.Empty));
+        // The hint alone fits the escaping allowance. The already written bytes put it over.
+        const int sizeHint = (ProtocolVersion.MaximumFrameBytes + sizeof(int)) * 6;
+        Assert.Throws<FrameLimitException>(() => { _ = frame.GetMemory(sizeHint); });
+        Assert.Throws<FrameLimitException>(() => { _ = frame.GetSpan(sizeHint); });
+    }
+
+    [Fact]
     public async Task CancelledCallerLeavesTheFrameOwnedThroughWriteAndFlush()
     {
         int outstanding = FrameBuffer.Outstanding;
