@@ -205,6 +205,7 @@ public partial class ArchivePage : UserControl
         if (_ended || IsFilenameSearchOpen || !CanRead || _openReader == null || _busy) return;
         InvalidateSuggestions();
         ClosePreview();
+        InvalidateArchiveMediaCountCache(); // explicit refresh re-reads every shown row's media (P-084)
         await LoadListAsync();
     }
 
