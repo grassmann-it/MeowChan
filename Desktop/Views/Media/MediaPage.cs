@@ -453,7 +453,7 @@ public sealed partial class MediaPage : UserControl
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
         internal Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
-        internal Func<MediaLibraryEntry, CancellationToken, bool>? OrientationMatches { get; init; }
+        internal MediaOrientationFilter? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
         internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
         /// <summary>The search text this presentation was made for; the row where it was found names it.</summary>
@@ -625,8 +625,10 @@ public sealed partial class MediaPage : UserControl
                 }
                 if (input.OrientationMatches is { } orientationMatches)
                 {
-                    passing = passing.Where(entry => orientationMatches(entry, token)).ToArray();
-                    if (tally != null) tally = tally.Where(item => orientationMatches(item.Entry, token)).ToArray();
+                    // P-059: unknown headers are read first, together and within the configured budget; then matching only looks up.
+                    orientationMatches.Prefetch(tally == null ? passing : passing.Concat(tally.Select(item => item.Entry)), token);
+                    passing = passing.Where(entry => orientationMatches.Matches(entry, token)).ToArray();
+                    if (tally != null) tally = tally.Where(item => orientationMatches.Matches(item.Entry, token)).ToArray();
                 }
                 if (album is null && boundaryHidden > 0)
                 {

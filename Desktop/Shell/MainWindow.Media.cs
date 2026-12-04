@@ -133,6 +133,7 @@ public partial class MainWindow
             AddToTagQueueInGroup = AddMediaToTagQueueInGroupAsync,
             RemoveFromTagQueue = keys => TagQueueActions.RemoveAsync(_session, keys),
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
+            OrientationProbeParallelismSource = () => _session.Config.FolderSourceHashParallelism,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
             ReadTagQueue = _session.GetTagQueue,
