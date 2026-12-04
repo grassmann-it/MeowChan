@@ -368,10 +368,11 @@ internal static partial class MediaPageChecks
         choice.SelectedIndex = PersonChoiceIndex(choice, "Photo");
         ClickPerformerButton(page, "MediaQueryPersonApply");
         await UntilAsync(() => PerformerResultsAre(page, PerformerImage, PerformerDuplicate));
-        Require(page.Tiles.Count == 2 && page.Tiles.Single(tile => tile.Entry.Name == PerformerDuplicate).Occurrences.Count == 1,
-            "The person filter must restrict occurrences before grouping equal bytes.");
+        Require(page.Tiles.Single(tile => tile.Entry.Name == PerformerDuplicate).Occurrences.Any(entry => entry.Name == PerformerSibling),
+            "The visible duplicate group must retain its physical sibling.");
         Guid personId = ReadPerformerId(catalogFile, "Photo");
         Require(MediaFilterQuery.Serialize(page.FilterTerms).Contains($"person:{personId:D}", StringComparison.Ordinal), "The selected alias must serialize as the canonical person ID.");
+        await CheckPerformerFilterEditScopeAsync(page, catalogFile);
 
         page.ResetFilters();
         EnterPerformerQuery(page, $"person:\"{PerformerAlias}\"");
@@ -382,6 +383,39 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => PerformerResultsAre(page, PerformerClip, PerformerLoose));
         EnterPerformerQuery(page, "type:video");
         await UntilAsync(() => PerformerResultsAre(page, PerformerClip) && page.ActiveFilterCount == 2);
+    }
+
+    private static async Task CheckPerformerFilterEditScopeAsync(MediaPage page, string catalogFile)
+    {
+        page.ClearSelection();
+        page.Grid.Selection.SelectRange(0, 1);
+        Require(page.SelectedTiles.Count == 2, "The filtered scope must select both matching tiles.");
+        await UntilAsync(() => C<Button>(page, "MediaSelectionTag") is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true });
+        ClickPerformerButton(page, "MediaSelectionTag");
+        await UntilAsync(() => page.SelectionTagPopover is { IsOpen: true, Surface: not null });
+        SmokeActionClick.Execute(page.SelectionTagPopover!.Surface!.AdvancedButton);
+        await UntilAsync(() => page.SelectionTagWindow is MediaSelectionTagDialog { IsVisible: true });
+
+        Window tags = page.SelectionTagWindow!;
+        Window editor = await OpenPerformerEditorAsync(tags, "MediaSelectionTagPerformers");
+        C<Expander>(editor, "MediaPersonOccurrencesExpander").IsExpanded = true;
+        await UntilAsync(() => PerformerOccurrenceBoxes(editor).Length >= 2);
+        CheckBox[] boxes = PerformerOccurrenceBoxes(editor);
+        Require(boxes.Length == 2 && boxes.All(box => box.IsChecked == true)
+            && boxes.All(box => ((TextBlock?)box.Content)?.Text?.Contains(PerformerSibling, StringComparison.Ordinal) != true),
+            "The filtered multi-selection must only offer matching occurrences in the performer editor.");
+        ListBox people = C<ListBox>(editor, "MediaPersonResults");
+        people.SelectedIndex = PersonChoiceIndex(people, "Clip and local");
+        await RequirePerformerCoverageAsync(editor, "none");
+        ClickPerformerButton(editor, "MediaPersonAddMissing");
+        await RequirePerformerCoverageAsync(editor, "all");
+        RequireBoundPerformerThreads(catalogFile, "Clip and local", "600", "800", "960");
+        ClickPerformerButton(editor, "MediaPersonUndo");
+        await RequirePerformerCoverageAsync(editor, "none");
+        RequirePerformerFile(catalogFile);
+        await ClosePerformerEditorAsync(tags, editor, "MediaSelectionTagPerformers");
+        tags.Close();
+        await UntilAsync(() => page.SelectionTagWindow == null);
     }
 
     private static bool ChipShowsRenamedPerformer(MediaPage page) => page.FilterChips.Children.OfType<Ursa.Controls.ClosableTag>()
