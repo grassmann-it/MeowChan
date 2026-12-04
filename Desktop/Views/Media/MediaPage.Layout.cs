@@ -45,6 +45,12 @@ public sealed partial class MediaPage
     private MediaPageLayout _layout = MediaPageLayout.Standard;
     private MediaPageLayoutPlan? _plan;
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.Standard;
+    private readonly StackPanel _pageHeader = new()
+    {
+        Name = "MediaPageHeader",
+        Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8),
+        Classes = { "workspace-page-header" }
+    };
     private Grid? _bodyRow, _contentGrid;
     private Border? _bodySurface;
     private Control? _chipRow;
@@ -301,6 +307,7 @@ public sealed partial class MediaPage
         _panelEdge = edge;
         _appliedPanelWidth = panelShown ? panelColumns.PanelWidth : plan.PanelWidth;
         ColumnDefinitions inner = content.ColumnDefinitions;
+        Avalonia.Controls.Grid.SetColumn(_pageHeader, surfaceColumn);
         Avalonia.Controls.Grid.SetColumn(surface, surfaceColumn);
         Avalonia.Controls.Grid.SetColumn(_panelHandle, 1);
         inner[panelColumn].MinWidth = panelShown ? Math.Min(MeowChan.Config.MediaPanelWidthMinimum, panelColumns.PanelWidth) + edge : 0;

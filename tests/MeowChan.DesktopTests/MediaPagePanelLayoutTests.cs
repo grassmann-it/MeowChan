@@ -65,6 +65,17 @@ public sealed class MediaPagePanelLayoutTests
             ReaderMediaSidebar panel = null!;
             Border surface = page.GetLogicalDescendants().OfType<Border>().Single(control => control.Name == "MediaGridSurface");
 
+            StackPanel pageHeader = Assert.Single(host.Children.OfType<StackPanel>(), child => child.Name == "MediaPageHeader");
+
+            void CheckHeaderBounds()
+            {
+                Assert.Equal(0, Grid.GetRow(pageHeader));
+                Assert.Equal(Grid.GetColumn(surface), Grid.GetColumn(pageHeader));
+                Assert.True(pageHeader.IsVisible && pageHeader.Bounds.Width > 0 && pageHeader.Bounds.Height > 0);
+                Assert.Equal(surface.Bounds.X - surface.Margin.Left + pageHeader.Margin.Left, pageHeader.Bounds.X, 0.5);
+                Assert.Equal(surface.Bounds.Right + surface.Margin.Right - pageHeader.Margin.Right, pageHeader.Bounds.Right, 0.5);
+            }
+
             void Layout(int availableHeight)
             {
                 // SizeChanged applies responsive columns; repeat a normal invalidation/layout pass to settle them.
@@ -84,7 +95,9 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(2, Grid.GetRowSpan(panel));
                 Assert.Equal(2, Grid.GetRowSpan(page.PanelHandle));
                 Assert.Equal(1, Grid.GetRow(surface));
-                Assert.Equal(2, Grid.GetRowSpan(panel));
+                CheckHeaderBounds();
+                if (right) Assert.True(pageHeader.Bounds.Right <= page.PanelHandle.Bounds.X);
+                else Assert.True(pageHeader.Bounds.X >= page.PanelHandle.Bounds.Right);
                 Assert.NotEqual(Grid.GetColumn(surface), Grid.GetColumn(panel));
                 Assert.Equal(side == MediaPanelSide.Right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0), panel.BorderThickness);
                 Assert.Equal(0, panel.Margin.Top);
@@ -125,6 +138,7 @@ public sealed class MediaPagePanelLayoutTests
             page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
             ReaderMediaSidebarLayoutTests.Layout(page, new Size(width, height));
             Assert.False(panel.IsVisible);
+            CheckHeaderBounds();
             Assert.Equal(host.Bounds.Width, surface.Bounds.Width + surface.Margin.Left + surface.Margin.Right);
         });
     }
