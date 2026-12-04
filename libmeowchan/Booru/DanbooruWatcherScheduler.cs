@@ -1240,15 +1240,31 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         return null;
     }
 
-    private DateTimeOffset? ProviderCooldownLocked(DateTimeOffset now)
+    /// <summary>
+    /// Evaluates the currently effective provider cooldown, including any durable sibling-source cooldown
+    /// (e621/e926). Returns null when no cooldown is active or the scheduler is faulted.
+    /// </summary>
+    internal (DateTimeOffset UntilUtc, string? SiblingSourceId)? GetEffectiveProviderCooldown()
+    {
+        lock (_sync)
+        {
+            (DateTimeOffset? until, string? siblingSource) = EffectiveProviderCooldownLocked(_time.GetUtcNow());
+            return until is { } active ? (active, siblingSource) : null;
+        }
+    }
+
+    private DateTimeOffset? ProviderCooldownLocked(DateTimeOffset now) =>
+        EffectiveProviderCooldownLocked(now).UntilUtc;
+
+    private (DateTimeOffset? UntilUtc, string? SiblingSourceId) EffectiveProviderCooldownLocked(DateTimeOffset now)
     {
         // A persistence fault is a scheduler fault, not a reason to continue with the in-memory
         // shortened fence. Gate() rejects while the fault is visible, and the next start must
         // repair/reload the durable record before any provider request is admitted.
-        if (_fault != null) return null;
+        if (_fault != null) return (null, null);
 
         DateTimeOffset cap = AddSaturating(now, MaximumProviderCooldown());
-        if (_fault != null) return null;
+        if (_fault != null) return (null, null);
         if (_backoffUntil is { } backoff && backoff > cap) _backoffUntil = cap;
         foreach (string watcherId in _watchers.Keys.ToArray())
         {
@@ -1265,13 +1281,14 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 // the durable cap after the next generation opens. A real storage/admission fault
                 // becomes a visible scheduler fault and never falls through to HTTP.
                 if (!profileUnavailable) _fault = "persist_failed";
-                return cap;
+                return (cap, null);
             }
         }
         DateTimeOffset? cooldown = _backoffUntil is { } boundedBackoff && boundedBackoff > now ? boundedBackoff : null;
         // The e621 and e926 transports share a live fence. Each watcher scheduler restores its own
         // records, so consult the sibling's durable provider replies before starting a check.
         string? siblingSource = _sourceId switch { "e621" => "e926", "e926" => "e621", _ => null };
+        DateTimeOffset? siblingCooldown = null;
         if (_loaded && siblingSource is not null)
         {
             try
@@ -1280,13 +1297,17 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                     if (record.SourceId == siblingSource && record.State == nameof(DanbooruWatcherState.Cooldown)
                         && record.ErrorCode is "booru-cooldown" or "provider-throttled"
                         && record.CooldownUntilUtc is { } siblingUntil && siblingUntil > now)
-                        cooldown = Max(cooldown, Min(siblingUntil, cap));
+                    {
+                        DateTimeOffset bounded = Min(siblingUntil, cap);
+                        siblingCooldown = Max(siblingCooldown, bounded);
+                        cooldown = Max(cooldown, bounded);
+                    }
             }
             catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException
                 or InvalidOperationException or ObjectDisposedException)
             {
                 MarkProviderCooldownUnavailable(exception, "family_cooldown_read");
-                return cap > now ? cap : null;
+                return (cap > now ? cap : null, null);
             }
         }
         try
@@ -1298,9 +1319,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         {
             MarkProviderCooldownUnavailable(exception, "transport_cooldown_read");
             DateTimeOffset fallback = AddSaturating(now, MaximumProviderCooldown());
-            return fallback > now ? fallback : null;
+            return (fallback > now ? fallback : null, null);
         }
-        return cooldown;
+        return (cooldown, siblingCooldown is { } siblingActive && cooldown == siblingActive ? siblingSource : null);
     }
 
     private bool TryPersistScheduledMutationLocked(DanbooruWatcher watcher, out bool profileUnavailable)

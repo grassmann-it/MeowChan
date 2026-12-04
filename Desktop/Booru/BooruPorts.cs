@@ -190,6 +190,9 @@ internal enum BooruWatcherCommandStatus
 internal sealed record BooruWatcherCommandResult(BooruWatcherCommandStatus Status, string? Code = null,
     int NewPosts = 0, int Queued = 0, DateTimeOffset? RetryAt = null)
 {
+    /// <summary>When a cooldown reset leaves a shared sibling source cooldown in force, names that source.</summary>
+    internal string? RemainingCooldownSource { get; init; }
+
     internal static BooruWatcherCommandResult Success(int newPosts = 0, int queued = 0) =>
         new(BooruWatcherCommandStatus.Done, null, newPosts, queued);
 }

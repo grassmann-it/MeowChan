@@ -307,7 +307,11 @@ internal sealed class BooruWatcherListModel : IDisposable
                 Resetting = false,
                 Notice = result.Status == BooruWatcherCommandStatus.Done
                     ? new BooruNotice(BooruNoticeKind.Success, "booru.ui.watcher.msg.cooldownReset")
-                    : FailureMessage(result)
+                    : result.Status == BooruWatcherCommandStatus.Cooldown && result.RetryAt is { } until
+                        && !string.IsNullOrEmpty(result.RemainingCooldownSource)
+                        ? new BooruNotice(BooruNoticeKind.Warning, "booru.ui.status.cooldown",
+                            new object?[] { until.ToLocalTime(), result.RemainingCooldownSource })
+                        : FailureMessage(result)
             };
         }
         RaiseChanged();

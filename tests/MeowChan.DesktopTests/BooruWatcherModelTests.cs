@@ -1,4 +1,10 @@
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Http;
+using MeowChan.Persistence;
+using MeowChan.PluginHost.Http;
+using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -269,5 +275,87 @@ public sealed class BooruWatcherModelTests : IDisposable
         await BooruTestSupport.WaitAsync(() => _model.View.Rows.Length == 2, "refresh");
         Assert.True(Row("w1").ConfirmingRemoval);
         Assert.Equal(2, _model.Count);
+    }
+
+    [Theory]
+    [InlineData("e926", "e621")]
+    [InlineData("e621", "e926")]
+    public async Task ResetProviderCooldownReportsActiveSiblingCooldownInsteadOfFalseSuccess(string sourceId, string siblingId)
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        lease.Admission.CompleteStartup();
+
+        BooruManualClock clock = new();
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset siblingUntil = now + TimeSpan.FromMinutes(10);
+
+        Assert.True(DanbooruWatcher.TryCreate("w-sibling", "cat", now, out DanbooruWatcher? siblingWatcher, out _, sourceId: siblingId));
+        DanbooruWatcher siblingCooling = DanbooruWatcher.PreserveProviderCooldown(siblingWatcher!, siblingUntil, "provider-throttled", now).Watcher;
+        catalog.UpsertWatcher(DanbooruWatcherRecordMapper.ToRecord(siblingCooling));
+
+        Assert.True(DanbooruWatcher.TryCreate("w-own", "dog", now, out DanbooruWatcher? ownWatcher, out _, sourceId: sourceId));
+        DanbooruWatcher ownCooling = DanbooruWatcher.PreserveProviderCooldown(ownWatcher!, now + TimeSpan.FromMinutes(2), "provider-throttled", now).Watcher;
+        catalog.UpsertWatcher(DanbooruWatcherRecordMapper.ToRecord(ownCooling));
+
+        SourceDescription source = new(sourceId, sourceId, new Uri($"https://{sourceId}.net/"),
+            SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews, [],
+            [new($"{sourceId}.net", HttpHostPurpose.Metadata), new($"static1.{sourceId}.net", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)],
+            new SettingsSchema("1", []));
+        using HttpClient transport = new();
+        using BooruHostHttp booruHttp = new(transport, new RequestPolicyState(clock), [source]);
+        await using DanbooruWatcherScheduler scheduler = new(catalog, new NoopWatcherSearch(), new NoopWatcherAdmission(),
+            timeProvider: clock, sourceId: sourceId);
+        scheduler.Load();
+
+        using BooruSchedulerWatcherPort port = new(scheduler, catalog, sourceId: sourceId,
+            beginTransportCooldownReset: () => booruHttp.BeginCooldownReset(sourceId));
+        using BooruWatcherListModel model = new(port, clock);
+        await model.RefreshAsync();
+        Assert.Equal(siblingUntil, Assert.Single(model.View.Rows).Watcher.CooldownUntil);
+
+        BooruWatcherCommandResult result = await model.ResetProviderCooldownAsync();
+        Assert.Equal(BooruWatcherCommandStatus.Cooldown, result.Status);
+        Assert.Equal(BooruCodes.ProviderCooldown, result.Code);
+        Assert.Equal(siblingUntil, result.RetryAt);
+        Assert.Equal(siblingId, result.RemainingCooldownSource);
+
+        BooruNotice notice = Assert.IsType<BooruNotice>(model.View.Notice);
+        Assert.Equal(BooruNoticeKind.Warning, notice.Kind);
+        Assert.Equal("booru.ui.status.cooldown", notice.Key);
+        Assert.Equal(new object?[] { siblingUntil.ToLocalTime(), siblingId }, notice.Args);
+
+        // Shared sibling throttling stays in force while the source's own durable cooldown was cleared.
+        Assert.Equal(siblingUntil, scheduler.GetSnapshot().ProviderCooldownUntilUtc);
+        Assert.Equal(siblingUntil, Assert.Single(model.View.Rows).Watcher.CooldownUntil);
+        BooruWatcherRecord ownStored = Assert.Single(catalog.Read().Watchers, watcher => watcher.WatcherId == "w-own");
+        Assert.Equal(nameof(DanbooruWatcherState.Active), ownStored.State);
+        Assert.Null(ownStored.CooldownUntilUtc);
+        BooruWatcherRecord siblingStored = Assert.Single(catalog.Read().Watchers, watcher => watcher.WatcherId == "w-sibling");
+        Assert.Equal(siblingUntil, siblingStored.CooldownUntilUtc);
+
+        // Once the sibling cooldown expires, resetting reports clean success.
+        clock.Advance(TimeSpan.FromMinutes(11));
+        BooruWatcherCommandResult afterExpiry = await model.ResetProviderCooldownAsync();
+        Assert.Equal(BooruWatcherCommandStatus.Done, afterExpiry.Status);
+        Assert.Null(afterExpiry.RemainingCooldownSource);
+        BooruNotice cleared = Assert.IsType<BooruNotice>(model.View.Notice);
+        Assert.Equal(BooruNoticeKind.Success, cleared.Kind);
+        Assert.Equal("booru.ui.watcher.msg.cooldownReset", cleared.Key);
+    }
+
+    private sealed class NoopWatcherSearch : IDanbooruWatcherSearchPort
+    {
+        public int MaximumPage => 5;
+        public int PageSize => 20;
+        public DateTimeOffset? GetProviderCooldownUntilUtc() => null;
+        public IDanbooruWatcherSearchSession OpenCheck() => throw new InvalidOperationException("No check may run.");
+    }
+
+    private sealed class NoopWatcherAdmission : IDanbooruWatcherAdmissionPort
+    {
+        public Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("Nothing may be admitted.");
     }
 }

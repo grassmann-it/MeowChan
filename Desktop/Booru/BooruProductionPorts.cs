@@ -674,6 +674,9 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                             if (!activeTransportReset.Commit())
                                 return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "transport_reset_failed");
                             committed = true;
+                            if (_scheduler.GetEffectiveProviderCooldown() is { } remaining)
+                                return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Cooldown, BooruCodes.ProviderCooldown,
+                                    RetryAt: remaining.UntilUtc) { RemainingCooldownSource = remaining.SiblingSourceId };
                             return BooruWatcherCommandResult.Success();
                         }, out BooruWatcherCommandResult value)) return Unavailable();
                     return value;
