@@ -189,7 +189,7 @@ internal static class GalleryMediaTagChecks
             MediaTagDialog dialog = window.GalleryMediaTagWindow!;
             Require(dialog.Session.Target == target, "Dialog is not bound to the shown media version.");
             Require(Rows(dialog).SequenceEqual(new[] { "#Other", "existing-" }), "Existing tags are not offered: " + string.Join("|", Rows(dialog)));
-            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summary", 0), "Empty summary missing: " + dialog.Surface.Summary.Text);
+            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summaryAssigned", 0), "Empty summary missing: " + dialog.Surface.Summary.Text);
             Require(dialog.Input.IsKeyboardFocusWithin, "The tag field must have the focus when the dialog opens.");
 
             // New tag by Enter, then an existing tag by Space on its list row.

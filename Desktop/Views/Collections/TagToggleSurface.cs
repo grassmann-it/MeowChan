@@ -125,8 +125,8 @@ internal sealed class TagToggleSurface : IDisposable
         PrivateTagStoreSnapshot? snapshot = Model.Snapshot;
         (int all, int some) = Model.Counts();
         Summary.Text = snapshot == null ? string.Empty
-            : _many ? Texts.T("tags.dialog.summaryMany", all, some)
-            : Texts.T(string.IsNullOrWhiteSpace(Model.Filter) ? "tags.dialog.summary" : "tags.dialog.summaryFiltered", all);
+            : _many ? Texts.T("tags.dialog.summaryAssignedMany", all, some)
+            : Texts.T(string.IsNullOrWhiteSpace(Model.Filter) ? "tags.dialog.summaryAssigned" : "tags.dialog.summaryFiltered", all);
         Summary.IsVisible = Summary.Text.Length > 0;
         string filter = (_input.Text ?? string.Empty).Trim();
         Empty.Text = snapshot == null || Model.Rows.Count > 0 ? string.Empty
