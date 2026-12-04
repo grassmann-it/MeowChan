@@ -146,8 +146,12 @@ internal static class ArchivePaginationFocusChecks
                 await PointerClick(host, button, null, "archive-pager-" + target);
                 await Program.WaitUntilAsync(() => !page.IsBusy && navigation.CurrentPage == target);
                 await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
-                check(Button(ArchivePagerPanel.ButtonKind.Page, target).IsFocused, "archive-pager-focus-page-" + target,
-                    State("after pager activation", target));
+                var destination = Button(ArchivePagerPanel.ButtonKind.Page, target);
+                check(destination.IsFocused, "archive-pager-focus-page-" + target, new
+                {
+                    state = State("after pager activation", target), destination.Focusable, destination.IsEffectivelyEnabled,
+                    destination.IsEffectivelyVisible, destination.Page, destinationBounds = destination.Bounds.ToString()
+                });
             }
 
             host.Width = 1280;

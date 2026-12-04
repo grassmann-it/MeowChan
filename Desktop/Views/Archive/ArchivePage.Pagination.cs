@@ -117,6 +117,11 @@ public partial class ArchivePage
             if (success && origin != null) await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 Pagination navigation = ArchiveResultsPagination;
+                if (_ended || _busy || revision != _paginationNavigationRevision || request != _contentRequest)
+                    return;
+                // The compact pager assigns page numbers and focusable slots during measure.
+                // Reconcile the committed page before looking up its focus target.
+                navigation.UpdateLayout();
                 if (_ended || _busy || revision != _paginationNavigationRevision || request != _contentRequest
                     || focusChanged || !IsEffectivelyVisible || !IsEffectivelyEnabled
                     || !ReferenceEquals(TopLevel.GetTopLevel(navigation), origin.Owner)
@@ -127,7 +132,7 @@ public partial class ArchivePage
                 if (focused != null && !ReferenceEquals(focused, origin.Source)) return;
                 if (navigation.IsEffectivelyVisible)
                     navigation.GetVisualDescendants().OfType<PaginationButton>().FirstOrDefault(button =>
-                        button.IsEffectivelyVisible && button.Page == _listOffset / PageSize + 1)?.Focus();
+                        button.IsEffectivelyVisible && button.IsEffectivelyEnabled && button.Page == _listOffset / PageSize + 1)?.Focus();
                 else ArchiveScopedBox.Focus();
             }, DispatcherPriority.Loaded);
             return success;
