@@ -59,6 +59,7 @@ public sealed partial class MediaStore
     private readonly TimeSpan _directoryLeaseTimeout;
     private readonly TimeProvider _timeProvider;
     private readonly Action<string>? _onFileHashStarting;
+    private readonly Func<FileStream, RegularProfileFileIdentity?> _readWriterManifestHandleIdentity;
     private readonly int _verificationCacheCapacity;
     private readonly object _verificationCacheSync = new object();
     private readonly Dictionary<string, VerifiedFile> _verifiedFiles = new(
@@ -72,10 +73,12 @@ public sealed partial class MediaStore
     // The internal observer counts real disk hashing; it never substitutes verification results.
     internal MediaStore(Action<string, string, bool> moveFile, TimeSpan? directoryLeaseTimeout = null,
         TimeProvider? timeProvider = null, Action<string>? onFileHashStarting = null,
-        int verificationCacheCapacity = MaximumVerificationCacheEntries, Func<string, string?>? readTargetVolume = null)
+        int verificationCacheCapacity = MaximumVerificationCacheEntries, Func<string, string?>? readTargetVolume = null,
+        Func<FileStream, RegularProfileFileIdentity?>? readWriterManifestHandleIdentity = null)
     {
         _moveFile = moveFile ?? throw new ArgumentNullException(nameof(moveFile));
         _readTargetVolume = readTargetVolume ?? DownloadVolumeIdentity.Read;
+        _readWriterManifestHandleIdentity = readWriterManifestHandleIdentity ?? RegularProfileFile.TryGetIdentity;
         _directoryLeaseTimeout = directoryLeaseTimeout ?? TimeSpan.FromSeconds(30);
         if (_directoryLeaseTimeout <= TimeSpan.Zero)
         {

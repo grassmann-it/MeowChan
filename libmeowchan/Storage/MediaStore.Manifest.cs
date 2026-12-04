@@ -53,7 +53,8 @@ public sealed partial class MediaStore
         ManifestRead? cached = FindWriterManifest(directory, identity);
         if (cached != null) return cached;
 
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token).ConfigureAwait(false);
+        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
+            readHandleIdentity: _readWriterManifestHandleIdentity).ConfigureAwait(false);
         if (!read.Corrupt) RememberWriterManifest(directory, read);
         return read;
     }
@@ -149,7 +150,8 @@ public sealed partial class MediaStore
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
-        CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true)
+        CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -158,10 +160,11 @@ public sealed partial class MediaStore
         try
         {
             await using FileStream stream = OpenManifestRead(path, root, allowRecall);
-            RegularProfileFileIdentity? opened = RegularProfileFile.TryGetIdentity(stream);
+            readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
+            RegularProfileFileIdentity? opened = readHandleIdentity(stream);
             bytes = await ReadManifestBytesAsync(stream, cancellationToken).ConfigureAwait(false);
             identity = opened is { } before && before.Size == bytes.Length
-                && RegularProfileFile.TryGetIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
+                && readHandleIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
                 ? before : null;
         }
         catch (FileNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
@@ -337,9 +340,7 @@ public sealed partial class MediaStore
                 verifyLocalPublication();
                 return true;
             });
-            RegularProfileFileIdentity? current = RegularProfileFile.TryGetIdentity(destination);
-            if (current != manifestRead.Identity)
-                throw new InvalidDataException("The media manifest changed during publication.");
+            RegularProfileFileIdentity? current = await ConfirmUnchangedManifestAsync(destination, manifestRead, cancellationToken).ConfigureAwait(false);
             RememberWriterManifest(directory, manifestRead with { Canonical = true });
             return current;
         }
@@ -396,6 +397,29 @@ public sealed partial class MediaStore
         {
             if (ownsTemporary && MatchesTargetVolume(directory, item) && localImportTarget?.Matches(directory) != false)
                 DeleteOwnTemporaryFile(temporaryPath);
+        }
+    }
+
+    private static async Task<RegularProfileFileIdentity?> ConfirmUnchangedManifestAsync(string path, ManifestRead read, CancellationToken token)
+    {
+        const string changed = "The media manifest changed during publication.";
+        if (read.Identity is { } expected && (expected.Inode != 0 || expected.InodeHigh != 0))
+        {
+            if (RegularProfileFile.TryGetIdentity(path) != expected) throw new InvalidDataException(changed);
+            return expected;
+        }
+
+        // A path-only stamp cannot corroborate the open handle. Confirm the original bytes
+        // under the writer lease and leave the manifest uncached on this filesystem.
+        try
+        {
+            byte[] current = await ReadManifestBytesAsync(path, token).ConfigureAwait(false);
+            if (Convert.ToHexStringLower(SHA256.HashData(current)) != read.Generation) throw new InvalidDataException(changed);
+            return null;
+        }
+        catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException(changed, failure);
         }
     }
 
