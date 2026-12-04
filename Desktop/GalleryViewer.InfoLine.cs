@@ -125,8 +125,19 @@ internal sealed partial class GalleryViewer
             Cursor = MeowChan.Desktop.Controls.PointerCursors.Hand
         };
         button.Classes.Add("link");
-        // The label is the link's colour (the meta style of the text would keep it Muted), and it can never be the focus target itself.
-        status.Bind(TextBlock.ForegroundProperty, button.GetObservable(TemplatedControl.ForegroundProperty));
+        // V3 (polish plan 04.12.2026, rule 2.7): at rest the label keeps the line's muted meta style, so "Rating: Unrated" no longer reads as
+        // the one accented word of a passive line. Pointer over or keyboard focus give it the link's colour, which shows it can be clicked.
+        // The text can never be the focus target itself.
+        void SyncTone()
+        {
+            if (RatingStatusShowsLinkTone(button.IsPointerOver, button.IsFocused))
+                status[!TextBlock.ForegroundProperty] = button[!TemplatedControl.ForegroundProperty];
+            else status.ClearValue(TextBlock.ForegroundProperty);
+        }
+        button.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Avalonia.Input.InputElement.IsPointerOverProperty || e.Property == Avalonia.Input.InputElement.IsFocusedProperty) SyncTone();
+        };
         status.Focusable = false;
         button.Click += (_, _) => open();
         void Sync(bool textChanged)
@@ -145,6 +156,9 @@ internal sealed partial class GalleryViewer
         if (!string.IsNullOrEmpty(status.Text)) Sync(true); // a text set before the button was made
         return button;
     }
+
+    /// <summary>V3: the rating segment shows the link colour only while it is pointed at or focused; otherwise it is muted like its line.</summary>
+    internal static bool RatingStatusShowsLinkTone(bool pointerOver, bool focused) => pointerOver || focused;
 
     // Builds the one line: left the segments with their separators, right the status segment. The error and warning lines stay below it.
     private Control BuildInfoContent()
