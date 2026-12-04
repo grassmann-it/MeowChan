@@ -141,7 +141,9 @@ public sealed class DownloadsBooruWatcherTests
             Post(first, "13", BooruOriginalIntent.Linked, "asset-d", "w3"), searchOnly], []);
 
         DownloadsWatcherFindings details = DownloadsWatcherProjection.Findings(catalog, first)!;
-        Assert.Equal((5, 1, 1, 1), (details.Hits, details.Pending, details.Cancelled, details.Local));
+        Assert.Equal((5, 1, 1, 1, 1, 1), (details.Hits, details.Count(DownloadsWatcherFindingState.Pending),
+            details.Count(DownloadsWatcherFindingState.Cancelled), details.Count(DownloadsWatcherFindingState.Local),
+            details.Count(DownloadsWatcherFindingState.LocalUnavailable), details.Count(DownloadsWatcherFindingState.Found)));
         Assert.Equal(new DownloadsWatcherFinding(pending.Identity, Now.AddMinutes(2), DownloadsWatcherFindingState.Pending), details.Rows[0]);
         Assert.Equal(new[] { "8", "10", "11", "7", "9" }, details.Rows.Select(row => row.Post.PostId));
         Assert.Equal(linked.Identity, Assert.Single(details.Rows, row => row.State == DownloadsWatcherFindingState.Local).Post);
@@ -150,7 +152,7 @@ public sealed class DownloadsBooruWatcherTests
         Assert.Equal("aibooru", Assert.Single(DownloadsWatcherProjection.Findings(catalog, foreign)!.Rows).Post.SourceId);
         Assert.Equal("other", Assert.Single(DownloadsWatcherProjection.Findings(catalog, otherInstance)!.Rows).Post.InstanceId);
         File.Delete(original);
-        Assert.Equal(0, DownloadsWatcherProjection.Findings(catalog, first)!.Local);
+        Assert.Equal(0, DownloadsWatcherProjection.Findings(catalog, first)!.Count(DownloadsWatcherFindingState.Local));
         Assert.Null(DownloadsWatcherProjection.Findings(null, first));
     }
 
@@ -273,7 +275,7 @@ public sealed class DownloadsBooruWatcherTests
         content.Publish(Rules(BooruPostClaimRating.General, 2));
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 1, "the open list narrowed by the new rules");
         Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
-        Assert.Equal(Texts.T("downloads.watcher.counts", 1, 0, 0, 0),
+        Assert.Equal(Texts.T("downloads.watcher.count.Found", 1),
             window.FindControl<TextBlock>("DownloadsWatcherCounts")!.Text);
 
         session.BooruServices = new BooruUiHarness().Services;
@@ -311,7 +313,7 @@ public sealed class DownloadsBooruWatcherTests
             harness.Queue.RaiseLocalStatesChanged();
             TextBlock counts = window.FindControl<TextBlock>("DownloadsWatcherCounts")!;
             TextBlock notice = window.FindControl<TextBlock>("DownloadsWatcherVisitNotice")!;
-            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
+            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.noFindings"),
                 "unconfirmed rules produced no available findings");
             Assert.False(notice.IsEffectivelyVisible);
             Assert.False(History(session, watcher).HasVisited);
@@ -340,7 +342,7 @@ public sealed class DownloadsBooruWatcherTests
             Observe(catalog, watcher, "8", Now.AddYears(-1));
             Observe(catalog, watcher, "11", Now.AddYears(1));
             harness.Queue.RaiseLocalStatesChanged();
-            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 11, 0, 0, 0),
+            await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.count.Found", 11),
                 "the first visit followed a live arrival while remaining neutral");
             Assert.DoesNotContain("8", History(session, watcher).PostIds);
         });
@@ -519,7 +521,7 @@ public sealed class DownloadsBooruWatcherTests
         await ReclassifyAsync("43");
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "the inspector to drop the newly blocked finding");
         Assert.Equal(new[] { "42", "41" }, findings.Items.Cast<DownloadsWatcherFinding>().Select(row => row.Post.PostId));
-        Assert.Equal(Texts.T("downloads.watcher.counts", 2, 2, 0, 0),
+        Assert.Equal(Texts.T("downloads.watcher.count.Pending", 2),
             window.FindControl<TextBlock>("DownloadsWatcherCounts")!.Text);
 
         Button openBooru = window.FindControl<Button>("DownloadsWatcherOpenBooru")!;
@@ -730,18 +732,18 @@ public sealed class DownloadsBooruWatcherTests
 
             // Crash-left Checking watcher must recover in-memory to Paused, never appear as Checking before start.
             var filter = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.Checking"));
+            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Checking"), 0));
             Assert.Equal(0, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.Paused"));
+            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Paused"), 2));
             Assert.Equal(2, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.Blocked"));
+            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.Blocked"), 1));
             Assert.Equal(1, list.ItemCount);
-            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.All"));
+            filter.SelectedItem = filter.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state.All"), 3));
             Assert.Equal(3, list.ItemCount);
 
             list.SelectedIndex = 0;
             await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsVisible
-                && counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0), "inspector for stored watcher");
+                && counts.Text == Texts.T("downloads.watcher.noFindings"), "inspector for stored watcher");
             Assert.Contains(expectedNotice, reason.Text);
             Assert.False(check.IsEnabled);
             Assert.False(pause.IsEnabled);
@@ -769,7 +771,7 @@ public sealed class DownloadsBooruWatcherTests
                     && composition.WatcherHost.Scheduler.IsLoaded && composition.WatcherHost.Scheduler.GetSnapshot().Running,
                     "watcher scheduler start after content confirmation");
                 await BooruTestSupport.WaitAsync(() => !contentRules.IsVisible && check.IsEnabled && pause.IsEnabled
-                    && openMedia.IsVisible && counts.Text == Texts.T("downloads.watcher.counts", 1, 0, 0, 1),
+                    && openMedia.IsVisible && counts.Text == Texts.T("downloads.watcher.count.Local", 1),
                     "live watcher actions and General-only findings after content confirmation");
                 Assert.Equal(3, list.ItemCount);
             }
@@ -898,13 +900,13 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "seeded watchers");
 
         list.SelectedIndex = 0;
-        await BooruTestSupport.WaitAsync(() => checkResult.IsEffectivelyVisible && counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
+        await BooruTestSupport.WaitAsync(() => checkResult.IsEffectivelyVisible && counts.Text == Texts.T("downloads.watcher.noFindings"),
             "finding totals and the last check result");
         Assert.Equal(Texts.T("downloads.watcher.check.noNewFindings"), checkResult.Text);
 
         list.SelectedIndex = 1;
         Assert.Equal(Texts.T("booru.ui.watcher.msg.checked", 3, 3), checkResult.Text);
-        await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
+        await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.noFindings"),
             "finding totals remain separate from the visible-only check result");
     });
 
@@ -1121,7 +1123,7 @@ public sealed class DownloadsBooruWatcherTests
         ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
         await BooruTestSupport.WaitAsync(() => list.ItemCount == 1 && setup.IsEffectivelyVisible, "setup beside an existing watcher");
         TextBlock counts = window.FindControl<TextBlock>("DownloadsWatcherCounts")!;
-        await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.counts", 0, 0, 0, 0),
+        await BooruTestSupport.WaitAsync(() => counts.Text == Texts.T("downloads.watcher.noFindings"),
             "empty findings loaded");
         Control query = window.FindControl<Control>("DownloadsWatcherQuery")!;
         await BooruTestSupport.WaitAsync(() => query.IsKeyboardFocusWithin || list.IsKeyboardFocusWithin,
@@ -1296,7 +1298,7 @@ public sealed class DownloadsBooruWatcherTests
     });
 
     [Fact]
-    public void EnterOnAFocusedWatcherRowReopensDetailsInNarrowWindowAndActivatesUnselectedFocusedRow() => BooruComponentDispatcher.Run(async () =>
+    public void WatcherKeyboardOpensDetailsAndConfirmsRemovalFromTheFocusedRow() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -1319,7 +1321,8 @@ public sealed class DownloadsBooruWatcherTests
         window.PlatformImpl!.Activated?.Invoke();
         await window.StartupTimingRestoreTask;
 
-        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        TabItem watcherTab = window.FindControl<TabItem>("BooruWatchersTab")!;
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = watcherTab;
         ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
         Button close = window.FindControl<Button>("InspectorCloseButton")!;
@@ -1329,6 +1332,11 @@ public sealed class DownloadsBooruWatcherTests
             && list.ContainerFromIndex(1) is ListBoxItem, "realized watcher rows");
 
         list.SelectedIndex = 0;
+        if (!inspector.IsVisible)
+        {
+            Assert.True(window.FindControl<ToggleButton>("DetailsToggleButton")!.Focus());
+            Press(PhysicalKey.Space);
+        }
         await BooruTestSupport.WaitAsync(() => inspector.IsEffectivelyVisible && check.IsAttachedToVisualTree()
             && check.IsEffectivelyVisible && query.Text == "cat", "narrow inspector opened");
 
@@ -1362,6 +1370,28 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(() => inspector.IsEffectivelyVisible && list.SelectedIndex == 1 && query.Text == "dog",
             "Enter on focused unselected row opened its details");
         Assert.Same(check, window.FocusManager?.GetFocusedElement());
+
+        Press(PhysicalKey.Escape);
+        await BooruTestSupport.WaitAsync(() => !inspector.IsVisible && second.IsFocused, "Escape focused the selected watcher");
+        Press(PhysicalKey.Delete);
+        Button cancel = window.FindControl<Button>("DownloadsWatcherRemoveCancel")!;
+        await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "Delete opened the shared confirmation on its safe action");
+        Assert.DoesNotContain("remove:w-second", harness.Watchers.Calls);
+        Press(PhysicalKey.Tab);
+        Assert.True(window.FindControl<Button>("DownloadsWatcherRemoveConfirm")!.IsFocused);
+        Press(PhysicalKey.Space);
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 1 && list.SelectedIndex == 0
+            && list.ContainerFromIndex(0) is { IsFocused: true }
+            && Equals(watcherTab.Header, Texts.T("downloads.watcher.tabCount", 1)), "confirmed removal focused the remaining watcher");
+        Assert.Equal("w-first", Assert.Single(harness.Watchers.Snapshot).WatcherId);
+        Assert.False(window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!.IsEffectivelyVisible);
+        Assert.True(window.FindControl<Button>("DownloadsWatcherBrowse")!.IsEffectivelyVisible);
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+        }
     });
 
     private static T ById<T>(Control root, string id) where T : Control => root.GetVisualDescendants().OfType<T>()

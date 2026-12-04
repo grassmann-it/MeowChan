@@ -68,7 +68,12 @@ public sealed class BooruLocalizationTests : IDisposable
         string[] keys =
         [
             "downloads.watcher.tabCount", "downloads.watcher.filter", "downloads.watcher.state.All",
-            "downloads.watcher.counts", "downloads.watcher.visit.newRow", "downloads.watcher.openBooru",
+            "downloads.watcher.state.withCount", "downloads.watcher.state.Waiting", "downloads.watcher.setup", "downloads.watcher.setupHint",
+            "downloads.watcher.more", "downloads.watcher.account", "downloads.watcher.fetchPost", "downloads.watcher.openLatestLocal",
+            "downloads.watcher.findingsCount", "downloads.watcher.noFindings", "downloads.watcher.count.Found",
+            "downloads.watcher.count.Local", "downloads.watcher.count.LocalUnavailable", "downloads.watcher.count.Cancelled",
+            "downloads.watcher.count.Pending", "downloads.watcher.visit.newRow", "downloads.watcher.visit.onlyNew",
+            "downloads.watcher.visit.onlyNewHint", "downloads.watcher.openBooru", "booru.ui.watcher.checkReport.title",
             "booru.ui.watcher.checkNow", "booru.ui.watcher.pause", "booru.ui.watcher.resume", "booru.ui.watcher.remove",
             "booru.ui.loadFilter.count", "detail.title"
         ];

@@ -795,7 +795,11 @@ public partial class MainWindow
 
     private bool DismissShellMenu()
     {
-        if (_downloadsWatcherMenu?.OpenMenu is { } watcherMenu) { watcherMenu.Close(); return true; }
+        if ((_downloadsWatcherDetailsMenu?.OpenMenu ?? _downloadsWatcherMenu?.OpenMenu) is { } watcherMenu)
+        {
+            watcherMenu.Close();
+            return true;
+        }
         foreach (Control control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.ContextMenu?.IsOpen == true) { control.ContextMenu.Close(); return true; }

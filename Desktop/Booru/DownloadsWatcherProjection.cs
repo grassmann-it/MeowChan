@@ -20,9 +20,10 @@ internal enum DownloadsWatcherFindingState { Found, Pending, Cancelled, Local, L
 
 internal sealed record DownloadsWatcherFinding(BooruPostKey Post, DateTimeOffset FoundAtUtc, DownloadsWatcherFindingState State);
 
-internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int Pending, int Cancelled, int Local)
+internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int[] StateCounts)
 {
     internal int Hits => Rows.Length;
+    internal int Count(DownloadsWatcherFindingState state) => StateCounts[(int)state];
     internal DownloadsWatcherFinding? LatestLocal => Array.Find(Rows, row => row.State == DownloadsWatcherFindingState.Local);
 }
 
@@ -74,7 +75,7 @@ internal static class DownloadsWatcherProjection
         BooruContentFilter? filter = null, CancellationToken token = default, Storage.LegacyTrashReservations? reserved = null)
     {
         if (catalog is null) return null;
-        int pending = 0, cancelled = 0, local = 0;
+        int[] counts = new int[Enum.GetValues<DownloadsWatcherFindingState>().Length];
         List<DownloadsWatcherFinding> rows = new();
         foreach (BooruPostRecord post in catalog.Posts)
         {
@@ -88,13 +89,11 @@ internal static class DownloadsWatcherProjection
             if (found is null) continue;
             if (filter?.Evaluate(post.Post).IsAllowed == false) continue;
             DownloadsWatcherFindingState state = FindingState(post, reserved);
-            if (state == DownloadsWatcherFindingState.Local) local++;
-            if (state == DownloadsWatcherFindingState.Pending) pending++;
-            if (state == DownloadsWatcherFindingState.Cancelled) cancelled++;
+            counts[(int)state]++;
             rows.Add(new(identity, found.Value, state));
         }
         return new(rows.OrderByDescending(row => row.FoundAtUtc)
-            .ThenBy(row => row.Post.PostId, StringComparer.Ordinal).ToArray(), pending, cancelled, local);
+            .ThenBy(row => row.Post.PostId, StringComparer.Ordinal).ToArray(), counts);
     }
 
     // The catalog link is a committed receipt. Its path must still exist to offer local media navigation,

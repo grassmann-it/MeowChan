@@ -19,7 +19,7 @@ namespace MeowChan.DesktopSmoke;
 
 internal static class DownloadsBooruWatcherChecks
 {
-    private const ulong MenuKey = 0xff67, F10 = 0xffc7;
+    private const ulong MenuKey = 0xff67, F10 = 0xffc7, Delete = 0xffff;
 
     internal static async Task RunAsync(MainWindow window)
     {
@@ -91,9 +91,7 @@ internal static class DownloadsBooruWatcherChecks
             ListBox watchers = Find<ListBox>("DownloadsWatcherList");
             Border inspector = Find<Border>("WorkspaceInspector");
             await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", 4)));
-            Require(Equals(tabs.SelectedItem, Find<TabItem>("ThreadsTab"))
-                && Find<ComboBox>("DownloadsWatcherFilterPicker").SelectedItem?.ToString() == Texts.T("downloads.watcher.state.All"),
-                "The watcher count or default filter depended on opening its tab.");
+            Require(Equals(tabs.SelectedItem, Find<TabItem>("ThreadsTab")), "The watcher count depended on opening its tab.");
             // The synthetic rows fixture deliberately freezes host capture. Exercise the
             // real pause transition before it takes ownership of the published projection.
             await CheckSessionPauseAsync(tabs, watchersTab, watchers, inspector);
@@ -104,6 +102,8 @@ internal static class DownloadsBooruWatcherChecks
             threads.SelectedItem = rows.Threads[0];
             tabs.SelectedItem = watchersTab;
             await Program.WaitUntilAsync(() => watchers.ItemCount == 4);
+            Require(Equals(Find<ComboBox>("DownloadsWatcherFilterPicker").SelectedItem?.ToString(), FilterLabel("All", 4)),
+                "The default watcher filter was not All with the profile-wide count.");
             Require(!threads.IsEffectivelyVisible && ReferenceEquals(threads.SelectedItem, rows.Threads[0]), "The old thread selection was disturbed on entry.");
             Require(fixture.Watchers.Calls.All(call => call == "list") && search.Requests == 0 && fixture.ProviderRequests == 0,
                 "Opening Downloads Watchers started work.");
@@ -158,6 +158,13 @@ internal static class DownloadsBooruWatcherChecks
                 Require(!check.IsEnabled && reason is { Length: > 0 }
                     && AutomationProperties.GetHelpText(check)?.Contains(reason, StringComparison.Ordinal) == true,
                     "The disabled check in the menu differs from its inspector button.");
+                fixture.Clock.Advance(TimeSpan.FromMinutes(7));
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(1200));
+                    Require(menu.IsOpen && ReferenceEquals(cooldown.ContextMenu, menu), "The cooldown clock closed the open row menu.");
+                }
+                finally { fixture.Clock.Advance(TimeSpan.FromMinutes(-7)); }
                 await native.KeyAsync(MediaNativeInput.Escape);
                 await Program.WaitUntilAsync(() => !menu.IsOpen && ReferenceEquals(window.FocusManager?.GetFocusedElement(), cooldown));
                 Require(Find<Border>("WorkspaceInspector").IsEffectivelyVisible, "Escape closed the details along with the context menu.");
@@ -166,9 +173,12 @@ internal static class DownloadsBooruWatcherChecks
             SelectFilter("Paused");
             Require(watchers.ItemCount == 1, "Paused did not isolate the second watcher.");
             watchers.SelectedIndex = 0;
-            await Program.WaitUntilAsync(() => Find<TextBlock>("DownloadsWatcherCounts").Text == Texts.T("downloads.watcher.counts", 10, 1, 0, 2));
+            const string findingsSummary = "2 saved · 1 queued · 7 not downloaded";
+            await Program.WaitUntilAsync(() => Find<TextBlock>("DownloadsWatcherCounts").Text == findingsSummary);
+            var report = Find<ContentControl>("DownloadsWatcherCheckReportHost").Content as BooruWatcherCheckReportExpander;
             Require(!Find<TextBlock>("DownloadsWatcherVisitNotice").IsEffectivelyVisible
-                && !inspector.GetVisualDescendants().OfType<BooruWatcherCheckReportExpander>().Any()
+                && report is { IsEffectivelyVisible: true, IsExpanded: false }
+                && Find<TextBlock>("DownloadsWatcherFindingsHeading").Text == Texts.T("downloads.watcher.findingsCount", 10)
                 && Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", 4)),
                 "The checked watcher still had a first-visit notice or duplicate report, or filtering changed the tab count.");
             int priorChecks = fixture.Watchers.Checks;
@@ -234,6 +244,18 @@ internal static class DownloadsBooruWatcherChecks
             }
             else SmokeActionClick.Execute(details);
             await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible);
+            await WorkViewCaptures.ResizeAsync(window, 700, 735);
+            Require(DetailsLabel().IsEffectivelyVisible && details.TranslatePoint(default, tabs) is { Y: >= -8 and <= 8 }
+                && Find<Button>("DownloadsWatcherMore").IsEffectivelyVisible,
+                "The Details switch or inspector actions were missing at 700 px.");
+            if (native is not null)
+            {
+                await native.ClickAsync(details);
+                await Program.WaitUntilAsync(() => !inspector.IsVisible && details.IsChecked == false);
+                await native.ClickAsync(details);
+                await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && details.IsChecked == true);
+            }
+            await WorkViewCaptures.ResizeAsync(window, 500, 640);
             if (native is not null)
             {
                 ListBoxItem target = await RowAsync(watchers, 0);
@@ -280,7 +302,7 @@ internal static class DownloadsBooruWatcherChecks
             var first = (DownloadsWatcherFinding)findings.Items[0]!;
             Require(first.Post == BooruPostKey.FromLegacy("e926", latest) && first.State == DownloadsWatcherFindingState.Local
                 && first.FoundAtUtc == fixture.Clock.GetUtcNow().AddMinutes(10)
-                && Find<TextBlock>("DownloadsWatcherCounts").Text == Texts.T("downloads.watcher.counts", 10, 1, 0, 2)
+                && Find<TextBlock>("DownloadsWatcherCounts").Text == findingsSummary
                 && search.Requests == 1, "The local view used another watch, lost its status or requested provider results.");
             ListBoxItem findingRow = await RowAsync(findings, 0);
             string status = Texts.T("downloads.watcher.finding.Local");
@@ -336,17 +358,53 @@ internal static class DownloadsBooruWatcherChecks
             SmokeActionClick.Execute(Find<Button>("DownloadsWatcherPause"));
             await Program.WaitUntilAsync(() => fixture.Watchers.Calls.Contains("pause:w-target")
                 && Equals(Find<Button>("DownloadsWatcherPause").Content, Texts.T("booru.ui.watcher.resume")));
-            await ClickAsync(Find<Button>("DownloadsWatcherRemove"));
-            Button cancelRemoval = Find<Button>("DownloadsWatcherRemoveCancel");
-            Require(cancelRemoval.IsFocused && !fixture.Watchers.Calls.Contains("remove:w-target"), "Remove skipped the safe confirmation.");
-            await ClickAsync(cancelRemoval);
-            await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible);
-            await ClickAsync(Find<Button>("DownloadsWatcherRemove"));
-            await ClickAsync(Find<Button>("DownloadsWatcherRemoveConfirm"));
-            await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", 3)));
-            Require(fixture.Watchers.Calls.Count(call => call == "remove:w-target") == 1, "The confirmed removal targeted another watcher.");
+            if (native is not null)
+            {
+                Button more = Find<Button>("DownloadsWatcherMore");
+                Require(more.Focus(), "Could not focus the details menu button.");
+                await native.KeyAsync(MediaNativeInput.Space);
+                ContextMenu detailsMenu = await OpenMenuAsync(more);
+                Require(Item(detailsMenu, "booru.ui.watcher.remove").IsEnabled, "Remove was missing from the details menu.");
+                await native.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !detailsMenu.IsOpen && more.IsFocused);
+
+                await native.KeyAsync(MediaNativeInput.Space);
+                detailsMenu = await OpenMenuAsync(more);
+                await native.ClickAsync(Item(detailsMenu, "booru.ui.watcher.remove"));
+                Button cancelRemoval = Find<Button>("DownloadsWatcherRemoveCancel");
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                Require(!fixture.Watchers.Calls.Contains("remove:w-target"), "Remove skipped the safe confirmation.");
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible && more.IsFocused);
+
+                int removedIndex = watchers.SelectedIndex;
+                ListBoxItem target = await RowAsync(watchers, removedIndex);
+                object? neighbor = watchers.Items[removedIndex + 1];
+                await native.RightClickAsync(target);
+                ContextMenu rowMenu = await OpenMenuAsync(target);
+                await native.ClickAsync(Item(rowMenu, "booru.ui.watcher.remove"));
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => !cancelRemoval.IsEffectivelyVisible && target.IsFocused);
+                await native.KeyAsync(Delete);
+                await Program.WaitUntilAsync(() => cancelRemoval.IsFocused);
+                Require(!fixture.Watchers.Calls.Contains("remove:w-target"), "Delete skipped the safe confirmation.");
+                await native.KeyAsync(MediaNativeInput.Tab);
+                await Program.WaitUntilAsync(() => Find<Button>("DownloadsWatcherRemoveConfirm").IsFocused);
+                await native.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", 3))
+                    && Equals(watchers.SelectedItem, neighbor) && watchers.ContainerFromIndex(removedIndex) is { IsFocused: true });
+                Require(fixture.Watchers.Calls.Count(call => call == "remove:w-target") == 1, "The confirmed removal targeted another watcher.");
+            }
             tabs.SelectedItem = Find<TabItem>("ThreadsTab");
             Require(threads.IsEffectivelyVisible && ReferenceEquals(threads.SelectedItem, rows.Threads[0]), "Returning to Threads lost its selection.");
+            int priorCount = fixture.Watchers.Snapshot.Count;
+            fixture.Watchers.Seed(BooruUiFixtures.Watcher("w-count", "count", clock: fixture.Clock));
+            fixture.Watchers.RaiseChanged();
+            await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", priorCount + 1)));
+            await fixture.Watchers.RemoveAsync("w-count", CancellationToken.None);
+            fixture.Watchers.RaiseChanged();
+            await Program.WaitUntilAsync(() => Equals(watchersTab.Header, Texts.T("downloads.watcher.tabCount", priorCount)));
         }
         finally
         {
@@ -411,7 +469,7 @@ internal static class DownloadsBooruWatcherChecks
                 SelectFilter("Waiting");
                 await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
                     && RowDisplays(" · " + waiting) && RowDisplays(nextCheck)
-                    && Find<TextBlock>("DownloadsWatcherTiming").Text?.Contains(nextCheck, StringComparison.Ordinal) == false
+                    && Find<TextBlock>("DownloadsWatcherTiming").Text?.Contains(nextCheck, StringComparison.Ordinal) == true
                     && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) != true, PauseState);
                 await window.SessionHost.SetPausedAsync(true);
                 SelectFilter("Paused");
@@ -558,8 +616,12 @@ internal static class DownloadsBooruWatcherChecks
         void SelectFilter(string state)
         {
             var picker = Find<ComboBox>("DownloadsWatcherFilterPicker");
-            picker.SelectedItem = picker.Items.Cast<object>().Single(item => item.ToString() == Texts.T("downloads.watcher.state." + state));
+            picker.SelectedItem = picker.Items.Cast<object>().Single(item => Enumerable.Range(0, fixture.Watchers.Snapshot.Count + 1)
+                .Any(count => item.ToString() == FilterLabel(state, count)));
         }
+
+        static string FilterLabel(string state, int count) =>
+            Texts.T("downloads.watcher.state.withCount", Texts.T("downloads.watcher.state." + state), count);
     }
 
     private static async Task<ListBoxItem> RowAsync(ListBox list, int index)

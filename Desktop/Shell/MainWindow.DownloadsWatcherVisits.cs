@@ -136,7 +136,9 @@ public partial class MainWindow
         {
             string label = Texts.T("downloads.watcher.visit.onlyNew", visit.NewRows.Length);
             DownloadsWatcherNewFindingsText.Text = label;
-            AutomationProperties.SetName(DownloadsWatcherNewFindings, label);
+            string description = Texts.T("downloads.watcher.visit.onlyNewHint");
+            AutomationProperties.SetName(DownloadsWatcherNewFindings, description);
+            ToolTip.SetTip(DownloadsWatcherNewFindings, description);
             DownloadsWatcherNewFindings.IsChecked = visit.OnlyNew;
             DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
             DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
