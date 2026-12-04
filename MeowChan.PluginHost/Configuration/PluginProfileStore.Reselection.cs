@@ -126,8 +126,23 @@ public sealed partial class PluginProfileStore
 
     private async Task PreserveReselectionBackupAsync(byte[] original, string expectedHash, CancellationToken token)
     {
+        if (await VerifyRetainedReselectionBackupAsync(original, expectedHash, token).ConfigureAwait(false)) return;
         string file = PreReselectionBackupPath, digestFile = file + ".sha256";
-        if (File.Exists(file) && File.Exists(digestFile))
+        await PreserveExactFileAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
+        await PreserveExactFileAsync(digestFile, ReselectionBackupDigest(original), 65, token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The read-only half of <see cref="PreserveReselectionBackupAsync"/>: true when a complete backup bound to
+    /// <paramref name="expectedHash"/> is retained, false when the original may still be written (nothing, or only an
+    /// exact copy left by an interrupted earlier preservation, exists). Conflicting evidence throws
+    /// <see cref="IOException"/> and is never replaced or completed.
+    /// </summary>
+    private async Task<bool> VerifyRetainedReselectionBackupAsync(byte[] original, string expectedHash, CancellationToken token)
+    {
+        string file = PreReselectionBackupPath, digestFile = file + ".sha256";
+        bool hasFile = File.Exists(file), hasDigest = File.Exists(digestFile);
+        if (hasFile && hasDigest)
         {
             RejectLinkedBackup(file); RejectLinkedBackup(digestFile);
             byte[] saved = await ReadBoundedStateBytesAsync(file, token).ConfigureAwait(false);
@@ -135,14 +150,49 @@ public sealed partial class PluginProfileStore
             if (!StringComparer.Ordinal.Equals(Convert.ToHexStringLower(SHA256.HashData(saved)), expectedHash))
                 throw new IOException("The original new-selection backup does not match this profile's retained binding.");
             byte[] digest = await ReadBoundedStateBytesAsync(digestFile, token, 65).ConfigureAwait(false);
-            if (!digest.AsSpan().SequenceEqual(Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(saved)) + "\n")))
+            if (!digest.AsSpan().SequenceEqual(ReselectionBackupDigest(saved)))
                 throw new IOException("Original new-selection backup digest differs; state was not published.");
-            return;
+            return true;
         }
         if (!StringComparer.Ordinal.Equals(Convert.ToHexStringLower(SHA256.HashData(original)), expectedHash))
             throw new IOException("The bound original new-selection backup is missing or incomplete; retain current state.");
-        await PreserveExactFileAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
-        await PreserveExactFileAsync(digestFile, Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(original)) + "\n"), 65, token).ConfigureAwait(false);
+        if (hasFile) await RequireExactReselectionBackupAsync(file, original, MaximumStoreBytes, token).ConfigureAwait(false);
+        if (hasDigest) await RequireExactReselectionBackupAsync(digestFile, ReselectionBackupDigest(original), 65, token).ConfigureAwait(false);
+        return false;
+    }
+
+    private static async Task RequireExactReselectionBackupAsync(string file, byte[] expected, int limit, CancellationToken token)
+    {
+        RejectLinkedBackup(file);
+        byte[] saved = await ReadBoundedStateBytesAsync(file, token, limit).ConfigureAwait(false);
+        if (!saved.AsSpan().SequenceEqual(expected))
+            throw new IOException("Original new-selection backup differs from the original state. Preserve both files; the change was not published.");
+    }
+
+    private static byte[] ReselectionBackupDigest(byte[] bytes) =>
+        Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(bytes)) + "\n");
+
+    /// <summary>
+    /// Checked before an automatic bundled family update decides to bind the retained backup (it is the only startup
+    /// writer that preserves it). Read-only: a damaged backup stays exactly as found, only that update is refused,
+    /// and the rest of the profile still starts. Null when the writer would accept the backup.
+    /// </summary>
+    private async Task<string?> AutomaticUpdateReselectionBackupProblemAsync(byte[]? original, string? boundHash, CancellationToken token)
+    {
+        // A new profile has no replaced state to preserve; the writer skips the backup as well.
+        if (original is null) return null;
+        try
+        {
+            await VerifyRetainedReselectionBackupAsync(original,
+                boundHash ?? Convert.ToHexStringLower(SHA256.HashData(original)), token).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Logger?.Warning(error, "The retained original new-selection backup {BackupPath} could not be verified; the automatic bundled family update was blocked and the backup was kept unchanged.",
+                PreReselectionBackupPath);
+            return PluginActivationProblems.ReselectionBackupUnverified;
+        }
     }
 
     private static void ValidateReselectionBackup(byte[] bytes)

@@ -117,8 +117,12 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         // Logged only after the profile write succeeded, so no line claims an update that was not saved.
         List<(string PluginId, string From, string To, string Path, string Carried, string? PinnedVersion)> carryOvers = new();
         bool preserveBooruBackup = false;
+        byte[]? startupOriginal = null;
         return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async document =>
         {
+            // The exact binding the writer will verify before it may preserve the backup for a family update.
+            string? boundReselectionBackup = document.ReselectionBackupSha256;
+            Task<string?>? reselectionBackupCheck = null;
             if (proofs is not null)
             {
                 if (proofs.Select(p => p.CandidateId).Distinct(StringComparer.Ordinal).Count() != proofs.Length ||
@@ -357,6 +361,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 sdkUpgrade = false;
                                 automaticUpdateProblem = "Bundled update authority changed during integrity verification.";
                             }
+                            // An accepted family update preserves the retained original new-selection backup in
+                            // the same write. Verify it first, read-only: a damaged backup must block only this
+                            // family (backup kept as found), never the whole profile start.
+                            else if (booruUpdate is not null && await (reselectionBackupCheck ??= AutomaticUpdateReselectionBackupProblemAsync(
+                                startupOriginal, boundReselectionBackup, cancellationToken)).ConfigureAwait(false) is { } backupProblem)
+                            {
+                                automaticBundleUpdate = false;
+                                automaticUpdateProblem = backupProblem;
+                            }
                             else
                             {
                                 if (booruUpdate is not null) bindingMatches = true;
@@ -510,7 +523,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
             return document with { Profile = state with { Plugins = plugins } };
-        }, () => preserveBooruBackup, cancellationToken));
+        }, () => preserveBooruBackup, replaced => startupOriginal = replaced, cancellationToken));
     }
 
     private async Task<PluginProfileSnapshot> LogCarryOversAfter(
@@ -532,7 +545,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
 
     private async Task<PluginProfileSnapshot> MutateStartupDocumentAsync(long expectedRevision,
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, Func<bool> preserveReselectionBackup,
-        CancellationToken cancellationToken)
+        Action<byte[]> observeOriginal, CancellationToken cancellationToken)
     {
         // Same lock order as explicit reselection: live source permissions, then
         // profile writer lease. Never inherit a permission added during async IO.
@@ -540,7 +553,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         try
         {
             return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true,
-                preserveReselectionOnUpdate: preserveReselectionBackup).ConfigureAwait(false);
+                preserveReselectionOnUpdate: preserveReselectionBackup, observeOriginal: observeOriginal).ConfigureAwait(false);
         }
         finally { repairPermissionGate?.Release(); }
     }
@@ -805,7 +818,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
         bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
         Func<byte[], CancellationToken, Task>? preserveOriginal = null,
-        Func<Action>? prepareCommit = null, Func<bool>? preserveReselectionOnUpdate = null)
+        Func<Action>? prepareCommit = null, Func<bool>? preserveReselectionOnUpdate = null,
+        Action<byte[]>? observeOriginal = null)
     {
         // Opt-in startup evidence: boundary markers only (inert without an active diagnostic run).
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "begin");
@@ -819,6 +833,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         PluginProfileSnapshot state = document.Profile;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "read");
         if (state.Revision != expectedRevision) throw new PluginProfileConflictException(expectedRevision, state.Revision);
+        // The exact replaced envelope, for an update that must check its backups before deciding (read-only).
+        if (original is not null) observeOriginal?.Invoke(original);
         BundledProfileDocument updated = await update(document).ConfigureAwait(false);
         preserveReselectionBackup |= preserveReselectionOnUpdate?.Invoke() == true;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "decided");
