@@ -4104,6 +4104,7 @@
     "archive.cleanup.reason.postBookmark": "Закладка или заметка к посту",
     "archive.cleanup.reason.readerGroup": "Участник группы для чтения",
     "archive.cleanup.reason.galleryMetadata": "Сохранённый поворот или временная метка видео",
+    "archive.cleanup.reason.mediaAlbum": "Сохраняет проверенный оригинал для сохранённого альбома",
     "archive.cleanup.reason.mediaPerson": "Для медиафайла в треде указан исполнитель",
     "archive.cleanup.reason.privateTag": "Собственный тег на треде или его медиафайлах",
     "archive.cleanup.reason.readingPosition": "Сохранённая позиция чтения",

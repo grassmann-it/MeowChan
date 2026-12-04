@@ -25,7 +25,7 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
     internal const string FileName = "media-albums.json";
     private const int Version = 1;
     private const int MaximumAlbumCount = ProfileStoreLimits.SavedSearchCeiling;
-    private const int MaximumFileBytes = SavedArchiveSearchStore.MaximumFileBytes;
+    internal const int MaximumFileBytes = SavedArchiveSearchStore.MaximumFileBytes;
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -152,11 +152,22 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
         lease.EnsureDirectoryIdentity();
         string? text = RegularProfileFile.ReadBoundedText(_path, MaximumFileBytes);
         if (text is null) return new(0, [], string.Empty);
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        return Snapshot(ParseDocument(bytes), bytes);
+    }
+
+    internal static IReadOnlyCollection<MediaAlbumMemberKey> ReadCleanupMembers(byte[] bytes) =>
+        ParseDocument(bytes).Albums.SelectMany(album => album.Members).ToHashSet();
+
+    private static Document ParseDocument(byte[] bytes)
+    {
+        ReadOnlySpan<byte> content = bytes;
+        if (content.StartsWith(Encoding.UTF8.Preamble)) content = content[Encoding.UTF8.Preamble.Length..];
         Document? document;
-        try { document = JsonSerializer.Deserialize<Document>(text, Json); }
+        try { document = JsonSerializer.Deserialize<Document>(content, Json); }
         catch (JsonException error) { throw new InvalidDataException("Invalid saved media albums.", error); }
         Validate(document);
-        return Snapshot(document!, Encoding.UTF8.GetBytes(text));
+        return document!;
     }
 
     private static void Validate(Document? document)

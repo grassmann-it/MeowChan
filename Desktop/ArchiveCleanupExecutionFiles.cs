@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Storage;
+using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
 
@@ -67,14 +68,15 @@ internal static class ArchiveCleanupExecutionFiles
     }
 
     internal static async Task<IAsyncDisposable> AcquireAsync(IEnumerable<ArchiveCleanupDirectoryEvidence> evidence,
-        string profile, CancellationToken token)
+        string profile, CancellationToken token, IEnumerable<string>? albumDirectories = null)
     {
         List<FileStream> handles = new();
         try
         {
             string[] directories = evidence.SelectMany(item => item.StorageAnchor == null
                     ? new[] { item.Directory } : new[] { item.Directory, item.StorageAnchor.Directory })
-                .Select(Path.GetFullPath).Distinct(PathComparer).Order(PathComparer).ToArray();
+                .Concat(albumDirectories ?? Array.Empty<string>()).Select(Path.GetFullPath)
+                .Distinct(PathComparer).Order(PathComparer).ToArray();
             foreach (string directory in directories)
             {
                 EnsureSafeDirectory(directory, profile);
@@ -133,6 +135,25 @@ internal static class ArchiveCleanupExecutionFiles
                 committed(file.Length);
                 remaining.Remove(file);
             }
+        }
+    }
+
+    // Called inside the profile write fence just before committing any deletion that relies on these copies.
+    internal static void RequireAlbumCopies(IReadOnlyList<ArchiveCleanupAlbumWitness> witnesses, string profile,
+        CancellationToken token)
+    {
+        foreach (ArchiveCleanupAlbumWitness witness in witnesses)
+        {
+            token.ThrowIfCancellationRequested();
+            EnsureSafeDirectory(witness.Directory, profile);
+            if (!PathComparer.Equals(Path.GetDirectoryName(witness.Path), witness.Directory)
+                || LegacyTrashStore.IsOriginalReserved(profile, witness.Path))
+                throw new InvalidDataException("A verified saved album copy is no longer available.");
+            using FileStream stream = RegularProfileFile.OpenRead(witness.Path);
+            if (stream.Length != witness.Key.Length || !string.Equals(
+                Convert.ToHexString(SHA256.HashDataAsync(stream, token).AsTask().GetAwaiter().GetResult()),
+                witness.Key.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("A verified saved album copy changed.");
         }
     }
 

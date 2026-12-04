@@ -3,6 +3,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
@@ -87,6 +88,90 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         Assert.Equal(media, await File.ReadAllBytesAsync(Path.Combine(fixture.Media(Id("100")), "asset0.bin")));
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.Profile);
         Assert.NotNull(await reader.ReadThreadAsync(Id("100"))); Assert.Null(await reader.ReadThreadAsync(Id("101")));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AlbumKeepsOneVerifiedOriginalAndRechecksTheOtherCopy(bool duplicate, bool removeKeeperAtCommit)
+    {
+        using Fixture fixture = new();
+        ResourceId keeper = Id("100"), other = Id("101");
+        await fixture.SeedAsync((keeper, 1), (other, 1));
+        string keeperPath = Path.Combine(fixture.Media(keeper), "asset0.bin");
+        string otherPath = Path.Combine(fixture.Media(other), "asset0.bin");
+        byte[] bytes = await File.ReadAllBytesAsync(keeperPath);
+        await ArchiveCleanupFixtures.AssetsAsync(fixture.Media(other),
+            new ArchiveCleanupFixtures.Asset("copy", "original", "asset0.bin", "asset0.bin", duplicate ? bytes : [0, 17, 30]));
+
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        await AddAlbumAsync(host, bytes);
+        ArchiveCleanupPreview preview = await host.PrepareArchiveCleanupAsync([]);
+        Assert.True(preview.Complete);
+        var keptRow = Assert.Single(preview.Rows, row => row.Id == keeper);
+        Assert.Equal(ArchiveCleanupEligibility.Protected, keptRow.Eligibility);
+        Assert.Contains(ArchiveCleanupReason.MediaAlbum, keptRow.Reasons);
+        Assert.False((await host.PrepareArchiveCleanupExecutionAsync(preview, [keeper])).CanExecute);
+
+        var otherRow = Assert.Single(preview.Rows, row => row.Id == other);
+        Assert.Equal(ArchiveCleanupEligibility.Candidate, otherRow.Eligibility);
+        Assert.Equal(duplicate ? 1 : 0, otherRow.AlbumWitnesses.Count);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [other]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+        if (removeKeeperAtCommit) host.BeforeArchiveCleanupFileCommitForTests = () => File.Delete(keeperPath);
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        if (removeKeeperAtCommit)
+        {
+            Assert.Empty(result.DeletedThreads);
+            Assert.Equal(0, result.DeletedFileCount);
+            Assert.True(File.Exists(otherPath));
+        }
+        else
+        {
+            Assert.Equal(new[] { other }, result.DeletedThreads);
+            Assert.Empty(result.Errors);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(keeperPath));
+        }
+        Assert.Single((await host.MediaAlbums.ReadAsync()).Albums);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AlbumChangedAfterConfirmationOrHasUnknownSchema(bool unknownVersion)
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string path = Path.Combine(fixture.Media(id), "asset0.bin");
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [id]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+
+        if (unknownVersion)
+            await File.WriteAllTextAsync(Path.Combine(fixture.Profile, MediaAlbumStore.FileName),
+                """{"schemaVersion":2,"revision":0,"albums":[]}""");
+        else
+            await AddAlbumAsync(host, await File.ReadAllBytesAsync(path));
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.NotEmpty(result.Errors);
+        Assert.True(File.Exists(path));
+        var fresh = await host.PrepareArchiveCleanupAsync([]);
+        var row = Assert.Single(fresh.Rows, row => row.Id == id);
+        Assert.Equal(!unknownVersion, fresh.Complete);
+        Assert.Equal(unknownVersion ? ArchiveCleanupEligibility.Unknown : ArchiveCleanupEligibility.Protected, row.Eligibility);
+    }
+
+    private static async Task AddAlbumAsync(DesktopSessionHost host, byte[] bytes)
+    {
+        MediaAlbumMemberKey key = MediaAlbumMemberKey.BytesOf(Convert.ToHexString(SHA256.HashData(bytes)), bytes.Length)!.Value;
+        await host.MediaAlbums.CreateAsync(await host.MediaAlbums.ReadAsync(), "Album", [key]);
     }
 
     [Theory]

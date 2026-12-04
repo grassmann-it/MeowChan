@@ -3888,6 +3888,7 @@
     "archive.cleanup.reason.postBookmark": "게시물 책갈피 또는 메모",
     "archive.cleanup.reason.readerGroup": "리더 그룹 구성원",
     "archive.cleanup.reason.galleryMetadata": "저장된 회전 상태 또는 동영상 시간 마커",
+    "archive.cleanup.reason.mediaAlbum": "저장된 앨범에 사용할 검증된 원본을 보존합니다",
     "archive.cleanup.reason.mediaPerson": "스레드의 미디어에 출연자가 지정되어 있음",
     "archive.cleanup.reason.privateTag": "스레드 또는 해당 미디어의 내 태그",
     "archive.cleanup.reason.readingPosition": "저장된 읽기 위치",

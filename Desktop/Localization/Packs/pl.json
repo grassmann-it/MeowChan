@@ -3852,6 +3852,7 @@
     "archive.cleanup.reason.postBookmark": "Zakładka postu lub notatka",
     "archive.cleanup.reason.readerGroup": "Element grupy czytnika",
     "archive.cleanup.reason.galleryMetadata": "Zapisany obrót lub znacznik czasu w filmie",
+    "archive.cleanup.reason.mediaAlbum": "Zachowuje zweryfikowany oryginał dla zapisanego albumu",
     "archive.cleanup.reason.mediaPerson": "Do multimediów w wątku przypisano wykonawcę",
     "archive.cleanup.reason.privateTag": "Własny tag na wątku lub jego mediach",
     "archive.cleanup.reason.readingPosition": "Zapisana pozycja czytania",

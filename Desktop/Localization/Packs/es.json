@@ -4086,6 +4086,7 @@
     "archive.cleanup.reason.postBookmark": "Marcador o nota de publicación",
     "archive.cleanup.reason.readerGroup": "Miembro de un grupo de lectura",
     "archive.cleanup.reason.galleryMetadata": "Giro guardado o marca de tiempo de vídeo",
+    "archive.cleanup.reason.mediaAlbum": "Conserva un original verificado para un álbum guardado",
     "archive.cleanup.reason.mediaPerson": "Hay un intérprete asignado a un archivo del hilo",
     "archive.cleanup.reason.privateTag": "Etiqueta propia en el hilo o en sus medios",
     "archive.cleanup.reason.readingPosition": "Posición de lectura guardada",
