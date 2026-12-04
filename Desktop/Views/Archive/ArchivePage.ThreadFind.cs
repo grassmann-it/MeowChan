@@ -16,6 +16,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
@@ -52,8 +53,8 @@ public partial class ArchivePage
     // F02: Find and Tags share one row; it shows while either group is open, its single x closes every open group.
     private void WireThreadToolsRow()
     {
-        PopupToggle.Prepare(ReaderFindOpen);
-        PopupToggle.Prepare(ReaderTagsOpen);
+        WorkViewMoreSurface.PrepareKeyboardToggle(ReaderFindOpen);
+        WorkViewMoreSurface.PrepareKeyboardToggle(ReaderTagsOpen);
         void OnChange(object? sender, Avalonia.AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property == Avalonia.Visual.IsVisibleProperty) UpdateThreadToolsRow();

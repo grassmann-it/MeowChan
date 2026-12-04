@@ -61,7 +61,11 @@ internal static class ReaderToolbarChecks
             await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
             await SizeAsync(page, window, "Advanced", 1380);
             if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+            {
                 await CheckPostReferenceAsync(page, window, catalog, id, profile, posts);
+                page.AttachPrivateTags(owner.SessionHost);
+                await CheckThreadToolsOverflowKeysAsync(page, window);
+            }
 
             await CheckOrderAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-order: actions and separators follow their groups, with Full screen and the sidebar switches docked at the right in all three views.");
@@ -96,6 +100,53 @@ internal static class ReaderToolbarChecks
             lease.Dispose();
             Directory.Delete(profile, recursive: true);
         }
+    }
+
+    private static async Task CheckThreadToolsOverflowKeysAsync(ArchivePage page, Window window)
+    {
+        ActionToolBar bar = Bar(page);
+        var posts = page.FindControl<ListBox>("ArchivePosts")!;
+        using MediaNativeInput input = new(window);
+        try
+        {
+            await SizeAsync(page, window, "Advanced", 1920);
+            foreach (string name in new[] { "ReaderFindOpen", "ReaderTagsOpen" })
+            {
+                Button button = Named(page, name);
+                Require(OnBar(bar, button) && button.Focusable && button.IsTabStop && button.Focus(NavigationMethod.Tab),
+                    name + " is not a focusable direct action at wide width.");
+            }
+
+            // Constrain the actual Reader toolbar below the point where even high-priority Find fits.
+            bar.MaxWidth = 280;
+            await SizeAsync(page, window, "Barebones", 760);
+            foreach ((string opener, string field) in new[] { ("ReaderFindOpen", "ReaderFindQuery"), ("ReaderTagsOpen", "ReaderTagInput") })
+            {
+                Button button = Named(page, opener);
+                var editor = page.FindControl<Control>(field)!;
+                ToggleButton more = bar.More!;
+                Require(UnderMore(bar, button) && more.IsEffectivelyVisible && more.Focus(NavigationMethod.Tab),
+                    opener + " is not offered under the narrow Reader's More.");
+                await input.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => more.IsChecked == true && bar.OverflowHost?.Children.Any(item => item.IsKeyboardFocusWithin) == true);
+                for (int step = 0; step < bar.Items.Count && !button.IsFocused; step++)
+                    await input.KeyAsync(MediaNativeInput.Down);
+                Require(button.IsFocused, opener + " was skipped by keyboard navigation under More.");
+
+                await input.KeyAsync(MediaNativeInput.Space);
+                await Program.WaitUntilAsync(() => editor.IsKeyboardFocusWithin && more.IsChecked != true,
+                    () => opener + " did not move focus into its editor and close More.");
+                await input.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => posts.IsKeyboardFocusWithin && !editor.IsEffectivelyVisible,
+                    () => opener + " did not return focus to posts after Escape.");
+            }
+        }
+        finally
+        {
+            bar.MaxWidth = double.PositiveInfinity;
+            await SizeAsync(page, window, "Advanced", 1380);
+        }
+        Console.WriteLine("SMOKE reader-toolbar-thread-tools: native Space and Down reach Find and Tags under More; Escape returns to posts.");
     }
 
     private static async Task CheckPostReferenceAsync(ArchivePage page, Window window, ArchiveCatalog catalog,
