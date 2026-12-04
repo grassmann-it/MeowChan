@@ -1,0 +1,213 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
+
+namespace MeowChan.DesktopTests;
+
+// P-043: only a visible reader polls, and a poll reads only the thread revision by primary key.
+public partial class ReaderAndRasterDeltaTests
+{
+    private static readonly ResourceId ReaderLiveThread = new("4chan", "g", "43000");
+
+    [Fact]
+    public void ReaderPollsOnlyTheRevisionWhileVisibleAndNothingWhileMinimizedOrInTheTray()
+    {
+        using TempDirectory profile = new();
+        ReaderLiveRun(profile.Path, (page, window, catalog) =>
+        {
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 3));
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
+            Assert.Equal(3, page.CurrentThread?.PostCount);
+
+            // Visible with a stable revision: one primary-key probe per poll, no full read (no COUNT, no posts).
+            ReaderLiveCounters before = ReaderLiveCounters.Of(page);
+            for (int i = 0; i < 10; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            ReaderLiveCounters stable = ReaderLiveCounters.Of(page);
+            Assert.Equal(before.Probes + 10, stable.Probes);
+            Assert.Equal(before.Polls + 10, stable.Polls);
+            Assert.Equal(before.Reads, stable.Reads);
+            Assert.False(page.HasPendingReaderUpdate);
+
+            // Minimised: thirty two-second ticks (60 s) poll nothing, even though the catalog changes meanwhile.
+            window.WindowState = WindowState.Minimized;
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 4));
+            for (int i = 0; i < 30; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            ReaderLiveCounters minimized = ReaderLiveCounters.Of(page);
+            Assert.Equal(stable.Probes, minimized.Probes);
+            Assert.Equal(stable.Polls, minimized.Polls);
+            Assert.Equal(stable.Reads, minimized.Reads);
+            Assert.Equal(stable.HiddenSkips + 30, minimized.HiddenSkips);
+
+            // Restoring catches up once: the changed revision starts exactly one full read; the snapshot stays frozen.
+            window.WindowState = WindowState.Normal;
+            BooruComponentDispatcher.Wait(page.ReaderVisibilityCatchUpTask);
+            ReaderLiveCounters restored = ReaderLiveCounters.Of(page);
+            Assert.Equal(minimized.Probes + 1, restored.Probes);
+            Assert.Equal(minimized.Reads + 1, restored.Reads);
+            Assert.True(page.HasPendingReaderUpdate);
+            Assert.Equal(3, page.CurrentThread?.PostCount);
+
+            for (int i = 0; i < 5; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            ReaderLiveCounters settled = ReaderLiveCounters.Of(page);
+            Assert.Equal(restored.Probes + 5, settled.Probes);
+            Assert.Equal(restored.Reads, settled.Reads);
+            Assert.True(page.HasPendingReaderUpdate);
+
+            // Hidden in the tray: no polls either; showing again probes once and, at a stable revision, reads nothing.
+            window.Hide();
+            for (int i = 0; i < 30; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            ReaderLiveCounters tray = ReaderLiveCounters.Of(page);
+            Assert.Equal(settled.Probes, tray.Probes);
+            Assert.Equal(settled.Reads, tray.Reads);
+            Assert.Equal(settled.HiddenSkips + 30, tray.HiddenSkips);
+            window.Show();
+            BooruComponentDispatcher.Wait(page.ReaderVisibilityCatchUpTask);
+            ReaderLiveCounters shown = ReaderLiveCounters.Of(page);
+            Assert.Equal(tray.Probes + 1, shown.Probes);
+            Assert.Equal(tray.Reads, shown.Reads);
+            Assert.True(page.HasPendingReaderUpdate);
+        });
+    }
+
+    [Fact]
+    public void ReaderRevisionChangeKeepsEditsDeletionsFollowAnchorAndADeletedOrReopenedThread()
+    {
+        using TempDirectory profile = new();
+        ReaderLiveRun(profile.Path, (page, _, catalog) =>
+        {
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 4));
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
+            BooruComponentDispatcher.Wait(page.FocusPostAsync("43001"));
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            Assert.Equal("43001", (posts.SelectedItem as ArchivePostRow)?.Id);
+
+            // An edit at constant count is only visible in the posts: the changed revision reads them once.
+            CapturedThreadSnapshot edited = ReaderLiveSnapshot(profile.Path, 4) with
+            {
+                Posts = ReaderLiveSnapshot(profile.Path, 4).Posts.Select(post => post.PostId == "43000" ? post with { Html = "<p>Observed edit</p>" } : post).ToArray()
+            };
+            ReaderLiveCapture(catalog, edited);
+            ReaderLiveCounters before = ReaderLiveCounters.Of(page);
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(before.Reads + 1, ReaderLiveCounters.Of(page).Reads);
+            Assert.True(page.HasPendingReaderUpdate);
+            BooruComponentDispatcher.Wait(page.ShowReaderUpdatesAsync());
+            Assert.Contains("Observed edit", page.CurrentThread!.Posts[page.CurrentThread.FindPostIndex("43000")].Html!, StringComparison.Ordinal);
+            Assert.Equal("43001", (posts.SelectedItem as ArchivePostRow)?.Id);
+            Assert.False(page.HasPendingReaderUpdate);
+
+            // The shown revision is the inspected one: polling it again reads nothing.
+            before = ReaderLiveCounters.Of(page);
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(before.Reads, ReaderLiveCounters.Of(page).Reads);
+
+            // A new post together with a deleted one: both arrive with the refresh, the anchor stays.
+            CapturedThreadSnapshot deleted = ReaderLiveSnapshot(profile.Path, 5) with
+            {
+                Posts = ReaderLiveSnapshot(profile.Path, 5).Posts.Select(post => post.PostId switch
+                {
+                    "43000" => post with { Html = "<p>Observed edit</p>" },
+                    "43002" => post with { IsDeleted = true },
+                    _ => post
+                }).ToArray()
+            };
+            ReaderLiveCapture(catalog, deleted);
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.True(page.HasPendingReaderUpdate);
+            Assert.Equal(4, page.CurrentThread!.PostCount);
+            BooruComponentDispatcher.Wait(page.ShowReaderUpdatesAsync());
+            Assert.Equal(5, page.CurrentThread!.PostCount);
+            Assert.True(page.CurrentThread.Posts[page.CurrentThread.FindPostIndex("43002")].IsDeleted);
+
+            // Follow on: a changed revision is applied without a click.
+            BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(true));
+            Assert.True(page.FollowLive);
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 6) with { Posts = ReaderLiveSnapshot(profile.Path, 6).Posts.Select(post => post.PostId == "43002" ? post with { IsDeleted = true } : post).ToArray() });
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(6, page.CurrentThread!.PostCount);
+            Assert.False(page.HasPendingReaderUpdate);
+
+            // Follow off: the next change is only offered.
+            BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(false));
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 7));
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(6, page.CurrentThread!.PostCount);
+            Assert.True(page.HasPendingReaderUpdate);
+
+            // A deleted thread: the probe sees no row, the offer and following end, the shown snapshot stays.
+            BooruComponentDispatcher.Wait(page.SetFollowLiveAsync(true));
+            BooruComponentDispatcher.Wait(catalog.DeleteThreadsAsync(new[] { ReaderLiveThread }));
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.False(page.HasPendingReaderUpdate);
+            Assert.False(page.FollowLive);
+            Assert.Equal(6, page.CurrentThread!.PostCount);
+            before = ReaderLiveCounters.Of(page);
+            for (int i = 0; i < 5; i++) BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(before.Probes + 5, ReaderLiveCounters.Of(page).Probes);
+            Assert.Equal(before.Reads, ReaderLiveCounters.Of(page).Reads);
+
+            // The thread returns: whatever its new revision, it is read once; reopening it makes that revision the inspected one.
+            ReaderLiveCapture(catalog, ReaderLiveSnapshot(profile.Path, 3));
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(before.Reads + 1, ReaderLiveCounters.Of(page).Reads);
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(ReaderLiveThread));
+            Assert.Equal(3, page.CurrentThread?.PostCount);
+            before = ReaderLiveCounters.Of(page);
+            BooruComponentDispatcher.Wait(page.CheckReaderUpdatesAsync());
+            Assert.Equal(before.Probes + 1, ReaderLiveCounters.Of(page).Probes);
+            Assert.Equal(before.Reads, ReaderLiveCounters.Of(page).Reads);
+        });
+    }
+
+    private readonly record struct ReaderLiveCounters(long Polls, long Probes, long Reads, long HiddenSkips)
+    {
+        internal static ReaderLiveCounters Of(ArchivePage page) =>
+            new(page.ReaderSummaryChecks, page.ReaderRevisionProbes, page.ReaderThreadReads, page.ReaderHiddenSkips);
+    }
+
+    private static CapturedThreadSnapshot ReaderLiveSnapshot(string profile, int count) => new(ReaderLiveThread,
+        "https://boards.4chan.org/g/thread/43000", "Reader live delta", ThreadSourceState.Active, DateTimeOffset.UtcNow,
+        Path.Combine(profile, "uncreated-media"), Enumerable.Range(43000, count).Select((post, index) => new CapturedPost(
+            post.ToString(System.Globalization.CultureInfo.InvariantCulture), index, PostFieldPresence.All,
+            Html: "<p>Saved post " + post + "</p>")).ToArray());
+
+    private static void ReaderLiveCapture(ArchiveCatalog catalog, CapturedThreadSnapshot snapshot) =>
+        BooruComponentDispatcher.Wait(catalog.CaptureAsync(snapshot));
+
+    // A shown window hosting the embedded reader; the test owns the clock (the two-second timer is stopped).
+    private static void ReaderLiveRun(string profile, Action<ArchivePage, Window, ArchiveCatalog> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        ArchiveCatalog catalog = BooruComponentDispatcher.Wait(ArchiveCatalog.OpenAsync(profile, lease));
+        ArchivePage page = new(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { })
+        { CanFollowLive = _ => true };
+        Window window = new() { Width = 1500, Height = 900, Content = page };
+        try
+        {
+            (typeof(ArchivePage).GetField("_readerUpdateTimer", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(page) as DispatcherTimer)!.Stop();
+            page.IsReadable = true;
+            page.IsAvailable = true;
+            window.Show();
+            test(page, window, catalog);
+        }
+        finally
+        {
+            page.EndLifetime();
+            BooruComponentDispatcher.Wait(page.MediaLoadTask);
+            BooruComponentDispatcher.Wait(page.ReaderVisibilityCatchUpTask);
+            window.Close();
+            BooruComponentDispatcher.Wait(catalog.DisposeAsync().AsTask());
+        }
+    });
+}

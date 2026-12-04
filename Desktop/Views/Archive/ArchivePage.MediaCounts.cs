@@ -45,21 +45,33 @@ public partial class ArchivePage
         else { NotifyArchiveMediaCountsChanged(); ResumeMediaSidebar(); }
     }
 
-    private IReadOnlyDictionary<string, MediaCountWorkStamp> _archiveMediaCountWork = new Dictionary<string, MediaCountWorkStamp>();
+    private IReadOnlyDictionary<string, ArchiveMediaCountWorkStamp> _archiveMediaCountWork = new Dictionary<string, ArchiveMediaCountWorkStamp>();
+    // P-084: counts per row for (revision, work stamp), scoped to one applied query and profile database.
+    private readonly ArchiveMediaCountCache _archiveMediaCountCache = new();
+    private ArchiveSearchRequest? _archiveMediaCountCacheQuery;
+    private string? _archiveMediaCountCacheDatabase;
+    private long _archiveMediaCountInventories, _archiveMediaCountDirectoryBatches;
+    private bool _archiveMediaCountLayoutSubscribed;
+    private Task? _archiveMediaCountObservedDrain;
+    /// <summary>Thread inventories (manifest read and file stats) actually started.</summary>
+    internal long ArchiveMediaCountInventories => Interlocked.Read(ref _archiveMediaCountInventories);
+    /// <summary>Batched media-directory reads; one per scan with uncached rows, never one per row.</summary>
+    internal long ArchiveMediaCountDirectoryBatches => Interlocked.Read(ref _archiveMediaCountDirectoryBatches);
+    /// <summary>Rows served from the per-revision/work-stamp cache without inventory, stat or SQL.</summary>
+    internal long ArchiveMediaCountCacheHits { get; private set; }
+    /// <summary>Count requests fully answered from the cache: no reader, no scan.</summary>
+    internal long ArchiveMediaCountCachedApplications { get; private set; }
+    internal ArchiveMediaCountCache ArchiveMediaCountCache => _archiveMediaCountCache;
+    /// <summary>LayoutUpdated is observed only while a visibility request is open (pending hidden work or a running scan).</summary>
+    internal bool ArchiveMediaCountLayoutSubscribed => _archiveMediaCountLayoutSubscribed;
+    internal long ArchiveMediaCountLayoutSubscriptions { get; private set; }
     internal Task ArchiveMediaCountTask { get; private set; } = Task.CompletedTask;
     internal Func<IEnumerable<string>, CancellationToken, Task<ArchiveThreadMediaCount>> ReadArchiveMediaInventoryAsync { get; set; } =
         (directories, token) => ArchiveThreadMediaInventory.ReadAsync(directories, token);
-    private sealed record MediaCountItemStamp(long Generation, string Identity, string Variant, string? Acquisition,
-        string? Asset, string Destination, MediaWorkStatus Status, int Attempts, DateTimeOffset? LastAttempt);
-    private sealed record MediaCountWorkStamp(WorkIntent Intent, ThreadSourceStateValue Source, bool CapturePending,
-        DateTimeOffset? EndObserved, MediaCountItemStamp[] Items)
-    {
-        internal bool SameAs(MediaCountWorkStamp other) => Intent == other.Intent && Source == other.Source
-            && CapturePending == other.CapturePending && EndObserved == other.EndObserved && Items.SequenceEqual(other.Items);
-    }
     private sealed record MediaCountRequest(ArchiveThreadRow[] Rows, IReadOnlyDictionary<string, ThreadWorkSnapshot> Work,
+        IReadOnlyDictionary<string, ArchiveMediaCountWorkStamp> Stamps,
         Func<IEnumerable<string>, CancellationToken, Task<ArchiveThreadMediaCount>> Inventory,
-        Func<CancellationToken, Task<ArchiveReader>> OpenReader, ArchiveSearchRequest Query, string Database, int Revision, long Id);
+        Func<CancellationToken, Task<ArchiveReader>> OpenReader, ArchiveSearchRequest Query, string Database, int Revision, int Epoch, long Id);
 
     private void InitializeArchiveMediaCounts()
     {
@@ -69,24 +81,39 @@ public partial class ArchivePage
         {
             if (change.Property == IsVisibleProperty) ObserveArchiveMediaCountVisibility();
         };
-        // Layout catches effective ancestor visibility. The edge check avoids ordinary layout work.
-        bool subscribed = false;
-        void OnMediaCountLayoutUpdated(object? sender, EventArgs e) => ObserveArchiveMediaCountVisibility();
-        void SubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
-        {
-            if (subscribed) return;
-            this.LayoutUpdated += OnMediaCountLayoutUpdated;
-            subscribed = true;
-        }
-        void UnsubscribeLayout(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
-        {
-            if (!subscribed) return;
-            this.LayoutUpdated -= OnMediaCountLayoutUpdated;
-            subscribed = false;
-        }
-        this.AttachedToVisualTree += SubscribeLayout;
-        this.DetachedFromVisualTree += UnsubscribeLayout;
+        // Layout catches effective ancestor visibility, but only while a visibility request is open.
+        DetachedFromVisualTree += (_, _) => UnsubscribeArchiveMediaCountLayout();
     }
+
+    private void OnArchiveMediaCountLayoutUpdated(object? sender, EventArgs e) => ObserveArchiveMediaCountVisibility();
+
+    // Open request: counts wait for this page to become visible, or a scan runs that hiding must cancel.
+    private void UpdateArchiveMediaCountLayoutSubscription()
+    {
+        bool attached = this.IsAttachedToVisualTree();
+        bool visible = IsEffectivelyVisible && attached;
+        bool open = !_ended && attached && ((_archiveMediaCountsDirty && !visible) || _archiveMediaCounts?.IsRunning == true);
+        if (open) SubscribeArchiveMediaCountLayout(visible);
+        else UnsubscribeArchiveMediaCountLayout();
+    }
+
+    private void SubscribeArchiveMediaCountLayout(bool visible)
+    {
+        if (_archiveMediaCountLayoutSubscribed) return;
+        // Unobserved ancestor changes may have left the edge stale; observe from the current state.
+        _archiveMediaCountWasVisible = visible;
+        LayoutUpdated += OnArchiveMediaCountLayoutUpdated;
+        _archiveMediaCountLayoutSubscribed = true;
+        ArchiveMediaCountLayoutSubscriptions++;
+    }
+
+    private void UnsubscribeArchiveMediaCountLayout()
+    {
+        if (!_archiveMediaCountLayoutSubscribed) return;
+        LayoutUpdated -= OnArchiveMediaCountLayoutUpdated;
+        _archiveMediaCountLayoutSubscribed = false;
+    }
+
     private void ObserveArchiveMediaCountVisibility()
     {
         bool visible = IsEffectivelyVisible && this.IsAttachedToVisualTree();
@@ -94,6 +121,7 @@ public partial class ArchivePage
         _archiveMediaCountWasVisible = visible;
         if (visible) NotifyArchiveMediaCountsChanged();
         else CancelArchiveMediaCounts();
+        UpdateArchiveMediaCountLayoutSubscription();
     }
 
     private IReadOnlyDictionary<string, ThreadWorkSnapshot> CurrentMediaCountWork(ArchiveThreadRow[] rows)
@@ -102,16 +130,37 @@ public partial class ArchivePage
         return (GetWorkSnapshots?.Invoke() ?? Array.Empty<ThreadWorkSnapshot>()).Where(work => urls.Contains(work.Url))
             .GroupBy(work => work.Url, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
     }
-    private static IReadOnlyDictionary<string, MediaCountWorkStamp> MediaCountWorkStamps(IReadOnlyDictionary<string, ThreadWorkSnapshot> work) =>
-        work.ToDictionary(pair => pair.Key, pair => new MediaCountWorkStamp(pair.Value.Intent, pair.Value.Source,
-            pair.Value.CapturePending, pair.Value.EndObservedAt, pair.Value.Media.Select(item => new MediaCountItemStamp(
-                item.Generation, item.MediaIdentifier, item.Variant, item.AcquisitionRevisionKey, item.CommittedAssetId,
-                item.DestinationPath, item.Status, item.Attempts, item.LastAttemptAt)).ToArray()), StringComparer.Ordinal);
+    // Unchanged work snapshot instances keep their stamp: a frame does not restamp every row's media.
+    private IReadOnlyDictionary<string, ArchiveMediaCountWorkStamp> MediaCountWorkStamps(IReadOnlyDictionary<string, ThreadWorkSnapshot> work) =>
+        work.ToDictionary(pair => pair.Key, pair => _archiveMediaCountCache.Stamp(pair.Value)!, StringComparer.Ordinal);
+
+    /// <summary>Explicit refresh: the next count re-reads every shown row (catches files lost outside the work journal).</summary>
+    internal void InvalidateArchiveMediaCountCache()
+    {
+        _archiveMediaCountCache.Clear();
+        _archiveMediaCountsDirty = true;
+    }
+
+    private void ScopeArchiveMediaCountCache()
+    {
+        if (ReferenceEquals(_archiveMediaCountCacheQuery, _appliedSearch)
+            && StringComparer.Ordinal.Equals(_archiveMediaCountCacheDatabase, _archiveMediaCountDatabasePath)) return;
+        _archiveMediaCountCache.Clear();
+        _archiveMediaCountCacheQuery = _appliedSearch;
+        _archiveMediaCountCacheDatabase = _archiveMediaCountDatabasePath;
+    }
 
     // Updates inventory only: no applied-query, work-filter, row, selection or focus replacement.
     internal void NotifyArchiveMediaCountsChanged()
     {
-        if (_ended || !CanRead || _busy || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() || _openReader == null || !_listLoaded) return;
+        if (_ended || !CanRead || _busy || _openReader == null || !_listLoaded) return;
+        if (!IsEffectivelyVisible || !this.IsAttachedToVisualTree())
+        {
+            // Hidden: remember the change and watch layout until the page is shown again.
+            _archiveMediaCountsDirty = true;
+            UpdateArchiveMediaCountLayoutSubscription();
+            return;
+        }
         if (_obscuredByGallery)
         {
             _archiveMediaCountsDirty = true;
@@ -132,18 +181,56 @@ public partial class ArchivePage
     private void BeginArchiveMediaCounts(ArchiveThreadRow[] rows, IReadOnlyDictionary<string, ThreadWorkSnapshot>? work = null)
     {
         _archiveMediaCountsDirty = true;
-        if (_ended || _obscuredByGallery || !IsEffectivelyVisible || !this.IsAttachedToVisualTree() || _openReader == null
-            || _appliedSearch == null || _archiveMediaCountDatabasePath == null || rows.Length == 0) return;
+        if (_ended || _obscuredByGallery || _openReader == null || _appliedSearch == null || _archiveMediaCountDatabasePath == null
+            || rows.Length == 0) return;
+        if (!IsEffectivelyVisible || !this.IsAttachedToVisualTree()) { UpdateArchiveMediaCountLayoutSubscription(); return; }
+        ScopeArchiveMediaCountCache();
+        _archiveMediaCountCache.Retain(rows);
         work ??= CurrentMediaCountWork(rows);
-        _archiveMediaCountWork = MediaCountWorkStamps(work);
+        var stamps = MediaCountWorkStamps(work);
+        _archiveMediaCountWork = stamps;
         _archiveMediaCountRows = rows;
         _archiveMediaCountQuery = _appliedSearch;
         _archiveMediaCountsDirty = false;
-        var request = new MediaCountRequest(rows, work, ReadArchiveMediaInventoryAsync, _openReader, _appliedSearch,
-            _archiveMediaCountDatabasePath, ++_archiveMediaCountRevision, PerformanceDiagnostics.NextId());
+        var request = new MediaCountRequest(rows, work, stamps, ReadArchiveMediaInventoryAsync, _openReader, _appliedSearch,
+            _archiveMediaCountDatabasePath, ++_archiveMediaCountRevision, _archiveMediaCountCache.Epoch, PerformanceDiagnostics.NextId());
+        // Stable rows are answered now, by reference/revision and work stamp: no inventory, stat or SQL.
+        if (ApplyCachedMediaCounts(request, countHits: true).Length == 0)
+        {
+            ArchiveMediaCountCachedApplications++;
+            PerformanceDiagnostics.Record("archive.counts", "cached", request.Id, revision: request.Revision, value: rows.Length);
+            UpdateArchiveMediaCountLayoutSubscription();
+            return;
+        }
         _archiveMediaCounts ??= new LatestUiWork<MediaCountRequest>(LoadArchiveMediaCountsAsync, _lifetime.Token);
         // Visible invalidations replace one pending request; they never cancel/restart the active scan.
-        ArchiveMediaCountTask = _archiveMediaCounts.Request(request);
+        Task drain = _archiveMediaCounts.Request(request);
+        ArchiveMediaCountTask = drain;
+        if (!ReferenceEquals(drain, _archiveMediaCountObservedDrain))
+        {
+            _archiveMediaCountObservedDrain = drain;
+            // A finished drain closes the visibility request: stop observing layout again.
+            _ = drain.ContinueWith(_ => UpdateArchiveMediaCountLayoutSubscription(), CancellationToken.None,
+                TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+        UpdateArchiveMediaCountLayoutSubscription();
+    }
+
+    // Applies cached counts to the request's rows (unless the request is no longer current) and returns
+    // the rows within one result page that still need inventory.
+    private ArchiveThreadRow[] ApplyCachedMediaCounts(MediaCountRequest request, bool countHits, bool apply = true)
+    {
+        List<ArchiveThreadRow> stale = new();
+        foreach (ArchiveThreadRow row in request.Rows.Take(PageSize))
+        {
+            if (_archiveMediaCountCache.TryGet(row.Summary, request.Stamps.GetValueOrDefault(row.Summary.Url), out ArchiveThreadMediaCount? count))
+            {
+                if (countHits) ArchiveMediaCountCacheHits++;
+                if (apply) row.SetMediaCount(count, request.Work.GetValueOrDefault(row.Summary.Url));
+            }
+            else stale.Add(row);
+        }
+        return stale.ToArray();
     }
 
     private bool CanApplyMediaCount(MediaCountRequest request, CancellationToken token) => !_ended && !_obscuredByGallery
@@ -155,6 +242,14 @@ public partial class ArchivePage
     private async Task LoadArchiveMediaCountsAsync(MediaCountRequest request, CancellationToken token)
     {
         using var measurement = PerformanceDiagnostics.Measure("archive.counts.scan", request.Id, revision: request.Revision);
+        // A superseded scan may have stored some rows meanwhile; only the rest is read.
+        ArchiveThreadRow[] stale = ApplyCachedMediaCounts(request, countHits: false, apply: CanApplyMediaCount(request, token));
+        if (stale.Length == 0)
+        {
+            if (CanApplyMediaCount(request, token)) ArchiveMediaCountApplications++; else ArchiveMediaCountStaleResults++;
+            PerformanceDiagnostics.Record("archive.counts", "cached", request.Id, revision: request.Revision, value: 0);
+            return;
+        }
         try
         {
             var counts = await Task.Run(async () =>
@@ -165,24 +260,34 @@ public partial class ArchivePage
                 {
                     await using ArchiveReader reader = await request.OpenReader(token).ConfigureAwait(false);
                     if (!StringComparer.Ordinal.Equals(reader.DatabasePath, request.Database)) return null;
+                    // One batched directory read for every uncached row instead of one query per row.
+                    Interlocked.Increment(ref _archiveMediaCountDirectoryBatches);
+                    IReadOnlyDictionary<ResourceId, IReadOnlyList<string>> directories = await reader.GetMediaDirectoriesBatchAsync(
+                        stale.Select(row => row.Summary.Id).ToArray(), token).ConfigureAwait(false);
                     Dictionary<ResourceId, ArchiveThreadMediaCount> values = new();
-                    foreach (ArchiveThreadRow row in request.Rows.Take(PageSize))
+                    foreach (ArchiveThreadRow row in stale)
                     {
                         token.ThrowIfCancellationRequested();
-                        IReadOnlyList<string> directories = await reader.GetMediaDirectoriesAsync(row.Summary.Id, token).ConfigureAwait(false);
-                        values[row.Summary.Id] = await request.Inventory(directories.Append(row.Summary.MediaDirectory), token).ConfigureAwait(false);
+                        Interlocked.Increment(ref _archiveMediaCountInventories);
+                        IEnumerable<string> recorded = directories.GetValueOrDefault(row.Summary.Id) ?? Array.Empty<string>();
+                        values[row.Summary.Id] = await request.Inventory(recorded.Append(row.Summary.MediaDirectory), token).ConfigureAwait(false);
                     }
                     return values;
                 }
                 finally { _archiveMediaCountGate.Release(); }
             }, token);
+            // A complete answer is a fact for its revision and work stamp, even when a newer request superseded it.
+            if (counts != null && !token.IsCancellationRequested)
+                foreach (ArchiveThreadRow row in stale)
+                    if (counts.TryGetValue(row.Summary.Id, out var stored))
+                        _archiveMediaCountCache.Store(request.Epoch, row.Summary, request.Stamps.GetValueOrDefault(row.Summary.Url), stored);
             if (counts == null || !CanApplyMediaCount(request, token))
             {
                 ArchiveMediaCountStaleResults++;
                 PerformanceDiagnostics.Record("archive.counts", "stale", request.Id, revision: request.Revision);
                 return;
             }
-            foreach (ArchiveThreadRow row in request.Rows)
+            foreach (ArchiveThreadRow row in stale)
                 if (counts.TryGetValue(row.Summary.Id, out var count)) row.SetMediaCount(count, request.Work.GetValueOrDefault(row.Summary.Url));
             ArchiveMediaCountApplications++;
             PerformanceDiagnostics.Record("archive.counts", "applied", request.Id, revision: request.Revision, value: counts.Count);
@@ -192,7 +297,7 @@ public partial class ArchivePage
         catch (Exception error)
         {
             if (CanApplyMediaCount(request, token))
-                foreach (ArchiveThreadRow row in request.Rows) row.SetMediaCount(new(null, Error: error.Message), request.Work.GetValueOrDefault(row.Summary.Url));
+                foreach (ArchiveThreadRow row in stale) row.SetMediaCount(new(null, Error: error.Message), request.Work.GetValueOrDefault(row.Summary.Url));
             PerformanceDiagnostics.Record("archive.counts", "failed", request.Id, revision: request.Revision);
         }
     }

@@ -429,6 +429,7 @@ public sealed partial class MediaPage : UserControl
     {
         private readonly Lazy<(IReadOnlyList<MediaLibraryEntry> Entries, int Hidden)> _visible;
         private readonly Lazy<MediaLibraryPresentIndex> _index;
+        private readonly Lazy<ILookup<ResourceId, MediaLibraryEntry>> _byThread;
         private readonly bool _hasBoundary;
 
         internal PresentIndexHolder(MediaLibrarySnapshot snapshot, MediaContentBoundary? boundary)
@@ -437,12 +438,15 @@ public sealed partial class MediaPage : UserControl
             _hasBoundary = boundary != null;
             _visible = new(() => boundary?.Apply(snapshot.Entries) ?? (snapshot.Entries, 0));
             _index = new(() => new MediaLibraryPresentIndex(Visible.Entries));
+            _byThread = new(() => Visible.Entries.ToLookup(entry => entry.Thread));
         }
 
         internal MediaLibrarySnapshot Snapshot { get; }
         internal (IReadOnlyList<MediaLibraryEntry> Entries, int Hidden) Visible => _visible.Value;
         internal bool NeedsBoundaryRead => _hasBoundary && !_visible.IsValueCreated;
         internal MediaLibraryPresentIndex Index => _index.Value;
+        /// <summary>P-058: the admitted occurrences by thread, made once per index when a tag delta first needs them (MediaPage.RasterRows.cs).</summary>
+        internal ILookup<ResourceId, MediaLibraryEntry> ByThread => _byThread.Value;
     }
 
     // Everything a presentation reads from the page and its controls, taken on the UI thread; the computation touches nothing else.
@@ -465,12 +469,20 @@ public sealed partial class MediaPage : UserControl
         /// keeps the view where it is (MediaPage.ViewKeep.cs).
         /// </summary>
         internal bool KeepView { get; init; }
+        /// <summary>P-058: the rows the grid shows now and the own data they were made with; positions that keep their tile keep their row.</summary>
+        internal MediaLibraryTileRow[]? PreviousRows { get; init; }
+        internal MediaLibraryUserData? PreviousRowData { get; init; }
+        /// <summary>P-058: counts the row states the grid reads (realized rows).</summary>
+        internal RowStateCounter? RowStates { get; init; }
+        /// <summary>P-058: the published presentation a pure tag delta may be patched onto (null: full path).</summary>
+        internal PresentBase? TagBase { get; init; }
     }
 
     private sealed record PresentResult(IReadOnlyList<MediaLibraryTile> Tiles, MediaLibraryEntry[] Shown, int[] PresentPositions,
         MediaLibraryTileRow[] Rows, int ShownMissing, int Unfiltered, bool FilterActive, string? ErrorKey, int AudioUnknown,
         int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden, int StampOmittedTiles,
-        IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, IReadOnlyList<MediaLibraryEntry> MatchingOccurrences, MediaTextCounts? Breakdown = null, int UnavailableAlbumMembers = 0);
+        IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, IReadOnlyList<MediaLibraryEntry> MatchingOccurrences, MediaTextCounts? Breakdown = null, int UnavailableAlbumMembers = 0,
+        int ReusedRows = 0, bool PatchedTagDelta = false);
 
     /// <param name="keepView">
     /// True when the data changed and not the query (a rebuilt index, own state, the queue, sound results, the language): the grid keeps its scroll
@@ -489,7 +501,10 @@ public sealed partial class MediaPage : UserControl
             InvalidateMatchQuery();
         }
         else DismissMatchAsks();
+        // P-058: every presentation is one filter revision; only the result of the newest one is ever published (MediaPage.FilterRevision.cs).
+        long revision = NextFilterRevision();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
+        inputs = inputs with { TagBase = CaptureTagBase(inputs) };
         RefreshThreadMedia(inputs.Filter);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
         if (inputs.ResolveAlbum is null && inputs.All.Count < BackgroundPresentEntries && inputs.Holder?.NeedsBoundaryRead != true
@@ -499,6 +514,7 @@ public sealed partial class MediaPage : UserControl
             _presentPending = false;
             PresentTask = Task.CompletedTask;
             ApplyPresent(inputs, ComputePresent(inputs, CancellationToken.None));
+            NotePublished(revision);
             return;
         }
         CancellationTokenSource presenting = new();
@@ -510,14 +526,14 @@ public sealed partial class MediaPage : UserControl
         if (boundaryChanged && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog or album.
-            PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false };
+            PresentInputs cleared = inputs with { All = [], Holder = null, KeepView = false, TagBase = null };
             ApplyPresent(cleared, ComputePresent(cleared, CancellationToken.None,
                 cleared.ResolveAlbum is null ? null : new ScopedAlbumMembers([], 0)));
         }
-        PresentTask = PresentInBackgroundAsync(inputs, presenting, ++PresentRunCount);
+        PresentTask = PresentInBackgroundAsync(inputs, presenting, ++PresentRunCount, revision);
     }
 
-    private async Task PresentInBackgroundAsync(PresentInputs inputs, CancellationTokenSource presenting, int run)
+    private async Task PresentInBackgroundAsync(PresentInputs inputs, CancellationTokenSource presenting, int run, long revision)
     {
         try
         {
@@ -534,11 +550,17 @@ public sealed partial class MediaPage : UserControl
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);
                 return computed;
             }, presenting.Token);
-            if (presenting.IsCancellationRequested || _lifetime.IsCancellationRequested || !ReferenceEquals(_presenting, presenting)) return;
+            if (presenting.IsCancellationRequested || _lifetime.IsCancellationRequested || !ReferenceEquals(_presenting, presenting)
+                || !IsCurrentFilterRevision(revision))
+            {
+                NoteDiscarded();
+                return;
+            }
             _presentPending = false;
             ApplyPresent(inputs, result);
+            NotePublished(revision);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { NoteCancelled(); }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "media.present"))
         {
             // Logged and shown; the grid keeps what it had.
@@ -575,6 +597,9 @@ public sealed partial class MediaPage : UserControl
             OrientationMatches = CaptureOrientationFilter(),
             SearchText = _nameFilter.Text,
             Queue = pageTerms?.NeedsQueue == true ? _queueKeys : null,
+            PreviousRows = _grid.ItemsSource as MediaLibraryTileRow[],
+            PreviousRowData = _rowsUserData,
+            RowStates = _rowStates,
             SourceTags = pageTerms?.NeedsSourceTags != true ? null : () =>
             {
                 try { return readBooru == null ? null : sourceTagCache.For(readBooru()); }
@@ -587,6 +612,8 @@ public sealed partial class MediaPage : UserControl
     private static PresentResult ComputePresent(PresentInputs input, CancellationToken token,
         ScopedAlbumMembers? album = null)
     {
+        // P-058: a change of the own tags alone is patched onto the published presentation when that is exact (MediaPage.RasterRows.cs).
+        if (album is null && TryPatchTagDelta(input, input.RowStates, token) is { } patched) return patched;
         (IReadOnlyList<MediaLibraryEntry> all, int boundaryHidden) = input.Holder?.Visible ?? (input.All, 0);
         if (album is not null)
         {
@@ -614,7 +641,8 @@ public sealed partial class MediaPage : UserControl
             {
                 MediaLibraryFilter filter = input.Filter!;
                 filterActive = album is not null || !filter.IsEmpty || input.PageTerms != null || input.OrientationMatches != null;
-                MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio);
+                // P-058: the scan itself looks at the token, so a replaced filter revision stops inside the loop.
+                MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, input.UserData, input.Audio, token);
                 passing = result.Passing;
                 // MP1/MP4: the tagging queue and the source tags narrow what the core filter let through.
                 tally = result.TextTally;
@@ -636,7 +664,7 @@ public sealed partial class MediaPage : UserControl
                 {
                     // Count the same query before the content cap, while retaining only the admitted projection for actions.
                     IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
-                        ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio).Passing : input.All;
+                        ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio, token).Passing : input.All;
                     if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
                     if (input.OrientationMatches != null)
                     {
@@ -705,10 +733,12 @@ public sealed partial class MediaPage : UserControl
         int unfiltered = album is not null ? album.Members.Count(member => member.Tile is not null) : !filterActive ? shown.Length
             : input.Holder is { } counted ? counted.Index.CountTiles(input.IncludeMissing) : MediaLibraryGrouping.CountTiles(all, input.IncludeMissing);
         token.ThrowIfCancellationRequested();
-        // Own state is read from the data this presentation was built with, so a row never mixes two reads.
-        Func<MediaLibraryEntry, MediaLibraryEntryState> state = entry => MediaLibraryEntryState.Of(entry, userData);
-        MediaLibraryTileRow[] rows = new MediaLibraryTileRow[tiles.Count];
-        for (int i = 0; i < rows.Length; i++) rows[i] = new MediaLibraryTileRow(tiles[i], i, state);
+        // Own state is read from the data this presentation was built with, so a row never mixes two reads. P-058: a position that shows
+        // the same tile from the same data keeps its row (and its already read state); the tile list then holds that row's tile.
+        MediaLibraryTileRow[]? previousRows = album is null && ReferenceEquals(input.PreviousRowData, userData) ? input.PreviousRows : null;
+        MediaLibraryTileRow[] rows = StableRows(tiles, userData, input.RowStates, previousRows, previousRows == null ? null : _ => true, token,
+            out MediaLibraryTile[] stableTiles, out int reusedRows);
+        tiles = stableTiles;
         IReadOnlyList<int> restored = RestoredSelection(input, tiles);
         // errorKey is null here exactly when the filter ran; with a text it also tallied. The tiles the scope shows are the grid's own.
         MediaTextCounts? breakdown = tally == null || errorKey != null ? null
@@ -719,7 +749,8 @@ public sealed partial class MediaPage : UserControl
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
             audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
             stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, passing, breakdown,
-            album?.Unavailable ?? 0);
+            album?.Unavailable ?? 0)
+        { ReusedRows = reusedRows };
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -751,6 +782,8 @@ public sealed partial class MediaPage : UserControl
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
         PresentCount++;
+        NoteRows(input, result);
+        NoteTagDelta(input, result);
         InvalidateSharedMediaMenu();
         DismissMatchAsks();
         _filterActive = result.FilterActive;
