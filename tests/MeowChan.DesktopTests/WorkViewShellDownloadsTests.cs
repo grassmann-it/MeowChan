@@ -38,7 +38,7 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("shell.footer.view-switch"), presence => Assert.Equal(Presence.Required, presence));
     }
 
-    // Search, Details and Copy session URLs use the available width. Columns… stays in More.
+    // Search, Details and Copy list URLs use the available width. Columns… stays in More.
     [Theory]
     [InlineData("downloads.toolbar.search", Presence.Direct, Presence.Direct, Presence.Direct, "input.focus-download-search")]
     [InlineData("downloads.toolbar.details", Presence.Direct, Presence.Direct, Presence.Direct, "thread.details")]

@@ -120,8 +120,8 @@ internal static class ActionToolBarPresentationChecks
                         }
                         if (surface.Name == "downloads")
                             Require(AutomationProperties.GetName(owner.FindControl<Button>("CopyAllUrlsButton")!)
-                                == Texts.T("downloads.copySessionUrls", owner.UrlList.Count + owner.BoardsList.Count)
-                                && Label(owner.FindControl<Button>("CopyAllUrlsButton")!) == Texts.T("downloads.copySessionUrls", owner.UrlList.Count + owner.BoardsList.Count), "Actual rendered copy-session label mismatch.");
+                                == Texts.T("downloads.copyListUrls", owner.UrlList.Count + owner.BoardsList.Count)
+                                && Label(owner.FindControl<Button>("CopyAllUrlsButton")!) == Texts.T("downloads.copyListUrls", owner.UrlList.Count + owner.BoardsList.Count), "Actual rendered copy-list label mismatch.");
                         else Require(AutomationProperties.GetName(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results")
                             && Label(page.FindControl<Button>("ArchiveResultsGallery")!) == CommandCatalog.Label("gallery.open-results"), "Actual rendered archive gallery label mismatch.");
                         AssertVisibleActionsInViewport(surface.Toolbar);

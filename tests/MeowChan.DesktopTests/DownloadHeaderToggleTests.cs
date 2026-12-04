@@ -385,7 +385,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [InlineData("Barebones")]
     [InlineData("Simple")]
     [InlineData("Advanced")]
-    public void CopySessionUrlsFollowsAvailableWidthAndKeepsItsSessionScope(string mode) => RunWithGrid(async fixture =>
+    public void CopyListUrlsFollowsAvailableWidthAndCopiesExactlyTheSearchResults(string mode) => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
@@ -396,15 +396,18 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         DesktopThreadEntry[] threads = [Thread(1), Thread(2), Thread(4, boardUrl), Thread(5, ""), Thread(6, " ")];
         DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
         fixture.ShowRows(threads, [board]);
-        string expected = string.Join(Environment.NewLine, new[] { threads[0].Snapshot.Url, threads[1].Snapshot.Url, boardUrl });
+        string all = string.Join(Environment.NewLine, new[] { threads[0].Snapshot.Url, threads[1].Snapshot.Url, boardUrl });
+        // With a search the action copies exactly the rows the search leaves in either tab and says so.
+        string expected = threads[0].Snapshot.Url;
+        string resultLabel = Texts.T("downloads.copyResultUrls", 1);
         var tabs = fixture.Find<TabControl>("DownloadsTabs");
         window.SessionHost.Config.ShowBooruTools = true;
         fixture.CallWindow("RefreshWorkspace");
         window.FocusDownloadSearch();
         fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
-        // Downloads applies the thread and board search plans in separate dispatcher slices.
-        while (window.VisibleThreads.Count != 1 || window.VisibleBoards.Count != 0)
+        // Downloads applies the thread and board search plans in separate dispatcher slices; the label follows the finished search.
+        while (window.VisibleThreads.Count != 1 || window.VisibleBoards.Count != 0 || AutomationProperties.GetName(copy) != resultLabel)
             await Task.Delay(10, deadline.Token);
 
         foreach (int width in new[] { 760, 1440, 1920, 760 })
@@ -417,7 +420,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 fixture.Layout();
                 bool direct = toolbar.DirectHost!.Children.Contains(copy);
                 Assert.NotEqual(direct, toolbar.OverflowHost!.Children.Contains(copy));
-                Assert.True(direct, $"The English session label fits the {toolbar.Bounds.Width} DIP toolbar.");
+                Assert.True(direct, $"The English result label fits the {toolbar.Bounds.Width} DIP toolbar.");
                 if (width >= 1440)
                 {
                     Assert.Contains(fixture.Find<Button>("DownloadsColumnsButton"), toolbar.DirectHost.Children);
@@ -425,9 +428,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                     Assert.Empty(toolbar.OverflowHost.Children);
                 }
                 Assert.Same(command, copy.Command);
-                Assert.Equal(Texts.T("downloads.copySessionUrls", 3), AutomationProperties.GetName(copy));
+                Assert.Equal(resultLabel, AutomationProperties.GetName(copy));
                 Assert.Equal("CopyAllUrlsButton", AutomationProperties.GetAutomationId(copy));
-                Assert.Contains(Texts.T("downloads.copySessionUrlsHint"), AutomationProperties.GetHelpText(copy));
+                Assert.Contains(Texts.T("downloads.copyListUrlsHint"), AutomationProperties.GetHelpText(copy));
                 Assert.InRange(copy.TranslatePoint(new Point(copy.Bounds.Width, 0), toolbar)!.Value.X, copy.Bounds.Width, toolbar.Bounds.Width + 1);
                 output.WriteLine($"{mode} {tab} {window.ClientSize.Width} DIP, bar {toolbar.Bounds.Width} DIP, direct={direct}");
             }
@@ -441,7 +444,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         try
         {
             ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
-            string expectedHelp = Texts.T("downloads.copySessionUrls", 3) + " · F8\n" + Texts.T("downloads.copySessionUrlsHint");
+            string expectedHelp = resultLabel + " · F8\n" + Texts.T("downloads.copyListUrlsHint");
             AssertCopyHelp();
             fixture.CallWindow("RefreshWorkspace");
             AssertCopyHelp();
@@ -476,16 +479,51 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         await clipboard.SetTextAsync("");
         Click(fixture, copy);
         Assert.Equal(expected, await clipboard.TryGetTextAsync());
+
+        // Without the search the same action copies every list URL once and its label names the list again.
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "";
+        using CancellationTokenSource cleared = new(TimeSpan.FromSeconds(5));
+        string listLabel = Texts.T("downloads.copyListUrls", 3);
+        while (window.VisibleThreads.Count != threads.Length || window.VisibleBoards.Count != 1 || AutomationProperties.GetName(copy) != listLabel)
+            await Task.Delay(10, cleared.Token);
+        fixture.Layout();
+        Assert.Contains(Texts.T("downloads.copyListUrlsHint"), AutomationProperties.GetHelpText(copy));
+        await clipboard.SetTextAsync("");
+        Click(fixture, copy);
+        Assert.Equal(all, await clipboard.TryGetTextAsync());
     }, mode);
 
+    [Fact]
+    public void CopyListUrlsStaysInPlaceDisabledAndNamesWhyWhenTheSearchLeavesNoUrl() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+        fixture.ShowRows([Thread(1), Thread(2)], []);
+        window.FocusDownloadSearch();
+        fixture.Find<TextBox>("DownloadSearchInput").Text = "no such thread";
+        string label = Texts.T("downloads.copyResultUrls", 0);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        while (window.VisibleThreads.Count != 0 || AutomationProperties.GetName(copy) != label)
+            await Task.Delay(10, deadline.Token);
+        fixture.Layout();
+
+        Assert.True(copy.IsVisible);
+        Assert.False(copy.IsEffectivelyEnabled);
+        Assert.False(copy.Command!.CanExecute(null));
+        Assert.True(ToolTip.GetShowOnDisabled(copy));
+        string tip = Assert.IsType<string>(ToolTip.GetTip(copy));
+        Assert.Contains(Texts.T("downloads.copyListUrlsHint"), tip);
+        Assert.Contains(Texts.T("downloads.copyListUrlsNone"), tip);
+    });
+
     [Theory]
-    [InlineData("Barebones", "de", "Sitzungs-URLs kopieren (3)", true)]
-    [InlineData("Simple", "de", "Sitzungs-URLs kopieren (3)", true)]
-    [InlineData("Advanced", "de", "Sitzungs-URLs kopieren (3)", true)]
-    [InlineData("Barebones", "ru", "Копировать URL сеанса (3)", false)]
-    [InlineData("Simple", "ru", "Копировать URL сеанса (3)", false)]
-    [InlineData("Advanced", "ru", "Копировать URL сеанса (3)", false)]
-    public void LocalizedCopySessionUrlsFitsOrRemainsReachableUnderMore(string mode, string language, string label, bool directAt760) => RunWithGrid(async fixture =>
+    [InlineData("Barebones", "de", "Listen-URLs kopieren (3)", true)]
+    [InlineData("Simple", "de", "Listen-URLs kopieren (3)", true)]
+    [InlineData("Advanced", "de", "Listen-URLs kopieren (3)", true)]
+    [InlineData("Barebones", "ru", "Копировать URL списка (3)", false)]
+    [InlineData("Simple", "ru", "Копировать URL списка (3)", false)]
+    [InlineData("Advanced", "ru", "Копировать URL списка (3)", false)]
+    public void LocalizedCopyListUrlsFitsOrRemainsReachableUnderMore(string mode, string language, string label, bool directAt760) => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");

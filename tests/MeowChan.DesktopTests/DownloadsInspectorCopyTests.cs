@@ -171,7 +171,7 @@ public sealed class DownloadsInspectorCopyTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public void SessionCopyConfirmsOnlyTheDistinctUrlsActuallyWritten(bool filter, bool fail)
+    public void ListCopyConfirmsOnlyTheDistinctUrlsActuallyWritten(bool filter, bool fail)
     {
         RecordingClipboard clipboard = new();
         Run(async fixture =>
@@ -193,7 +193,8 @@ public sealed class DownloadsInspectorCopyTests
             var button = fixture.Find<Button>("CopyAllUrlsButton");
             button.Command!.Execute(null);
             fixture.Layout();
-            string success = Texts.T(filter ? "downloads.sessionUrlsCopiedWithFilter" : "downloads.sessionUrlsCopied", 2);
+            // With a search only the remaining results are copied, and the confirmation says so.
+            string success = filter ? Texts.T("downloads.resultUrlsCopied", 1) : Texts.T("downloads.listUrlsCopied", 2);
             bool ShowsSuccess() => window.GetVisualDescendants().OfType<FeedbackToastContent>().Any(toast => toast.Message == success);
             Assert.False(ShowsSuccess());
 
@@ -213,7 +214,7 @@ public sealed class DownloadsInspectorCopyTests
                     fixture.Layout();
                     await Task.Delay(10, deadline.Token);
                 }
-                Assert.Equal(first + Environment.NewLine + second, Assert.Single(clipboard.Writes));
+                Assert.Equal(filter ? first : first + Environment.NewLine + second, Assert.Single(clipboard.Writes));
             }
         }, () => AvaloniaLocator.CurrentMutable.Bind<IClipboard>().ToConstant(clipboard));
     }
