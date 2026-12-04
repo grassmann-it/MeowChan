@@ -445,6 +445,13 @@ public partial class DownloadQueue
         return new ReadOnlyDictionary<IThread, DownloadCounts>(counts);
     }
 
+    internal bool HasOutstandingDownloads(IThread thread)
+    {
+        ThreadIdentity identity = GetThreadIdentity(thread);
+        lock (_stateLock) return _threads.TryGetValue(identity, out ThreadState? state)
+            && ReferenceEquals(state.Thread, thread) && state.OutstandingJobs != 0;
+    }
+
     public DownloadQueue(int maxParallelDownloads, long maxBandwidthBytesPerSecond, MediaStore? mediaStore = null,
         TimeSpan? bodyIdleTimeout = null, TimeProvider? timeProvider = null, ILogger? logger = null)
         : this(maxParallelDownloads, maxBandwidthBytesPerSecond, 256, mediaStore, bodyIdleTimeout, timeProvider, logger) { }

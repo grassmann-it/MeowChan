@@ -1195,7 +1195,7 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 DownloadCounts counts = countsByThread[watch.Thread!];
                 if (counts.Active != 0 || counts.Queued != 0) continue;
-                if (!TryCommitCompletion(WorkStateAccess.For(_workStore), key, state, admission)) continue;
+                if (!TryCommitCompletion(WorkStateAccess.For(_workStore), key, state, watch.Thread!, admission)) continue;
                 SessionSnapshot next = RemovalSnapshot(state.Url, true);
                 next.SuppressedThreadUrls = next.SuppressedThreadUrls.Where(url => url != state.Url).ToArray();
                 try { await SaveSessionAsync(next, admission).ConfigureAwait(false); }
@@ -1216,11 +1216,13 @@ public sealed partial class Registry : IAsyncDisposable
             await RemoveAsync(key, watch.Thread, null, shutdown: true).ConfigureAwait(false);
     }
 
-    private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, ProfileAdmissionToken? admission)
+    private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, IThread thread, ProfileAdmissionToken? admission)
     {
         // Enter transfers the lease to this method. Release it before the caller saves the session.
         using IDisposable resourceFence = work.Enter(state.Url);
-        if (work.IsDirty(state.Url)
+        // A different watch's session save may have awaited I/O since the batch count.
+        // Recheck this watch under the same resource fence used for queue admission.
+        if (_queue.HasOutstandingDownloads(thread) || work.IsDirty(state.Url)
             || !_workCacheEntries.TryGetValue(state.Url, out WorkCacheEntry? cached)
             || cached.Resource.Generation != state.Generation) return false;
         IReadOnlyList<MediaWork> media = cached.Snapshot.Media;
