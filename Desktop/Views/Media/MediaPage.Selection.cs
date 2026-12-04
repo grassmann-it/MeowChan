@@ -81,7 +81,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selStamp, _selAddToAlbum, _selExport, _selCopyTable, _selMore })
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selCopyTable, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -100,6 +100,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
+        WireSelectionCompare();
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selClear.Click += (_, _) => ClearSelection();
@@ -135,6 +136,7 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_selCopyTable, (string)_selCopyTable.Content);
         _selExport.Content = Texts.T("media.selection.export");
         AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
+        LocalizeSelectionCompare();
         ApplyClearLabel();
         LocalizeQueue();
         LocalizeExportAll();
@@ -260,6 +262,7 @@ public sealed partial class MediaPage
         UpdateQueueActions(ready, reason);
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
+        UpdateSelectionCompare(count, ready, reason);
         string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
         _selClear.IsEnabled = count > 0;

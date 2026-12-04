@@ -74,6 +74,7 @@ public static partial class WorkViewPolicy
         // The selection layout always shows the count and Clear. Action presence guides which commands yield first at a narrow width.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
+        new("media.selection.compare", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 17),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
         new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,

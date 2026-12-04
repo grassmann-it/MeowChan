@@ -1586,6 +1586,9 @@ public sealed partial class MediaPage : UserControl
                     return Task.CompletedTask;
                 }, () => selectedAction.IsEnabled, Run, ToolTip.GetTip(selectedAction) as string ?? MediaMenuReasons.Unavailable, icon));
             }
+            if (queueTiles is { Count: 2 } && ResolveComparisonAsync != null)
+                context.Add(MediaMenuBuilder.ContextItem(session, CompareAction, () => OpenSelectionComparisonAsync(origin),
+                    () => _selCompare.IsEnabled, Run, ToolTip.GetTip(_selCompare) as string, CompareIcon));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
                 icon: MenuIcon("export.open-all-results-html-dialog")));
             context.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,

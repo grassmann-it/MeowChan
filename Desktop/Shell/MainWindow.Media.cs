@@ -93,6 +93,7 @@ public partial class MainWindow
             SidebarVideoSettings = CreateQuickSettingsHost(),
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),
             OpenSelectionGallery = (entries, start) => OpenMediaLibraryGalleryAsync(entries, start, useThreadCount: false),
+            ResolveComparisonAsync = ResolveMediaComparisonAsync,
             ShowInThread = ShowMediaLibraryEntryInThreadAsync,
             EditThreadRules = entry => EditFrozenRules(entry.Thread),
             EditTags = EditMediaLibraryTagsAsync,
@@ -329,6 +330,26 @@ public partial class MainWindow
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "media.gallery");
         }
         finally { if (!fromAlbum) page.Grid.PropertyChanged -= OnPresentationChanged; }
+    }
+
+    private async Task<IReadOnlyList<GalleryEntry>> ResolveMediaComparisonAsync(
+        IReadOnlyList<MediaLibraryEntry> selected, CancellationToken token)
+    {
+        Func<bool> current = CaptureMediaPageMenuGuard();
+        if (!current()) return [];
+        IReadOnlyList<GalleryEntry> resolved = await MediaLibraryGallery.ResolveAsync(selected, _session.OpenArchiveReaderAsync,
+            _session.OpenMediaManifestAsync, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+            folderStart: 0, folderHashWindow: 1);
+        // Keep the exact occurrence from each selected tile, including when both files have the same digest.
+        if (!current() || token.IsCancellationRequested || resolved.Count != 2
+            || !MediaMenuIdentity.Matches(selected[0], resolved[0]) || !MediaMenuIdentity.Matches(selected[1], resolved[1])) return [];
+        if (selected.Any(entry => entry.BooruPostId != null))
+        {
+            GalleryContentSnapshot? content = await LoadGalleryContentAsync(() => current() && !token.IsCancellationRequested);
+            if (content == null || content.Generation != GalleryContentGeneration()
+                || resolved.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread) && !content.Allows(entry))) return [];
+        }
+        return resolved;
     }
 
     // The gallery is an overlay in this window, so closing it does not reactivate the window: favorite, rating and
