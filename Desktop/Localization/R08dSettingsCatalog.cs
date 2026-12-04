@@ -6,7 +6,7 @@ internal static class R08dSettingsCatalog
     {
         ("setup.title", "Set up downloads", "Downloads einrichten"),
         ("setup.intro", "You can change these download settings later.", "Diese Download-Einstellungen kannst du später ändern."),
-        ("setup.bandwidth", "Bandwidth limit (MiB/s)", "Bandbreitenlimit (MiB/s)"),
+        ("setup.bandwidth", "Bandwidth limit", "Bandbreitenlimit"),
         ("setup.bandwidthHint", "Limits how fast files are downloaded.", "Begrenzt die Geschwindigkeit beim Herunterladen."),
         ("setup.folderHint", "Choose an existing folder for new downloads.", "Wähle einen vorhandenen Ordner für neue Downloads."),
         ("setup.folderPreview", "Download folder: {0}", "Downloadordner: {0}"),

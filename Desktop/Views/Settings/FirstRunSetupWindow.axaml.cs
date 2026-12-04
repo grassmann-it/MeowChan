@@ -173,7 +173,7 @@ internal partial class FirstRunSetupWindow : Window
         if (SetupPathError.IsVisible && _pathErrorKey != null) SetupPathError.Text = Texts.T(_pathErrorKey);
         if (SetupError.IsVisible && _errorKey != null) SetupError.Text = Texts.T(_errorKey);
         AutomationProperties.SetName(SetupFolderInput, SetupFolderLabel.Text);
-        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text);
+        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text + " (MiB/s)");
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
         AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text + " " + Texts.T("setup.positiveLimits"));

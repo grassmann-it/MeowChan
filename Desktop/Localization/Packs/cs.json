@@ -2439,7 +2439,7 @@
     "about.licenseText": "Text licence",
     "setup.title": "Nastavení stahování",
     "setup.intro": "Nastavení stahování můžete později změnit.",
-    "setup.bandwidth": "Limit rychlosti (MiB/s)",
+    "setup.bandwidth": "Limit rychlosti",
     "setup.bandwidthHint": "Omezuje rychlost stahování souborů.",
     "setup.folderHint": "Vyberte existující složku pro nové stažené soubory.",
     "setup.folderPreview": "Složka pro stahování: {0}",

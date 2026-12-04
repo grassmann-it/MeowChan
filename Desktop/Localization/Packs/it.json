@@ -2415,7 +2415,7 @@
     "about.licenseText": "Testo della licenza",
     "setup.title": "Configura i download",
     "setup.intro": "Puoi cambiare queste impostazioni di download in seguito.",
-    "setup.bandwidth": "Limite di banda (MiB/s)",
+    "setup.bandwidth": "Limite di banda",
     "setup.bandwidthHint": "Limita la velocità di download dei file.",
     "setup.folderHint": "Scegli una cartella esistente per i nuovi download.",
     "setup.folderPreview": "Cartella di download: {0}",

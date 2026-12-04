@@ -2939,7 +2939,7 @@
     "about.licenseText": "Texte de la licence",
     "setup.title": "Configurer les téléchargements",
     "setup.intro": "Vous pourrez modifier ces paramètres de téléchargement plus tard.",
-    "setup.bandwidth": "Limite de bande passante (MiB/s)",
+    "setup.bandwidth": "Limite de bande passante",
     "setup.bandwidthHint": "Limite la vitesse de téléchargement des fichiers.",
     "setup.folderHint": "Choisissez un dossier existant pour les nouveaux téléchargements.",
     "setup.folderPreview": "Dossier de téléchargement : {0}",

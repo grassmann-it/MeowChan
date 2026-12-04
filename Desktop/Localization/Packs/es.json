@@ -2939,7 +2939,7 @@
     "about.licenseText": "Texto de la licencia",
     "setup.title": "Configurar las descargas",
     "setup.intro": "Puedes cambiar estos ajustes de descarga más adelante.",
-    "setup.bandwidth": "Límite de ancho de banda (MiB/s)",
+    "setup.bandwidth": "Límite de ancho de banda",
     "setup.bandwidthHint": "Limita la velocidad de descarga de los archivos.",
     "setup.folderHint": "Elige una carpeta existente para las nuevas descargas.",
     "setup.folderPreview": "Carpeta de descarga: {0}",

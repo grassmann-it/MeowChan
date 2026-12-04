@@ -2438,7 +2438,7 @@
     "about.licenseText": "Tekst licencji",
     "setup.title": "Konfiguracja pobierania",
     "setup.intro": "Ustawienia pobierania można zmienić później.",
-    "setup.bandwidth": "Limit przepustowości (MiB/s)",
+    "setup.bandwidth": "Limit przepustowości",
     "setup.bandwidthHint": "Ogranicza szybkość pobierania plików.",
     "setup.folderHint": "Wybierz istniejący folder dla nowych pobrań.",
     "setup.folderPreview": "Folder pobierania: {0}",

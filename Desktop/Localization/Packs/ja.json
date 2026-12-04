@@ -2737,7 +2737,7 @@
     "about.licenseText": "ライセンス文",
     "setup.title": "ダウンロードを設定",
     "setup.intro": "ダウンロードの設定は後から変更できます。",
-    "setup.bandwidth": "帯域幅の上限（MiB/s）",
+    "setup.bandwidth": "帯域幅の上限",
     "setup.bandwidthHint": "ファイルのダウンロード速度を制限します。",
     "setup.folderHint": "新しいダウンロードの保存先として既存のフォルダーを選びます。",
     "setup.folderPreview": "ダウンロード先: {0}",
