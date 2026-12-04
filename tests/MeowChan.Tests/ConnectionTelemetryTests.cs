@@ -105,6 +105,19 @@ public sealed class ConnectionTelemetryTests
         Assert.Empty(telemetry.Snapshot());
     }
 
+    [Fact]
+    public async Task ActualDefaultClientReusesTheLoopbackConnection()
+    {
+        await using LoopbackServer server = new(closeEachResponse: false);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
+        HttpClient client = ProviderHttpClientFactory.GetDefaultClient("connection-reuse-test");
+        for (int index = 0; index < 4; index++)
+            Assert.Equal("ok", await client.GetStringAsync($"http://127.0.0.1:{server.Port}/{index}", deadline.Token));
+
+        Assert.Equal(4, server.RequestTargets.Count);
+        Assert.Equal(1, server.AcceptedConnections);
+    }
+
     private static HttpClient Client(ConnectionTelemetry telemetry, IWebProxy? proxy = null)
     {
         SocketsHttpHandler handler = new() { AllowAutoRedirect = false, UseProxy = proxy is not null, Proxy = proxy };
