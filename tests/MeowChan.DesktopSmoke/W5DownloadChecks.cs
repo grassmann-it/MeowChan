@@ -242,7 +242,7 @@ internal static class W5DownloadChecks
         Button finish = ByName<Button>(dialog, "ArchiveLocalFilesFinish");
         await Program.WaitUntilAsync(() => pointer.HasInputFocus(dialog) && finish.IsFocused,
             () => $"The local file check did not take native Close/Cancel focus (active: {dialog.IsActive}, button: {finish.IsFocused}).");
-        string expected = Texts.T("archive.localCheck.summary", onceVerified ? 1 : 0, 0, onceVerified ? 0 : 1, 0, 0);
+        string expected = Texts.T("archive.localCheck.summary", onceVerified ? 1 : 0, 0, onceVerified ? 0 : 1, 0, 0, 0);
         await Program.WaitUntilAsync(() => result.Text == expected, () => "Expected " + expected + ", got " + result.Text);
         Program.CaptureWindow(dialog, onceVerified ? "w5-t-intact.png" : "w5-t-damaged.png");
         await pointer.ClickButtonAsync(finish);

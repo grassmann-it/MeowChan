@@ -15,13 +15,15 @@ using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Archive;
 
-internal enum ArchiveLocalFileState { Verified, Missing, Damaged, Unverifiable, InTrash }
+internal enum ArchiveLocalFileState { Verified, Missing, Damaged, Unverifiable, InTrash, DriveUnavailable }
 
 internal sealed record ArchiveLocalFileIssue(ResourceId Thread, string? Name, ArchiveLocalFileState State);
 
 internal sealed record ArchiveLocalFileCheckResult(int Threads, long Verified, long Missing, long Damaged,
     long Unverifiable, long InTrash, IReadOnlyList<ArchiveLocalFileIssue> Issues)
 {
+    internal long UnavailableLocations { get; init; }
+
     internal static ArchiveLocalFileCheckResult Empty { get; } = new(0, 0, 0, 0, 0, 0, []);
 }
 
@@ -106,17 +108,32 @@ internal static class ArchiveLocalFileCheck
         ILookup<(string?, string), CapturedAttachment> legacyAttachments, Func<string, string?> readVolume,
         CancellationToken token)
     {
-        if (!Path.IsPathFullyQualified(directory) || VirtualMediaManifests.OwnsDirectory(directory)
-            || FolderSourceEntries.NeedsRecall(File.GetAttributes(directory)))
+        if (!Path.IsPathFullyQualified(directory) || VirtualMediaManifests.OwnsDirectory(directory))
+            throw new InvalidDataException("A local registered media directory is required.");
+
+        string[] recordedVolumes = transfers.Where(item => !string.IsNullOrEmpty(item.TargetVolume))
+            .Select(item => item.TargetVolume!).Distinct(StringComparer.Ordinal).ToArray();
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(directory); }
+        catch (Exception error) when (recordedVolumes.Length > 0
+            && error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            string? parent = DownloadVolumeIdentity.FindExistingDirectory(directory);
+            string? parentVolume = parent == null ? null : readVolume(parent);
+            if (parentVolume == null || !recordedVolumes.Contains(parentVolume, StringComparer.Ordinal))
+                return UnavailableLocation(thread);
+            throw;
+        }
+
+        if (FolderSourceEntries.NeedsRecall(attributes))
             throw new InvalidDataException("A local registered media directory is required.");
 
         var (physical, identity) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory);
         string? volume = readVolume(physical);
-        string[] recordedVolumes = transfers.Where(item => !string.IsNullOrEmpty(item.TargetVolume))
-            .Select(item => item.TargetVolume!).Distinct(StringComparer.Ordinal).ToArray();
-        if (volume == null
-            || registration == null && recordedVolumes.Length > 0 && !recordedVolumes.Contains(volume, StringComparer.Ordinal)
-            || registration != null && identity.RelocationToken != registration.DirectoryIdentity)
+        if (volume != null && recordedVolumes.Length > 0 && !recordedVolumes.Contains(volume, StringComparer.Ordinal))
+            return UnavailableLocation(thread);
+
+        if (volume == null || registration != null && identity.RelocationToken != registration.DirectoryIdentity)
             throw new IOException("The recorded media location could not be established.");
 
         // Keep all names relative to the physically attested directory through the read.
@@ -211,6 +228,13 @@ internal static class ArchiveLocalFileCheck
         return result;
     }
 
+    private static Findings UnavailableLocation(ResourceId thread)
+    {
+        Findings result = new();
+        result.Add(thread, null, ArchiveLocalFileState.DriveUnavailable);
+        return result;
+    }
+
     private static async Task<ArchiveLocalFileState> CheckFileAsync(string profile, string physical, MediaAssetReference asset,
         SafeFileHandle root, bool canReportDefect, CancellationToken token)
     {
@@ -264,7 +288,7 @@ internal static class ArchiveLocalFileCheck
     private sealed class Findings
     {
         internal int Threads;
-        private long _verified, _missing, _damaged, _unverifiable, _inTrash;
+        private long _verified, _missing, _damaged, _unverifiable, _inTrash, _unavailableLocations;
         private readonly List<ArchiveLocalFileIssue> _issues = new();
 
         internal void Add(ResourceId thread, string? name, ArchiveLocalFileState state)
@@ -276,6 +300,7 @@ internal static class ArchiveLocalFileCheck
                 case ArchiveLocalFileState.Damaged: _damaged++; break;
                 case ArchiveLocalFileState.Unverifiable: _unverifiable++; break;
                 case ArchiveLocalFileState.InTrash: _inTrash++; break;
+                case ArchiveLocalFileState.DriveUnavailable: _unavailableLocations++; break;
             }
             _issues.Add(new(thread, name, state));
         }
@@ -287,10 +312,12 @@ internal static class ArchiveLocalFileCheck
             _damaged += other._damaged;
             _unverifiable += other._unverifiable;
             _inTrash += other._inTrash;
+            _unavailableLocations += other._unavailableLocations;
             _issues.AddRange(other._issues);
         }
 
         internal ArchiveLocalFileCheckResult Result() =>
-            new(Threads, _verified, _missing, _damaged, _unverifiable, _inTrash, _issues.AsReadOnly());
+            new(Threads, _verified, _missing, _damaged, _unverifiable, _inTrash, _issues.AsReadOnly())
+            { UnavailableLocations = _unavailableLocations };
     }
 }

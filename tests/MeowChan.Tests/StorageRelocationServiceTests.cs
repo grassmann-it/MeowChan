@@ -109,9 +109,10 @@ public sealed class StorageRelocationServiceTests
 
         File.WriteAllBytes(Path.Combine(moved, "image.bin"), [99]);
         var replacedVolume = await Check("fixture:replacement-volume");
-        Assert.Equal((0L, 0L, 0L, 1L), (replacedVolume.Verified, replacedVolume.Missing,
-            replacedVolume.Damaged, replacedVolume.Unverifiable));
-        Assert.Null(Assert.Single(replacedVolume.Issues).Name);
+        Assert.Equal((0L, 0L, 0L, 0L, 1L), (replacedVolume.Verified, replacedVolume.Missing,
+            replacedVolume.Damaged, replacedVolume.Unverifiable, replacedVolume.UnavailableLocations));
+        Assert.Equal(new ArchiveLocalFileIssue(First, null, ArchiveLocalFileState.DriveUnavailable),
+            Assert.Single(replacedVolume.Issues));
         var stillConfirmed = await Check(newVolume);
         Assert.Equal(1L, stillConfirmed.Damaged);
     }

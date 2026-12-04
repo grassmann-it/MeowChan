@@ -130,25 +130,38 @@ public sealed class ArchiveLocalFileCheckTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task OfflineOrReplacedVolumeIsUnverifiableWithoutReadingReplacementBytes(bool offline)
+    [InlineData(true, "replacement-volume", ArchiveLocalFileState.DriveUnavailable)]
+    [InlineData(false, "replacement-volume", ArchiveLocalFileState.DriveUnavailable)]
+    [InlineData(true, Volume, ArchiveLocalFileState.Unverifiable)]
+    public async Task MissingOriginalAndUnavailableDriveHaveSeparateVerdicts(bool removeDirectory, string observedVolume,
+        ArchiveLocalFileState expectedLocationState)
     {
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
         string directory = Path.Combine(temp.Path, "media");
+        string mounted = Path.Combine(temp.Path, "mounted");
         using ProfileLease owner = ProfileLease.Acquire(profile);
         using StubImageBoard provider = OfflineProvider();
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
         var work = await SaveAsync(catalog, provider, Selected, directory, "original");
-        if (offline) Directory.Move(directory, Path.Combine(temp.Path, "detached"));
+        ResourceId mountedThread = Selected with { Thread = "456" };
+        var mountedWork = await SaveAsync(catalog, provider, mountedThread, mounted, "original");
+        string missingFile = Path.Combine(mounted, "original.png");
+        File.Delete(missingFile);
+        if (removeDirectory) Directory.Move(directory, Path.Combine(temp.Path, "detached"));
         else await File.WriteAllBytesAsync(Path.Combine(directory, "original.png"), [99]);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
-        var result = await ArchiveLocalFileCheck.RunAsync(reader, Selected, [work], null, default,
-            readVolume: _ => offline ? null : "replacement-volume");
-        Assert.Equal((0L, 0L, 0L, 1L), (result.Verified, result.Missing, result.Damaged, result.Unverifiable));
-        Assert.Null(Assert.Single(result.Issues).Name);
-        if (offline) Assert.False(Directory.Exists(directory));
+        var result = await ArchiveLocalFileCheck.RunAsync(reader, Selected with { Thread = null }, [work, mountedWork], null, default,
+            readVolume: path => path == mounted ? Volume : observedVolume);
+
+        Assert.Equal((0L, 1L, 0L), (result.Verified, result.Missing, result.Damaged));
+        Assert.Equal(expectedLocationState == ArchiveLocalFileState.DriveUnavailable ? 1L : 0L, result.UnavailableLocations);
+        Assert.Equal(expectedLocationState == ArchiveLocalFileState.Unverifiable ? 1L : 0L, result.Unverifiable);
+        Assert.Equal(2, result.Issues.Count);
+        Assert.Contains(new ArchiveLocalFileIssue(Selected, null, expectedLocationState), result.Issues);
+        Assert.Contains(new ArchiveLocalFileIssue(mountedThread, "original.png", ArchiveLocalFileState.Missing), result.Issues);
+        Assert.False(File.Exists(missingFile));
+        if (removeDirectory) Assert.False(Directory.Exists(directory));
     }
 
     [Fact]
