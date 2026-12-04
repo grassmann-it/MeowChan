@@ -27,6 +27,7 @@ internal sealed class MediaComparisonDialog : Window
             [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background")
         };
         internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
+        internal readonly TextBlock Caption = new() { TextTrimming = TextTrimming.CharacterEllipsis };
         internal Size OrientedSize;
         internal MediaComparisonPane Dimensions => new(Viewport.Bounds.Size, OrientedSize);
     }
@@ -46,7 +47,7 @@ internal sealed class MediaComparisonDialog : Window
     private bool Ready => _left.Image.Source is not null && _right.Image.Source is not null;
 
     internal MediaComparisonDialog(IReadOnlyList<MediaLibraryEntry> selected,
-        Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve)
+        Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve, Func<bool> current)
     {
         Title = Texts.T("media.compare.title");
         AutomationProperties.SetAutomationId(this, "MediaComparisonDialog");
@@ -55,8 +56,8 @@ internal sealed class MediaComparisonDialog : Window
         DialogWindow.Configure(this, DialogSize.XL, modal: true);
 
         Grid panes = new() { ColumnDefinitions = new("*,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
-        AddPane(panes, _left, selected[0], 0);
-        AddPane(panes, _right, selected[1], 1);
+        AddPane(panes, _left, 0);
+        AddPane(panes, _right, 1);
         Button close = Action("MediaCompareClose", "action.close");
         close.IsEnabled = true;
         close.Click += (_, _) => Close();
@@ -70,12 +71,12 @@ internal sealed class MediaComparisonDialog : Window
         Opened += async (_, _) =>
         {
             close.Focus();
-            await LoadAsync(resolve);
+            await LoadAsync(selected, resolve, current);
         };
         Closed += (_, _) =>
         {
-            ReleaseImage(_left);
-            ReleaseImage(_right);
+            ReleasePane(_left);
+            ReleasePane(_right);
         };
     }
 
@@ -87,14 +88,11 @@ internal sealed class MediaComparisonDialog : Window
         return button;
     }
 
-    private void AddPane(Grid body, Pane pane, MediaLibraryEntry entry, int column)
+    private void AddPane(Grid body, Pane pane, int column)
     {
-        string name = entry.Name ?? entry.AssetId ?? string.Empty;
-        TextBlock caption = new() { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
-        ToolTip.SetTip(caption, name);
         string viewportId = column == 0 ? "MediaCompareLeft" : "MediaCompareRight";
         AutomationProperties.SetAutomationId(pane.Viewport, viewportId);
-        AutomationProperties.SetName(pane.Viewport, name);
+        AutomationProperties.SetAutomationId(pane.Caption, viewportId + "Caption");
         pane.Viewport.Children.Add(pane.Image);
         pane.Viewport.SizeChanged += (_, _) => SetView(_view);
         pane.Viewport.PointerWheelChanged += (_, e) =>
@@ -137,7 +135,7 @@ internal sealed class MediaComparisonDialog : Window
         pane.Viewport.KeyDown += (_, e) => PanByKey(pane, e);
         Grid stack = new() { RowDefinitions = new("Auto,*"), RowSpacing = WorkspaceMetrics.Space4 };
         Grid.SetRow(pane.Viewport, 1);
-        stack.Children.AddRange([caption, pane.Viewport]);
+        stack.Children.AddRange([pane.Caption, pane.Viewport]);
         Grid.SetColumn(stack, column);
         body.Children.Add(stack);
     }
@@ -158,7 +156,8 @@ internal sealed class MediaComparisonDialog : Window
         e.Handled = true;
     }
 
-    private async Task LoadAsync(Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve)
+    private async Task LoadAsync(IReadOnlyList<MediaLibraryEntry> selected,
+        Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve, Func<bool> current)
     {
         using CancellationTokenSource cancellation = new();
         void Cancel(object? sender, EventArgs args) => cancellation.Cancel();
@@ -167,8 +166,10 @@ internal sealed class MediaComparisonDialog : Window
         CancellationToken token = cancellation.Token;
         try
         {
+            if (!current()) { Close(); return; }
             IReadOnlyList<GalleryEntry> entries = await resolve(token);
             token.ThrowIfCancellationRequested();
+            if (!current()) { Close(); return; }
             if (entries.Count != 2)
             {
                 _status.Text = Texts.T("media.compare.failed");
@@ -177,8 +178,13 @@ internal sealed class MediaComparisonDialog : Window
             GalleryDecodeRequest.Fit decode = new(4096, 4096);
             GalleryImageInfo leftInfo, rightInfo;
             (left, leftInfo) = await GalleryImageDecoder.DecodeAsync(entries[0], decode, token);
+            token.ThrowIfCancellationRequested();
+            if (!current()) { Close(); return; }
             (right, rightInfo) = await GalleryImageDecoder.DecodeAsync(entries[1], decode, token);
             token.ThrowIfCancellationRequested();
+            if (!current()) { Close(); return; }
+            SetCaption(_left, selected[0].Name ?? selected[0].AssetId);
+            SetCaption(_right, selected[1].Name ?? selected[1].AssetId);
             _left.OrientedSize = new Size(leftInfo.Width, leftInfo.Height);
             _right.OrientedSize = new Size(rightInfo.Width, rightInfo.Height);
             _left.Image.Source = left;
@@ -219,8 +225,16 @@ internal sealed class MediaComparisonDialog : Window
         pane.Image.Height = rect.Height;
     }
 
-    private static void ReleaseImage(Pane pane)
+    private static void SetCaption(Pane pane, string? name)
     {
+        pane.Caption.Text = name;
+        ToolTip.SetTip(pane.Caption, name);
+        AutomationProperties.SetName(pane.Viewport, name ?? string.Empty);
+    }
+
+    private static void ReleasePane(Pane pane)
+    {
+        SetCaption(pane, null);
         Bitmap? image = pane.Image.Source as Bitmap;
         pane.Image.Source = null;
         image?.Dispose();
