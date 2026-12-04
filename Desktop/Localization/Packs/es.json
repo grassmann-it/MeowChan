@@ -647,7 +647,7 @@
     "booru.crossLinks.missingLocal": "El original guardado de la publicación #{0} ya no está disponible en la biblioteca multimedia local.",
     "booru.crossLinks.navigationFailed": "No se pudo mostrar la publicación #{0} en Medios. Inténtalo de nuevo.",
     "media.toolbar.booru": "Abrir Booru",
-    "media.toolbar.booruTip": "Abrir Danbooru sin modificar la biblioteca multimedia ni enviar ninguna solicitud.",
+    "media.toolbar.booruTip": "Abrir Booru sin modificar la biblioteca multimedia ni enviar ninguna solicitud.",
     "nav.booru": "Booru",
     "command.navigation.booru": "Booru",
     "command.navigation.booru.tip": "Buscar en Danbooru y gestionar búsquedas seguidas",

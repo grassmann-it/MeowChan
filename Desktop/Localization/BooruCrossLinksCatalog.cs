@@ -14,7 +14,7 @@ internal static class BooruCrossLinksCatalog
         ("booru.crossLinks.missingLocal", "The saved original for post #{0} is no longer available in the local media library.", "Das gespeicherte Original von Post #{0} ist in der lokalen Medienbibliothek nicht mehr verfügbar."),
         ("booru.crossLinks.navigationFailed", "Could not show post #{0} in Media. Try again.", "Post #{0} konnte nicht in Medien angezeigt werden. Versuche es erneut."),
         ("media.toolbar.booru", "Open Booru", "Booru öffnen"),
-        ("media.toolbar.booruTip", "Open Danbooru without changing the media library or sending a request.", "Danbooru öffnen, ohne die Medienbibliothek zu ändern oder eine Anfrage zu senden."),
+        ("media.toolbar.booruTip", "Open Booru without changing the media library or sending a request.", "Booru öffnen, ohne die Medienbibliothek zu ändern oder eine Anfrage zu senden."),
         ("media.menu.md5", "Search by MD5", "Per MD5 suchen"),
         ("media.menu.md5.source", "Search {0} by MD5", "Bei {0} per MD5 suchen"),
         ("booru.md5.batch.title", "Danbooru MD5 batch lookup", "MD5-Stapelabgleich mit Danbooru"),

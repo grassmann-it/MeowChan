@@ -647,7 +647,7 @@
     "booru.crossLinks.missingLocal": "L’originale salvato del post #{0} non è più disponibile nella libreria multimediale locale.",
     "booru.crossLinks.navigationFailed": "Impossibile mostrare il post #{0} in Media. Riprova.",
     "media.toolbar.booru": "Apri Booru",
-    "media.toolbar.booruTip": "Apri Danbooru senza modificare la libreria multimediale né inviare richieste.",
+    "media.toolbar.booruTip": "Apri Booru senza modificare la libreria multimediale né inviare richieste.",
     "nav.booru": "Booru",
     "command.navigation.booru": "Booru",
     "command.navigation.booru.tip": "Cercare su Danbooru e gestire le ricerche seguite",
