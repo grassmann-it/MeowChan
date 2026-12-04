@@ -164,6 +164,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _progress.Children.Add(_bar);
         Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
             [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
+            [!Grid.RowSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
             Children = { _title, _start, _progress } };
         _title.VerticalAlignment = VerticalAlignment.Top;
         Grid.SetColumn(_start, 1);
@@ -181,7 +182,19 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         filters.MinWidth = groupColumn.MinWidth + filterColumn.MinWidth + filters.ColumnSpacing;
         Grid.SetColumn(_filter, 1);
         return new TaggingHeader(walk, _addAndHelp, BuildStamp(), filters, _actions, _listPresentation,
-            SetStampCompact, SetViewCompact, TrimStartLabel) { Name = "TaggingHeader" };
+            SetStampCompact, SetViewCompact, TrimStartLabel, SetWalkStacked) { Name = "TaggingHeader" };
+
+        void SetWalkStacked(bool stacked)
+        {
+            if ((Grid.GetRow(_start) == 1) == stacked) return;
+            walk.RowDefinitions = stacked ? new RowDefinitions("Auto,Auto") : new RowDefinitions();
+            walk.ColumnDefinitions = new ColumnDefinitions(stacked ? "Auto,*" : "Auto,Auto,*");
+            Grid.SetColumnSpan(_title, stacked ? 2 : 1);
+            Grid.SetRow(_start, stacked ? 1 : 0);
+            Grid.SetRow(_progress, stacked ? 1 : 0);
+            Grid.SetColumn(_start, stacked ? 0 : 1);
+            Grid.SetColumn(_progress, stacked ? 1 : 2);
+        }
     }
 
     // At fallback widths the resume label yields space to the track and counter.

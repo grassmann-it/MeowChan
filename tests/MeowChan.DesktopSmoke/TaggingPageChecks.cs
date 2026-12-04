@@ -779,8 +779,11 @@ internal static class TaggingPageChecks
                 {
                     tagging.MaxWidth = 440;
                     await SettleAsync(window);
+                    Program.CaptureWindow(window, $"smoke-tagging-header-{language}-440.png");
                     CheckHeaderGeometry(tagging, null, language + "/440");
                     CheckProgress(tagging, open: 201, finished: 0);
+                    Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 38),
+                        language + "/440: the resume action lost its full accessible name.");
                 }
                 finally { tagging.MaxWidth = pageMaxWidth; }
             }
