@@ -305,7 +305,13 @@ public partial class MainWindow
     {
         IoStatsHub? hub = _ioStats;
         if (_isClosing || hub == null || (!force && _ioClaim?.Visibility is null or IoStatsVisibility.None)) return;
-        IoStatsSnapshot snapshot = hub.Snapshot();
+        // P-093: the header and the status line read live rates only; the history (day buckets, retention sums and
+        // per-source rows) is built only while the statistics segment is shown.
+        bool statistics = StatisticsSegmentShown && _statisticsPage != null;
+        IoStatsSnapshot? full = statistics ? hub.Snapshot() : null;
+        IoStatsLive snapshot = full != null
+            ? new IoStatsLive(full.Rate, full.Activity, full.Series, full.HasFreshSample)
+            : hub.Live(withSeries: _headerLayout.NetGraph || _headerLayout.DiskGraph);
         ApplyFooterRates(snapshot.Rate);
         // Two graph surfaces, each with its own history and scale: network down (solid) and up (dashed), disk read (solid) and write (dashed).
         if (_headerLayout.NetGraph) TransferSpeedGraph.SetSeries(snapshot.Series);
@@ -320,7 +326,7 @@ public partial class MainWindow
             TransferDiskReadLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskRead);
             TransferDiskLabel.Text = ByteUnits.Rate(snapshot.Rate.DiskWrite);
         }
-        if (StatisticsSegmentShown) _statisticsPage?.Apply(snapshot);
+        if (full != null) _statisticsPage!.Apply(full);
         if (_selectedPage == WorkspacePage.Status) _statusPage?.ApplyRates(snapshot.Rate);
         if (_headerLayout.Hidden) return; // nothing of the header is shown: no sentence to keep up to date
         // Set the name and tip only when the sentence changes: no live region, so nothing is read out every second.

@@ -27,6 +27,12 @@ internal sealed class IoStatsSnapshot
 /// <summary>The cheap read for the tray: no ring copy, no per-source rows.</summary>
 internal readonly record struct IoStatsPeek(IoRates Rate, IoCounts Session, IoCounts Today, IoActivity Activity);
 
+/// <summary>
+/// P-093: the live read for the header and the status line: total rate, activity and (on request) the graph ring.
+/// No day buckets, no retention sums and no per-source rows, so a sample tick never touches the history.
+/// </summary>
+internal readonly record struct IoStatsLive(IoRates Rate, IoActivity Activity, IoSeries Series, bool HasFreshSample);
+
 /// <summary>Holds a visibility claim on the hub. The hub's timers exist only while a claim needs them.</summary>
 internal sealed class IoStatsSubscription : IDisposable
 {
@@ -285,6 +291,25 @@ internal sealed class IoStatsHub : IDisposable
         }
     }
 
+    /// <summary>Live rates for the header and the status line (P-093). The ring is copied only when a graph is shown.</summary>
+    internal IoStatsLive Live(bool withSeries)
+    {
+        IoActivity activity = ReadActivity();
+        lock (_gate)
+        {
+            CollectLocked();
+            ApplyTimersLocked();
+            bool fresh = HasFreshSampleLocked();
+            Interlocked.Increment(ref _liveReads);
+            return new IoStatsLive(fresh ? _totalRate : IoRates.Zero, activity, withSeries ? _ring.ToSeries() : IoSeries.Empty, fresh);
+        }
+    }
+
+    private int _liveReads, _historyReads;
+
+    /// <summary>Reads that built the full statistics (history sums and per-source rows) and live-only reads (diagnostics and tests).</summary>
+    internal (int Live, int History) ReadCounts => (Volatile.Read(ref _liveReads), Volatile.Read(ref _historyReads));
+
     /// <summary>Everything for the statistics page and the graphs. Folds the counters in first; rates and series are those of the last sample.</summary>
     internal IoStatsSnapshot Snapshot()
     {
@@ -293,6 +318,7 @@ internal sealed class IoStatsHub : IDisposable
         {
             CollectLocked();
             ApplyTimersLocked();
+            Interlocked.Increment(ref _historyReads);
             DateOnly oldest = _today.AddDays(-(_options.RetentionDays - 1));
             Dictionary<string, IoCounts> today = _days.TryGet(_today, out Dictionary<string, IoCounts>? bucket)
                 ? new Dictionary<string, IoCounts>(bucket, StringComparer.Ordinal) : new Dictionary<string, IoCounts>(StringComparer.Ordinal);
