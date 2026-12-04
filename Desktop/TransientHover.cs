@@ -27,7 +27,9 @@ internal sealed class TransientHoverState
 
 /// <summary>Reconciles a transient preview or hover with its input source and window. Only an
 /// active lease polls (to catch covered/repositioned/virtualized anchors without a leave event).
-/// All handlers are detached with the anchor; no process-wide input hook or per-tile idle timer.</summary>
+/// All handlers are detached with the anchor; no process-wide input hook or per-tile idle timer.
+/// P-091: the window handlers (keys, presses, wheel, scroll, deactivation) exist only while the lease is hovered, so
+/// a key press or a click no longer runs one handler per realized tile.</summary>
 internal sealed class TransientHover : IDisposable
 {
     private readonly Control _anchor;
@@ -53,8 +55,10 @@ internal sealed class TransientHover : IDisposable
         anchor.DataContextChanged += Replaced;
         anchor.PropertyChanged += AnchorChanged;
         _timer.Tick += Tick;
-        AttachWindow();
     }
+
+    /// <summary>Leases that currently hold window handlers (diagnostics and tests).</summary>
+    internal static int WindowSubscriptions { get; private set; }
 
     // Lifetime owners without their own Dispose: the lease lives exactly as long as its owner (the
     // anchor for Attach), so nothing is leaked and no owner has to become IDisposable.
@@ -104,12 +108,13 @@ internal sealed class TransientHover : IDisposable
     {
         bool old = _state.Hovered;
         bool current = _state.Observe(pointerOver, usable, moved);
-        if (current) _timer.Start(); else _timer.Stop();
+        if (current) { _timer.Start(); AttachWindow(); }
+        else { _timer.Stop(); ScheduleDetachWindow(); }
         if (old != current) _changed(current);
     }
     internal void Release()
     {
-        _state.Release(); _timer.Stop();
+        _state.Release(); _timer.Stop(); ScheduleDetachWindow();
         _changed(false);
     }
     private void Moved(object? s, PointerEventArgs e) => Reconcile(moved: true);
@@ -137,7 +142,7 @@ internal sealed class TransientHover : IDisposable
     }
     private void WindowLeft(object? s, PointerEventArgs e) { if (!_keyboard && _window?.IsPointerOver != true && _extraPointer?.Invoke() != true) Release(); }
     private void Deactivated(object? s, EventArgs e) => Release();
-    private void Attached(object? s, VisualTreeAttachmentEventArgs e) => AttachWindow();
+    private void Attached(object? s, VisualTreeAttachmentEventArgs e) { if (_state.Hovered) AttachWindow(); }
     private void Detached(object? s, VisualTreeAttachmentEventArgs e) { Release(); DetachWindow(); }
     private void AttachWindow()
     {
@@ -145,6 +150,7 @@ internal sealed class TransientHover : IDisposable
         DetachWindow();
         _window = TopLevel.GetTopLevel(_anchor) as Window;
         if (_window == null) return;
+        WindowSubscriptions++;
         _window.Deactivated += Deactivated;
         _window.PropertyChanged += WindowChanged;
         _window.PointerExited += WindowLeft;
@@ -153,9 +159,23 @@ internal sealed class TransientHover : IDisposable
         _window.AddHandler(InputElement.PointerWheelChangedEvent, Interrupt, RoutingStrategies.Tunnel, true);
         _window.AddHandler(ScrollViewer.ScrollChangedEvent, Interrupt, RoutingStrategies.Bubble, true);
     }
+    // A release usually runs inside one of the window's own routed handlers; removing handlers there could skip the
+    // next lease's handler for the same event, so the detach follows after the event when the lease is still idle.
+    private bool _detachPosted;
+    private void ScheduleDetachWindow()
+    {
+        if (_window == null || _detachPosted) return;
+        _detachPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _detachPosted = false;
+            if (!_state.Hovered) DetachWindow();
+        }, DispatcherPriority.Background);
+    }
     private void DetachWindow()
     {
         if (_window == null) return;
+        WindowSubscriptions--;
         _window.Deactivated -= Deactivated;
         _window.PropertyChanged -= WindowChanged;
         _window.PointerExited -= WindowLeft;

@@ -125,6 +125,80 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         }, configure: config => config.MonitorClipboardUrls = true);
     }
 
+    // ---- P-091 · input and layout ----
+
+    [Fact]
+    public void OpenPopupQueriesUseTheTrackedCarriersInsteadOfWalkingTheTree()
+    {
+        BooruComponentDispatcher.Run(async () =>
+        {
+            var target = new Button { Content = "target" };
+            var menu = new ContextMenu { Items = { new MenuItem { Header = "one" } } };
+            target.ContextMenu = menu;
+            var combo = new ComboBox { ItemsSource = new[] { "a", "b" } };
+            var panel = new StackPanel { Children = { target, combo } };
+            for (int i = 0; i < 200; i++) panel.Children.Add(new TextBlock { Text = "row " + i });
+            Window window = new() { Width = 800, Height = 600, Content = panel };
+            window.Show();
+            try
+            {
+                Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window)); // seeds this top level once
+                int walks = MeowChan.Desktop.Commands.CommandRouter.OpenPopups.TreeWalks;
+                for (int i = 0; i < 100; i++) Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window));
+                Assert.Equal(walks, MeowChan.Desktop.Commands.CommandRouter.OpenPopups.TreeWalks);
+
+                menu.Open(target);
+                await BooruTestSupport.WaitAsync(() => menu.IsOpen, "the context menu");
+                Assert.True(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window));
+                Assert.True(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(panel));
+                Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(combo)); // the menu is not below the combo box
+                menu.Close();
+                Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window));
+
+                combo.IsDropDownOpen = true;
+                Assert.True(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window));
+                combo.IsDropDownOpen = false;
+                Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window));
+                Assert.Equal(walks, MeowChan.Desktop.Commands.CommandRouter.OpenPopups.TreeWalks);
+                // The legacy walk and the tracked answer agree.
+                Assert.False(MeowChan.Desktop.Commands.CommandRouter.HasOpenPopupByWalk(window));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public void IdleHoverLeasesHoldNoWindowHandlers()
+    {
+        BooruComponentDispatcher.Run(async () =>
+        {
+            var panel = new StackPanel();
+            Window window = new() { Width = 800, Height = 600, Content = panel };
+            window.Show();
+            try
+            {
+                int before = TransientHover.WindowSubscriptions;
+                for (int i = 0; i < 50; i++)
+                {
+                    var tile = new Border { Width = 40, Height = 10 };
+                    panel.Children.Add(tile);
+                    TransientHover.Attach(tile, _ => { });
+                }
+                window.UpdateLayout();
+                await Task.Yield();
+                Assert.Equal(before, TransientHover.WindowSubscriptions);
+
+                // Rebinding a tile (detach and attach again) leaves no handler behind either.
+                var first = (Control)panel.Children[0];
+                panel.Children.RemoveAt(0);
+                panel.Children.Insert(0, first);
+                window.UpdateLayout();
+                Assert.Equal(before, TransientHover.WindowSubscriptions);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     // ---- P-093 · view preferences and statistics ----
 
     [Fact]
