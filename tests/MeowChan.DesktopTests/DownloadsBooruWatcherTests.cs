@@ -221,7 +221,8 @@ public sealed class DownloadsBooruWatcherTests
         await using DesktopSessionHost session = new(profile.Path, [],
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
         BooruUiHarness harness = new();
-        harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock));
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w-other", "landscape", clock: harness.Clock));
         FakeBooruSearchPort search = new() { ProviderId = "e926", InstanceId = "fixture-instance" };
         BooruContentProfileSnapshot Rules(BooruPostClaimRating maximum, int revision)
         {
@@ -243,18 +244,30 @@ public sealed class DownloadsBooruWatcherTests
             Now.AddMinutes(1), BooruFindingKind.Watcher, "w", "sky");
         catalog.RecordObservation(allowed with { PostId = "43", InstanceId = BooruPostKey.DefaultInstance },
             Now.AddMinutes(2), BooruFindingKind.Watcher, "w", "sky");
+        catalog.RecordObservation(allowed with { PostId = "44" }, Now.AddMinutes(3),
+            BooruFindingKind.Watcher, "w-other", "landscape");
 
         window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
         ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
         ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
-        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the scoped e926 watcher");
+        FieldInfo revisionField = typeof(MainWindow).GetField("_downloadsWatcherNavigationRevision", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        long NavigationRevision() => (long)revisionField.GetValue(window)!;
+        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 2, "the scoped e926 watchers");
+        watchers.SelectedIndex = 1;
+        await BooruTestSupport.WaitAsync(() => findings.SelectedItem is DownloadsWatcherFinding
+            { Post.PostId: "44" }, "the other watcher's detail projection");
+        long otherWatcherRevision = NavigationRevision();
         watchers.SelectedIndex = 0;
+        long requestedWatcherRevision = NavigationRevision();
+        Assert.NotEqual(otherWatcherRevision, requestedWatcherRevision);
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "both visible findings of the exact instance");
         Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+        Assert.Equal(requestedWatcherRevision, NavigationRevision());
         window.UpdateLayout();
         ListBoxItem olderFinding = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
         olderFinding.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
         Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+        Assert.NotEqual(requestedWatcherRevision, NavigationRevision());
         Assert.Equal(0, search.Requests);
 
         content.Publish(Rules(BooruPostClaimRating.General, 2));
