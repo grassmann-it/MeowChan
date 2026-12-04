@@ -2756,6 +2756,11 @@ auf den aktuellen Bestand an, einschließlich neuer passender Medien. Entferne
 den temporären Filter **diese Threads** vor dem Speichern. Beim Löschen einer
 Sammlung bleiben die Mediendateien erhalten.
 
+**Shift+F** or the focus button hides the toolbar, filter chips and filter section
+for more grid space. A slim row keeps the result count and active-filter count;
+**Exit focus** (German: **Fokus beenden**) or Esc restores the tools. The grid and selection bar keep working.
+Esc exits focus before clearing selection. Focus mode is not saved.
+
 ### Fixed media albums / Feste Medienalben
 
 Select media tiles, then choose **More → Add to album…** in the selection bar.
@@ -2838,11 +2843,6 @@ nimmt das Tag aus dem Filter; Enter, Entf und die Menütaste gehen per Tastatur.
 Sortierbar nach **Anzahl** oder **Name**, durchsuchbar; jede Gruppe zeigt zuerst die
 häufigsten Tags (Anzahl unter Einstellungen › **Speicher und Grenzen**), **Alle
 anzeigen** listet den Rest. Die Liste bleibt im Fokusmodus sichtbar.
-
-**Shift+F** or the focus button hides the toolbar, filter chips and filter section
-for more grid space. A slim row keeps the result count and active-filter count;
-**Exit focus** (German: **Fokus beenden**) or Esc restores the tools. The grid and selection bar keep working.
-Esc exits focus before clearing selection. Focus mode is not saved.
 
 ### Reading posts as cards
 
