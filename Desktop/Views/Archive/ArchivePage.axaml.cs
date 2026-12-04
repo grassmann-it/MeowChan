@@ -616,12 +616,10 @@ public partial class ArchivePage : UserControl
                 unreadCarrier = projection[carrier].Post.PostId;
             _unreadFirstNewId = unreadCarrier;
             ArchivedThreadView current = _thread;
-            bool IsDead(ArchiveQuote quote) => quote.Target is { } target && target.Thread == current.Summary.Id
-                && current.FindPostIndex(target.PostId) < 0;
             DateTimeOffset? openingPostAt = openingPost != null && current.FindPostIndex(openingPost) is >= 0 and var openingIndex
                 ? current.Posts[openingIndex].PostedAt : null;
             PostRowContext context = new(current, openingPost, openingPostAt, DateTimeOffset.Now, unreadCarrier, unreadCount,
-                _readerView.HideMedia, projection?.IsOrdered == true, IsDead, _mediaRead, _postInteraction);
+                _readerView.HideMedia, projection?.IsOrdered == true, _mediaRead, _postInteraction);
             ReaderPostRows? posts = projection == null ? null : new(projection, entry => BuildPostRow(entry, context));
 
             int selected = -1;
@@ -662,7 +660,7 @@ public partial class ArchivePage : UserControl
 
     private readonly record struct PostRowContext(ArchivedThreadView Thread, string? OpeningPost,
         DateTimeOffset? OpeningPostAt, DateTimeOffset RenderedAt, string? UnreadCarrier, int UnreadCount,
-        bool HideMedia, bool SuppressReplyToggle, Func<ArchiveQuote, bool> IsDead, MediaRead Media, PostInteraction Interaction);
+        bool HideMedia, bool SuppressReplyToggle, MediaRead Media, PostInteraction Interaction);
 
     // One row in the shown order. A placeholder keeps no attachments, so it never offers or loads media.
     private ArchivePostRow BuildPostRow(ReaderPostEntry entry, PostRowContext context)
@@ -674,6 +672,9 @@ public partial class ArchivePage : UserControl
         bool stub = verdict.Visibility == ReaderPostVisibility.Stub;
         (string text, IReadOnlyList<ArchiveTextMark> marks) = stub ? (string.Empty, Array.Empty<ArchiveTextMark>())
             : ArchiveText.PlainTextWithMarks(post.Html);
+        IReadOnlyList<ArchiveQuoteRow> quotes = stub ? Array.Empty<ArchiveQuoteRow>()
+            : Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post, text)
+                .Select(quote => new ArchiveQuoteRow(quote) { IsDead = ArchiveQuoteRow.IsUnavailable(thread, quote) }).ToArray());
         if (text.Length > ReaderBodyFormatting.DisplayTextLimit) text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
         int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
@@ -698,8 +699,7 @@ public partial class ArchivePage : UserControl
             Marks = marks,
             StartExpanded = _expandedPosts.Contains((threadId, post.PostId)),
             ExpandedChanged = open => SetPostExpanded(threadId, post.PostId, open),
-            Quotes = stub ? Array.Empty<ArchiveQuoteRow>() : Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post)
-                .Select(quote => new ArchiveQuoteRow(quote) { IsDead = context.IsDead(quote) }).ToArray()),
+            Quotes = quotes,
             ThreadIndex = entry.ThreadIndex,
             Depth = entry.Depth,
             ParentId = entry.ParentIndex >= 0 && entry.ParentIndex < thread.PostCount ? thread.Posts[entry.ParentIndex].PostId : null,

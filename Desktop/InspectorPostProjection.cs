@@ -49,15 +49,14 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         {
             CapturedPost post = thread.Posts[openingIndex];
             (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(post.Html);
-            text = LimitText(text);
             ResourceId id = thread.Summary.Id;
-            ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(id, thread.Summary.Url, post)
+            ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(id, thread.Summary.Url, post, text)
                 .Select(quote => new ArchiveQuoteRow(quote)
                 {
-                    IsDead = quote.Target is { } target && target.Thread == id
+                    IsDead = ArchiveQuoteRow.IsUnavailable(thread, quote) || quote.Target is { } target && target.Thread == id
                         && !IsShown(verdicts, thread.FindPostIndex(target.PostId))
                 }).ToArray();
-            ReaderBodyDocument body = ReaderBodyFormatting.Format(text, quotes, marks, " " + Texts.T("reader.quoteNotCaptured"));
+            ReaderBodyDocument body = ReaderBodyFormatting.Format(LimitText(text), quotes, marks, " " + Texts.T("reader.quoteNotCaptured"));
             string metadata = string.Join(" · ", new[]
             {
                 Texts.T("reader.postNumber", post.PostId), post.Author ?? string.Empty, Posted(post)

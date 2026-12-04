@@ -349,7 +349,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     {
         _bookmarkRanges = null;
         _pressedQuote = null;
-        _hoverQuote = null;
+        SetHoverQuote(null);
         _spoilersHovered = false; // A recycled body starts a new post; its pointer state is unknown until the next enter.
         SetLinkCursor(false);
         SelectionStart = SelectionEnd = 0;
@@ -503,7 +503,8 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     }
 
     // A reference (also a dead one: its click reports that the post was not captured).
-    internal ReaderBodySegment? QuoteAt(Point point) => SegmentAt(point) is { Quote: not null } segment ? segment : null;
+    internal ReaderBodySegment? QuoteAt(Point point) => SegmentAt(point) is { Quote: not null } segment
+        && (!segment.IsSpoiler || SpoilersShown) ? segment : null;
 
     // The reveal comes first: a reference inside a hidden spoiler cannot be clicked before the text is shown.
     private ReaderBodySegment? ActionAt(Point point) => SegmentAt(point) is { } segment
@@ -585,6 +586,10 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     {
         if (ReferenceEquals(_hoverQuote, segment?.Quote)) return;
         _hoverQuote = segment?.Quote;
+        string? hint = _hoverQuote?.UnavailableHint;
+        if (ToolTip.GetTip(this) != null) ToolTip.SetIsOpen(this, false);
+        ToolTip.SetTip(this, hint);
+        if (hint != null) ToolTip.SetIsOpen(this, true);
         Rect area = default;
         if (segment != null)
             foreach (Rect rect in TextLayout.HitTestTextRange(segment.Start, segment.Length))
