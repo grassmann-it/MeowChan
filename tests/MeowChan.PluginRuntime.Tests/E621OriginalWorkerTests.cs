@@ -62,12 +62,12 @@ public sealed class E621OriginalWorkerTests : IDisposable
             }
 
             BooruSearchPage first = Assert.IsType<BooruSearchSnapshot>(
-                await AtProviderPace(context.Search.SearchAsync(context.Worker, sourceId, query, 1))).Page;
+                await AtProviderPace(() => context.Search.SearchAsync(context.Worker, sourceId, query, 1))).Page;
             Assert.Equal(20, first.Posts.Count);
             Assert.Equal("43", first.NextBeforePostId);
             Assert.All(first.Posts, post => Assert.Equal(sourceId, post.Id.SourceId));
             BooruSearchPage next = Assert.IsType<BooruSearchSnapshot>(await AtProviderPace(
-                context.Search.SearchBeforeAsync(context.Worker, sourceId, query, first.NextBeforePostId!))).Page;
+                () => context.Search.SearchBeforeAsync(context.Worker, sourceId, query, first.NextBeforePostId!))).Page;
             BooruPost result = Assert.Single(next.Posts);
             Assert.True(next.IsEnd);
             BooruPostClaim claim = await ReadClaimAsync(context, source, "42");
@@ -274,17 +274,19 @@ public sealed class E621OriginalWorkerTests : IDisposable
         return Path.Combine(root.FullName, "bin", parent.Name, workerOutput.Name);
     }
 
-    private async Task<T> AtProviderPace<T>(Task<T> operation)
+    private Task<T> AtProviderPace<T>(Func<Task<T>> start)
     {
-        _clock.Advance(TimeSpan.FromSeconds(1));
-        return await operation.WaitAsync(B9Wait.Timeout);
+        // The previous request has completed. Advance before dispatching the next worker call so
+        // the host cannot read the old clock and register a pacing timer after our only advance.
+        _clock.Advance(BooruHostHttp.MinimumStartSpacing);
+        return start().WaitAsync(B9Wait.Timeout);
     }
 
     private async Task<BooruPostClaim> ReadClaimAsync(WorkerContext context, SourceDescription source, string postId)
     {
         BooruPostId expected = new(source.SourceId, postId);
         BooruPostSnapshot snapshot = Assert.IsType<BooruPostSnapshot>(
-            await AtProviderPace(context.Search.ReadPostAsync(context.Worker, expected)));
+            await AtProviderPace(() => context.Search.ReadPostAsync(context.Worker, expected)));
         Assert.Equal(expected, snapshot.Post.Id);
         return BooruClaimMapper.Map(snapshot.Post, source.SourceId);
     }
