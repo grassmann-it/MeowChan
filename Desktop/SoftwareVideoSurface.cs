@@ -151,8 +151,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
             }
             Dispatcher.UIThread.Post(() =>
             {
-                if (ReferenceEquals(_visibleBuffer, buffer))
-                { _image.Source = null; _visibleBuffer = null; }
+                if (!ReferenceEquals(_visibleBuffer, buffer)) return;
+                if (ReferenceEquals(_image.Source, _bitmap)) _image.Source = null;
+                _visibleBuffer = null;
             });
         }
         catch { } // The callback ABI cannot carry managed exceptions.
@@ -208,15 +209,16 @@ internal sealed class SoftwareVideoSurface : IDisposable
             int width = buffer.Width, height = buffer.Height, pitch = buffer.Pitch;
             if (_bitmap == null || _bitmap.PixelSize != new PixelSize(width, height))
             {
-                _image.Source = null;
-                _bitmap?.Dispose();
+                DisposeBitmap();
+                // Detaching the old source can notify the owner synchronously.
+                if (Volatile.Read(ref _disposed) != 0) return;
                 _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
             }
             using (ILockedFramebuffer frame = _bitmap.Lock())
                 for (int row = 0; row < height; row++)
                     Marshal.Copy(bytes, row * pitch, IntPtr.Add(frame.Address, row * frame.RowBytes), width * 4);
-            _image.Source = _bitmap;
             _visibleBuffer = buffer;
+            _image.Source = _bitmap;
             _image.InvalidateVisual();
             // Evidence counts only bytes actually copied into the visible Avalonia
             // surface, independently of VLC's native displayed-picture statistics.
@@ -235,8 +237,17 @@ internal sealed class SoftwareVideoSurface : IDisposable
         finally { ArrayPool<byte>.Shared.Return(bytes); }
     }
 
-    // Worker only, after the native player was successfully released. If release
-    // fails the owner retains this rooted object rather than freeing live callbacks.
+    private void DisposeBitmap()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (ReferenceEquals(_image.Source, _bitmap)) _image.Source = null;
+        _bitmap?.Dispose();
+        _bitmap = null;
+        _visibleBuffer = null;
+    }
+
+    // Only after the native player was successfully released. If release fails
+    // the owner retains this rooted object rather than freeing live callbacks.
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -252,11 +263,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
             _allocations.Clear();
         }
         if (_root.IsAllocated) _root.Free();
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (ReferenceEquals(_image.Source, _bitmap)) _image.Source = null;
-            _bitmap?.Dispose(); _bitmap = null;
-        });
+        // An in-flight render and bitmap retirement are serialized by the UI thread.
+        if (Dispatcher.UIThread.CheckAccess()) DisposeBitmap();
+        else Dispatcher.UIThread.Post(DisposeBitmap);
         GC.KeepAlive(_format); GC.KeepAlive(_cleanup); GC.KeepAlive(_lock); GC.KeepAlive(_unlock); GC.KeepAlive(_display);
     }
 }
