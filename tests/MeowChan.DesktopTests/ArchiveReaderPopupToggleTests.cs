@@ -32,8 +32,8 @@ public sealed class ArchiveReaderPopupToggleTests
         var find = Find<ToggleButton>(window, "ReaderFindOpen");
         var tags = Find<ToggleButton>(window, "ReaderTagsOpen");
         var posts = Find<ListBox>(window, "ArchivePosts");
-        Assert.False(find.Focusable);
-        Assert.False(tags.Focusable);
+        Assert.True(find.Focusable && find.IsTabStop);
+        Assert.True(tags.Focusable && tags.IsTabStop);
 
         Click(fixture, find);
         var query = Find<SearchBox>(window, "ReaderFindQuery");
