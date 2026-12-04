@@ -37,11 +37,11 @@ internal static class ArchiveListThumbnails
                 : Poster(gate)).ConfigureAwait(false);
         }
         if (Kind(row) != SavedMediaKind.Image) return null;
-        Task<Bitmap?> Decode() => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, token, MaximumWidth, MaximumHeight, lowPriority ? MediaTileThumbnails.Verified : null);
-        return gate == null
-            ? await MediaTileThumbnails.KeepAsync(CacheKey(row), Decode).ConfigureAwait(false)
-            : await MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch : ThumbnailDecodePriority.Image, CacheKey(row), Decode, token).ConfigureAwait(false);
+        // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
+        Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
+            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, lowPriority ? MediaTileThumbnails.Verified : null);
+        return await MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch : ThumbnailDecodePriority.Image,
+            CacheKey(row), Decode, token).ConfigureAwait(false);
     }
 
     // The byte path is also testable without Avalonia or a native decoder: a verified cached poster is enough.

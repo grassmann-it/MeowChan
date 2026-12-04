@@ -879,9 +879,10 @@ public partial class ArchivePage : UserControl
                 return await MediaTileThumbnails.LoadPosterAsync(match.Manifest, match.Asset,
                     posterCacheDirectory: null,
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
+            // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
-                () => Task.Run(() => DecodeThumbnailAsync(match, loading.Token,
-                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified), loading.Token), loading.Token).ConfigureAwait(false);
+                decodeToken => Task.Run(() => DecodeThumbnailAsync(match, decodeToken,
+                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified), decodeToken), loading.Token).ConfigureAwait(false);
         }
         row = row with
         {
@@ -1030,9 +1031,14 @@ public partial class ArchivePage : UserControl
         if (shown.Width <= 0 || shown.Height <= 0 || (long)shown.Height > 180L * shown.Width)
             throw new InvalidDataException(Texts.T("archive.tooLarge"));
         int width = Math.Min(shown.Width, Math.Min(maximumWidth, Math.Max(1, (int)((long)maximumHeight * shown.Width / shown.Height))));
-        stream.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
-        Bitmap bitmap = ImageOrientation.DecodeToWidth(stream, width);
+        // P-063: probe, orientation and pixels use this one codec, and the decode waits until its native buffers fit next to
+        // the other running thumbnail decodes in the configured memory budget.
+        PixelSize target = ImageOrientation.DisplayTargetForWidth(codec, width);
+        using IDisposable admitted = await PixelDecodeAdmission.Shared.AcquireAsync(
+            ImageOrientation.EstimateScaledDecodeBytes(codec, target), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
         return bitmap;
     }

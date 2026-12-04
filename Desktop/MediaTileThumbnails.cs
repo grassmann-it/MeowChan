@@ -37,6 +37,8 @@ internal static class MediaTileThumbnails
         Cache.BudgetBytes = MediaThumbnailCache.ByteBudgetForTiles(effectiveTiles);
         Cache.Capacity = effectiveTiles;
         Verified.Capacity = effectiveTiles * VerifiedFilesPerPreview;
+        // P-063: running thumbnail decodes together may hold at most as many native pixel bytes as the retained previews.
+        PixelDecodeAdmission.Shared.BudgetBytes = Cache.BudgetBytes;
     }
 
     /// <summary>Decoded storage charged to a bitmap: Avalonia's 32-bit pixel buffer dimensions, not its compressed source size.</summary>
@@ -94,6 +96,42 @@ internal static class MediaTileThumbnails
 
     internal static Task<Bitmap?> KeepGatedAsync(ThumbnailDecodeGate gate, ThumbnailDecodePriority priority, string? key,
         Func<Task<Bitmap?>> decode, CancellationToken token) => KeepGatedAsync(Cache, gate, priority, key, decode, token);
+
+    /// <summary>Running decodes of <see cref="Cache"/>, one per key (P-063).</summary>
+    internal static ThumbnailInflight<Bitmap> Inflight { get; } = new(Cache);
+
+    /// <summary>
+    /// P-063: like <see cref="KeepGatedAsync{T}(MediaThumbnailCache{T}, ThumbnailDecodeGate, ThumbnailDecodePriority, string?, Func{Task{T}}, CancellationToken)"/>,
+    /// but views that miss the same key at the same time share one decode. <paramref name="decode"/> gets the shared decode's token
+    /// (cancelled only when the last waiting view left) and must use it instead of a view's own token. Each view gets its own
+    /// lease; a later view with a higher priority moves a still queued decode forward. Without a key nothing is shared or kept.
+    /// </summary>
+    internal static async Task<T?> KeepGatedAsync<T>(MediaThumbnailCache<T> cache, ThumbnailInflight<T> inflight, ThumbnailDecodeGate? gate,
+        ThumbnailDecodePriority priority, string? key, Func<CancellationToken, Task<T?>> decode, CancellationToken token) where T : class, IDisposable
+    {
+        token.ThrowIfCancellationRequested();
+        if (key == null)
+            return gate == null ? await decode(token).ConfigureAwait(false)
+                : await gate.RunAsync(priority, () => decode(token), token).ConfigureAwait(false);
+        if (cache.TryAcquire(key) is { } hit) return hit;
+        return await inflight.RunAsync(key, priority, async (ticket, decodeToken) =>
+        {
+            async Task<T?> Produce()
+            {
+                // Another view may have stored the same bytes while this decode was queued.
+                if (cache.TryAcquire(key) is { } stored) return stored;
+                T? decoded = await decode(decodeToken).ConfigureAwait(false);
+                if (decoded != null && decodeToken.IsCancellationRequested) { decoded.Dispose(); decodeToken.ThrowIfCancellationRequested(); }
+                return decoded == null ? null : cache.Add(key, decoded);
+            }
+            return gate == null ? await Produce().ConfigureAwait(false)
+                : await gate.RunAsync(ticket.Priority, Produce, decodeToken, ticket).ConfigureAwait(false);
+        }, token).ConfigureAwait(false);
+    }
+
+    internal static Task<Bitmap?> KeepGatedAsync(ThumbnailDecodeGate? gate, ThumbnailDecodePriority priority, string? key,
+        Func<CancellationToken, Task<Bitmap?>> decode, CancellationToken token) =>
+        KeepGatedAsync(Cache, Inflight, gate, priority, key, decode, token);
 
     internal static string? PosterKey(MediaAssetReference asset, int width, int height) =>
         ByteKey(asset, $"@poster{width}x{height}");
@@ -157,8 +195,8 @@ internal static class MediaTileThumbnails
         if (asset == null) return null;
         if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video)
             return await LoadLibraryPosterAsync(tile, openManifest, posterCacheDirectory, token).ConfigureAwait(false);
-        return await KeepAsync(MediaLibraryGrouping.ByteKey(entry), () =>
-            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), token, verifiedFiles: Verified)).ConfigureAwait(false);
+        return await KeepGatedAsync(null, ThumbnailDecodePriority.Image, MediaLibraryGrouping.ByteKey(entry), decodeToken =>
+            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), decodeToken, verifiedFiles: Verified), token).ConfigureAwait(false);
     }
 
     private static async Task<Bitmap?> LoadLibraryPosterAsync(MediaLibraryTile tile, ManifestOpener openManifest,

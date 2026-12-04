@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MeowChan.Desktop;
 
@@ -120,10 +122,36 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
                 _bytes = SaturatingAdd(_bytes, bytes);
                 dropped = Trim();
             }
+            else
+            {
+                // Not retained, but its leases are counted like those of a pushed-out preview, so a shared decode can hand
+                // the same bitmap to several views (TryLease) and the last Release disposes it.
+                _byBitmap[bitmap] = new Slot(key, bitmap, bytes) { Leases = 1, Evicted = true };
+            }
         }
         if (!ReferenceEquals(shown, bitmap)) bitmap.Dispose();
         foreach (T old in dropped) old.Dispose();
         return shown;
+    }
+
+    /// <summary>
+    /// One more lease on a bitmap the caller already holds a lease on (from <see cref="TryAcquire"/> or <see cref="Add"/>), for a
+    /// second view of the same decode. False when this set does not know the bitmap; then nothing changes.
+    /// </summary>
+    internal bool TryLease(T bitmap)
+    {
+        lock (_gate)
+        {
+            if (!_byBitmap.TryGetValue(bitmap, out Slot? slot) || slot.Leases == 0) return false;
+            slot.Leases++;
+            return true;
+        }
+    }
+
+    /// <summary>Open leases on a bitmap (0 when unknown); test and diagnostic aid.</summary>
+    internal int LeasesOf(T bitmap)
+    {
+        lock (_gate) return _byBitmap.TryGetValue(bitmap, out Slot? slot) ? slot.Leases : 0;
     }
 
     /// <summary>Gives a lease back. A bitmap this set does not know (or one that was pushed out and has no other view) is disposed.</summary>
@@ -189,4 +217,121 @@ internal static class MediaThumbnailCache
     internal const long DefaultBudgetBytes = DefaultCapacity * ReferencePreviewBytes;
 
     internal static long ByteBudgetForTiles(int tiles) => (long)Math.Max(1, tiles) * ReferencePreviewBytes;
+}
+
+/// <summary>
+/// P-063: at most one running decode per preview key. Views that miss the same key while it is being decoded join that decode
+/// instead of starting their own; each gets its own lease on the one result. Every view can be cancelled on its own: the decode
+/// keeps running while any view still waits, and when the last one leaves it is cancelled, and a bitmap that still arrives is
+/// handed back to the cache (so its native buffer is freed unless the set retains it). No file is read here.
+/// </summary>
+internal sealed class ThumbnailInflight<T> where T : class, IDisposable
+{
+    private sealed class Waiter
+    {
+        internal readonly TaskCompletionSource<T?> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Done;
+    }
+
+    private sealed class Flight(string key)
+    {
+        internal string Key { get; } = key;
+        internal readonly CancellationTokenSource Cancel = new();
+        internal readonly List<Waiter> Waiters = new();
+        internal ThumbnailDecodeTicket Ticket { get; } = new();
+        internal bool Finished;
+    }
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Flight> _flights = new(StringComparer.Ordinal);
+    private readonly MediaThumbnailCache<T> _cache;
+
+    internal ThumbnailInflight(MediaThumbnailCache<T> cache) => _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+
+    /// <summary>Keys with a decode running or queued (test and diagnostic aid).</summary>
+    internal int Running { get { lock (_gate) return _flights.Count; } }
+
+    /// <summary>
+    /// The preview under <paramref name="key"/>, leased to the caller. <paramref name="produce"/> runs once per key at a time and must
+    /// return a bitmap that holds exactly one lease of the cache (from <see cref="MediaThumbnailCache{T}.TryAcquire"/> or
+    /// <see cref="MediaThumbnailCache{T}.Add"/>), or null. It gets the decode's own token (cancelled when the last view leaves) and a
+    /// ticket through which a later view with a higher priority moves a still queued decode forward.
+    /// </summary>
+    internal async Task<T?> RunAsync(string key, ThumbnailDecodePriority priority,
+        Func<ThumbnailDecodeTicket, CancellationToken, Task<T?>> produce, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Waiter waiter = new();
+        Flight? started = null;
+        Flight flight;
+        lock (_gate)
+        {
+            if (!_flights.TryGetValue(key, out flight!))
+            {
+                flight = started = new Flight(key);
+                _flights[key] = flight;
+            }
+            flight.Waiters.Add(waiter);
+        }
+        flight.Ticket.Promote(priority);
+        using CancellationTokenRegistration registration = token.Register(() => Leave(flight, waiter, token));
+        if (started != null) _ = FlyAsync(started, produce);
+        return await waiter.Result.Task.ConfigureAwait(false);
+    }
+
+    private void Leave(Flight flight, Waiter waiter, CancellationToken token)
+    {
+        bool last = false;
+        lock (_gate)
+        {
+            if (waiter.Done) return; // Already served: the caller owns its lease and gives it back itself.
+            waiter.Done = true;
+            flight.Waiters.Remove(waiter);
+            if (flight.Waiters.Count == 0 && !flight.Finished)
+            {
+                last = true;
+                flight.Finished = true; // A view arriving now starts a fresh decode instead of joining a cancelled one.
+                if (_flights.TryGetValue(flight.Key, out Flight? current) && ReferenceEquals(current, flight)) _flights.Remove(flight.Key);
+            }
+        }
+        waiter.Result.TrySetCanceled(token);
+        if (last) flight.Cancel.Cancel();
+    }
+
+    private async Task FlyAsync(Flight flight, Func<ThumbnailDecodeTicket, CancellationToken, Task<T?>> produce)
+    {
+        T? result = null;
+        Exception? failure = null;
+        try { result = await produce(flight.Ticket, flight.Cancel.Token).ConfigureAwait(false); }
+        catch (Exception exception) { failure = exception; }
+        List<Waiter> served;
+        lock (_gate)
+        {
+            flight.Finished = true;
+            if (_flights.TryGetValue(flight.Key, out Flight? current) && ReferenceEquals(current, flight)) _flights.Remove(flight.Key);
+            served = new List<Waiter>(flight.Waiters);
+            foreach (Waiter waiter in served) waiter.Done = true;
+            flight.Waiters.Clear();
+        }
+        // The token source is not disposed: a view that left last may still be cancelling it, and it holds no timer.
+        if (failure != null)
+        {
+            foreach (Waiter waiter in served)
+                if (failure is OperationCanceledException) waiter.Result.TrySetCanceled();
+                else waiter.Result.TrySetException(failure);
+            return;
+        }
+        if (result == null)
+        {
+            foreach (Waiter waiter in served) waiter.Result.TrySetResult(null);
+            return;
+        }
+        // The produced bitmap carries one lease: it goes to the first view, every further view takes its own.
+        // All leases are taken before any view is woken, since a woken view may give its lease back at once.
+        if (served.Count == 0) { _cache.Release(result); return; }
+        bool[] leased = new bool[served.Count];
+        leased[0] = true;
+        for (int i = 1; i < served.Count; i++) leased[i] = _cache.TryLease(result);
+        for (int i = 0; i < served.Count; i++) served[i].Result.TrySetResult(leased[i] ? result : null);
+    }
 }
