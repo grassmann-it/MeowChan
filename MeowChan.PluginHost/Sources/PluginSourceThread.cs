@@ -100,9 +100,9 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         // P-038: check the retry deadline first. A rejected early attempt repeats the local pre-round only when
         // its inputs changed (media, rules, target, generation or local evidence such as a lost file); a due
         // check always runs it, so replaced/missing files and repairs reach the queue without a new response.
-        bool deferred = _retryAt is DateTimeOffset pending && pending > _clock.GetUtcNow();
+        bool retryPending = _retryAt is DateTimeOffset pending && pending > _clock.GetUtcNow();
         LocalSelectionFingerprint fingerprint = CaptureLocalSelectionFingerprint(_knownMediaVersion);
-        bool skipLocalRound = deferred && _lastLocalRound == fingerprint;
+        bool skipLocalRound = retryPending && _lastLocalRound == fingerprint;
         // Previously captured, still eligible media need not wait for fresh metadata admission.
         bool selectedKnownMedia = !skipLocalRound && _knownMedia.Count > 0
             && await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
@@ -149,7 +149,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 }
                 // The shadow pilot never skips work: the read is applied in full, then the prediction is checked.
                 UnchangedBodyEvidence? evidence = history.CompletedBodyEvidence();
-                string? key = UnchangedBodyPilot.Key(Source.Name, Url, revision.Execution, revision.Configuration,
+                string? key = UnchangedBodyPilot.Key(Source.Name, ThreadUri, revision.Execution, revision.Configuration,
                     WatchGeneration, DownloadDirectory, evidence);
                 UnchangedBodyPilot.Baseline? previous = _pilotBaseline;
                 _pilotBaseline = null; // Only a completed apply may become the base.

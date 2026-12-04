@@ -72,16 +72,21 @@ internal sealed partial class LegacyTrashStore
         string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
         if (IsKnownEmpty(path, out var fingerprint)) return null;
         ReservationDatabaseOpensOnThread++;
-        SqliteConnection? db = Open(path, migrate: false, readOnly: true, out _);
-        if (db == null) return null;
+        SqliteConnection? db = null;
         try
         {
+            db = Open(path, migrate: false, readOnly: true, out _);
+            if (db == null) return null;
             using SqliteCommand command = db.CreateCommand();
             command.CommandText = "SELECT 1 FROM legacy_trash LIMIT 1";
-            if (command.ExecuteScalar() != null) return db;
+            if (command.ExecuteScalar() != null)
+            {
+                SqliteConnection result = db;
+                db = null;
+                return result;
+            }
         }
-        catch { db.Dispose(); throw; }
-        db.Dispose();
+        finally { db?.Dispose(); }
         RememberEmpty(path, fingerprint);
         return null;
     }

@@ -622,34 +622,5 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
     public void Dispose() { lock (_sync) { foreach (HttpClient client in _clients.Values) client.Dispose(); _clients.Clear(); _booru.Dispose(); _transport.Dispose(); } }
 
     /// <summary>Creates a transport with visible response bytes and no invisible redirects/retries.</summary>
-    public static HttpClient CreateTransport()
-    {
-        // P-074: the same socket handler HttpClientHandler wraps, configured identically (no redirects, cookies,
-        // credentials or decoding; system proxy), plus a bounded pool age for DNS changes and connection telemetry.
-        SocketsHttpHandler socket = new()
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            Credentials = null,
-            // Keep wire bytes observable. The metadata path bounds its own decoding.
-            AutomaticDecompression = DecompressionMethods.None,
-            PooledConnectionLifetime = MeowChan.Http.ProviderHttpClientFactory.PooledConnectionLifetime
-        };
-        HttpMessageHandler? handler = MeowChan.Http.ConnectionTelemetry.Shared.Instrument(socket);
-        MeteringHandler? metering = null;
-        try
-        {
-            // Wire bytes are counted per source at this one point.
-            metering = new MeteringHandler(handler);
-            handler = null;
-            HttpClient client = new(metering, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
-            metering = null;
-            return client;
-        }
-        finally
-        {
-            metering?.Dispose();
-            handler?.Dispose();
-        }
-    }
+    public static HttpClient CreateTransport() => ProviderHttpClientFactory.CreatePluginTransport();
 }

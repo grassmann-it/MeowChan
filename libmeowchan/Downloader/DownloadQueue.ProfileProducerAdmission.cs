@@ -185,6 +185,13 @@ public partial class DownloadQueue
 
     internal async Task SuspendProfileProducersAsync()
     {
+        Transition suspension;
+        lock (_stateLock)
+        {
+            if (_stopping) return;
+            suspension = BeginTransition(executing: false);
+        }
+        using Transition suspensionLifetime = suspension;
         await _pauseTransitions.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -249,7 +256,7 @@ public partial class DownloadQueue
                 resumed = _producerResumed.Task;
                 changed = thread != null ? _capacityChanged.Task : null;
             }
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, StoppingToken);
             BeforeProducerPark?.Invoke();
             if (thread != null) BeforeThreadProducerPark?.Invoke();
             await (changed == null ? resumed : Task.WhenAny(resumed, changed)).WaitAsync(linked.Token).ConfigureAwait(false);

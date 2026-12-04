@@ -93,23 +93,22 @@ internal sealed class ConnectionTelemetry(int maximumHosts = 256)
 
     private async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
     {
-        Socket socket = Socket.OSSupportsIPv6
-            ? new Socket(SocketType.Stream, ProtocolType.Tcp)
-            : new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        Socket? socket = null;
         try
         {
+            socket = Socket.OSSupportsIPv6
+                ? new Socket(SocketType.Stream, ProtocolType.Tcp)
+                : new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
             socket.NoDelay = true;
             await socket.ConnectAsync(context.DnsEndPoint, cancellationToken).ConfigureAwait(false);
             IPAddress? remote = (socket.RemoteEndPoint as IPEndPoint)?.Address;
             if (remote is { IsIPv4MappedToIPv6: true }) remote = remote.MapToIPv4();
             NoteConnection(context.InitialRequestMessage.RequestUri?.IdnHost ?? context.DnsEndPoint.Host, remote);
-            return new NetworkStream(socket, ownsSocket: true);
+            NetworkStream stream = new(socket, ownsSocket: true);
+            socket = null;
+            return stream;
         }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
+        finally { socket?.Dispose(); }
     }
 
     private sealed class ResponseCounter(HttpMessageHandler inner, ConnectionTelemetry telemetry) : DelegatingHandler(inner)

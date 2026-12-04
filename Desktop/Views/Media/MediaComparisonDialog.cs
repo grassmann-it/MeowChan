@@ -17,7 +17,7 @@ using MeowChan.Gallery;
 
 namespace MeowChan;
 
-internal sealed class MediaComparisonDialog : Window
+internal sealed class MediaComparisonDialog : Window, IDisposable
 {
     private sealed class Pane
     {
@@ -80,12 +80,19 @@ internal sealed class MediaComparisonDialog : Window
             close.Focus();
             await LoadAsync(selected, resolve, current);
         };
-        Closed += (_, _) =>
+        Closed += (_, _) => Dispose();
+    }
+
+    public void Dispose()
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        try { _lifetime.Cancel(); }
+        finally
         {
-            _lifetime.Cancel(); // P-088: no sharper decode is adopted after close
+            _lifetime.Dispose();
             ReleasePane(_left);
             ReleasePane(_right);
-        };
+        }
     }
 
     private static Button Action(string name, string key)
@@ -167,11 +174,9 @@ internal sealed class MediaComparisonDialog : Window
     private async Task LoadAsync(IReadOnlyList<MediaLibraryEntry> selected,
         Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve, Func<bool> current)
     {
-        using CancellationTokenSource cancellation = new();
-        void Cancel(object? sender, EventArgs args) => cancellation.Cancel();
-        Closed += Cancel;
+        if (_lifetime.IsCancellationRequested) return;
         Bitmap? left = null, right = null;
-        CancellationToken token = cancellation.Token;
+        CancellationToken token = _lifetime.Token;
         try
         {
             if (!current()) { Close(); return; }
@@ -213,7 +218,6 @@ internal sealed class MediaComparisonDialog : Window
         }
         finally
         {
-            Closed -= Cancel;
             left?.Dispose();
             right?.Dispose();
         }

@@ -124,10 +124,18 @@ internal sealed class VideoScrubPreviewSession : IAsyncDisposable
 
     private Work Start(int slot, TimeSpan duration)
     {
-        Work work = new(slot, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
-        _live.Add(work);
-        work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None);
-        return work;
+        CancellationTokenSource? cancel = null;
+        try
+        {
+            cancel = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            Work work = new(slot, cancel);
+            _live.Add(work);
+            try { work.Task = Task.Run(() => LoadAsync(work, duration), CancellationToken.None); }
+            catch { _live.Remove(work); throw; }
+            cancel = null;
+            return work;
+        }
+        finally { cancel?.Dispose(); }
     }
 
     private void Leave(Work work)

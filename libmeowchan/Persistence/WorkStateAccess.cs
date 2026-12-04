@@ -296,11 +296,17 @@ internal sealed class WorkStateAccess
         lock (_sync)
         {
             if (acquired) entry.Gate.Release();
-            if (--entry.Users == 0) { _gates.Remove(url); entry.Gate.Dispose(); }
+            if (--entry.Users == 0) { _gates.Remove(url); entry.Dispose(); }
         }
     }
 
-    private sealed class Entry { internal readonly SemaphoreSlim Gate = new(1, 1); internal int Users; }
+    private sealed class Entry : IDisposable
+    {
+        internal readonly SemaphoreSlim Gate = new(1, 1);
+        internal int Users;
+
+        public void Dispose() => Gate.Dispose();
+    }
     private sealed class Lease(WorkStateAccess owner, string url, Entry entry) : IDisposable
     {
         private int _released;

@@ -68,12 +68,13 @@ public sealed partial class Registry
             try
             {
                 PrepareProfileProducers(lease);
-                startup = lease.Admission.EnterStartupWriter();
+                startup = lease.Admission.EnterStartupWriter(CancellationToken.None);
             }
             catch (Exception error) { preparationError = error; }
         }
         // Registration/async work never runs under the Registry state monitor.
-        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion));
+        // The core must settle the claimed startup even when its linked token is already cancelled.
+        _ = Task.Run(() => StartStandaloneCoreAsync(lease, startup, cancellation, preparationError, completion), CancellationToken.None);
         return completion.Task;
     }
 

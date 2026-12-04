@@ -275,13 +275,16 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
         internal bool Done;
     }
 
-    private sealed class Flight(string key)
+    private sealed class Flight(string key) : IDisposable
     {
         internal string Key { get; } = key;
         internal readonly CancellationTokenSource Cancel = new();
         internal readonly List<Waiter> Waiters = new();
         internal ThumbnailDecodeTicket Ticket { get; } = new();
         internal bool Finished;
+        internal Task? Cancelling;
+
+        public void Dispose() => Cancel.Dispose();
     }
 
     private readonly object _gate = new();
@@ -324,7 +327,6 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
 
     private void Leave(Flight flight, Waiter waiter, CancellationToken token)
     {
-        bool last = false;
         lock (_gate)
         {
             if (waiter.Done) return; // Already served: the caller owns its lease and gives it back itself.
@@ -332,13 +334,12 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
             flight.Waiters.Remove(waiter);
             if (flight.Waiters.Count == 0 && !flight.Finished)
             {
-                last = true;
                 flight.Finished = true; // A view arriving now starts a fresh decode instead of joining a cancelled one.
                 if (_flights.TryGetValue(flight.Key, out Flight? current) && ReferenceEquals(current, flight)) _flights.Remove(flight.Key);
+                flight.Cancelling = flight.Cancel.CancelAsync();
             }
         }
         waiter.Result.TrySetCanceled(token);
-        if (last) flight.Cancel.Cancel();
     }
 
     private async Task FlyAsync(Flight flight, Func<ThumbnailDecodeTicket, CancellationToken, Task<T?>> produce)
@@ -356,7 +357,10 @@ internal sealed class ThumbnailInflight<T> where T : class, IDisposable
             foreach (Waiter waiter in served) waiter.Done = true;
             flight.Waiters.Clear();
         }
-        // The token source is not disposed: a view that left last may still be cancelling it, and it holds no timer.
+        // A waiter may have left last while the decode was ending. Its cancellation callbacks must finish first.
+        try { if (flight.Cancelling is { } cancelling) await cancelling.ConfigureAwait(false); }
+        catch (AggregateException) { }
+        finally { flight.Dispose(); }
         if (failure != null)
         {
             foreach (Waiter waiter in served)
@@ -408,23 +412,19 @@ internal sealed class PixelBufferRelease
     private readonly Func<long> _now;
     private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
     private long? _hiddenSince;
-    private Timer? _timer;
+    private static Timer? _timer;
 
-    private readonly bool _periodic;
-
-    /// <param name="now">Milliseconds of a monotonic clock. Tests pass their own and call <see cref="Check"/> themselves; only the
-    /// real clock starts the periodic timer.</param>
+    /// <param name="now">Milliseconds of a monotonic clock. Only the shared instance starts the periodic timer.</param>
     internal PixelBufferRelease(Func<long>? now = null)
     {
         _now = now ?? (() => Environment.TickCount64);
-        _periodic = now == null;
     }
 
     private static PixelBufferRelease CreateShared()
     {
         PixelBufferRelease release = new();
-        release.Register(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused);
-        release.Register(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused);
+        release._targets.Add(new Target(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused));
+        release._targets.Add(new Target(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused));
         return release;
     }
 
@@ -436,7 +436,7 @@ internal sealed class PixelBufferRelease
         {
             _delayMilliseconds = delay;
             long period = Math.Clamp(delay / 4, 1000, 15_000);
-            if (!_periodic) return;
+            if (!ReferenceEquals(this, Shared)) return;
             if (_timer == null) _timer = new Timer(_ => Check(), null, period, period);
             else _timer.Change(period, period);
         }

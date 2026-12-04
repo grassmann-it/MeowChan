@@ -1,1 +1,9 @@
 #nullable enable
+MeowChan.Archive.ArchiveReader.ReadThreadRevisionAsync(MeowChan.ResourceId! id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long?>!
+MeowChan.Archive.ThreadContentRuntime.DecisionBatchSize.get -> int
+MeowChan.Archive.ThreadContentRuntime.DecisionBatchSize.set -> void
+MeowChan.Downloader.DownloadQueue.DisposeAsync() -> System.Threading.Tasks.ValueTask
+MeowChan.ThreadWorkSnapshot.ErrorMedia.get -> int
+const MeowChan.Archive.ThreadContentRuntime.DefaultDecisionBatchSize = 32 -> int
+const MeowChan.Archive.ThreadContentRuntime.MaximumDecisionBatchSize = 256 -> int
+const MeowChan.Archive.ThreadContentRuntime.MinimumDecisionBatchSize = 1 -> int

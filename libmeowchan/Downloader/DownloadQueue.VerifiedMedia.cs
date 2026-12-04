@@ -57,10 +57,11 @@ public partial class DownloadQueue
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
 
         string directory = TargetPath(item);
-        if (!Path.IsPathFullyQualified(stamp.OriginalPath ?? string.Empty)
-            || !ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(stamp.OriginalPath), directory)
+        string path = stamp.OriginalPath;
+        if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path)
+            || !ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(path), directory)
             || _targets.ReadVolume(directory) != receipt.Volume
-            || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, stamp.OriginalPath))
+            || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, path))
             return false;
         // A known changed original is a repair. Ordinary renewal or a changed manifest uses the background lane.
         repairNeeded = !stamp.OriginalMatches();

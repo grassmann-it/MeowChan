@@ -30,7 +30,7 @@ internal sealed class QueueStoppingException(CancellationToken cancellationToken
 /// Owns the session's media jobs and shared worker limit. Thread owners explicitly
 /// cancel their jobs when their watch ends; the queue does not subscribe to events.
 /// </summary>
-public partial class DownloadQueue
+public partial class DownloadQueue : IAsyncDisposable
 {
     private readonly object _stateLock = new object();
     // Resource fences are shared with Registry and span final manifest adoption. Never acquire
@@ -39,7 +39,7 @@ public partial class DownloadQueue
     private TaskCompletionSource _durableDrained = CreateCompletedSource();
     private readonly MetadataAdmission _metadataAdmission = new();
     private readonly CancellationTokenSource _lifetime = new();
-    internal CancellationToken StoppingToken => _lifetime.Token;
+    internal CancellationToken StoppingToken { get; }
     private readonly DownloadTargetGate _targets;
     private Task? _targetPolling;
     private int _targetPollingFailures;
@@ -130,6 +130,13 @@ public partial class DownloadQueue
     /// <summary>Cancels transfer reservations and waits for their physical workers before confirming pause.</summary>
     public async Task SetPausedAsync(bool paused)
     {
+        Transition pause;
+        lock (_stateLock)
+        {
+            if (_stopping) throw new InvalidOperationException("The queue is stopping.");
+            pause = BeginTransition(executing: false);
+        }
+        using Transition pauseLifetime = pause;
         await _pauseTransitions.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -289,22 +296,22 @@ public partial class DownloadQueue
                     changed = _targetChanged.Task;
                     delay = next.Value - _timeProvider.GetUtcNow();
                 }
-                await WaitUntilResumedAsync(_lifetime.Token).ConfigureAwait(false);
+                await WaitUntilResumedAsync(StoppingToken).ConfigureAwait(false);
                 if (delay > TimeSpan.Zero)
                 {
-                    try { await changed.WaitAsync(delay, _timeProvider, _lifetime.Token).ConfigureAwait(false); }
+                    try { await changed.WaitAsync(delay, _timeProvider, StoppingToken).ConfigureAwait(false); }
                     catch (TimeoutException) { }
                 }
                 else
                 {
                     try
                     {
-                        await RecheckBlockedTargetsAsync(false, _lifetime.Token).ConfigureAwait(false);
+                        await RecheckBlockedTargetsAsync(false, StoppingToken).ConfigureAwait(false);
                     }
                     catch (ProducerSuspendedException)
                     {
                         // Suspension can win between the resume wait and acquiring a Use.
-                        await Task.Delay(DownloadTargetGate.RecheckInterval, _timeProvider, _lifetime.Token).ConfigureAwait(false);
+                        await Task.Delay(DownloadTargetGate.RecheckInterval, _timeProvider, StoppingToken).ConfigureAwait(false);
                     }
                 }
                 lock (_stateLock) _targetPollingFailures = 0;
@@ -342,7 +349,7 @@ public partial class DownloadQueue
     private async Task<DownloadItem?> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked,
         MediaWork? expected)
     {
-        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, StoppingToken);
         while (true)
         {
             Task changed;
@@ -487,7 +494,8 @@ public partial class DownloadQueue
         if (_bodyIdleTimeout <= TimeSpan.Zero || _bodyIdleTimeout.TotalMilliseconds > uint.MaxValue - 1)
             throw new ArgumentOutOfRangeException(nameof(bodyIdleTimeout));
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _targets = new DownloadTargetGate(_timeProvider, _lifetime.Token);
+        StoppingToken = _lifetime.Token;
+        _targets = new DownloadTargetGate(_timeProvider, StoppingToken);
         _targets.Changed += OnTargetsChanged;
         _logger = logger ?? Serilog.Core.Logger.None;
         _changes = new CoalescedEvent<Action>(handler => handler(),
@@ -726,7 +734,7 @@ public partial class DownloadQueue
     {
         while (true)
         {
-            try { await WaitForProducerAsync(_lifetime.Token).ConfigureAwait(false); }
+            try { await WaitForProducerAsync(StoppingToken).ConfigureAwait(false); }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || _stopping) { return; }
             BeforeSchedulePass?.Invoke();
             Transition? pass = null;
@@ -826,7 +834,7 @@ public partial class DownloadQueue
                             else
                             {
                                 // Admission rechecks the exact scheduled row under its own resource fence.
-                                await EnqueueCoreAsync(work.Item, _lifetime.Token, work.Work, parkBlocked: true).ConfigureAwait(false);
+                                await EnqueueCoreAsync(work.Item, StoppingToken, work.Work, parkBlocked: true).ConfigureAwait(false);
                                 ReleaseScheduledWork(work);
                             }
                         }
@@ -1058,7 +1066,7 @@ public partial class DownloadQueue
                     break;
                 }
             }
-            using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+            using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, StoppingToken);
             try { await cleanup!.WaitAsync(waiting.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _lifetime.IsCancellationRequested)
             {
@@ -1608,6 +1616,12 @@ public partial class DownloadQueue
     public void StopAll()
     {
         _ = StopAllAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAllAsync().ConfigureAwait(false);
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>
@@ -2564,12 +2578,16 @@ public partial class DownloadQueue
                 _targets.Changed -= OnTargetsChanged;
                 await _targets.StopAsync().ConfigureAwait(false);
             }
-            if (_ownsProducerEpoch && _producerEpoch is { } epoch)
+            if (_ownsProducerEpoch && _producerEpoch != null)
             {
-                await epoch.Close().ConfigureAwait(false);
-                epoch.Dispose();
+                await _producerEpoch.Close().ConfigureAwait(false);
+                _producerEpoch.Dispose();
                 _producerEpoch = null;
             }
+            _pauseTransitions.Dispose();
+            _transferEpoch.Dispose();
+            _lifetime.Dispose();
+            _changes.Dispose();
             completion.TrySetResult();
         }
         catch (Exception exception)

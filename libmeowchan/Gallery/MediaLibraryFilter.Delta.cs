@@ -119,7 +119,8 @@ internal static partial class MediaLibraryFilterEngine
         }
         catch (MediaLibraryFilterException) { return null; }
         ArchiveTagFilter.Resolved? tagsBefore = filter.Tags is { } wanted && before.TagSnapshot is { } old ? wanted.Resolve(old) : null;
-        ArchiveTagFilter.Resolved? tagsAfter = filter.Tags is { } wantedNow && after.TagSnapshot is { } now ? wantedNow.Resolve(now) : null;
+        ArchiveTagFilter.Resolved? tagsAfter = filter.Tags is { } wantedNow && after.TagSnapshot is { } currentTags
+            ? wantedNow.Resolve(currentTags) : null;
         int judged = 0;
         HashSet<MediaLibraryEntry> seen = new(ReferenceEqualityComparer.Instance);
         try

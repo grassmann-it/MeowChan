@@ -201,7 +201,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             lock (_cacheSync)
                 if (_inflight.TryGetValue(key, out Inflight? current) && ReferenceEquals(current, flight)) _inflight.Remove(key);
-            flight.Complete(result);
+            await flight.CompleteAsync(result).ConfigureAwait(false);
         }
     }
 
@@ -219,23 +219,42 @@ public sealed partial class BooruPreviewHttp : IDisposable
     }
 
     /// <summary>One shared transfer. Waiters count under the cache lock; cancellation and completion run outside it.</summary>
-    private sealed class Inflight
+    private sealed class Inflight : IDisposable
     {
         private readonly CancellationTokenSource _cancel = new();
         private readonly TaskCompletionSource<object?> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly object _lifetime = new();
+        private Task? _cancelling;
+        private bool _finished;
         internal int Waiters;
         internal CancellationToken Token => _cancel.Token;
         internal Task<object?> Result => _result.Task;
 
-        internal void Complete(object? value) => _result.TrySetResult(value);
+        internal async Task CompleteAsync(object? value)
+        {
+            Task? cancelling;
+            lock (_lifetime)
+            {
+                _finished = true;
+                cancelling = _cancelling;
+                _result.TrySetResult(value);
+            }
+            try { if (cancelling != null) await cancelling.ConfigureAwait(false); }
+            catch (AggregateException) { }
+            finally { Dispose(); }
+        }
 
         /// <summary>Ends the transfer and releases any waiter with "no preview".</summary>
         internal void Retire()
         {
-            _result.TrySetResult(null);
-            try { _cancel.Cancel(); }
-            catch (AggregateException) { }
+            lock (_lifetime)
+            {
+                _result.TrySetResult(null);
+                if (!_finished) _cancelling ??= _cancel.CancelAsync();
+            }
         }
+
+        public void Dispose() => _cancel.Dispose();
     }
 
     /// <summary>
