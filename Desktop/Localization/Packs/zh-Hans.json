@@ -6525,7 +6525,7 @@
     "booru.gallery.name": "图库",
     "booru.gallery.hint": "一次一张大图地显示本页的结果。按 Esc 返回列表或网格。",
     "booru.gallery.listName": "本页结果的图库",
-    "booru.gallery.position": "第 {0} 项，共 {1} 项",
+    "booru.gallery.position": "第 {0} 条帖子，共 {1} 条",
     "booru.gallery.shown.preview": "当前显示：预览",
     "booru.gallery.shown.sample": "当前显示：缩小版（sample）",
     "booru.gallery.sample.loading": "正在加载更大的版本…",

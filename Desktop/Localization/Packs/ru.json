@@ -6698,7 +6698,7 @@
     "booru.gallery.name": "Галерея",
     "booru.gallery.hint": "Показывает результаты этой страницы по одному, крупным изображением. Esc возвращает к списку или сетке.",
     "booru.gallery.listName": "Галерея результатов этой страницы",
-    "booru.gallery.position": "{0} из {1}",
+    "booru.gallery.position": "Публикация {0} из {1}",
     "booru.gallery.shown.preview": "Показано: превью",
     "booru.gallery.shown.sample": "Показано: уменьшенная версия (sample)",
     "booru.gallery.sample.loading": "Загружается увеличенная версия…",

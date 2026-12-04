@@ -6720,7 +6720,7 @@
     "booru.gallery.name": "Galerie",
     "booru.gallery.hint": "Zobrazí výsledky této stránky jako jeden velký obrázek po druhém. Klávesou Esc se vrátíte k seznamu nebo mřížce.",
     "booru.gallery.listName": "Galerie výsledků na této stránce",
-    "booru.gallery.position": "{0} z {1}",
+    "booru.gallery.position": "Příspěvek {0} z {1}",
     "booru.gallery.shown.preview": "Zobrazeno: náhled",
     "booru.gallery.shown.sample": "Zobrazeno: zmenšená verze (sample)",
     "booru.gallery.sample.loading": "Větší verze se načítá…",

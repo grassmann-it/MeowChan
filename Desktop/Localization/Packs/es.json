@@ -6653,7 +6653,7 @@
     "booru.gallery.name": "Galería",
     "booru.gallery.hint": "Muestra los resultados de esta página de uno en uno, con una imagen grande. Con Esc vuelves a la lista o a la cuadrícula.",
     "booru.gallery.listName": "Galería de los resultados de esta página",
-    "booru.gallery.position": "{0} de {1}",
+    "booru.gallery.position": "Publicación {0} de {1}",
     "booru.gallery.shown.preview": "Mostrado: vista previa",
     "booru.gallery.shown.sample": "Mostrado: versión reducida (sample)",
     "booru.gallery.sample.loading": "Cargando la versión más grande…",

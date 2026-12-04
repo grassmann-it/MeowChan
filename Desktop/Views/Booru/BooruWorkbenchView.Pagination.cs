@@ -76,10 +76,9 @@ internal sealed partial class BooruWorkbenchView
         SetPagerTooltip(_next, "pagination.next");
 
         int? last = view.LastResultPage ?? (view.IsEnd && !view.Rows.IsEmpty ? view.Page : null);
-        string current = view.Page.ToString(CultureInfo.CurrentCulture);
         _pageInfo.Text = last is { } total
             ? Texts.T("booru.ui.page.info", view.Page, total, view.PagerLimits.PostsPerPage)
-            : Texts.T("booru.ui.page.current", view.Status == BooruSearchStatus.Results ? current + "+" : current, view.PagerLimits.PostsPerPage);
+            : Texts.T("booru.ui.page.current", view.Page, view.PagerLimits.PostsPerPage);
         _pageLimit.IsVisible = view.PageLimitReached;
         _pageLimit.Text = view.PagerLimits.Pages == Config.BooruSearchPagesMaximum
             ? Texts.T("booru.ui.page.providerLimit", view.ProviderName, view.PagerLimits.Pages)

@@ -6720,7 +6720,7 @@
     "booru.gallery.name": "Galeria",
     "booru.gallery.hint": "Pokazuje wyniki tej strony po jednym, jako duży obraz. Klawisz Esc wraca do listy lub siatki.",
     "booru.gallery.listName": "Galeria wyników tej strony",
-    "booru.gallery.position": "{0} z {1}",
+    "booru.gallery.position": "Post {0} z {1}",
     "booru.gallery.shown.preview": "Pokazano: podgląd",
     "booru.gallery.shown.sample": "Pokazano: pomniejszona wersja (sample)",
     "booru.gallery.sample.loading": "Wczytywanie większej wersji…",

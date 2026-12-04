@@ -6525,7 +6525,7 @@
     "booru.gallery.name": "ギャラリー",
     "booru.gallery.hint": "このページの結果を、大きな画像で1件ずつ表示します。Esc でリストまたはグリッドに戻ります。",
     "booru.gallery.listName": "このページの結果のギャラリー",
-    "booru.gallery.position": "{0} / {1}",
+    "booru.gallery.position": "投稿 {0} / {1}",
     "booru.gallery.shown.preview": "表示中: プレビュー",
     "booru.gallery.shown.sample": "表示中: 縮小版（サンプル）",
     "booru.gallery.sample.loading": "大きいバージョンを読み込み中…",

@@ -6525,7 +6525,7 @@
     "booru.gallery.name": "갤러리",
     "booru.gallery.hint": "이 페이지의 결과를 큰 이미지 한 장씩 보여 줍니다. Esc를 누르면 목록 또는 격자로 돌아갑니다.",
     "booru.gallery.listName": "이 페이지 결과의 갤러리",
-    "booru.gallery.position": "{0} / {1}",
+    "booru.gallery.position": "게시물 {0} / {1}",
     "booru.gallery.shown.preview": "표시 중: 미리보기",
     "booru.gallery.shown.sample": "표시 중: 축소 버전(샘플)",
     "booru.gallery.sample.loading": "더 큰 버전을 불러오는 중…",
