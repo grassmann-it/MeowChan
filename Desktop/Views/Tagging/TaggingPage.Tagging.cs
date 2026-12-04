@@ -132,11 +132,12 @@ public sealed partial class TaggingPage
         finally
         {
             Release();
-            // Refresh the visible tags and ratings after the popover and any replacement have closed.
+            // The rating write can finish after the popover closes and the user has selected another row.
+            if (shown != null) await shown.DecisionWrite;
             if (!_queueWork.Ended && (session.Changed || decision?.HasChanged?.Invoke() == true))
             {
-                if (QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_queueWork.Ended) Show(); });
-                else Show();
+                if (QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_queueWork.Ended) Show(keepScroll: true); });
+                else Show(keepScroll: true);
             }
         }
         if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_queueWork.Ended && !token.IsCancellationRequested)
