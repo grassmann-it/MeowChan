@@ -15,8 +15,10 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 {
     internal const BooruPostClaimPresence Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags
         | BooruPostClaimPresence.Score | BooruPostClaimPresence.Media;
+    private const string FileName = "booru-content-pending.json";
+    internal const string TemporaryFileName = "." + FileName + ".tmp";
     private const int MaximumBytes = 8 * 1024 * 1024;
-    private readonly string _path = Path.Combine(lease.ProfileDirectory, "booru-content-pending.json");
+    private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private sealed record Entry(BooruPostKey Post, BooruPostClaimPresence Fields);
     private Dictionary<BooruPostKey, BooruPostClaimPresence>? _pending;
 
