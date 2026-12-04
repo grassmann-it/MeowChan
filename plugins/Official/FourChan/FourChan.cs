@@ -46,9 +46,7 @@ public sealed class FourChanPlugin : ISourcePlugin
         if (!FourChanParser.ValidBoard(request.Board.SourceId, request.Board.BoardId) || request.Cursor is not null || request.Page is not null)
             return new CatalogFailure(request.Board, new FailureDetail("invalid_request", "This source reads one complete board catalog without a cursor or page."));
         string endpoint = request.IsArchive ? "archive.json" : "catalog.json";
-        SourceValidators? sentValidators = request.HasSnapshot
-            && (!request.IsArchive || request.Validators is { EntityTag: not null } or { LastModified: not null })
-            ? request.Validators : null;
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get,
             new Uri($"https://a.4cdn.org/{request.Board.BoardId}/{endpoint}"), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,15 +54,8 @@ public sealed class FourChanPlugin : ISourcePlugin
         if (result is HostHttpFailure failure) return new CatalogFailure(request.Board, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-        {
-            SourceValidators? validators = request.IsArchive ? sentValidators : response.Validators ?? request.Validators;
-            if (request.IsArchive && sentValidators != null)
-                validators = new(response.Validators?.EntityTag ?? sentValidators.EntityTag,
-                    response.Validators?.LastModified ?? sentValidators.LastModified,
-                    response.Validators?.Revision ?? sentValidators.Revision);
-            return request.HasSnapshot && HasValidator(validators) ? new CatalogUnchanged(request.Board, validators!)
+            return sentValidators != null ? new CatalogUnchanged(request.Board, Merge(response.Validators, sentValidators))
                 : new CatalogFailure(request.Board, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
-        }
         if (request.IsArchive && response.StatusCode == 404)
             return new CatalogFailure(request.Board, new FailureDetail("archive_unavailable", "This board has no archive endpoint.", 404));
         if (response.StatusCode != 200) return new CatalogFailure(request.Board, HttpFailure(response));
@@ -88,14 +79,15 @@ public sealed class FourChanPlugin : ISourcePlugin
     {
         if (!FourChanParser.ValidBoard(request.Thread.SourceId, request.Thread.BoardId) || !FourChanParser.ValidId(request.Thread.ThreadId))
             return new ThreadFailure(request.Thread, new FailureDetail("invalid_request", "Invalid source, board or thread identity."));
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get,
-            FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: request.HasSnapshot ? request.Validators : null), cancellationToken);
+            FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-            return request.HasSnapshot && HasValidator(response.Validators ?? request.Validators) ? new ThreadUnchanged(request.Thread, (response.Validators ?? request.Validators)!)
+            return sentValidators != null ? new ThreadUnchanged(request.Thread, Merge(response.Validators, sentValidators))
                 : new ThreadFailure(request.Thread, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
         if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
         if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response));
@@ -116,8 +108,13 @@ public sealed class FourChanPlugin : ISourcePlugin
         { return new ThreadFailure(request.Thread, new FailureDetail("invalid_metadata", "The thread response is invalid.")); }
     }
 
-    private static bool HasValidator(SourceValidators? validators) => validators is not null
-        && (validators.EntityTag is not null || validators.LastModified is not null || validators.Revision is not null);
+    // A 304 confirms only the conditional request it answered: a snapshot baseline with an HTTP validator.
+    private static SourceValidators? Conditional(bool hasSnapshot, SourceValidators? validators)
+        => hasSnapshot && (validators is { EntityTag: not null } or { LastModified: not null }) ? validators : null;
+
+    // A headerless or partial 304 keeps each field the request proved; a returned field replaces it.
+    private static SourceValidators Merge(SourceValidators? response, SourceValidators sent)
+        => new(response?.EntityTag ?? sent.EntityTag, response?.LastModified ?? sent.LastModified, response?.Revision ?? sent.Revision);
 
     private static FailureDetail HttpFailure(HostHttpResponse response) => new("http_status", "The source did not return a complete HTTP 200 response.", response.StatusCode);
 }

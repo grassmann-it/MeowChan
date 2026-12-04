@@ -129,7 +129,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
             for (int redirect = 0; redirect <= 5; redirect++)
             {
                 responseFailureStatus = null;
-                HostHttpRequest hop = request with { Url = uri };
+                HostHttpRequest hop = SameAuthority(uri, request.Url) ? request with { Url = uri } : WithoutConditions(request, uri);
                 issues = SdkValidation.ValidateHttpRequest(hop, source);
                 if (issues.Count > 0) return Failure("http-redirect", "Redirect destination is outside the declared metadata hosts.");
                 using HttpResponseMessage response = await SendHopAsync(client, hop, operation, cancellationToken).ConfigureAwait(false);
@@ -167,9 +167,14 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     bytes = buffer.ToArray();
                 }
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
-                SourceValidators effective = status == 304 && request.Validators is { } sent
-                    ? new(validators.EntityTag ?? sent.EntityTag, validators.LastModified ?? sent.LastModified)
-                    : validators;
+                SourceValidators? effective = validators;
+                if (status == 304)
+                {
+                    // A 304 confirms only the conditions this hop sent. Another authority never saw them.
+                    if (PluginRequestHeaders.IsConditional(request) && !PluginRequestHeaders.IsConditional(hop))
+                        return Failure("http-redirect", "A redirected authority answered 304 without the original validators.");
+                    effective = NotModifiedValidators(validators, hop.Validators);
+                }
                 HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, effective);
                 issues = SdkValidation.ValidateHttpResult(request, result, source);
                 if (issues.Count != 0) return Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
@@ -197,6 +202,35 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         catch (InvalidDataException exception) { return Failure("http-encoding", exception.Message, exception, responseFailureStatus); }
         catch (IOException exception) { return Failure("http-network", exception.Message, exception, responseFailureStatus); }
     }
+    private static bool SameAuthority(Uri left, Uri right)
+        => string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(left.IdnHost, right.IdnHost, StringComparison.OrdinalIgnoreCase) && left.Port == right.Port;
+
+    // Validators belong to the authority that issued them; a cross-authority redirect is fetched unconditionally.
+    private static HostHttpRequest WithoutConditions(HostHttpRequest request, Uri uri)
+    {
+        IReadOnlyDictionary<string, string>? headers = request.Headers;
+        if (headers is not null)
+        {
+            Dictionary<string, string> kept = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((string name, string value) in headers)
+                if (!name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase)
+                    && !name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))
+                    kept[name] = value;
+            headers = kept;
+        }
+        return request with { Url = uri, Headers = headers, Validators = null };
+    }
+
+    // Merge a headerless or partial 304 field by field with the validators the hop sent.
+    // Without any validator the result carries none instead of an empty object.
+    private static SourceValidators? NotModifiedValidators(SourceValidators response, SourceValidators? sent)
+    {
+        SourceValidators merged = new(response.EntityTag ?? sent?.EntityTag, response.LastModified ?? sent?.LastModified,
+            response.Revision ?? sent?.Revision);
+        return merged.EntityTag is null && merged.LastModified is null && merged.Revision is null ? null : merged;
+    }
+
     private static async Task<HttpResponseMessage> SendHopAsync(HttpClient client, HostHttpRequest request,
         Contracts.PluginOperationContext? operation, CancellationToken cancellationToken)
     {

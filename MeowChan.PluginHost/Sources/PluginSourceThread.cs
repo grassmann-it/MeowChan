@@ -100,6 +100,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         var operation = new PluginOperationContext(Url, WatchGeneration);
         history.Bind(operation);
         ThreadReadResult result;
+        SourceValidators? sentValidators = null;
         using (IDisposable admission = await queue.AcquireMetadataAsync(Source.Name, queue.GetThreadPriority(this), token).ConfigureAwait(false))
             result = await Source.InvokeAsync(async (worker, cancellation) =>
             {
@@ -108,6 +109,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     System.Text.Json.JsonSerializer.Serialize(new[] { identity.ExecutionRevision, identity.ConfigurationRevision }),
                     cancellation).ConfigureAwait(false);
                 SourceValidators? validators = saved == null ? null : new(saved.EntityTag, saved.LastModified, saved.ProviderRevision);
+                sentValidators = hasSnapshot ? validators : null;
                 ThreadReadRequest sent = new(new SourceThreadId(Source.Name, Board.BoardCode, ThreadId), validators, hasSnapshot);
                 return await Source.ReadValidatedThreadAsync(worker, sent, operation, cancellation).ConfigureAwait(false);
             }, token).ConfigureAwait(false);
@@ -121,7 +123,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 _retryAt = null;
                 _deferredHistory = null;
                 _retryFailure = null;
-                await RememberWatchValidatorsAsync(ToHttpValidators(unchanged.Validators), notModified: true,
+                // A partial Unchanged keeps each validator field of the accepted baseline it confirmed.
+                await RememberWatchValidatorsAsync(ToHttpValidators(MergeUnchanged(unchanged.Validators, sentValidators)), notModified: true,
                     capturedAt: null, token, contentScope).ConfigureAwait(false);
                 if (!selectedKnownMedia)
                     await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
@@ -149,6 +152,10 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
             default: throw new PluginWorkerException("invalid_source_result", "Unsupported thread result.");
         }
     }
+
+    private static SourceValidators? MergeUnchanged(SourceValidators? returned, SourceValidators? sent)
+        => sent == null ? returned : new(returned?.EntityTag ?? sent.EntityTag, returned?.LastModified ?? sent.LastModified,
+            returned?.Revision ?? sent.Revision);
 
     private static WatchHttpValidators? ToHttpValidators(SourceValidators? validators)
         => validators == null ? null : new(validators.EntityTag, validators.LastModified, validators.Revision);

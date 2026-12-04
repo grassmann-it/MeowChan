@@ -42,14 +42,15 @@ public sealed class EightKunPlugin : ISourcePlugin
     {
         if (!EightKunParser.ValidBoard(request.Board.SourceId, request.Board.BoardId) || request.Cursor is not null || request.Page is not null)
             return new CatalogFailure(request.Board, new FailureDetail("invalid_request", "This source reads one complete board catalog without a cursor or page."));
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("8kun", HostHttpMethod.Get,
-            new Uri($"https://8kun.top/{request.Board.BoardId}/catalog.json"), Validators: request.HasSnapshot ? request.Validators : null), cancellationToken);
+            new Uri($"https://8kun.top/{request.Board.BoardId}/catalog.json"), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new CatalogDeferred(request.Board, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new CatalogFailure(request.Board, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-            return request.HasSnapshot && HasValidator(response.Validators ?? request.Validators) ? new CatalogUnchanged(request.Board, (response.Validators ?? request.Validators)!)
+            return sentValidators != null ? new CatalogUnchanged(request.Board, Merge(response.Validators, sentValidators))
                 : new CatalogFailure(request.Board, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
         if (response.StatusCode != 200) return new CatalogFailure(request.Board, HttpFailure(response));
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new CatalogFailure(request.Board, new FailureDetail("metadata_too_large", "Metadata exceeds the SDK body limit."));
@@ -69,14 +70,15 @@ public sealed class EightKunPlugin : ISourcePlugin
     {
         if (!EightKunParser.ValidBoard(request.Thread.SourceId, request.Thread.BoardId) || !EightKunParser.ValidId(request.Thread.ThreadId))
             return new ThreadFailure(request.Thread, new FailureDetail("invalid_request", "Invalid source, board or thread identity."));
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("8kun", HostHttpMethod.Get,
-            EightKunParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: request.HasSnapshot ? request.Validators : null), cancellationToken);
+            EightKunParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-            return request.HasSnapshot && HasValidator(response.Validators ?? request.Validators) ? new ThreadUnchanged(request.Thread, (response.Validators ?? request.Validators)!)
+            return sentValidators != null ? new ThreadUnchanged(request.Thread, Merge(response.Validators, sentValidators))
                 : new ThreadFailure(request.Thread, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
         if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
         if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response));
@@ -97,8 +99,13 @@ public sealed class EightKunPlugin : ISourcePlugin
         { return new ThreadFailure(request.Thread, new FailureDetail("invalid_metadata", "The thread response is invalid.")); }
     }
 
-    private static bool HasValidator(SourceValidators? validators) => validators is not null
-        && (validators.EntityTag is not null || validators.LastModified is not null || validators.Revision is not null);
+    // A 304 confirms only the conditional request it answered: a snapshot baseline with an HTTP validator.
+    private static SourceValidators? Conditional(bool hasSnapshot, SourceValidators? validators)
+        => hasSnapshot && (validators is { EntityTag: not null } or { LastModified: not null }) ? validators : null;
+
+    // A headerless or partial 304 keeps each field the request proved; a returned field replaces it.
+    private static SourceValidators Merge(SourceValidators? response, SourceValidators sent)
+        => new(response?.EntityTag ?? sent.EntityTag, response?.LastModified ?? sent.LastModified, response?.Revision ?? sent.Revision);
 
     private static FailureDetail HttpFailure(HostHttpResponse response) => new("http_status", "The source did not return a complete HTTP 200 response.", response.StatusCode);
 }
