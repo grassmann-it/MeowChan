@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -60,6 +61,39 @@ public sealed class MarketplaceTests
     {
         MarketplaceEntry entry = Assert.Single(Parse(Index(PluginEntry())));
         Assert.Equal(supported, entry.Supports("linux-x64", SemanticVersion.Parse(appVersion), SemanticVersion.Parse(SdkContract.Version)));
+    }
+
+    [Fact]
+    public async Task SessionWithoutVersionOverrideAssessesVisibleAvailabilityAgainstBuiltDesktopVersion()
+    {
+        string? rawInformational = typeof(MarketplaceSession).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        Assert.False(string.IsNullOrWhiteSpace(rawInformational));
+        SemanticVersion builtDesktop = SemanticVersion.Parse(rawInformational!);
+        string[] core = rawInformational!.Split(['-', '+'])[0].Split('.');
+        Assert.Equal(3, core.Length);
+        string coreVersion = string.Join('.', core);
+        string nextPatch = $"{core[0]}.{core[1]}.{int.Parse(core[2]) + 1}";
+
+        using Fixture fixture = new();
+        JsonObject currentFinal = PluginEntry("fixture.current-final");
+        currentFinal["minAppVersion"] = coreVersion;
+        JsonObject prereleaseMin = PluginEntry("fixture.prerelease-min");
+        prereleaseMin["minAppVersion"] = coreVersion + "-alpha1";
+        JsonObject newerPatch = PluginEntry("fixture.newer-patch");
+        newerPatch["minAppVersion"] = nextPatch;
+        fixture.Http.Content["index.json"] = Index(currentFinal, prereleaseMin, newerPatch);
+
+        // Intentionally omit appVersion so MarketplaceSession reads the real built Desktop assembly metadata.
+        MarketplaceSession session = fixture.NewSessionWithoutAppVersionOverride();
+        MarketplaceCatalog catalog = await session.LoadCatalogAsync(CancellationToken.None);
+        Assert.Equal(0, catalog.FailedSources);
+
+        MarketplaceAvailability expectedFinal = builtDesktop.IsPrerelease
+            ? MarketplaceAvailability.Incompatible : MarketplaceAvailability.Install;
+        Assert.Equal(expectedFinal, Assert.Single(catalog.Items, item => item.Entry.Id == "fixture.current-final").Availability);
+        Assert.Equal(MarketplaceAvailability.Install, Assert.Single(catalog.Items, item => item.Entry.Id == "fixture.prerelease-min").Availability);
+        Assert.Equal(MarketplaceAvailability.Incompatible, Assert.Single(catalog.Items, item => item.Entry.Id == "fixture.newer-patch").Availability);
     }
 
     [Theory]
@@ -852,6 +886,13 @@ public sealed class MarketplaceTests
                 _probes++;
                 throw new InvalidOperationException("Unapproved worker start.");
             }), () => new HttpClient(Http, disposeHandler: false), "linux-x64", appVersion: FixtureAppVersion);
+
+        internal MarketplaceSession NewSessionWithoutAppVersionOverride() =>
+            new(_lease, Profile, _installer, Models, (_, _) =>
+            {
+                _probes++;
+                throw new InvalidOperationException("Unapproved worker start.");
+            }, () => new HttpClient(Http, disposeHandler: false), "linux-x64");
 
         internal void AssertUnpublished()
         {

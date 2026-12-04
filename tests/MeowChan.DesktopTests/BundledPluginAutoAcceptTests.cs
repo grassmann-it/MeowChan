@@ -1,13 +1,20 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
 using MeowChan.PluginSdk;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace MeowChan.DesktopTests;
 
@@ -146,9 +153,157 @@ public sealed class BundledPluginAutoAcceptTests
         }
     }
 
-    private static DesktopSessionHost CreateHost(string profile, DesktopPluginFixtures offline, bool acceptBundledPlugins) =>
-        new(profile, updateSessionFactory: (path, config) => new UpdateSession(path, config, offline.Client(), disableEnvironment: () => "1"),
+    [Fact]
+    public void HelpCliSectionsDocumentPinClearingReauthorizedRightsAndPersistence()
+    {
+        string help = ReadRepoFile("docs/Help.md");
+        int englishStart = help.IndexOf("**Command line.** Start MeowChan with `--accept-bundled-plugins`", StringComparison.Ordinal);
+        Assert.True(englishStart >= 0);
+        string englishParagraph = help[englishStart..help.IndexOf("\n\n", englishStart, StringComparison.Ordinal)];
+        Assert.Contains("permanently clears the rollback pin", englishParagraph, StringComparison.Ordinal);
+        Assert.Contains("re-authorize existing special permissions", englishParagraph, StringComparison.Ordinal);
+        Assert.Contains("continue to take effect on later starts", englishParagraph, StringComparison.Ordinal);
+
+        int germanStart = help.IndexOf("**Kommandozeile.** Starte MeowChan mit `--accept-bundled-plugins`", StringComparison.Ordinal);
+        Assert.True(germanStart >= 0);
+        string germanParagraph = help[germanStart..help.IndexOf("\n\n", germanStart, StringComparison.Ordinal)];
+        Assert.Contains("Rollback-Pin", germanParagraph, StringComparison.Ordinal);
+        Assert.Contains("dauerhaft", germanParagraph, StringComparison.Ordinal);
+        Assert.Contains("vorhandene Sonderrechte", germanParagraph, StringComparison.Ordinal);
+        Assert.Contains("erneut freigeben", germanParagraph, StringComparison.Ordinal);
+        Assert.Contains("beim nächsten Start weiter", germanParagraph, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StartupAutoAcceptLogsPinClearingAndReauthorizedPermissionKindsPerPlugin()
+    {
+        const string filterPlugin = "meowchan.filter.hash-blocklist";
+        using TempDirectory root = new();
+        string reference = Directory.CreateDirectory(Path.Combine(root.Path, "reference")).FullName;
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        Configure(reference);
+        Config settings = Configure(profile);
+        settings.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(RepairPlugin, "kohlchan")] =
+            new(RepairPlugin, "kohlchan", true, 5);
+        settings.SaveConfig(profile);
+
+        using DesktopPluginFixtures offline = new() { RejectAll = true };
+        await using DesktopSessionHost referenceHost = CreateHost(reference, offline, acceptBundledPlugins: false);
+        await referenceHost.StartAsync().WaitAsync(Deadline);
+        Assert.True(referenceHost.State == DesktopSessionState.Ready, referenceHost.StartupError);
+        PluginSession referencePlugins = Assert.IsType<PluginSession>(referenceHost.Plugins);
+        PluginProfileSnapshot referenceState = await referencePlugins.ProfileStore.ReadAsync();
+
+        string oldBundle = Path.Combine(root.Path, "previous-install", "plugins");
+        string oldLocal = Path.Combine(root.Path, "removed-local");
+        var repairSource = await SeedCandidateAsync(oldBundle, RepairPlugin, changedBuild: true);
+        var repairFilter = await SeedCandidateAsync(oldBundle, filterPlugin, changedBuild: true);
+        var orphan = await SeedCandidateAsync(oldLocal, OrphanPlugin, changedBuild: false);
+        DeliveredCandidateProvenance sourceProof = await PluginInstallationInventory.RecordDeliveredAsync(oldBundle,
+            repairSource.Candidate, repairSource.Observation.Artifact!, repairSource.Observation.Description!);
+        DeliveredCandidateProvenance filterProof = await PluginInstallationInventory.RecordDeliveredAsync(oldBundle,
+            repairFilter.Candidate, repairFilter.Observation.Artifact!, repairFilter.Observation.Description!);
+
+        PluginProfileStore store = new(profile);
+        PluginProfileSnapshot prior = await store.ApplyBundledStartupAsync(
+            [repairSource.Observation, repairFilter.Observation, orphan.Observation], [sourceProof, filterProof], ["kohlchan"], 0);
+        string filterKey = Assert.Single(repairFilter.Observation.Description!.Filters).FilterKey;
+        prior = await store.SetFilterGrantAsync(filterPlugin, filterKey, new FilterGrantScope("4chan", null, null),
+            FilterDataAccess.CandidateMetadata, prior.Revision);
+        Assert.Contains(prior.Grants, grant => grant.PluginId == filterPlugin && grant.Access == FilterDataAccess.CandidateMetadata);
+
+        CapturingSink sink = new();
+        using Logger logger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(sink).CreateLogger();
+        await using (DesktopSessionHost host = CreateHost(profile, offline, acceptBundledPlugins: true, logger))
+        {
+            await host.StartAsync().WaitAsync(Deadline);
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+        }
+
+        string[] messages = sink.Messages.ToArray();
+        Assert.Contains(messages, line => line.Contains(RepairPlugin, StringComparison.Ordinal)
+            && line.Contains("media-integrity-exceptions(kohlchan)", StringComparison.Ordinal));
+        Assert.Contains(messages, line => line.Contains(filterPlugin, StringComparison.Ordinal)
+            && line.Contains($"filter-data-grants({filterKey}:{FilterDataAccess.CandidateMetadata})", StringComparison.Ordinal));
+        Assert.Contains(messages, line => line.Contains(OrphanPlugin, StringComparison.Ordinal)
+            && line.Contains("rollback pin cleared: false", StringComparison.Ordinal));
+
+        // Verify rollback-pin clearing on a same-bundle replacement and its audit log entry.
+        string pinProfile = Directory.CreateDirectory(Path.Combine(root.Path, "pin-profile")).FullName;
+        string pinBundle = Directory.CreateDirectory(Path.Combine(root.Path, "pin-install", "plugins")).FullName;
+        Configure(pinProfile);
+        var buildA = await SeedCandidateAsync(pinBundle, RepairPlugin, changedBuild: true);
+        DeliveredCandidateProvenance proofA = await PluginInstallationInventory.RecordDeliveredAsync(pinBundle,
+            buildA.Candidate, buildA.Observation.Artifact!, buildA.Observation.Description!);
+        PluginProfileStore pinStore = new(pinProfile);
+        PluginProfileSnapshot pinState = await pinStore.ApplyBundledStartupAsync([buildA.Observation], [proofA], [], 0);
+        pinState = await pinStore.SelectCandidateAsync(RepairPlugin, buildA.Candidate.CandidateId, pinState.Revision);
+        pinState = await pinStore.ApplyBundledStartupAsync([buildA.Observation], [proofA], [], pinState.Revision);
+        string pinnedRevision = Plugin(pinState, RepairPlugin).Active!.ExecutionRevision;
+
+        var buildB = await SeedCandidateAsync(pinBundle, RepairPlugin, changedBuild: false);
+        DeliveredCandidateProvenance proofB = await PluginInstallationInventory.RecordDeliveredAsync(pinBundle,
+            buildB.Candidate, buildB.Observation.Artifact!, buildB.Observation.Description!);
+        pinState = await pinStore.ApplyBundledStartupAsync([buildB.Observation], [proofB], [], pinState.Revision);
+        Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, Plugin(pinState, RepairPlugin).Active!.ExecutionRevision);
+        Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).LastGood!.ExecutionRevision);
+        pinState = await pinStore.SelectRollbackAsync(RepairPlugin, pinState.Revision);
+        Assert.Equal(pinnedRevision, Plugin(pinState, RepairPlugin).Pinned!.ExecutionRevision);
+
+        CapturingSink pinSink = new();
+        using Logger pinLogger = new LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(pinSink).CreateLogger();
+        using ProfileLease lease = ProfileLease.Acquire(pinProfile);
+        using SemaphoreSlim permissionGate = new(1, 1);
+        DownloadQueue queue = new(settings.MaxParallelDownloads, settings.BandwidthLimiter);
+        try
+        {
+            await using PluginSession session = new(pinProfile, lease, settings, queue, pinLogger,
+                transportFactory: offline.Client, sourcePermissionCommitGate: permissionGate, acceptBundledPlugins: true);
+            PluginProfileSnapshot accepted = await session.AutoAcceptBundledPluginsAsync(
+                [buildB.Observation], [proofB], pinState, default);
+            var afterAccept = Plugin(accepted, RepairPlugin);
+            Assert.Null(afterAccept.Pinned);
+            Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, afterAccept.Active!.ExecutionRevision);
+
+            // Subsequent ordinary start without --accept-bundled-plugins retains the cleared pin and new build.
+            PluginProfileSnapshot nextStart = await pinStore.ApplyBundledStartupAsync(
+                [buildB.Observation], [proofB], [], accepted.Revision);
+            Assert.Null(Plugin(nextStart, RepairPlugin).Pinned);
+            Assert.Equal(buildB.Observation.Artifact!.ExecutionRevision, Plugin(nextStart, RepairPlugin).Active!.ExecutionRevision);
+        }
+        finally { await queue.StopAllAsync(); }
+
+        Assert.Contains(pinSink.Messages, line => line.Contains(RepairPlugin, StringComparison.Ordinal)
+            && line.Contains($"rollback pin cleared from {pinnedRevision}", StringComparison.Ordinal));
+
+        async Task<(PluginInstallationCandidate Candidate, PluginCandidateObservation Observation)> SeedCandidateAsync(
+            string destination, string pluginId, bool changedBuild)
+        {
+            var shipped = Plugin(referenceState, pluginId);
+            string path = Assert.IsType<string>(shipped.Candidates.Single().CandidatePath);
+            CopyBundle(path, destination, changedBuild);
+            PluginInstallationCandidate candidate = Assert.Single((await referencePlugins.Inventory.ScanAsync(destination)).Candidates,
+                item => item.Kind == PluginCandidateKind.PrebuiltManifest && item.Path == Path.Combine(destination, Path.GetFileName(path)));
+            var imported = await ((IPluginBundleInstaller)referencePlugins.CompilationService).ImportBundleAsync(candidate.Path);
+            var artifact = Assert.IsType<PluginArtifact>(imported.Artifact);
+            return (candidate, new(candidate.CandidateId, pluginId, artifact, shipped.Active!.Description, CandidatePath: candidate.Path));
+        }
+    }
+
+    private static DesktopSessionHost CreateHost(string profile, DesktopPluginFixtures offline, bool acceptBundledPlugins,
+        ILogger? logger = null) =>
+        new(profile, logger: logger,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, offline.Client(), disableEnvironment: () => "1"),
             pluginTransportFactory: offline.Client, acceptBundledPlugins: acceptBundledPlugins);
+
+    private static string ReadRepoFile(string relative, [CallerFilePath] string source = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../..", relative)));
+
+    private sealed class CapturingSink : ILogEventSink
+    {
+        internal ConcurrentQueue<string> Messages { get; } = new();
+        public void Emit(LogEvent logEvent) => Messages.Enqueue(logEvent.RenderMessage());
+    }
 
     private static Config Configure(string profile)
     {

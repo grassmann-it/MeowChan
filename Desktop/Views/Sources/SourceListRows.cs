@@ -47,13 +47,18 @@ internal static class SourceListRows
     internal static IReadOnlyList<SourceListRow> Merge(IReadOnlyList<SourceRow> registered, IReadOnlyList<PluginCatalogEntry> entries,
         Func<string, string, bool>? isBooruSourceActive = null)
     {
-        // A plugin's files share one set of source rows. Prefer the selected build, then active, then a stable key.
-        var described = entries.Where(entry => entry.Description != null)
+        // A plugin's files share one set of source rows. Prefer the running build, then selected, then a stable key.
+        var described = entries.Where(entry => (entry.Activation?.Active?.Description ?? entry.Description) != null)
             .GroupBy(entry => entry.PluginId ?? entry.Key, StringComparer.Ordinal)
-            .Select(group => group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.SelectedCandidateId ? 0
-                    : entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 1 : 2)
-                .ThenBy(entry => entry.Key, StringComparer.Ordinal).First())
-            .SelectMany(entry => entry.Description!.Sources.Select(source => (Entry: entry, Source: source))).ToArray();
+            .Select(group =>
+            {
+                PluginCatalogEntry entry = group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 0
+                        : entry.CandidateId != null && entry.CandidateId == entry.Activation?.SelectedCandidateId ? 1 : 2)
+                    .ThenBy(entry => entry.Key, StringComparer.Ordinal).First();
+                PluginDescription description = entry.Activation?.Active?.Description ?? entry.Description!;
+                return (Entry: entry, Description: description);
+            })
+            .SelectMany(item => item.Description.Sources.Select(source => (item.Entry, item.Description, Source: source))).ToArray();
         var bySource = described.ToLookup(item => item.Source.SourceId, StringComparer.Ordinal);
         var result = new List<SourceListRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -74,10 +79,10 @@ internal static class SourceListRows
         {
             if (!seen.Add(group.Key)) continue;
             var matches = group.ToArray();
-            var (entry, source) = matches.OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
+            var (entry, pluginDescription, source) = matches.OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
                 .ThenBy(item => item.Entry.Key, StringComparer.Ordinal).First();
             var descriptor = new ProviderDescriptor(source.SourceId, source.Name, source.BaseUri,
-                Capabilities(source.Capabilities), source.HttpHosts.Select(host => host.Host).ToArray(), entry.Description!.PluginVersion, false);
+                Capabilities(source.Capabilities), source.HttpHosts.Select(host => host.Host).ToArray(), pluginDescription.PluginVersion, false);
             bool active = matches.Length == 1 && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)
                 && entry.PluginId is { } owner && entry.Activation is { Enabled: true, Active: not null }
                 && isBooruSourceActive?.Invoke(owner, source.SourceId) == true;
@@ -88,7 +93,7 @@ internal static class SourceListRows
                     ? "sources.noObservation" : "sources.booruWatchHint";
             var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(summary),
                 Array.Empty<SourceWatchRow>())
-            { Classification = SourceWordingEvidence.DisplayClassifications(entry.Description, null).FirstOrDefault(item => item.SourceId == source.SourceId) };
+            { Classification = SourceWordingEvidence.DisplayClassifications(pluginDescription, null).FirstOrDefault(item => item.SourceId == source.SourceId) };
             // Keep the source visible even if several plugins self-declare its ID, but never attach arbitrary plugin actions.
             result.Add(new(row, matches.Length == 1 ? entry : null, active)
             {

@@ -92,6 +92,63 @@ public sealed class SourcesPluginsMergeTests
     }
 
     [Fact]
+    public void RunningActiveBuildOverridesRetainedSelectedCandidateAnchorInSourceRows()
+    {
+        SourceDescription danbooru = Source("danbooru", "Danbooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia };
+        SourceDescription aibooru = Source("aibooru", "AIBooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia };
+        PluginCatalogEntry oldSelected = Plugin("meowchan.official.danbooru", "old-install", danbooru);
+        PluginCatalogEntry activeNew = Plugin("meowchan.official.danbooru", "new-install", danbooru, aibooru);
+        var activeRelease = new PluginReleaseSnapshot("new-install", new PluginArtifact("build-new", "rev-new", "/new/danbooru.dll",
+            "sha-new", "sdk", "compiler", []), activeNew.Description!, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        // Confirmed repair at a new path intentionally retains old-install as SelectedCandidateId.
+        var activation = new PluginActivationSnapshot("meowchan.official.danbooru", true, 2, "old-install", activeRelease, null, null, null, [], null);
+        oldSelected = oldSelected with { Activation = activation };
+        activeNew = activeNew with { Activation = activation };
+
+        SourceListRow[] rows = SourceListRows.Merge([], [oldSelected, activeNew], (_, sourceId) => sourceId == "danbooru").ToArray();
+        Assert.Equal(["danbooru", "aibooru"], rows.Select(row => row.Id));
+        Assert.All(rows, row => Assert.Same(activeNew, row.Plugin));
+        Assert.True(rows[0].IsActive);
+        Assert.False(rows[1].IsActive);
+
+        // Registered chan source added by the repaired family (such as Dobrochan) receives the running plugin entry.
+        PluginCatalogEntry oldVichan = Plugin("meowchan.source.vichan", "old-vichan", Source("lainchan", "Lainchan"));
+        PluginCatalogEntry activeVichan = Plugin("meowchan.source.vichan", "new-vichan", Source("lainchan", "Lainchan"), Source("dobrochan", "Dobrochan"));
+        var vichanRelease = new PluginReleaseSnapshot("new-vichan", new PluginArtifact("build-v", "rev-v", "/new/vichan.dll",
+            "sha-v", "sdk", "compiler", []), activeVichan.Description!, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var vichanActivation = new PluginActivationSnapshot("meowchan.source.vichan", true, 2, "old-vichan", vichanRelease, null, null, null, [], null);
+        oldVichan = oldVichan with { Activation = vichanActivation };
+        activeVichan = activeVichan with { Activation = vichanActivation };
+
+        SourceListRow[] chanRows = SourceListRows.Merge([Registered("lainchan", "Lainchan"), Registered("dobrochan", "Dobrochan")],
+            [oldVichan, activeVichan]).ToArray();
+        SourceListRow dobrochan = Assert.Single(chanRows, row => row.Id == "dobrochan");
+        Assert.Same(activeVichan, dobrochan.Plugin);
+        Assert.NotNull(dobrochan.Description);
+    }
+
+    [Fact]
+    public void RunningActiveDescriptionIsUsedEvenWhenSameCandidateEntryHasDifferentDiskDescription()
+    {
+        SourceDescription pinnedSource = Source("lainchan", "Lainchan");
+        SourceDescription newerUnapprovedSource = Source("dobrochan", "Dobrochan");
+        PluginCatalogEntry onDisk = Plugin("meowchan.source.vichan", "same-path", pinnedSource, newerUnapprovedSource);
+        PluginDescription runningDescription = onDisk.Description! with { Sources = [pinnedSource], PluginVersion = "1.0.0" };
+        var pinnedRelease = new PluginReleaseSnapshot("same-path", new PluginArtifact("build-1", "rev-1", "/vichan.dll",
+            "sha-1", "sdk", "compiler", []), runningDescription, new PluginConfiguration("cfg", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var activation = new PluginActivationSnapshot("meowchan.source.vichan", true, 3, "same-path", pinnedRelease, null, pinnedRelease, pinnedRelease, [], null);
+        onDisk = onDisk with { Activation = activation };
+
+        SourceListRow row = Assert.Single(SourceListRows.Merge([], [onDisk]));
+        Assert.Equal("lainchan", row.Id);
+        Assert.Equal("1.0.0", row.Descriptor.AdapterVersion);
+        Assert.Same(onDisk, row.Plugin);
+    }
+
+    [Fact]
     public void RegisteredObservationsAreRetainedAndAnUnrelatedDescriptionCannotReplaceThem()
     {
         SourceRow registered = Registered("source", "Host name");

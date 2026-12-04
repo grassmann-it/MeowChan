@@ -274,9 +274,9 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         {
             await session.StartAsync(default).WaitAsync(Deadline);
             var state = await AssertActivatedAsync(session);
-            var optIn = await DesktopSessionHost.ApplySourceToggleCoreAsync(session, pluginId, newSource, true,
-                Serilog.Core.Logger.None, default, state.Revision);
-            Assert.True(optIn.Succeeded, optIn.ErrorMessage);
+            // Verify the repaired family's added site is visible in SourcesPage and toggled through the real site switch,
+            // even while SelectedCandidateId remains anchored to the old installation path.
+            AssertSourcesPageSiteSwitch(session, pluginId, newSource);
             Assert.True(session.BooruSources[newSource].IsSourceEnabled);
             await AssertAccountBoundaryAsync(session);
         });
@@ -381,6 +381,56 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             finally { await queue.StopAllAsync(); }
         }
     }
+
+    private static void AssertSourcesPageSiteSwitch(PluginSession session, string pluginId, string newSource) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.Initialize();
+            SourcesPage sources = new()
+            {
+                IsBooruSourceActive = (owner, id) =>
+                    session.BooruSources.TryGetValue(id, out var composition) && composition.PluginId == owner && composition.IsSourceEnabled,
+                GetSourceSiteEnabled = (owner, id) =>
+                    session.BooruSiteEnabled(owner, id) ?? session.ChanSiteEnabled(owner, id),
+                SetSourceSiteEnabled = (id, enabled) =>
+                    Task.FromResult(session.SetBooruSiteEnabled(id, enabled) || session.SetChanSiteEnabled(id, enabled))
+            };
+            PluginsPage plugins = sources.PluginManagement;
+            plugins.Attach(new PluginManagementServices(session.ProfileStore, session.CompilationService, session.Inventory,
+                session.PluginDirectory, session.DescribeTestAsync, session.StartTestWorkerAsync, PluginProbe.ReadAsync)
+            {
+                GetSourceSiteEnabled = sources.GetSourceSiteEnabled
+            });
+            Window window = new() { Width = 1280, Height = 850, Content = sources };
+            window.Show();
+            try
+            {
+                await sources.ActivateAsync();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var list = Assert.IsType<PluginSelectionList>(sources.FindControl<PluginSelectionList>("SourceCards"));
+                Assert.True(list.FocusId(newSource), $"Expected repaired family source '{newSource}' to appear in Sources list.");
+                sources.SelectSource(newSource);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(sources.FindControl<Border>("SourcePluginBlock")!.IsVisible);
+                Button toggle = sources.FindControl<Button>("SourcePluginEnabled")!;
+                Assert.True(toggle.IsEffectivelyVisible);
+                Assert.True(toggle.IsEffectivelyEnabled);
+                Assert.Equal(Texts.T("sources.site.enable"), AutomationProperties.GetName(toggle));
+                toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(
+                    () => session.BooruSources[newSource].IsSourceEnabled
+                        && AutomationProperties.GetName(toggle) == Texts.T("sources.site.disable"),
+                    $"site switch enables '{newSource}' for {pluginId}");
+            }
+            finally
+            {
+                sources.EndLifetime();
+                window.Close();
+            }
+        });
 
     private static void AssertLocalRepairActions(PluginSession session, string sourceId, BundledChangeOffer offer) =>
         BooruComponentDispatcher.Run(async () =>
