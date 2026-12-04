@@ -89,6 +89,53 @@ public sealed class BooruPortAvailabilityTests
         else await WaitAsync(() => f.Composition.WatcherHost.Scheduler.GetSnapshot().Running); // the counter-probe still runs watchers
     }
 
+    // The production port of a withheld source refuses every watcher command, but reading stays open: a stored
+    // finding opens as long as the source is available, the content filter allows it and the finding is current.
+    [Fact]
+    public async Task AWithheldSourceStillOpensAStoredFindingThroughTheProductionPortButRefusesEveryCommand()
+    {
+        await using Fixture f = new(pluginSource: true, gelbooruCom: true);
+        string watcher = f.SeedWatcher(paused: false);
+        await f.StartAsync();
+        IBooruWatcherPort port = f.Composition.Services.Watchers;
+        Assert.True(port.IsWithheld);
+        DateTimeOffset seen = DateTimeOffset.UtcNow;
+        BooruPostClaim allowed = new("gelbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        f.Catalog.RecordObservation(allowed, seen, BooruFindingKind.Watcher, watcher, "cat");
+        f.Catalog.RecordObservation(allowed with { PostId = "43" }, seen, BooruFindingKind.OneShot, null, null);
+        BooruWatcherView card = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal("42", card.LatestPostId);
+
+        Assert.True(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity with { PostId = "43" }, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync("different-watcher", allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        long writes = f.Catalog.Counters.Writes;
+        AssertWithheld(await port.CreateAsync("dog", CancellationToken.None));
+        AssertWithheld(await port.CheckNowAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.PauseAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.ResumeAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.RemoveAsync(watcher, CancellationToken.None));
+        AssertWithheld(await port.RestartFromNowAsync(watcher, CancellationToken.None));
+        Assert.Equal(writes, f.Catalog.Counters.Writes);
+        Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(0, f.Worker.Calls);
+        Assert.Equal(0, f.WorkerResolutions);
+
+        // Revoking the content filter refuses the stored finding again.
+        BooruWorkspaceContent content = f.Composition.Services.Content!;
+        BooruContentProfileSnapshot before = content.Snapshot;
+        BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        content.Publish(before);
+        Assert.True(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        // A source that is switched off still refuses to open anything.
+        f.SetEnabled(false);
+        Assert.False(await port.CanOpenFindingAsync(watcher, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+    }
+
     [Fact]
     public async Task HeldPortsRejectEveryMutationWhileDisabledAndReuseTheOriginalQueueOnReenable()
     {
@@ -752,6 +799,9 @@ public sealed class BooruPortAvailabilityTests
         AssertUnavailable(await watchers.RemoveAsync(id, CancellationToken.None));
         AssertUnavailable(await watchers.RestartFromNowAsync(id, CancellationToken.None));
     }
+
+    private static void AssertWithheld(BooruWatcherCommandResult result) =>
+        Assert.Equal((BooruWatcherCommandStatus.Rejected, "source-withheld"), (result.Status, result.Code));
 
     private static void AssertUnavailable(BooruLoadResult result) =>
         Assert.Equal((BooruLoadStatus.Failed, BooruCodes.SourceUnavailable), (result.Status, result.Code));

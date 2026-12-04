@@ -193,9 +193,12 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             _watcherHost = CreateWatcherHost();
             _previewHttp = binding.CreatePreviewHttp(clock);
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
-            var watcherAvailability = binding.RunsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
-            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
-                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content, withheld: binding.WatchersWithheld);
+            // Watcher commands need a source that runs watchers. Reads (the stored watchers, opening a stored finding)
+            // only need the source to be available, so a withheld source keeps its local findings usable.
+            var commandAvailability = binding.RunsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
+            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, _availability,
+                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content, withheld: binding.WatchersWithheld,
+                commandAvailability: commandAvailability);
             Services = new BooruWorkbenchServices(
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
