@@ -110,17 +110,78 @@ public sealed class ProfileSwitchTests
         Assert.Throws<ArgumentException>(() => ProcessProfileLauncher.CreateStartInfo("relative", executable, null, null));
     }
 
-    [Fact]
-    public void AnAppImageIsRestartedThroughItsImage()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnInheritedAppImageDoesNotReplaceTheCurrentInstallation(bool dotnet, bool extracted)
     {
+        if (!OperatingSystem.IsLinux()) return;
         using TempDirectory temp = new();
-        string image = Path.Combine(temp.Path, "MeowChan.AppImage");
+        string image = Path.Combine(temp.Path, "Other.AppImage");
         File.WriteAllText(image, "");
-        string folder = Path.Combine(temp.Path, "p");
-        var info = ProcessProfileLauncher.CreateStartInfo(folder, "/tmp/.mount_x/usr/lib/meowchan/MeowChan", null, image);
-        Assert.Equal(image, info.FileName);
-        Assert.Equal(new[] { "--profile", folder }, info.ArgumentList);
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_other";
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, image)];
+        string executable = Path.Combine(temp.Path, dotnet ? "dotnet" : "MeowChan");
+        string assembly = Path.Combine(temp.Path, "MeowChan.dll");
+        string profile = Path.Combine(temp.Path, "other profile");
+        string media = Path.Combine(temp.Path, "source media");
+
+        var info = ProcessProfileLauncher.CreateStartInfo(profile, executable, assembly, image, media, appDir,
+            mounts, parentExecutable: extracted ? image : null);
+
+        Assert.Equal(executable, info.FileName);
+        string[] arguments = ["--profile", profile, "--media-folder", media];
+        Assert.Equal(dotnet ? [assembly, .. arguments] : arguments, info.ArgumentList.ToArray());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCurrentAppImageRelaunchesWithItsOriginalRuntimeMode(bool extracted)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string image = Path.Combine(temp.Path, "My MeowChan.AppImage");
+        File.WriteAllText(image, "");
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_MeowChan";
+        string executable = Path.Combine(appDir, "usr/lib/meowchan/MeowChan");
+        string profile = Path.Combine(temp.Path, "other profile");
+        string media = Path.Combine(temp.Path, "source media");
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, image)];
+
+        var info = ProcessProfileLauncher.CreateStartInfo(profile, executable, null, image, media, appDir,
+            mounts, parentExecutable: extracted ? image : null);
+
+        Assert.Equal(image, info.FileName);
+        string[] arguments = ["--profile", profile, "--media-folder", media];
+        Assert.Equal(extracted ? ["--appimage-extract-and-run", .. arguments] : arguments, info.ArgumentList.ToArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MatchingAppDirAloneDoesNotProveTheImage(bool extracted)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string ownImage = Path.Combine(temp.Path, "MeowChan.AppImage");
+        string otherImage = Path.Combine(temp.Path, "Other.AppImage");
+        File.WriteAllText(otherImage, "");
+        string appDir = extracted ? "/tmp/appimage_extracted_aabb" : "/tmp/.mount_MeowChan";
+        string executable = Path.Combine(appDir, "usr/lib/meowchan/MeowChan");
+        string[] mounts = extracted ? [] : [AppImageMount(appDir, ownImage)];
+
+        var info = ProcessProfileLauncher.CreateStartInfo(temp.Path, executable, null, otherImage,
+            appDir: appDir, mountInfo: mounts, parentExecutable: extracted ? ownImage : null);
+
+        Assert.Equal(executable, info.FileName);
+        Assert.Equal(new[] { "--profile", temp.Path }, info.ArgumentList);
+    }
+
+    private static string AppImageMount(string appDir, string image) =>
+        $@"19 1 0:7 / {appDir} ro,nosuid,nodev - fuse {image.Replace(" ", @" ")} rw";
 
     [Fact]
     public void FoldersAreClassifiedWithoutWritingAnything()

@@ -82,7 +82,7 @@ internal static class InstallChannelDetector
 
         string path = DirectoryPath(facts.BaseDirectory, facts.Platform);
         string? managed = ManagedChannel(facts, path);
-        bool runningAppImage = facts.Platform == OSPlatform.Linux && IsAppImage(facts, path);
+        bool runningAppImage = facts.Platform == OSPlatform.Linux && IsMountedAppImage(path, facts.AppImage, facts.AppDir, facts.LinuxMountInfo);
         string channel = marker ?? stamp ?? Infer(facts, path, managed, origin, runningAppImage);
         string source = marker is not null ? "Distribution marker." : stamp is not null ? "Build stamp." : "Runtime detection.";
 
@@ -162,15 +162,14 @@ internal static class InstallChannelDetector
 
     private static bool IsMacApp(string path) => path.EndsWith(".app/Contents/MacOS/", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsAppImage(InstallFacts facts, string path)
+    internal static bool IsMountedAppImage(string path, string? appImage, string? appDir, string[]? mountInfo)
     {
-        if (facts.AppImage is not { Length: > 1 } appImage || appImage[0] != '/' ||
-            facts.AppDir is not { Length: > 1 } appDir || appDir[0] != '/' ||
-            facts.LinuxMountInfo is not { } mountInfo)
+        if (appImage is not { Length: > 1 } || appImage[0] != '/' ||
+            appDir is not { Length: > 1 } || appDir[0] != '/' || mountInfo == null)
             return false;
 
         string mountDirectory = DirectoryPath(appDir, OSPlatform.Linux);
-        if (path != mountDirectory + "usr/lib/meowchan/") return false;
+        if (DirectoryPath(path, OSPlatform.Linux) != mountDirectory + "usr/lib/meowchan/") return false;
 
         string mountPoint = EscapeMountInfoPath(mountDirectory.TrimEnd('/'));
         string imagePath = EscapeMountInfoPath(appImage);
@@ -271,7 +270,7 @@ internal static class InstallChannelDetector
         return identity;
     }
 
-    private static string[]? ReadLinuxMountInfo()
+    internal static string[]? ReadLinuxMountInfo()
     {
         try { return File.ReadAllLines("/proc/self/mountinfo"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
