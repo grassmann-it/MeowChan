@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -325,6 +326,61 @@ public sealed class TileSizeTests : IDisposable
             for (int i = 1; i < list.ItemCount; i++) Press(PhysicalKey.ArrowRight, i);
             Press(PhysicalKey.ArrowRight, 4);
             for (int i = 3; i >= 0; i--) Press(PhysicalKey.ArrowLeft, i);
+            Press(PhysicalKey.ArrowDown, columns);
+            Press(PhysicalKey.ArrowUp, 0);
+        }
+        finally { window.Close(); page.EndLifetime(); }
+
+        void Press(PhysicalKey key, int expected)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(expected, list.SelectedIndex);
+            Assert.Same(list.ContainerFromIndex(expected), window.FocusManager!.GetFocusedElement());
+        }
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void MediaArrowsFollowVisualOrderAcrossRowsInRightToLeft(int columns) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile layout does not load an archive."));
+        ListBox list = new()
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Thickness(0), BorderThickness = new Thickness(0),
+            ItemsSource = Enumerable.Range(0, 5).ToArray(),
+            ItemsPanel = page.Grid.ItemsPanel
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Hidden);
+        Window window = new() { Width = 900, Height = 400, FlowDirection = FlowDirection.RightToLeft, Content = list };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
+            list.Width = (columns + .5) * panel.ColumnWidth;
+            window.UpdateLayout();
+            Assert.Equal(columns, panel.Columns);
+            Assert.Equal(FlowDirection.RightToLeft, panel.FlowDirection);
+            if (columns > 1)
+            {
+                Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
+                Control second = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(1));
+                Assert.True(first.TranslatePoint(default, window)!.Value.X > second.TranslatePoint(default, window)!.Value.X,
+                    "In RTL layout, item 1 must sit visually to the left of item 0.");
+            }
+            list.SelectedIndex = 0;
+            Assert.True(list.ContainerFromIndex(0)!.Focus());
+            Press(PhysicalKey.ArrowRight, 0);
+            for (int i = 1; i < list.ItemCount; i++) Press(PhysicalKey.ArrowLeft, i);
+            Press(PhysicalKey.ArrowLeft, 4);
+            for (int i = 3; i >= 0; i--) Press(PhysicalKey.ArrowRight, i);
             Press(PhysicalKey.ArrowDown, columns);
             Press(PhysicalKey.ArrowUp, 0);
         }

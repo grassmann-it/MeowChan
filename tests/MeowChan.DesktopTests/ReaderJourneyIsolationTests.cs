@@ -1,7 +1,15 @@
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.DesktopSmoke;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using Semi.Avalonia.DataGrid;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
@@ -66,28 +74,110 @@ public sealed class ReaderJourneyIsolationTests
         Assert.Contains("await GalleryCloseChecks.RunAsync(mainWindow, videoFixture,", source[lifecycle..]);
     }
 
-    // Owned navigation keeps the continuous-list assertion from 8be37b24a and the frozen query checks.
-    // Per Tom's 1.1.2 FOK-3 decision (25 Nov, 17:55), arrows now start on the focused post card.
-    // cbd16be73 verifies that Down keeps navigating posts after a direct return to the reader.
-    // Release plan P2: at 1000 and 270 DIP the list round trip keeps search, page and selection,
-    // closes overflow and restores focus so Down selects the next result.
-    // abf0b541a checks the replacement pager's CurrentPage after the old range label was removed.
-    [Theory]
-    [InlineData("CheckOwnedNavigationAsync", "3B05815D54A3CC49B69A49D4B5700893C56E64B5842C904286BB816A7945C686")]
-    [InlineData("CheckGalleryRoundtripAsync", "A6D0340505005ACD4EE9BB3F54A5CBA1DC7FF72F44CC7A46C5609417090C3770")]
-    [InlineData("CheckListGalleryReturnAsync", "ED671320F0430E59EFC6688E5A533796D6C1925C6C4B430E1E730AAF68F92F71")]
-    public void ExtractedJourneyRetainsEveryReviewedStatement(string method, string expected)
+    // Owned navigation behavior: arrows start on the focused post card (1.1.2 FOK-3), move continuously
+    // across the former 50-post page break without replacing ItemsSource, step between threads in the
+    // frozen reader scope and stop cleanly at the final thread without wrapping.
+    [Fact]
+    public void OwnedReaderKeyboardNavigationKeepsContinuousListAndStopsAtFrozenThreadEnd() => BooruComponentDispatcher.Run(() =>
     {
-        string source = Read("ReaderUxChecks.cs");
-        int start = source.IndexOf("private static async Task " + method, StringComparison.Ordinal);
-        start = source.IndexOf('\n', source.IndexOf('{', start)) + 1;
-        int end = source.IndexOf("\n    }", start, StringComparison.Ordinal);
-        string body = source[start..end];
-        if (method == "CheckListGalleryReturnAsync")
-            body = body[(body.IndexOf("        Click(page.FindControl<Button>(\"NextThreadsButton\")!);", StringComparison.Ordinal))..];
-        string normalized = string.Join("\n", body.Replace("\r", "").Split('\n').Select(line => line.TrimEnd())).TrimEnd();
-        Assert.Equal(expected, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized))));
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Avalonia.Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        using TempDirectory temp = new();
+        ResourceId t0 = new("4chan", "g", "1000");
+        ResourceId t1 = new("4chan", "g", "1001");
+        ResourceId t2 = new("4chan", "g", "1002");
+        BooruComponentDispatcher.Wait(SeedAsync());
+
+        ArchivePage page = new(token => ArchiveReader.OpenAsync(temp.Path, token), (_, _) => Task.CompletedTask, _ => { })
+            { IsAvailable = true };
+        Window window = new() { Width = 1440, Height = 840 };
+        try
+        {
+            page.SetReaderScope([t0, t1, t2]);
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(t0));
+            window.Content = page.DetachReader();
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            Layout();
+
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            object? postRows = posts.ItemsSource;
+            BooruComponentDispatcher.Wait(page.FocusPostAsync("1049"));
+            Layout();
+            FocusCurrentPost(posts);
+
+            Press(PhysicalKey.ArrowDown);
+            Assert.Equal("1050", page.CurrentReaderPostId);
+            Assert.Same(postRows, posts.ItemsSource);
+
+            Press(PhysicalKey.ArrowUp);
+            Assert.Equal("1049", page.CurrentReaderPostId);
+
+            FocusCurrentPost(posts);
+            Press(PhysicalKey.ArrowRight);
+            Assert.Equal(t1, page.CurrentThread?.Summary.Id);
+
+            FocusCurrentPost(posts);
+            Press(PhysicalKey.ArrowLeft);
+            Assert.Equal(t0, page.CurrentThread?.Summary.Id);
+
+            BooruComponentDispatcher.Wait(page.LoadThreadAsync(t2));
+            Layout();
+            FocusCurrentPost(posts);
+            Button nextThread = page.FindControl<Button>("ReaderNextThread")!;
+            Assert.False(nextThread.IsEnabled);
+            Press(PhysicalKey.ArrowRight);
+            Assert.Equal(t2, page.CurrentThread?.Summary.Id);
+            Assert.False(nextThread.IsEnabled);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+
+        async Task SeedAsync()
+        {
+            using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+            foreach (ResourceId id in new[] { t0, t1, t2 })
+            {
+                int start = int.Parse(id.Thread!, System.Globalization.CultureInfo.InvariantCulture);
+                int postCount = id == t0 ? 55 : 2;
+                CapturedPost[] posts = Enumerable.Range(start, postCount)
+                    .Select((num, ordinal) => new CapturedPost(num.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ordinal, PostFieldPresence.All, Html: "Reader post " + num))
+                    .ToArray();
+                await archive.CaptureAsync(new CapturedThreadSnapshot(id, "https://offline.invalid/g/thread/" + id.Thread,
+                    "Thread " + id.Thread, ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, temp.Path, posts));
+            }
+        }
+
+        void Layout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        void FocusCurrentPost(ListBox list)
+        {
+            Assert.NotNull(list.SelectedItem);
+            list.ScrollIntoView(list.SelectedItem);
+            Layout();
+            Control card = Assert.IsAssignableFrom<Control>(list.ContainerFromItem(list.SelectedItem));
+            Assert.True(card.Focus());
+            Assert.Same(card, window.FocusManager!.GetFocusedElement());
+        }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            BooruComponentDispatcher.Wait(page.ReaderNavigationTask);
+            Layout();
+        }
+    });
 
     [Fact]
     public void FreshSetupUsesRealQueryAndReaderRatherThanAssertedState()

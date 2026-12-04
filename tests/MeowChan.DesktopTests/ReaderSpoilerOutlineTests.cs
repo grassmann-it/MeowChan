@@ -1,5 +1,7 @@
-using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 
@@ -67,24 +69,78 @@ public sealed class ReaderSpoilerOutlineTests
     // The outline is the theme's interactive outline colour, drawn only while the spoilers are hidden and after the text (so the
     // selection highlight and the hidden text colour stay as they were); the run background stays the spoiler area.
     [Fact]
-    public void TheBodyStrokesEveryHiddenSpoilerBoxAfterTheText()
+    public void TheBodyStrokesEveryHiddenSpoilerBoxAfterTheText() => BooruComponentDispatcher.Run(() =>
     {
-        string source = File.ReadAllText(Root("Desktop/ReaderBodyTextBlock.cs")).ReplaceLineEndings("\n");
-        int rendererStart = source.IndexOf("protected override void RenderTextLayout(", StringComparison.Ordinal);
-        Assert.True(rendererStart >= 0);
-        int rendererEnd = source.IndexOf("internal IReadOnlyList<Rect> SpoilerOutlineAreas", rendererStart, StringComparison.Ordinal);
-        Assert.True(rendererEnd > rendererStart);
-        string renderer = source[rendererStart..rendererEnd];
-        int text = renderer.IndexOf("base.RenderTextLayout(context, origin);", StringComparison.Ordinal);
-        int hiddenOnly = renderer.IndexOf("if (_spoilerOutlinePen is not { } pen || _spoilerRanges.Count == 0 || SpoilersShown) return;",
-            StringComparison.Ordinal);
-        int areas = renderer.IndexOf("List<Rect> areas = SpoilerOutlineStrokes();", StringComparison.Ordinal);
-        int stroke = renderer.IndexOf("foreach (Rect area in areas) context.DrawRectangle(null, pen, area);", StringComparison.Ordinal);
-        Assert.True(text >= 0 && text < hiddenOnly && hiddenOnly < areas && areas < stroke,
-            "The renderer must draw the text before stroking every box, and skip strokes when spoilers are revealed.");
-        Assert.Contains("new ImmutablePen(outline.ToImmutable(), 1)", source);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Color outlineColor = Colors.DeepPink;
+        Color bookmarkColor = Colors.DodgerBlue;
+        const string text = "before secret after";
+        ReaderBodyTextBlock body = new()
+        {
+            Document = ReaderBodyFormatting.Format(text, [], [new(ArchiveTextMarkKind.Spoiler, 7, 6)]),
+            SelectionBrush = new SolidColorBrush(bookmarkColor)
+        };
+        body.SetValue(ReaderBodyTextBlock.SpoilerOutlineBrushProperty, new SolidColorBrush(outlineColor));
+        body.SetBookmarkRanges([(0, 6)]);
+        Window window = new() { Width = 400, Height = 200, Content = body };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
 
-    private static string Root(string path, [CallerFilePath] string sourcePath = "") =>
-        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
+            IReadOnlyList<Rect> expectedBoxes = body.SpoilerOutlineAreas;
+            Assert.NotEmpty(expectedBoxes);
+
+            Drawing[] hiddenOps = RenderDrawings(body);
+            int[] textOrFillIndices = Indices(hiddenOps, op => op is not GeometryDrawing
+                || op is GeometryDrawing { Brush: not null, Pen: null });
+            int[] bookmarkIndices = Indices(hiddenOps, op => op is GeometryDrawing { Brush: null, Pen: { Thickness: 2, Brush: ISolidColorBrush b } }
+                && b.Color == bookmarkColor);
+            int[] outlineIndices = Indices(hiddenOps, op => op is GeometryDrawing { Brush: null, Pen: { Thickness: 1, Brush: ISolidColorBrush b } }
+                && b.Color == outlineColor);
+
+            Assert.NotEmpty(textOrFillIndices);
+            Assert.NotEmpty(bookmarkIndices);
+            Assert.Equal(expectedBoxes.Count, outlineIndices.Length);
+            Assert.True(textOrFillIndices.Max() < bookmarkIndices.Min(),
+                "Bookmark underlines must be drawn after the text layout.");
+            Assert.True(bookmarkIndices.Max() < outlineIndices.Min(),
+                "Hidden spoiler outlines must be drawn after the text layout and bookmark underlines.");
+
+            body.SpoilersRevealed = true;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(body.SpoilerOutlineAreas);
+
+            Drawing[] revealedOps = RenderDrawings(body);
+            int[] revealedOutlines = Indices(revealedOps, op => op is GeometryDrawing { Brush: null, Pen: { Thickness: 1, Brush: ISolidColorBrush b } }
+                && b.Color == outlineColor);
+            Assert.Empty(revealedOutlines);
+            Assert.NotEmpty(Indices(revealedOps, op => op is not GeometryDrawing || op is GeometryDrawing { Brush: not null, Pen: null }));
+        }
+        finally { window.Close(); }
+
+        static Drawing[] RenderDrawings(Control control)
+        {
+            DrawingGroup group = new();
+            using (DrawingContext context = group.Open()) control.Render(context);
+            return Flatten(group).ToArray();
+        }
+
+        static IEnumerable<Drawing> Flatten(DrawingGroup group)
+        {
+            foreach (Drawing child in group.Children)
+            {
+                if (child is DrawingGroup nested)
+                {
+                    foreach (Drawing inner in Flatten(nested)) yield return inner;
+                }
+                else yield return child;
+            }
+        }
+
+        static int[] Indices(Drawing[] ops, Func<Drawing, bool> predicate) =>
+            ops.Select((op, index) => (op, index)).Where(item => predicate(item.op)).Select(item => item.index).ToArray();
+    });
 }
