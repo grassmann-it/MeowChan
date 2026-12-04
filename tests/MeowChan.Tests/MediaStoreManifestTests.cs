@@ -70,21 +70,28 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     {
         using TempDirectory directory = new();
         using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        board.ThreadFactory = _ => thread;
         DownloadItem first = Item(board, directory.Path, 0, bound: true);
-        DownloadItem added = Item(board, directory.Path, 1, bound: true);
-        first = first.WithWorkAuthority(first.Thread.Url, 1);
-        added = added.WithWorkAuthority(added.Thread.Url, 1);
+        DownloadItem second = Item(board, directory.Path, 1, bound: true);
+        DownloadItem third = Item(board, directory.Path, 2, bound: true);
+        first = first.WithWorkAuthority(thread.Url, 1);
+        second = second.WithWorkAuthority(thread.Url, 1);
+        third = third.WithWorkAuthority(thread.Url, 1);
         MediaStore store = new();
 
         VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
+        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, second)).Verification);
         Assert.True(previous.Matches());
+        Assert.True(secondProof.Matches());
         string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
         await File.AppendAllTextAsync(path, "\n");
         Assert.False(previous.Matches());
 
-        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, added)).Verification);
+        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, third)).Verification);
         Assert.True(current.Matches());
         Assert.False(previous.Matches());
+        Assert.False(secondProof.Matches());
     }
 
     [Theory]

@@ -350,7 +350,8 @@ public sealed partial class MediaStore
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
             await using (FileStream temporaryStream = prefix == null
-                ? OpenDownloadTemporary(temporaryPath, recordLocalOriginal || validator != null, ref ownsTemporary)
+                ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 81920,
+                    captureIdentity: item.WorkResourceUrl != null || recordLocalOriginal || validator != null)
                 : OpenDownloadPrefix(item, prefix))
             {
                 ownsTemporary = true;
@@ -638,16 +639,16 @@ public sealed partial class MediaStore
         }
     }
 
-    private static FileStream OpenDownloadTemporary(string path, bool captureIdentity, ref bool ownsTemporary)
+    private static FileStream OpenPublicationTemporary(string path, ref bool ownsTemporary, int bufferSize, bool captureIdentity)
     {
         if (captureIdentity && OperatingSystem.IsWindows()
             && RegularProfileFile.TryCreateWindowsWriteWithIdentity(path) is { } handle)
         {
             ownsTemporary = true;
-            try { return new FileStream(handle, FileAccess.Write, 81920, isAsync: true); }
+            try { return new FileStream(handle, FileAccess.Write, bufferSize, isAsync: true); }
             catch { handle.Dispose(); throw; }
         }
-        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 

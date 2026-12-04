@@ -352,8 +352,7 @@ public sealed partial class MediaStore
         try
         {
             RequireTargetVolume(directory, item, localImportTarget);
-            await using (FileStream stream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 1, FileOptions.Asynchronous))
+            await using (FileStream stream = OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 1, captureIdentity: true))
             {
                 ownsTemporary = true;
                 await stream.WriteAsync(bytes!, cancellationToken).ConfigureAwait(false);
