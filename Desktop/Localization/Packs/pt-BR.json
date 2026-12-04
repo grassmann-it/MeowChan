@@ -700,7 +700,7 @@
     "sources.overview.session": "O status descreve a sessão atual do aplicativo. A disponibilidade dos sites não é verificada aqui.",
     "sources.overview.conflict": "Mais de um plugin declara esta fonte.",
     "sources.overview.noMatches": "Nenhuma fonte corresponde à pesquisa e ao filtro de status.",
-    "settings.reset": "Redefinir",
+    "settings.reset": "Redefinir seção…",
     "settings.reset.all": "Redefinir todas as configurações editáveis",
     "settings.reset.section": "Redefinir {0}",
     "settings.reset.question": "Redefinir {0} para os valores padrão? Só o rascunho não salvo é alterado; você ainda precisa clicar em Salvar.",

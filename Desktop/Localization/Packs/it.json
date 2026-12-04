@@ -700,7 +700,7 @@
     "sources.overview.session": "Lo stato si riferisce alla sessione corrente. Qui non viene verificata la disponibilità dei siti.",
     "sources.overview.conflict": "Più plugin dichiarano questa fonte.",
     "sources.overview.noMatches": "Nessuna fonte corrisponde alla ricerca e al filtro di stato.",
-    "settings.reset": "Reimposta",
+    "settings.reset": "Reimposta sezione…",
     "settings.reset.all": "Reimposta tutte le impostazioni modificabili",
     "settings.reset.section": "Reimposta {0}",
     "settings.reset.question": "Reimpostare {0} ai valori predefiniti? Cambia solo la bozza non salvata; devi ancora premere Salva.",

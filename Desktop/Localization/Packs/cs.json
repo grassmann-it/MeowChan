@@ -712,7 +712,7 @@
     "sources.overview.attentionActive.few": "{0} aktivní zdroje vyžadují pozornost",
     "sources.overview.attentionOff.few": "{0} neaktivní zdroje s nevyřešenými problémy",
     "sources.overview.noMatches": "Hledání a filtru stavu neodpovídají žádné zdroje.",
-    "settings.reset": "Obnovit výchozí",
+    "settings.reset": "Obnovit sekci…",
     "settings.reset.all": "Obnovit výchozí hodnoty všech upravitelných nastavení",
     "settings.reset.section": "Obnovit výchozí hodnoty pro {0}",
     "settings.reset.question": "Obnovit výchozí hodnoty pro {0}? Změní se pouze neuložený koncept; stále je třeba zvolit „Uložit“.",

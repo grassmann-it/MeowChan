@@ -1095,6 +1095,9 @@ namespace MeowChan
         private void ApplyCommandIcons()
         {
             MeowChan.Desktop.WorkViews.WorkViewMoreSurface.Apply(SettingsMoreButton, SettingsMoreLabel);
+            string moreTip = CommandBindings.Tooltip(MoreActionsCommandId);
+            ToolTip.SetTip(SettingsMoreButton, moreTip);
+            Avalonia.Automation.AutomationProperties.SetHelpText(SettingsMoreButton, moreTip);
             CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel, describe: null, wrapLabel: true);
             CommandBindings.ApplyLabeled(AboutSettingsButton, "navigation.about", AboutLabel);
             ApplyFooterButton(CancelSettingsButton, "settings.discard", CancelLabel);

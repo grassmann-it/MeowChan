@@ -686,7 +686,7 @@
     "sources.overview.session": "状態はアプリの現在のセッションを示します。ウェブサイトの接続可否は確認しません。",
     "sources.overview.conflict": "複数のプラグインがこのソースを宣言しています。",
     "sources.overview.noMatches": "検索条件とステータスフィルターに一致するソースはありません。",
-    "settings.reset": "リセット",
+    "settings.reset": "セクションをリセット…",
     "settings.reset.all": "編集可能なすべての設定をリセット",
     "settings.reset.section": "{0}をリセット",
     "settings.reset.question": "{0}を既定値に戻しますか？変更されるのは未保存の下書きだけです。適用するには保存が必要です。",

@@ -711,7 +711,7 @@
     "sources.overview.attentionActive.few": "{0} aktywne źródła wymagają uwagi",
     "sources.overview.attentionOff.few": "{0} nieaktywne źródła z nierozwiązanym problemem",
     "sources.overview.noMatches": "Żadne źródło nie pasuje do wyszukiwania i filtra stanu.",
-    "settings.reset": "Resetuj",
+    "settings.reset": "Przywróć sekcję…",
     "settings.reset.all": "Resetuj wszystkie edytowalne ustawienia",
     "settings.reset.section": "Resetuj {0}",
     "settings.reset.question": "Przywrócić domyślne wartości dla {0}? Zmieni się tylko niezapisana wersja robocza; nadal trzeba wybrać „Zapisz”.",

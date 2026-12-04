@@ -686,7 +686,7 @@
     "sources.overview.session": "상태는 현재 앱 세션을 나타냅니다. 여기에서는 웹사이트에 연결할 수 있는지 확인하지 않습니다.",
     "sources.overview.conflict": "여러 플러그인이 이 소스를 선언합니다.",
     "sources.overview.noMatches": "검색어와 상태 필터에 일치하는 소스가 없습니다.",
-    "settings.reset": "초기화",
+    "settings.reset": "섹션 초기화…",
     "settings.reset.all": "편집 가능한 모든 설정 초기화",
     "settings.reset.section": "{0} 초기화",
     "settings.reset.question": "{0}의 기본값을 복원할까요? 저장하지 않은 초안만 변경됩니다. 적용하려면 저장해야 합니다.",

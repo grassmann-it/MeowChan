@@ -700,7 +700,7 @@
     "sources.overview.session": "L’état décrit la session actuelle. La disponibilité des sites n’est pas vérifiée ici.",
     "sources.overview.conflict": "Plusieurs extensions déclarent cette source.",
     "sources.overview.noMatches": "Aucune source ne correspond à la recherche et au filtre d’état.",
-    "settings.reset": "Réinitialiser",
+    "settings.reset": "Réinitialiser la section…",
     "settings.reset.all": "Réinitialiser tous les paramètres modifiables",
     "settings.reset.section": "Réinitialiser {0}",
     "settings.reset.question": "Réinitialiser {0} aux valeurs par défaut ? Seul le brouillon non enregistré change ; vous devez encore cliquer sur Enregistrer.",

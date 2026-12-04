@@ -686,7 +686,7 @@
     "sources.overview.session": "状态反映当前应用会话。此处不会检查网站是否可访问。",
     "sources.overview.conflict": "有多个插件声明了此来源。",
     "sources.overview.noMatches": "没有来源符合搜索条件和状态筛选。",
-    "settings.reset": "重置",
+    "settings.reset": "重置此节…",
     "settings.reset.all": "重置所有可编辑设置",
     "settings.reset.section": "重置 {0}",
     "settings.reset.question": "要将 {0} 重置为默认值吗？仅更改未保存的草稿，仍需保存才能应用。",

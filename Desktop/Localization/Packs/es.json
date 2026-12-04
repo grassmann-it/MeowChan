@@ -700,7 +700,7 @@
     "sources.overview.session": "El estado corresponde a la sesión actual. Aquí no se comprueba la disponibilidad de los sitios.",
     "sources.overview.conflict": "Hay varios complementos que declaran esta fuente.",
     "sources.overview.noMatches": "Ninguna fuente coincide con la búsqueda y el filtro de estado.",
-    "settings.reset": "Restablecer",
+    "settings.reset": "Restablecer sección…",
     "settings.reset.all": "Restablecer todos los ajustes editables",
     "settings.reset.section": "Restablecer {0}",
     "settings.reset.question": "¿Restablecer {0} a sus valores predeterminados? Solo cambia el borrador sin guardar; aún debe pulsar Guardar.",

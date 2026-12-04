@@ -712,7 +712,7 @@
     "sources.overview.attentionActive.few": "{0} активных источника требуют внимания",
     "sources.overview.attentionOff.few": "{0} неактивных источника с нерешённой проблемой",
     "sources.overview.noMatches": "Нет источников, соответствующих запросу и фильтру состояния.",
-    "settings.reset": "Сбросить",
+    "settings.reset": "Сбросить раздел…",
     "settings.reset.all": "Сбросить все редактируемые настройки",
     "settings.reset.section": "Сбросить {0}",
     "settings.reset.question": "Сбросить {0} к значениям по умолчанию? Изменится только несохранённый черновик; по-прежнему нужно нажать «Сохранить».",
