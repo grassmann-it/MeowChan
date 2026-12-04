@@ -16,11 +16,11 @@ internal static partial class MediaPageChecks
 {
     internal static async Task NightMediaToolsAsync(MainWindow owner)
     {
-        string profile = Path.Combine(owner.SessionHost.ProfileDirectory, "night-media-tools");
-        string output = Path.Combine(AppContext.BaseDirectory, "smoke-night-contact-sheet.png");
+        string profile = Path.Combine(owner.SessionHost.ProfileDirectory, $"night-media-tools-{Guid.NewGuid():N}");
+        string exportPath = Path.Combine(profile, "contact-sheet.png");
         string language = Texts.Language;
         using IDisposable scope = AvaloniaLocator.EnterScope();
-        var provider = new SettingsChecks.FixtureStorageProvider { PickedSaveFile = new ContactSheetDestination(output) };
+        var provider = new SettingsChecks.FixtureStorageProvider { PickedSaveFile = new ContactSheetDestination(exportPath) };
         AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>().ToConstant(new SettingsChecks.FixtureStorageProviderFactory(provider));
         try
         {
@@ -46,7 +46,7 @@ internal static partial class MediaPageChecks
                 page.Grid.Selection.SelectRange(0, 1);
                 Require(page.SelectedTiles.Count == 2, "Night Media must select exactly two original images.");
                 await CaptureNightCompareAsync(shell, page);
-                await CaptureNightContactSheetAsync(shell, page, output);
+                await CaptureNightContactSheetAsync(shell, page, exportPath);
                 await CaptureNightSpreadAsync(shell, page);
                 await CaptureNightArchiveLinkAsync(shell);
             }, expectedEntries: 8, sessionFactory: () => OfflineDemo.CreateSession(profile, "en"));
@@ -67,7 +67,7 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => !dialog.IsVisible);
     }
 
-    private static async Task CaptureNightContactSheetAsync(MainWindow shell, MediaPage page, string output)
+    private static async Task CaptureNightContactSheetAsync(MainWindow shell, MediaPage page, string exportPath)
     {
         await ClickNightSelectionAsync(page, "MediaSelectionContactSheet", "media.selection.contact-sheet");
         Window dialog = await NightDialogAsync(shell, "MediaContactSheetOptions");
@@ -78,9 +78,10 @@ internal static partial class MediaPageChecks
         Button choose = dialog.GetVisualDescendants().OfType<Button>()
             .Single(button => Equals(button.Content, Texts.T("media.selection.contactSheet.choose")));
         SmokeActionClick.Execute(choose);
-        await UntilAsync(() => !dialog.IsVisible && File.Exists(output));
-        using Bitmap exported = new(output);
+        await UntilAsync(() => !dialog.IsVisible && File.Exists(exportPath));
+        using Bitmap exported = new(exportPath);
         Require(exported.PixelSize.Width > 0 && exported.PixelSize.Height > 0, "The contact sheet must decode as a PNG.");
+        File.Copy(exportPath, Path.Combine(AppContext.BaseDirectory, "smoke-night-contact-sheet.png"), overwrite: true);
     }
 
     private static async Task CaptureNightSpreadAsync(MainWindow shell, MediaPage page)
