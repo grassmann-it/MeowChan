@@ -36,8 +36,9 @@ public sealed class BooruAmbiguousNotFoundTests
             await queue.SetPausedAsync(true);
             using HttpClient client = new(new StubImageHandler());
             string mediaRoot = Path.Combine(root.Path, "media");
+            Directory.CreateDirectory(mediaRoot);
             BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client, [mediaHost], sourceId: sourceId);
-            using BooruOriginalQueuePort queuePort = new(originals, catalog, sourceId, BooruPostKey.DefaultInstance);
+            using BooruOriginalQueuePort queuePort = new(originals, catalog, sourceId);
             BooruPostKey key = BooruPostKey.FromLegacy(sourceId, "42");
             BooruPost full = new(new(sourceId, "42"), BooruFieldPresence.Media | BooruFieldPresence.Rating,
                 new($"https://{mediaHost}/posts/42"), Rating: BooruRating.General, RawRating: "g",
@@ -67,7 +68,7 @@ public sealed class BooruAmbiguousNotFoundTests
             searchPort.Next = BooruSdkMapper.Map(new BooruPostNotFound(full.Id, 404));
             BooruCallResult<BooruPostView> confirmed = await ((IBooruSearchPort)searchPort).ReadObservedPostAsync("42", queuePort, default);
             Assert.Equal(BooruCallStatus.NotFound, confirmed.Status);
-            Assert.Equal(full.Id, confirmed.ConfirmedMissingPost);
+            Assert.Equal(full.Id, confirmed.ConfirmedMissingPost?.Post);
 
             BooruPostRecord afterConfirmed = catalog.TryGetPost(key)!;
             Assert.Equal(BooruOriginalIntent.Unavailable, afterConfirmed.OriginalIntent);
@@ -112,16 +113,19 @@ public sealed class BooruAmbiguousNotFoundTests
             lease.Admission.CompleteStartup();
             await queue.SetPausedAsync(true);
             using HttpClient client = new(new StubImageHandler());
-            BooruOriginalQueue originals = new(queue, catalog, Path.Combine(root.Path, "media"), client,
-                ["booru.example"], sourceId: source.SourceId);
-            using BooruOriginalQueuePort queuePort = new(originals, catalog, source.SourceId, BooruPostKey.DefaultInstance);
+            string mediaRoot = Path.Combine(root.Path, "media");
+            Directory.CreateDirectory(mediaRoot);
+            BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client, ["booru.example"], sourceId: source.SourceId);
+            using BooruOriginalQueuePort queuePort = new(originals, catalog, source.SourceId);
 
             Assert.Equal(BooruLoadStatus.Queued,
                 (await queuePort.LoadOriginalAsync(BooruPostView.From(fullSnap.Post), BooruLoadOrigin.OneShot, null, default)).Status);
             BooruPostRecord accepted = Assert.Single(catalog.Read().Posts);
             Assert.NotNull(accepted.OriginalOutputRoot);
 
-            Assert.Null(await queuePort.ObservePostAsync(partialView, default));
+            IBooruSearchPort search = new StubSearchPort(source.SourceId) { Next = BooruSdkMapper.Map(partialSnap) };
+            var observed = await search.ReadObservedPostAsync("42", queuePort, default);
+            Assert.Equal(BooruCallStatus.Ok, observed.Status);
             BooruPostRecord afterPartial = Assert.Single(catalog.Read().Posts);
             Assert.Equal(BooruOriginalIntent.Requested, afterPartial.OriginalIntent);
             Assert.Equal(accepted.OriginalOutputRoot, afterPartial.OriginalOutputRoot);
