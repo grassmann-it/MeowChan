@@ -38,4 +38,15 @@ public sealed class ArchiveEmptyStateTests
         Assert.False(ArchivePage.ShowsArchiveSelectHint(threadShown: true, busy: false, listLoaded: true, listTotal: 3));
         Assert.False(ArchivePage.ShowsArchiveSelectHint(threadShown: false, busy: true, listLoaded: true, listTotal: 3));
     }
+
+    [Fact]
+    public void TheListFooterStandsOnlyWhileItShowsAPagerOrTheSelection()
+    {
+        // A5: no empty bordered strip ("0–0 of 0") under an empty or one-page list.
+        Assert.False(ArchivePage.ShowsArchiveResultsBar(pagerShown: false, selectionSummaryShown: false));
+        Assert.True(ArchivePage.ShowsArchiveResultsBar(pagerShown: true, selectionSummaryShown: false));
+        Assert.True(ArchivePage.ShowsArchiveResultsBar(pagerShown: false, selectionSummaryShown: true));
+        Assert.Equal(0, ArchivePage.ResultsPageCount(0));
+        Assert.Equal(1, ArchivePage.ResultsPageCount(1));
+    }
 }

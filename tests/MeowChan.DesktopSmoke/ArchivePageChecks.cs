@@ -350,7 +350,9 @@ internal static class ArchivePageChecks
         await RequireHitAsync(() => !overlay.IsVisible && Hits(lastRow, list), lastRow, "The empty narrow status overlay is shown or takes the pointer from the list.");
         Show(text);
         box = Bounds(overlay);
-        Rect resultBox = Bounds(results), barBox = Bounds(bar);
+        // A5: a one-page list without a selection has no docked footer; the overlay then stands above the results border's lower edge.
+        Rect resultBox = Bounds(results);
+        Rect barBox = bar.IsEffectivelyVisible ? Bounds(bar) : new Rect(resultBox.Left, resultBox.Bottom, resultBox.Width, 0);
         Console.WriteLine($"SMOKE archive narrow status overlay list: overlay={box}, results={resultBox}, pager={barBox}, list={listBox}, lastRowProbe={lastRow}");
         Require(overlay.IsEffectivelyVisible && Inside(resultBox, box) && box.Bottom <= barBox.Top + 1 && !box.Intersects(barBox),
             $"The narrow archive status overlay is not shown inside the stacked list above its docked pager: overlay={box}, results={resultBox}, pager={barBox}.");
