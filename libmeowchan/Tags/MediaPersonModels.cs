@@ -28,7 +28,7 @@ internal sealed class MediaPersonSnapshot
     private readonly Dictionary<Guid, MediaPerson> _byId;
     private readonly ILookup<string, MediaPerson> _byName;
     private readonly HashSet<MediaPersonAssignment> _assigned;
-    private readonly HashSet<(string, string?)> _ambiguousLabels;
+    private readonly HashSet<string> _ambiguousLabels;
 
     internal MediaPersonSnapshot(long revision, IEnumerable<MediaPerson> persons, IEnumerable<MediaPersonAssignment> assignments,
         LocalMediaRegistry registry)
@@ -41,7 +41,9 @@ internal sealed class MediaPersonSnapshot
         _byName = Persons.SelectMany(person => person.Aliases.Prepend(person.DisplayName).Select(text => MediaPerson.Name(text).Key)
             .Distinct().Select(key => (key, person))).ToLookup(entry => entry.key, entry => entry.person, StringComparer.Ordinal);
         _assigned = Assignments.ToHashSet();
-        _ambiguousLabels = Persons.GroupBy(LabelKey).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+        // A display name can already contain the same parenthesized text as a qualifier.
+        _ambiguousLabels = Persons.GroupBy(person => LabelKey(BaseLabel(person)), StringComparer.Ordinal)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
     }
 
     internal long Revision { get; }
@@ -51,13 +53,15 @@ internal sealed class MediaPersonSnapshot
     internal MediaPerson? Find(Guid id) => _byId.GetValueOrDefault(id);
     internal IReadOnlyList<MediaPerson> Resolve(string? text) => PrivateTagName.TryCreate(text, out var name, out _)
         ? _byName[name!.Key].ToArray() : Array.Empty<MediaPerson>();
-    private static (string, string?) LabelKey(MediaPerson p) =>
-        (MediaPerson.Name(p.DisplayName).Key, p.Qualifier == null ? null : MediaPerson.Name(p.Qualifier).Key);
+    private static string BaseLabel(MediaPerson person) =>
+        person.Qualifier == null ? person.DisplayName : $"{person.DisplayName} ({person.Qualifier})";
+
+    private static string LabelKey(string label) => label.ToUpperInvariant().Normalize();
 
     internal string Label(MediaPerson person)
     {
-        string label = person.Qualifier == null ? person.DisplayName : $"{person.DisplayName} ({person.Qualifier})";
-        return _ambiguousLabels.Contains(LabelKey(person)) ? $"{label} [{person.PersonId:D}]" : label;
+        string label = BaseLabel(person);
+        return _ambiguousLabels.Contains(LabelKey(label)) ? $"{label} [{person.PersonId:D}]" : label;
     }
 
     internal bool Carries(Guid id, MediaTagSubject subject) => subject switch

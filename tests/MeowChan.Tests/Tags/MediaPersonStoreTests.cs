@@ -161,6 +161,25 @@ public sealed class MediaPersonStoreTests
     }
 
     [Theory]
+    [InlineData("Alex (Photo)")]
+    [InlineData("alex (photo)")]
+    public void SharedAliasDisambiguatesIdenticalFormattedLabels(string literalName)
+    {
+        MediaPerson qualified = new(Alex, "Alex", "Photo", ["Lex"]);
+        MediaPerson literal = new(Guid.NewGuid(), literalName, null, ["Lex"]);
+        MediaPerson distinct = new(Guid.NewGuid(), "Alex", "Video", []);
+        MediaPersonSnapshot snapshot = new(0, [qualified, literal, distinct], [], LocalMediaRegistry.Empty);
+
+        IReadOnlyList<MediaPerson> matches = snapshot.Resolve("lex");
+        Assert.Equal(2, matches.Count);
+        Assert.Contains(qualified, matches);
+        Assert.Contains(literal, matches);
+        Assert.Equal($"Alex (Photo) [{qualified.PersonId:D}]", snapshot.Label(qualified));
+        Assert.Equal($"{literalName} [{literal.PersonId:D}]", snapshot.Label(literal));
+        Assert.Equal("Alex (Video)", snapshot.Label(distinct));
+    }
+
+    [Theory]
     [InlineData("unknown-version")]
     [InlineData("bad-reference")]
     [InlineData("duplicate-field")]
