@@ -194,6 +194,44 @@ public sealed class BufferedFrameLifetimeTests
         Assert.Empty(remaining);
     }
 
+    [Fact]
+    public async Task FramesAreReturnedWhenCancellationOrAdmissionPreventsTheWrite()
+    {
+        int outstanding = FrameBuffer.Outstanding;
+        using StalledOutput wire = new();
+        using FrameCodec codec = new(Stream.Null, wire);
+        using CancellationTokenSource cancel = new();
+        Task active = codec.WriteAsync(Envelope("active", "a"), CancellationToken.None);
+        try
+        {
+            await wire.WriteStarted.Task.WaitAsync(Deadline);
+            Task waiting = codec.WriteAsync(Envelope("waiting", "b"), cancel.Token);
+            Assert.Equal(outstanding + 2, FrameBuffer.Outstanding);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Deadline));
+            Assert.Equal(outstanding + 1, FrameBuffer.Outstanding);
+            Assert.Equal(1, wire.WriteCount);
+        }
+        finally
+        {
+            wire.ResumeWrite.TrySetResult();
+            wire.ResumeFlush.TrySetResult();
+            await active.WaitAsync(Deadline);
+        }
+
+        WireEnvelope rejected = Envelope("rejected", "c");
+        Assert.False(await codec.TryWriteAsync(rejected, static _ => false, CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(outstanding, FrameBuffer.Outstanding);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => codec.TryWriteAsync(rejected,
+            static _ => throw new InvalidOperationException("Admission failed."), CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(outstanding, FrameBuffer.Outstanding);
+        Assert.Equal(1, wire.WriteCount);
+
+        await codec.WriteAsync(Envelope("next", "d"), CancellationToken.None).WaitAsync(Deadline);
+        Assert.Equal(2, wire.WriteCount);
+        Assert.Equal(outstanding, FrameBuffer.Outstanding);
+    }
+
     private static WireEnvelope Envelope<T>(string requestId, T payload) => new(ProtocolVersion.Major, "response", "thread", requestId,
         "worker", "build", "config", null, null, null, null, null, WireJson.Element(payload));
 
