@@ -71,6 +71,7 @@ public sealed class BooruLocalizationTests : IDisposable
             "downloads.watcher.state.withCount", "downloads.watcher.state.Waiting", "downloads.watcher.setup", "downloads.watcher.setupHint",
             "downloads.watcher.more", "downloads.watcher.account", "downloads.watcher.fetchPost", "downloads.watcher.openLatestLocal",
             "downloads.watcher.findingsCount", "downloads.watcher.noFindings", "downloads.watcher.count.Found",
+            "downloads.watcher.runSearch",
             "downloads.watcher.count.Local", "downloads.watcher.count.LocalUnavailable", "downloads.watcher.count.Cancelled",
             "downloads.watcher.count.Pending", "downloads.watcher.visit.newRow", "downloads.watcher.visit.onlyNew",
             "downloads.watcher.visit.onlyNewHint", "downloads.watcher.openBooru", "booru.ui.watcher.checkReport.title",
