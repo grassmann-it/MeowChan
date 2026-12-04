@@ -3768,6 +3768,7 @@
     "media.selection.contactSheet.limit": "Seleziona fino a {0} riquadri per il foglio di contatto.",
     "media.selection.contactSheet.names": "Includi i nomi dei file nel PNG",
     "media.selection.contactSheet.choose": "Scegli destinazione…",
+    "media.selection.contactSheet.noSavePicker": "La finestra di dialogo per salvare i file non è disponibile su questo sistema.",
     "media.selection.contactSheet.save": "Salva foglio di contatto",
     "media.selection.contactSheet.preparing": "Preparazione del foglio di contatto…",
     "media.selection.contactSheet.saved": "Foglio di contatto salvato.",

@@ -3828,6 +3828,7 @@
     "media.selection.contactSheet.limit": "コンタクトシートに使うタイルを最大 {0} 個選択してください。",
     "media.selection.contactSheet.names": "PNGにファイル名を含める",
     "media.selection.contactSheet.choose": "保存先を選択…",
+    "media.selection.contactSheet.noSavePicker": "このシステムではファイルを保存するダイアログを利用できません。",
     "media.selection.contactSheet.save": "コンタクトシートを保存",
     "media.selection.contactSheet.preparing": "コンタクトシートを準備しています…",
     "media.selection.contactSheet.saved": "コンタクトシートを保存しました。",

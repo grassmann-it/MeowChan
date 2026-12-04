@@ -46,6 +46,7 @@ internal static partial class MediaPageChecks
                 page.Grid.Selection.SelectRange(0, 1);
                 Require(page.SelectedTiles.Count == 2, "Night Media must select exactly two original images.");
                 await CaptureNightCompareAsync(shell, page);
+                await CheckNightContactSheetWithoutPickerAsync(shell, page, provider);
                 await CaptureNightContactSheetAsync(shell, page, exportPath);
                 await CaptureNightSpreadAsync(shell, page);
                 await CaptureNightArchiveLinkAsync(shell);
@@ -65,6 +66,45 @@ internal static partial class MediaPageChecks
         Program.CaptureWindow(dialog, "smoke-night-image-compare.png");
         SmokeActionClick.Execute(NightControl<Button>(dialog, "MediaCompareClose"));
         await UntilAsync(() => !dialog.IsVisible);
+    }
+
+    private static async Task CheckNightContactSheetWithoutPickerAsync(MainWindow shell, MediaPage page,
+        SettingsChecks.FixtureStorageProvider provider)
+    {
+        const string action = "media.selection.contact-sheet";
+        string reason = Texts.T("media.selection.contactSheet.noSavePicker");
+        Button button = C<Button>(page, "MediaSelectionContactSheet");
+        IStorageFile? destination = provider.PickedSaveFile;
+        double width = shell.ClientSize.Width, height = shell.ClientSize.Height;
+        provider.PickedSaveFile = null;
+        try
+        {
+            RefreshSelection();
+            Require(!button.IsEnabled && AutomationProperties.GetHelpText(button) == reason,
+                "The contact sheet action must explain when the system has no save picker.");
+            await WorkViewCaptures.ResizeAsync(shell, 560, height);
+            await UntilAsync(() => page.SelectionMoreIds.Contains(action));
+            Button more = C<Button>(page, "MediaSelectionMore");
+            var menu = (MenuFlyout)more.Flyout!;
+            menu.ShowAt(more);
+            await UntilAsync(() => menu.IsOpen);
+            MenuItem item = menu.Items.OfType<MenuItem>().Single(entry => Equals(entry.Tag, action));
+            Require(!item.IsEnabled && AutomationProperties.GetHelpText(item) == reason,
+                "Selection More must mirror contact sheet availability and its explanation.");
+            menu.Hide();
+        }
+        finally
+        {
+            provider.PickedSaveFile = destination;
+            await WorkViewCaptures.ResizeAsync(shell, width, height);
+            RefreshSelection();
+        }
+
+        void RefreshSelection()
+        {
+            page.ClearSelection();
+            page.Grid.Selection.SelectRange(0, 1);
+        }
     }
 
     private static async Task CaptureNightContactSheetAsync(MainWindow shell, MediaPage page, string exportPath)

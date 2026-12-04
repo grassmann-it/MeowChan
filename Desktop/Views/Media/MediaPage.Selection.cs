@@ -97,6 +97,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
         CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
+        ToolTip.SetShowOnDisabled(_selContactSheet, true);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
@@ -269,7 +270,8 @@ public sealed partial class MediaPage
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionCompare(count, ready, reason);
         string? sheetReason = reason ?? (count > MediaContactSheet.MaximumTiles
-            ? Texts.T("media.selection.contactSheet.limit", MediaContactSheet.MaximumTiles) : null);
+            ? Texts.T("media.selection.contactSheet.limit", MediaContactSheet.MaximumTiles)
+            : ContactSheetSaveOwner == null ? Texts.T("media.selection.contactSheet.noSavePicker") : null);
         SetAction(_selContactSheet, ready && sheetReason == null, sheetReason, true, "media.selection.contactSheet.hint");
         string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");

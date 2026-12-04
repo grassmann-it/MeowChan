@@ -4026,6 +4026,7 @@
     "media.selection.contactSheet.limit": "Selecciona hasta {0} mosaicos para la hoja de contactos.",
     "media.selection.contactSheet.names": "Incluir los nombres de archivo en el PNG",
     "media.selection.contactSheet.choose": "Elegir destino…",
+    "media.selection.contactSheet.noSavePicker": "El cuadro de diálogo para guardar archivos no está disponible en este sistema.",
     "media.selection.contactSheet.save": "Guardar hoja de contactos",
     "media.selection.contactSheet.preparing": "Preparando hoja de contactos…",
     "media.selection.contactSheet.saved": "Se guardó la hoja de contactos.",

@@ -3791,6 +3791,7 @@
     "media.selection.contactSheet.limit": "Wybierz do {0} kafelków do arkusza stykowego.",
     "media.selection.contactSheet.names": "Umieść nazwy plików w PNG",
     "media.selection.contactSheet.choose": "Wybierz miejsce zapisu…",
+    "media.selection.contactSheet.noSavePicker": "W tym systemie okno dialogowe zapisywania plików jest niedostępne.",
     "media.selection.contactSheet.save": "Zapisz arkusz stykowy",
     "media.selection.contactSheet.preparing": "Przygotowywanie arkusza stykowego…",
     "media.selection.contactSheet.saved": "Zapisano arkusz stykowy.",

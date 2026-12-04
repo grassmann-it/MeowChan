@@ -3791,6 +3791,7 @@
     "media.selection.contactSheet.limit": "Pro kontaktní arch vyberte nejvýše {0} dlaždic.",
     "media.selection.contactSheet.names": "Zahrnout názvy souborů do PNG",
     "media.selection.contactSheet.choose": "Vybrat umístění…",
+    "media.selection.contactSheet.noSavePicker": "V tomto systému není k dispozici dialog pro uložení souboru.",
     "media.selection.contactSheet.save": "Uložit kontaktní arch",
     "media.selection.contactSheet.preparing": "Připravuje se kontaktní arch…",
     "media.selection.contactSheet.saved": "Kontaktní arch byl uložen.",

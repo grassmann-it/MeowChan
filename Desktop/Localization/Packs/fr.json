@@ -4026,6 +4026,7 @@
     "media.selection.contactSheet.limit": "Sélectionnez jusqu’à {0} vignettes pour la planche-contact.",
     "media.selection.contactSheet.names": "Inclure les noms de fichier dans le PNG",
     "media.selection.contactSheet.choose": "Choisir la destination…",
+    "media.selection.contactSheet.noSavePicker": "La boîte de dialogue d’enregistrement des fichiers est indisponible sur ce système.",
     "media.selection.contactSheet.save": "Enregistrer la planche-contact",
     "media.selection.contactSheet.preparing": "Préparation de la planche-contact…",
     "media.selection.contactSheet.saved": "La planche-contact a été enregistrée.",

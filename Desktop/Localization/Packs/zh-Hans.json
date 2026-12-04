@@ -3828,6 +3828,7 @@
     "media.selection.contactSheet.limit": "请选择不超过 {0} 个图块来制作汇总页。",
     "media.selection.contactSheet.names": "在 PNG 图片中显示文件名",
     "media.selection.contactSheet.choose": "选择保存位置…",
+    "media.selection.contactSheet.noSavePicker": "此系统不提供文件保存对话框。",
     "media.selection.contactSheet.save": "保存汇总页",
     "media.selection.contactSheet.preparing": "正在生成汇总页…",
     "media.selection.contactSheet.saved": "已保存汇总页。",
