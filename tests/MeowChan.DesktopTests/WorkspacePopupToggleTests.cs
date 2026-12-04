@@ -75,13 +75,23 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         {
             Button opener = Find<Button>(window, id);
             VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: id != "SettingsMoreButton");
-            if (id is "SettingsMoreButton" or "PluginsMoreButton") return;
+            if (id == "SettingsMoreButton") return;
 
             Assert.True(opener.IsTabStop && opener.Focus(NavigationMethod.Tab));
             PressAtFocus(window, Key.Space);
             ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
             Assert.True(menu.IsOpen);
-            if (id == "DiagnosticMoreButton")
+            if (id == "PluginsMoreButton")
+            {
+                string[] expected = ["plugins.refresh", "plugins.folder", "plugins.list.filter", "plugins.list.selection"];
+                foreach (string command in expected)
+                {
+                    MenuItem item = Find<MenuItem>(menu, command);
+                    Assert.True(item.IsEffectivelyVisible);
+                    Assert.Equal(CommandCatalog.Get(command).Icon, MenuIcons.KeyOf(item));
+                }
+            }
+            else if (id == "DiagnosticMoreButton")
             {
                 MenuItem[] actions = menu.GetVisualDescendants().OfType<MenuItem>()
                     .Where(item => item.IsEffectivelyVisible).ToArray();

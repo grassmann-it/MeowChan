@@ -644,8 +644,11 @@
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="card-title" TextWrapping="Wrap" />
                                 <StackPanel x:Name="DownloadsWatcherVisitSummary" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                     <ToggleButton x:Name="DownloadsWatcherNewFindings" IsVisible="False">
-                                        <TextBlock x:Name="DownloadsWatcherNewFindingsText" TextWrapping="Wrap"
-                                                   AutomationProperties.LiveSetting="Polite" />
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                            <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" TextWrapping="Wrap"
+                                                       AutomationProperties.LiveSetting="Polite" />
+                                        </Grid>
                                     </ToggleButton>
                                     <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite" />

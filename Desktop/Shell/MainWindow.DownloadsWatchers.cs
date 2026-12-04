@@ -75,6 +75,7 @@ public partial class MainWindow
     private void InitializeDownloadsWatchers()
     {
         DownloadsWatcherCheckReportHost.Content = _downloadsWatcherCheckReport;
+        DownloadsWatcherNewFindingsIcon.Content = CommandBindings.NamedIcon("filter");
         foreach ((Button button, string command) in new (Button, string)[]
         {
             (DownloadsWatcherReload, "watch.check"),
