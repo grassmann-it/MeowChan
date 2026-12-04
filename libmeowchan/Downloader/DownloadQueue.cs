@@ -2084,11 +2084,10 @@ public partial class DownloadQueue
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
-            bool sameAsset = previous.Status == MediaWorkStatus.Succeeded && previous.CommittedAssetId == committed.AssetId;
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
                 DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
                 CommittedAssetId = committed.AssetId,
-                LocalOriginal = committed.LocalOriginal ?? (sameAsset && committed.Reused ? previous.LocalOriginal : null) };
+                LocalOriginal = committed.LocalOriginal ?? RetainedLocalOriginal(previous, committed) };
             if (!WorkStateComparison.Equal(next, previous)) next = next with { LastAttemptAt = now };
         }
         else
@@ -2124,6 +2123,19 @@ public partial class DownloadQueue
         if (!RememberVerifiedMediaReceipt(item, owner, next, committed)) return false;
         _changes.Signal();
         return true;
+    }
+
+    // A bound restore re-verifies the bytes of an asset that is already committed, but it does not capture
+    // a new local-original receipt. Keep the stored receipt while it still names exactly the verified file:
+    // dropping it would rewrite the journal row, retire the locator and stop other threads borrowing it.
+    private static LocalOriginalReceipt? RetainedLocalOriginal(MediaWork previous, MediaCommitResult committed)
+    {
+        if (!committed.Reused || previous.LocalOriginal is not { } receipt || previous.CommittedAssetId != committed.AssetId
+            || !string.Equals(receipt.Sha256, committed.Sha256, StringComparison.OrdinalIgnoreCase)
+            || receipt.FileIdentity.Size != committed.Length
+            || !string.Equals(receipt.Name, Path.GetFileName(committed.Path), StringComparison.Ordinal))
+            return null;
+        return committed.Verification?.File == receipt.FileIdentity ? receipt : null;
     }
 
     /// <summary>Removes queued jobs of the thread; returns external items the caller notifies outside the lock.</summary>
