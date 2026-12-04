@@ -164,8 +164,11 @@ public partial class MainWindow
         {
             if (!ReferenceEquals(_downloadsWatcherArrival, arrival)) return;
             IInputElement? focused = FocusManager?.GetFocusedElement();
+            bool listFallback = ReferenceEquals(focused, DownloadsWatcherList)
+                || SelectedDownloadsWatcher is { } selectedFallback
+                    && ReferenceEquals(focused, DownloadsWatcherList.ContainerFromItem(selectedFallback));
             if (focused is not null && !ReferenceEquals(focused, arrival.Fallback)
-                && !DownloadsWatcherQuery.IsFocused && !DownloadsWatcherList.IsKeyboardFocusWithin)
+                && !DownloadsWatcherQuery.IsFocused && !listFallback)
             {
                 _downloadsWatcherArrival = null;
                 return;
