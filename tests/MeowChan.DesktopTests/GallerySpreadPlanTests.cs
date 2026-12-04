@@ -197,6 +197,69 @@ public sealed class GallerySpreadPlanTests
                 Assert.Single(viewer.GetGalleryVisualDescendants().OfType<T>(), control => control.Name == name);
         });
 
+    [Fact]
+    public void ReturningFromActualPixelsToFitReplacesTheDetailInTheVisibleSpread() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            GalleryEntry[] entries = Entries("cover.png", "left.png", "right.png");
+            GalleryImageInfo info = new(2000, 1600, "PNG", false);
+            GalleryViewer viewer = new()
+            {
+                DecodeImageAsync = (_, request, _) =>
+                {
+                    // The fit buffer covers the test viewport but is smaller than the original.
+                    using SKBitmap pixels = request is GalleryDecodeRequest.Fit ? new(1250, 1000) : new(info.Width, info.Height);
+                    pixels.Erase(SKColors.Red);
+                    using SKData encoded = pixels.Encode(SKEncodedImageFormat.Png, 100);
+                    using var stream = new MemoryStream(encoded.ToArray());
+                    return Task.FromResult((new Bitmap(stream), info));
+                }
+            };
+            Window window = new() { Width = 1000, Height = 720, Content = viewer };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                BooruComponentDispatcher.Wait(viewer.ShowAsync(entries[1], entries, 1, CancellationToken.None));
+                viewer.SetOverflowOpen(true);
+                RadioButton ltr = Assert.Single(viewer.OverflowItems.OfType<RadioButton>(),
+                    option => AutomationProperties.GetAutomationId(option) == "gallery.spread.ltr");
+                Click(ltr);
+                viewer.SetOverflowOpen(false);
+
+                Grid spread = Find<Grid>("GallerySpread");
+                Image currentPage = Find<Image>("GallerySpreadCurrent");
+                Image mainImage = Find<Image>("GalleryImage");
+                Assert.True(spread.IsVisible);
+                Bitmap fit = Assert.IsType<Bitmap>(mainImage.Source);
+                Assert.Same(fit, currentPage.Source);
+
+                Click(Find<Button>("GalleryActual"));
+                Assert.True(viewer.IsViewManuallyZoomed);
+                Assert.False(spread.IsVisible);
+                Bitmap detail = Assert.IsType<Bitmap>(mainImage.Source);
+                Assert.NotSame(fit, detail);
+
+                Click(Find<Button>("GalleryFit"));
+                // Inspect immediately: a later layout pass could refresh the stale spread source.
+                Assert.False(viewer.IsViewManuallyZoomed);
+                Assert.True(spread.IsVisible);
+                Assert.Same(fit, mainImage.Source);
+                Assert.Same(fit, currentPage.Source);
+            }
+            finally
+            {
+                BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+                window.Close();
+            }
+
+            static void Click(Button button) => button.RaiseEvent(new() { RoutedEvent = Button.ClickEvent, Source = button });
+
+            T Find<T>(string name) where T : Control =>
+                Assert.Single(viewer.GetGalleryVisualDescendants().OfType<T>(), control => control.Name == name);
+        });
+
     private static GalleryEntry[] Entries(params string[] names)
     {
         MediaAssetReference[] assets = names.Select(name => new MediaAssetReference(name, name, "original", name,
