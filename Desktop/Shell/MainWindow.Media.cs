@@ -135,7 +135,7 @@ public partial class MainWindow
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
-            ReadTagQueue = _session.GetTagQueue,
+            ReadTagQueue = () => _session.GetTagQueue() is { } stored ? _session.VisibleTagQueue(stored) : null,
             LoadTagQueue = () => _session.LoadTagQueueAsync(),
             OpenTagQueueWalk = () => OpenTagQueueGalleryAsync(),
             OpenTaggingPage = ShowTaggingPage,
@@ -187,8 +187,6 @@ public partial class MainWindow
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;
-        if (_archivePage is { } archive)
-            archive.GetFavorites = ReadVisibleLocalFavorites;
         _mediaPage.InitializeSharedMediaMenus();
         _mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };
         // Work views (WV5): the page applies the window's view now and again whenever the window applies another one.
@@ -242,8 +240,11 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosing) return;
+            BooruDetailsWindow?.RefreshContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(localRatingsChanged);
+            _mediaPage?.RefreshTagQueue();
+            _archivePage?.RefreshFavoriteContentBoundary();
             _legacyTrashDialog?.RefreshContentBoundary();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
         }, DispatcherPriority.Send);
@@ -413,7 +414,7 @@ public partial class MainWindow
         Func<bool>? taggingCurrent, Func<Func<bool>, Task>? openGallery = null)
     {
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
-        bool Current() => hostCurrent() && presentationCurrent();
+        bool Current() => hostCurrent() && presentationCurrent() && _session.AllowsLocalMediaThread(indexed.Thread);
         if (!Current()) return;
         bool labelCommand = id.StartsWith("media.label.", StringComparison.Ordinal);
         Control? origin = FocusManager?.GetFocusedElement() as Control;
@@ -458,7 +459,7 @@ public partial class MainWindow
                         entry.Manifest, entry.Asset) }, _mediaPage, scopeLabel: CommandCatalog.Label(id));
                     break;
                 case "media.show-in-folder":
-                    if (Path.GetDirectoryName(entry.Asset.Path) is string directory) OpenDirectory(directory);
+                    ShowMediaFolder(entry);
                     break;
                 case "media.copy-path": await CopyMediaPathAsync(entry); break;
                 case "media.open-external": await OpenMediaFileExternallyAsync(entry); break;

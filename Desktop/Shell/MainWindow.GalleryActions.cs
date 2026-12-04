@@ -56,7 +56,7 @@ public partial class MainWindow
     private Task<GalleryContentSnapshot?> LoadGalleryContentAsync(Func<bool>? current) =>
         GalleryContentSnapshot.ReadAsync(GalleryContentGeneration, () =>
         {
-            BooruContentFilter? filter = MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile());
+            BooruContentFilter? filter = _session.ReadLocalMediaContentProfile().Filter;
             BooruCatalogSnapshot? catalog = _session.ReadBooruCatalog();
             return new MediaContentBoundary(filter, () => catalog);
         }, current);
@@ -125,11 +125,7 @@ public partial class MainWindow
             () => RunGalleryActionAsync(() => OpenGallerySidecarImportAsync(entry)), "gallery.importSidecar");
         _gallery.ExportOriginalRequested += entry => _ = RunGalleryActionAsync(() => ArchivePage.OpenOriginalExportAsync(
             new[] { FavoriteExportAsset.From(entry.Key.Thread, entry.Manifest, entry.Asset) }, _gallery), entry.Key.ToString());
-        _gallery.ShowInFolderRequested += entry =>
-        {
-            string? directory = Path.GetDirectoryName(entry.Asset.Path);
-            if (directory != null) OpenDirectory(directory);
-        };
+        _gallery.ShowInFolderRequested += ShowMediaFolder;
         _gallery.CopyPathRequested += entry => _ = RunGalleryActionAsync(() => CopyMediaPathAsync(entry), entry.Key.ToString());
         _gallery.OpenExternalRequested += entry => _ = RunGalleryActionAsync(() => OpenMediaFileExternallyAsync(entry), entry.Key.ToString());
         _gallery.DetailsRequested += entry => _ = RunGalleryActionAsync(() => ShowGalleryDetailsAsync(entry), entry.Key.ToString());
@@ -205,7 +201,14 @@ public partial class MainWindow
     // Test seam: no program is ever started; the path that would have been handed to the desktop is passed instead.
     internal Func<string, Task>? OpenFileForTests { get; set; }
 
-    private Task CopyMediaPathAsync(GalleryEntry entry) => CopyFilePathAsync(entry.Asset.Path);
+    private void ShowMediaFolder(GalleryEntry entry)
+    {
+        if (_session.AllowsLocalMediaThread(entry.Key.Thread) && Path.GetDirectoryName(entry.Asset.Path) is { } directory)
+            OpenDirectory(directory, null, () => _session.AllowsLocalMediaThread(entry.Key.Thread));
+    }
+
+    private Task CopyMediaPathAsync(GalleryEntry entry) => _session.AllowsLocalMediaThread(entry.Key.Thread)
+        ? CopyFilePathAsync(entry.Asset.Path) : Task.CompletedTask;
 
     // Copy the saved local file's path as plain text.
     private async Task CopyFilePathAsync(string path)
@@ -224,6 +227,7 @@ public partial class MainWindow
     // Recheck the resolved local file at activation, including from menus opened before the file disappeared.
     private async Task OpenMediaFileExternallyAsync(GalleryEntry entry)
     {
+        if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return;
         string path = entry.Asset.Path;
         if (MediaFileActions.DefaultProgramBlockedReason(path) is { } reason)
         {
@@ -234,6 +238,7 @@ public partial class MainWindow
         {
             await using var original = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId);
             Storage.LegacyTrashMediaAccess.RequireAvailable(_session.ProfileDirectory, path);
+            if (!_session.AllowsLocalMediaThread(entry.Key.Thread)) return;
             await (OpenFileForTests?.Invoke(path) ?? ExternalLauncher.OpenAsync(path));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -242,11 +247,11 @@ public partial class MainWindow
 
     private Uri? GalleryProviderPostUrl(GalleryEntry entry)
     {
-        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity)) return null;
+        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return null;
         BooruPostRecord? record = null;
-        try { record = _session.ReadBooruCatalog()?.TryGetPost(identity); }
+        try { record = _session.ReadBooruCatalog()?.VisiblePost(identity); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
-        return BooruMediaIdentity.PostUrl(identity, record?.Post.PostUrl);
+        return record is null ? null : BooruMediaIdentity.PostUrl(identity, record.Post.PostUrl);
     }
 
     // The exact entry the menu was opened on; a failure is said in words and changes nothing.
@@ -388,7 +393,7 @@ public partial class MainWindow
     // Context lines of the gallery panel for a downloaded provider medium: source, post and the provider's own rating.
     private IReadOnlyList<string>? BooruGalleryContext(GalleryEntry entry)
     {
-        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity)) return null;
+        if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity) || !_session.AllowsLocalMediaThread(entry.Key.Thread)) return null;
         List<string> lines = new() { BooruText.SavedPostLabel(identity) };
         try
         {
@@ -405,6 +410,10 @@ public partial class MainWindow
     // The same details for a downloaded provider medium from the media page and from the gallery. Local data only.
     private async Task ShowBooruMediaDetailsAsync(GalleryEntry entry, BooruPostKey identity, Control? origin)
     {
+        bool Allowed() => !_isClosing && BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var actual)
+            && actual == identity && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        long generation = GalleryContentGeneration();
+        if (!Allowed()) return;
         // Keep the destination chosen at open time. An installed-only source that finishes
         // starting while the dialog is open needs a fresh dialog and the active content choice.
         BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(services =>
@@ -414,6 +423,7 @@ public partial class MainWindow
         // Off the UI thread: a cold catalog cache parses the whole file once.
         try { if (await Task.Run(_session.ReadBooruCatalog) is { } catalog) details = BooruMediaProjection.Find(catalog, identity, localFilePresent: true); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        if (!Allowed() || generation != GalleryContentGeneration()) return;
         string[] file =
         {
             entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName,
@@ -424,6 +434,7 @@ public partial class MainWindow
             url => OpenProviderPageForTests?.Invoke(url) ?? ExternalLauncher.OpenAsync(url.AbsoluteUri),
             async url =>
             {
+                if (CopyProviderPageForTests is { } seam) { await seam(url); return; }
                 if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
                 await Clipboard.SetTextAsync(url.AbsoluteUri);
             },
@@ -449,7 +460,7 @@ public partial class MainWindow
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
-            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name));
+            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name), Allowed);
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

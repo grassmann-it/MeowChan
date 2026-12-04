@@ -188,7 +188,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             Originals = new BooruOriginalQueue(queue, catalog, getConfirmedRoot, _mediaClient,
                 allowedMediaHosts: sourceId == DanbooruPostReference.ProviderId && mediaHosts.Length == 0 ? null : mediaHosts,
                 timeProvider: clock, sourceId: sourceId, isEnabled: content is null ? null : () => binding.IsSourceEnabled,
-                allowsContent: content is null ? null : content.Allows);
+                contentFilter: content is null ? null : () => content.Snapshot.Filter);
             SearchPort = new BooruWatcherSearchPort(Search, binding.Services, binding.GetWorkerAsync, sourceId, clock);
             _watcherHost = CreateWatcherHost();
             _previewHttp = binding.CreatePreviewHttp(clock);

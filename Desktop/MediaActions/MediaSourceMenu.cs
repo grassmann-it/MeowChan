@@ -165,7 +165,7 @@ internal static class MediaSourceMenu
 
     internal static BooruPostClaim? ReadProvider(BooruPostKey identity, Func<BooruCatalogSnapshot?>? read)
     {
-        try { return read?.Invoke()?.TryGetPost(identity)?.Post; }
+        try { return read?.Invoke()?.VisiblePost(identity)?.Post; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         {
             return null;

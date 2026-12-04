@@ -60,6 +60,7 @@ internal interface IBooruSearchPort
     async Task<BooruCallResult<BooruResultPage>> SearchObservedAsync(string canonicalQuery, int page, int limit,
         IBooruQueuePort queue, CancellationToken cancellationToken)
     {
+        using var receipt = queue.BeginContentRequest();
         var result = await SearchAsync(canonicalQuery, page, limit, cancellationToken).ConfigureAwait(false);
         if (result.Status != BooruCallStatus.Ok || result.Value is not { } value) return result;
         if (value.Page != page || !string.Equals(value.Query, canonicalQuery, StringComparison.Ordinal)
@@ -67,6 +68,7 @@ internal interface IBooruSearchPort
                 || post.Identity.InstanceId != InstanceId || !post.Identity.IsValid))
             return BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, "page_binding");
 
+        using var pageEvidence = queue.HoldObservedPage(value.Posts);
         BooruCallResult<BooruResultPage>? failure = null;
         foreach (var post in value.Posts)
         {
@@ -83,6 +85,7 @@ internal interface IBooruSearchPort
     async Task<BooruCallResult<BooruPostView>> ReadObservedPostAsync(string postId, IBooruQueuePort queue,
         CancellationToken cancellationToken)
     {
+        using var receipt = queue.BeginContentRequest();
         var result = await ReadPostAsync(postId, cancellationToken).ConfigureAwait(false);
         BooruPostKey identity = new(ProviderId, InstanceId, postId);
         if (!identity.IsValid) return result;
@@ -117,6 +120,9 @@ internal sealed record BooruLoadResult(BooruLoadStatus Status, string? Code = nu
 /// </summary>
 internal interface IBooruQueuePort
 {
+    IDisposable? BeginContentRequest() => null;
+    IDisposable? HoldObservedPage(IReadOnlyList<BooruPostView> posts) => null;
+
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken);
 
     /// <summary>

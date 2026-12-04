@@ -144,7 +144,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.False(search.IsMediaAllowed(older));
         Assert.Equal(BooruCodes.ContentBlocked, (await target.Port.LoadOriginalAsync(older, BooruLoadOrigin.Search,
             default).WaitAsync(Deadline)).Code);
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        Assert.Empty(session.Catalog.TryGetPost(target.Key)!.Findings);
         Assert.Empty(cdn.Requests);
     }
 
@@ -171,9 +171,13 @@ public sealed partial class BooruOriginalWithdrawalTests
             if (catalogChangedAfterSave)
             {
                 first.Tabs.Write(tabs.CaptureTargets());
-                // An older on-disk tab can predate the catalog's latest observation.
-                first.Catalog.UpsertPost(new(key.SourceId, key.PostId, BooruPostClaimPresence.Rating,
-                    Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+                // The old tab is the only durable copy. Simulate a later session receiving a stricter
+                // answer and stopping before its tabs are saved again.
+                using Source later = new(first, key, cdn, new(initial));
+                using BooruSearchModel fresh = later.Workbench();
+                later.Answer = general with { Rating = BooruRating.Explicit, RawRating = "e" };
+                await BooruTestSupport.SearchAsync(fresh, "cat").WaitAsync(Deadline);
+                Assert.Equal(BooruPostClaimRating.Explicit, first.Catalog.TryGetPost(key)!.Post.Rating);
             }
             else
             {
@@ -182,7 +186,7 @@ public sealed partial class BooruOriginalWithdrawalTests
                 await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
                 Assert.True(tabs.Close(newer));
                 Assert.True(await first.Tabs.Save(tabs.CaptureTargets()));
-                Assert.Null(first.Catalog.TryGetPost(key));
+                Assert.Empty(first.Catalog.TryGetPost(key)!.Findings);
             }
         }
 
@@ -321,9 +325,11 @@ public sealed partial class BooruOriginalWithdrawalTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked, bool firstFenceFails)
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
@@ -345,7 +351,9 @@ public sealed partial class BooruOriginalWithdrawalTests
                 entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
                 Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
             }
-            first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
+            string stage = Path.Combine(first.Catalog.ProfileLease.ProfileDirectory, BooruPendingContentStore.TemporaryFileName);
+            if (firstFenceFails) Directory.CreateDirectory(stage);
+            else first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
             try
             {
                 target.Answer = linked ? initial with { Rating = BooruRating.Explicit, RawRating = "e" }
@@ -354,7 +362,11 @@ public sealed partial class BooruOriginalWithdrawalTests
                 Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
                 if (entry is not null) await AssertGalleryBlocked(first, entry);
             }
-            finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
+            finally
+            {
+                first.Catalog.BeforeAdmittedMutationForTests = null;
+                if (firstFenceFails) Directory.Delete(stage);
+            }
         }
 
         await using Session reopened = new(root.Path);
@@ -380,7 +392,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         async Task AssertGalleryBlocked(Session session, MediaLibraryEntry saved)
         {
             var catalog = session.Catalog.Read();
-            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(content.Snapshot)!, () => catalog);
+            var boundary = new MediaContentBoundary(content.Snapshot.Filter, () => catalog);
             Assert.Empty(boundary.Apply([saved]).Entries);
             Assert.Null(await BooruMediaGallery.ResolveAsync(saved, catalog, MediaAssetReader.OpenAsync));
             Assert.Equal(BooruPreviewTreatment.Hide, new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog).For(key));

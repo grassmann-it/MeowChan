@@ -51,7 +51,7 @@ internal sealed partial class DesktopSessionHost
     {
         Interlocked.Increment(ref _booruCatalogReads);
         if (_disposed || _registry.BooruCatalog is not { } store) return null;
-        try { return store.Read(); }
+        try { return store.Read() with { PresentationFilter = ReadLocalMediaContentProfile().Filter }; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
         { return null; }
     }
@@ -246,7 +246,7 @@ internal sealed partial class DesktopSessionHost
                 if (BooruMediaIdentity.TryGetPostKey(group.Key, out var booruPost))
                 {
                     if (!booruCatalogRead) { booruCatalog = ReadBooruCatalog(); booruCatalogRead = true; }
-                    if (booruCatalog?.TryGetPost(booruPost) is { } booruRecord
+                    if (booruCatalog?.VisiblePost(booruPost) is { } booruRecord
                         && BooruMediaProjection.DirectoryOf(booruRecord) is { } booruDirectory)
                         directories.Add(booruDirectory);
                 }

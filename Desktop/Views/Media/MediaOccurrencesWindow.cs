@@ -23,6 +23,8 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class MediaOccurrencesWindow : Window
 {
+    internal bool HasProviderEntries { get; }
+    private readonly Func<MediaLibraryEntry, bool>? _allowsEntry;
     private readonly Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? _readSourceTags;
     private sealed record SourceTagRow(StackPanel Row, Button Show, TextBlock Text, Button Copy, TextBlock Where)
     {
@@ -40,9 +42,12 @@ internal sealed class MediaOccurrencesWindow : Window
     internal MediaOccurrencesWindow(MediaLibraryTile tile, Func<MediaLibraryEntry, string> tagsOf, Func<MediaLibraryEntry, bool> canJump,
         Action<MediaLibraryEntry> showInThread, Func<MediaLibraryEntry, string?>? providerOf = null,
         Func<MediaLibraryEntry, Action, Control?>? extraOf = null,
-        Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? readSourceTags = null)
+        Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? readSourceTags = null,
+        Func<MediaLibraryEntry, bool>? allowsEntry = null)
     {
         _readSourceTags = readSourceTags;
+        _allowsEntry = allowsEntry;
+        HasProviderEntries = tile.Occurrences.Any(entry => entry.BooruPostId != null);
         Name = "MediaOccurrences";
         // Modals plan MD1: modeless (minimize and taskbar stay), the list step, fitted to the screen.
         DialogWindow.Configure(this, DialogSize.M, modal: false);
@@ -183,7 +188,7 @@ internal sealed class MediaOccurrencesWindow : Window
                 RenderSourceTagRow(row);
             }
             if (copy == null) return;
-            bool success = tags.TryGetValue(copy, out IReadOnlyList<BooruPostClaimTag>? copied)
+            bool success = tags.TryGetValue(copy, out IReadOnlyList<BooruPostClaimTag>? copied) && _allowsEntry?.Invoke(copy) != false
                 && await CopyTextAsync(BooruSourceTagSearch.Written(copied.Select(tag => tag.Name)));
             if (!reading.IsCancellationRequested)
             {

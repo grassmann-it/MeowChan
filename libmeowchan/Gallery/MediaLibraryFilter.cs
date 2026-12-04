@@ -18,28 +18,24 @@ internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<Boor
 {
     private readonly Lazy<BooruCatalogSnapshot?>? _catalog = readCatalog is null ? null : new(readCatalog);
 
-    internal static bool SameCeiling(BooruContentProfileSnapshot? first, BooruContentProfileSnapshot? second) =>
-        first?.State == second?.State && first?.Settings.MaximumRating == second?.Settings.MaximumRating;
-
-    internal static BooruContentFilter? RatingFilter(BooruContentProfileSnapshot? profile)
-    {
-        if (profile == null || profile.State == BooruContentProfileState.Missing) return null;
-        return profile.State == BooruContentProfileState.Ready
-            ? new BooruContentFilter(profile.Revision, new BooruContentSettings(profile.Settings.MaximumRating, string.Empty, []))
-            : profile.Filter;
-    }
+    internal static bool SameRules(BooruContentProfileSnapshot? first, BooruContentProfileSnapshot? second) =>
+        first?.Revision == second?.Revision && first?.State == second?.State
+        && first?.Settings.MaximumRating == second?.Settings.MaximumRating
+        && first?.Settings.GlobalBlacklist == second?.Settings.GlobalBlacklist
+        && (first is null || second is null || first.Settings.SourceBlacklists.SequenceEqual(second.Settings.SourceBlacklists));
 
     internal BooruContentReason ReasonFor(BooruPostKey identity)
     {
         if (!identity.IsValid) return BooruContentReason.InvalidPostIdentity;
         BooruCatalogSnapshot? catalog = _catalog?.Value;
-        if (catalog?.ContentUnconfirmed?.Invoke(identity) == true) return BooruContentReason.InsufficientMetadata;
-        if (filter is null)
-            return catalog is null && _catalog is not null ? BooruContentReason.ProfileUnavailable : BooruContentReason.Allowed;
+        if (catalog is null && _catalog is not null) return BooruContentReason.ProfileUnavailable;
         BooruPostClaim claim = catalog?.TryGetPost(identity)?.Post
             ?? new BooruPostClaim(identity.SourceId, identity.PostId, BooruPostClaimPresence.None, InstanceId: identity.InstanceId);
-        return filter.Evaluate(claim).Reason;
+        return (catalog?.CheckContent(claim, filter) ?? BooruContentFilter.Check(claim, filter)).Reason;
     }
+
+    internal bool Allows(MediaLibraryEntry entry) => entry.BooruPostId is null ? Allows(entry.Thread)
+        : entry.BooruIdentity is { } identity && ReasonFor(identity) == BooruContentReason.Allowed;
 
     internal bool Allows(ResourceId thread) =>
         !BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey identity) || ReasonFor(identity) == BooruContentReason.Allowed;
@@ -50,7 +46,7 @@ internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<Boor
         for (int i = 0; i < entries.Count; i++)
         {
             MediaLibraryEntry entry = entries[i];
-            if (entry.BooruPostId != null && ReasonFor(entry.BooruIdentity.GetValueOrDefault()) != BooruContentReason.Allowed)
+            if (!Allows(entry))
             {
                 if (visible == null)
                 {

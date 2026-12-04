@@ -102,7 +102,7 @@ public sealed class BooruMd5LookupTests
     });
 
     [Fact]
-    public void ConfirmingTheFirstChoiceAtTheTabLimitKeepsTheAllowedGalleryImageAndDropsBlockedTagTargets() => BooruComponentDispatcher.Run(async () =>
+    public void TighteningTheCeilingAtTheTabLimitKeepsTheAllowedGalleryImageAndDropsBlockedTagTargets() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -143,7 +143,9 @@ public sealed class BooruMd5LookupTests
         await main.StartupTimingRestoreTask;
         Click(ById<Button>(main, "MediaNavigationButton"));
         Assert.Equal(MainWindow.WorkspacePage.Media, main.SelectedPage);
-        Assert.False(source.Content.HasChoice);
+        Assert.Null(await main.OpenMediaGalleryAsync([blocked], blocked.EntryKey));
+        await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Explicit, ""));
+        Assert.True(source.Content.HasChoice);
         Assert.NotNull(await main.OpenMediaGalleryAsync([blocked, allowed], blocked.EntryKey));
         ContentControl gallery = ById<ContentControl>(main, "GalleryHost");
         GalleryViewer viewer = Assert.IsType<GalleryViewer>(gallery.Content);
@@ -188,11 +190,8 @@ public sealed class BooruMd5LookupTests
         int generation = viewer.MediaRequestGeneration;
 
         BooruMd5Lookup lookup = Assert.IsType<BooruMd5Lookup>(MainWindow.Md5LookupFor(main));
+        await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Sensitive, ""));
         Task request = lookup.SearchAsync(source, Query);
-        await BooruTestSupport.WaitAsync(() => main.OwnedWindows.OfType<BooruContentDialog>().Any(dialog => dialog.IsVisible), "the content rules dialog");
-        var choice = Assert.Single(main.OwnedWindows.OfType<BooruContentDialog>());
-        ById<ComboBox>(choice, "BooruContentMaximum").SelectedIndex = 1;
-        Click(ById<Button>(choice, "BooruContentConfirm"));
         await BooruTestSupport.WaitAsync(() => main.OwnedWindows.Any(IsTabLimitNotice), "the MD5 tab limit notice");
         Window notice = Assert.Single(main.OwnedWindows, IsTabLimitNotice);
         Assert.True(notice.IsVisible);
@@ -293,6 +292,7 @@ public sealed class BooruMd5LookupTests
         main.PlatformImpl!.Activated?.Invoke();
         await main.StartupTimingRestoreTask;
         Click(ById<Button>(main, "MediaNavigationButton")); // subscribes the shell to content filter changes
+        await session.SaveBooruContentAsync(new(await session.ReadBooruContentForEditAsync(), BooruPostClaimRating.Explicit, ""));
         await session.DefinePrivateTagAsync("profile_stamp");
         await session.DefinePrivateTagAsync("group_stamp");
 
@@ -414,6 +414,10 @@ public sealed class BooruMd5LookupTests
             await BooruTestSupport.WaitAsync(() => results.Items.Count == 1, "the first MD5 match");
             Assert.Equal(0, results.SelectedIndex);
             Assert.Contains("/posts/3", ById<TextBox>(window, "booru.md5.batch.details").Text);
+            filter = new(2, new(null, "", []));
+            window.RefreshContentBoundary();
+            Assert.Empty(results.Items);
+            Assert.True(string.IsNullOrEmpty(ById<TextBox>(window, "booru.md5.batch.details").Text));
         }
         finally { window.Close(); }
     });

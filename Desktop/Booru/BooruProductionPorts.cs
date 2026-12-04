@@ -45,6 +45,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _originals.ContentChangedForResults += RaiseLocalStatesChanged;
     }
 
+    public IDisposable BeginContentRequest() => _catalog.BeginContentRequest();
+    public IDisposable HoldObservedPage(IReadOnlyList<BooruPostView> posts) => _catalog.HoldObservedPage(
+        posts.Select(MapObservedPost).OfType<BooruPostClaim>().ToArray());
+
     public event Action? LocalStatesChanged;
 
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
@@ -56,21 +60,27 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             || (!post.WithdrawsOriginal && (post.Post.Fields & (BooruFieldPresence.Rating | BooruFieldPresence.Tags
                 | BooruFieldPresence.Score | BooruFieldPresence.Media)) == 0))
             return Task.FromResult<string?>(null);
-        BooruPostClaim claim;
-        try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
-        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
-        {
-            return Task.FromResult<string?>(BooruCodes.MalformedPost);
-        }
+        if (MapObservedPost(post) is not { } claim) return Task.FromResult<string?>(BooruCodes.MalformedPost);
         return PersistObservationAsync(post.Identity, token =>
-            _originals.ObserveContentAsync(claim, post.ObservationStamp, token, post.WithdrawsOriginal), cancellationToken);
+            _originals.ObserveContentAsync(claim, post.ObservationStamp, token));
+    }
+
+    private BooruPostClaim? MapObservedPost(BooruPostView post)
+    {
+        try { return BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
+        { return null; }
     }
 
     public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp,
         CancellationToken cancellationToken) =>
-        PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
+        PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token));
 
-    public BooruPostView? ResolveContent(BooruPostView post) => ResolveContent(post, stored: null);
+    public BooruPostView? ResolveContent(BooruPostView post)
+    {
+        try { return ResolveContent(post, _catalog.TryGetPost(post.Identity)?.Post); }
+        catch (Exception error) when (BooruCatalogPersistenceException.IsStoreWriteFailure(error)) { return null; }
+    }
 
     public Func<BooruPostView, BooruPostView?> ResolveSavedContent()
     {
@@ -85,28 +95,19 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         }
     }
 
-    private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
-        CancellationToken cancellationToken)
+    private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist)
     {
         if (!identity.IsValid || !_originals.Owns(identity)) return BooruCodes.BooruSource;
-        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
-        if (Volatile.Read(ref _disposed) != 0 || operation == null) return BooruCodes.SourceUnavailable;
         try
         {
-            bool? changed = await Task.Run<bool?>(async () =>
-            {
-                if (!operation.TryStart(() => persist(operation.Token), out Task<bool> pending)) return null;
-                return await pending.ConfigureAwait(false);
-            }, operation.Token).ConfigureAwait(false);
-            if (changed is null || !operation.IsCurrent) return BooruCodes.SourceUnavailable;
+            // The provider response was already received and validated. Disabling the source stops
+            // subsequent network requests, while this local observation still protects existing originals.
+            await Task.Run(() => persist(CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
             return null;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (OperationCanceledException) when (!operation.IsCurrent) { return BooruCodes.SourceUnavailable; }
         catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException
             or InvalidDataException or ObjectDisposedException or OperationCanceledException)
         {
-            if (!operation.IsCurrent) return BooruCodes.SourceUnavailable;
             Log.Warning(exception, "Booru post observation failed for post {PostId}", identity.PostId);
             RaiseLocalStatesChanged();
             return BooruCodes.NotAdmitted;
@@ -287,6 +288,13 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             {
                 BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
                 if (posts is null && record is null) continue;
+                if (posts?.GetValueOrDefault(postId) is { } candidate
+                    ? ResolveContent(candidate, record?.Post) is null
+                    : record is not null && !_originals.AllowsContent(record.Post))
+                {
+                    states[postId] = new(BooruLocalState.ContentBlocked, null);
+                    continue;
+                }
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
                 if (record?.LocalPath is { } localPath && reserved.Contains(localPath))
@@ -302,9 +310,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     state = posts?.GetValueOrDefault(postId) is { } post
                         && post.ObservationStamp > stamp && CanPlanOriginal(post)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
-                if (state is BooruLocalState.NotLoaded or BooruLocalState.Loaded
-                    && posts?.GetValueOrDefault(postId) is { } candidate && ResolveContent(candidate, record?.Post) is null)
-                    state = BooruLocalState.ContentBlocked;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
                     && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
@@ -502,8 +507,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                         && BooruCatalogReadMapper.Status(watcher.State) != BooruWatcherStatus.Removed)
                     && snapshot.TryGetPost(post) is { } stored
                     && stored.Findings.Any(finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcherId)
-                    && filter?.Evaluate(stored.Post).IsAllowed != false
-                    && !catalog.IsContentUnconfirmed(post);
+                    && snapshot.CheckContent(stored.Post, filter).IsAllowed;
             }, operation.Token).ConfigureAwait(false);
             return allowed && operation.IsCurrent && Volatile.Read(ref _disposed) == 0
                 && ReferenceEquals(filter, _content?.Snapshot.Filter) && findingsRevision == FindingsRevision;
@@ -719,7 +723,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     /// <summary>Read-only: size, post count and configured limit of the profile's catalog (cached; no parse while unchanged).</summary>
     public Task<BooruCatalogUsageView?> GetCatalogUsageAsync(CancellationToken cancellationToken) => _catalog is not { } catalog
         ? Task.FromResult<BooruCatalogUsageView?>(null)
-        : Task.Run<BooruCatalogUsageView?>(() => BooruCatalogUsageView.From(catalog.GetUsage()), cancellationToken);
+        : Task.Run<BooruCatalogUsageView?>(() => BooruCatalogUsageView.From(catalog.GetUsage(_content?.Snapshot.Filter)), cancellationToken);
 
     internal static BooruWatcherCommandResult Command(DanbooruWatcherCommandResult result) => result.Accepted
         ? BooruWatcherCommandResult.Success()

@@ -866,6 +866,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "cursor_missing", manual);
             }
 
+            using var receipt = _catalog.BeginContentRequest();
             DanbooruWatcherSearchOutcome outcome;
             try
             {
@@ -895,13 +896,29 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             DanbooruWatcherSearchSnapshot received;
             lock (_sync)
             {
-                if (!IsCurrentLocked(watcherId, current))
+                var now = _time.GetUtcNow();
+                var snapshot = outcome as DanbooruWatcherSearchSnapshot;
+                DanbooruWatcherTransition? validated = null;
+                string error = "foreign_post";
+                if (snapshot?.Posts != null && snapshot.Posts.All(post => post != null && post.SourceId == _sourceId
+                    && post.Identity.InstanceId == BooruPostKey.DefaultInstance))
+                {
+                    error = "page_binding_mismatch";
+                    if (string.Equals(snapshot.BeforePostId, before, StringComparison.Ordinal))
+                    {
+                        DanbooruSearchPageObservation observation = new(_sourceId, snapshot.Query,
+                            page, snapshot.Posts.Select(post => post.PostId).ToArray(), snapshot.IsEnd);
+                        validated = DanbooruWatcher.ApplyPage(current, observation, now);
+                        error = SafeCode(validated.RejectionCode, "page_rejected");
+                    }
+                }
+                // A late, valid response still carries evidence for other tabs and previously queued originals.
+                if (validated?.Accepted != true && !IsCurrentLocked(watcherId, current))
                 {
                     PreserveSupersededProviderCooldownLocked(watcherId, running);
                     return Cancelled(started, counters, manual, "superseded");
                 }
-                DateTimeOffset now = _time.GetUtcNow();
-                if (check.IsCancellationRequested || running.Use is { IsCurrent: false })
+                if (validated?.Accepted != true && (check.IsCancellationRequested || running.Use is { IsCurrent: false }))
                 {
                     // Cancellation may race a successful port completion (including an empty page or a baseline,
                     // neither of which passes through admission). Never commit that page after cancel/stop/cut.
@@ -914,28 +931,14 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
                 switch (outcome)
                 {
-                    case DanbooruWatcherSearchSnapshot snapshot:
-                        if (snapshot.Posts is null || snapshot.Posts.Any(post => post is null
-                                || post.SourceId != _sourceId || post.Identity.InstanceId != BooruPostKey.DefaultInstance))
+                    case DanbooruWatcherSearchSnapshot pageResult:
+                        if (validated is not { Accepted: true })
                         {
-                            CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "foreign_post", now).Watcher, running);
-                            return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "foreign_post", manual);
+                            CommitWithoutRequestLocked(validated?.Watcher ?? DanbooruWatcher.ApplyError(current, error, now).Watcher, running);
+                            return Summary(DanbooruWatcherCheckKind.Failed, started, counters, error, manual);
                         }
-                        if (!string.Equals(snapshot.BeforePostId, before, StringComparison.Ordinal))
-                        {
-                            CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "page_binding_mismatch", now).Watcher, running);
-                            return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "page_binding_mismatch", manual);
-                        }
-                        DanbooruSearchPageObservation observation = new(_sourceId, snapshot.Query,
-                            page, snapshot.Posts.Select(post => post.PostId).ToArray(), snapshot.IsEnd);
-                        applied = DanbooruWatcher.ApplyPage(current, observation, now);
-                        if (!applied.Accepted)
-                        {
-                            string code = SafeCode(applied.RejectionCode, "page_rejected");
-                            CommitWithoutRequestLocked(applied.Watcher, running);
-                            return Summary(DanbooruWatcherCheckKind.Failed, started, counters, code, manual);
-                        }
-                        received = snapshot;
+                        received = pageResult;
+                        applied = validated;
                         break;
                     case DanbooruWatcherSearchDeferred deferred:
                         return ApplyDeferredLocked(current, deferred, now, started, counters, manual, running);
@@ -960,11 +963,22 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
 
             try
             {
-                // Baselines and already-seen posts also carry evidence for existing downloads.
-                foreach (BooruPostClaim post in received.Posts)
+                // A validated page is evidence even if the user pauses before its new findings are admitted.
+                // Keep later originals fenced while recording earlier rows (including on a partial disk failure).
+                using (var pageFence = _catalog.HoldObservedPage(received.Posts))
                 {
-                    check.Token.ThrowIfCancellationRequested();
-                    await _admission.ObserveAsync(post, received.ObservationStamp, check.Token).ConfigureAwait(false);
+                    BooruCatalogPersistenceException? failure = null;
+                    foreach (BooruPostClaim post in received.Posts)
+                    {
+                        try { await _admission.ObserveAsync(post, received.ObservationStamp, CancellationToken.None).ConfigureAwait(false); }
+                        catch (BooruCatalogPersistenceException error) { failure ??= error; }
+                    }
+                    if (failure is not null) throw failure;
+                }
+                lock (_sync)
+                {
+                    if (!IsCurrentLocked(watcherId, current) || check.IsCancellationRequested || running.Use is { IsCurrent: false })
+                        return CancelRun(watcherId, current, started, counters, manual, running);
                 }
                 foreach (string postId in applied.AddedPostIds.Reverse())
                 {

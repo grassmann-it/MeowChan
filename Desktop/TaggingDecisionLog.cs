@@ -44,7 +44,7 @@ internal sealed class HostTaggingQueueWriter(DesktopSessionHost host) : ITagging
     {
         get
         {
-            try { return host.GetTagQueue(); }
+            try { return host.GetTagQueue() is { } stored ? host.VisibleTagQueue(stored) : null; }
             catch (Exception error) when (error is InvalidDataException or ObjectDisposedException) { return null; }
         }
     }

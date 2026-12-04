@@ -51,7 +51,7 @@ public sealed partial class MediaPage
         {
             items.Add(MediaMenuBuilder.ContextItem(session, key, () => window.OpenMd5BatchAsync(entries()
                 .Where(IsOriginal)
-                .DistinctBy(entry => (entry.Directory, entry.AssetId)).ToArray(), ReadBatchMd5Async, _lifetime),
+                .ToArray(), ReadBatchMd5Async, _lifetime),
                 () => window.CanOfferMd5Batch, run, icon: "search"));
         }
 
