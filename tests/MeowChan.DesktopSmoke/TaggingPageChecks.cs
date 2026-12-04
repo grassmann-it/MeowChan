@@ -663,8 +663,7 @@ internal static class TaggingPageChecks
         await Program.WaitUntilAsync(() => tagging.GroupManageButton.ContextMenu is { IsOpen: true });
         tagging.GroupManageButton.ContextMenu!.Close();
         pageMore.IsChecked = false;
-        Require(tagging.GroupManageMenuModel()?.Entries.Select(entry => entry.Available).SequenceEqual(new[] { true, false, false }) == true,
-            "Manage groups has wrong availability without a named group.");
+        CheckGroupMenu(namedGroup: false);
 
         string longName = new('W', 48);
         TagQueueKey first = tagging.Rows[0].Key;
@@ -677,7 +676,7 @@ internal static class TaggingPageChecks
             Require(tagging.GroupBox.Bounds.Width <= 160 && Equals(ToolTip.GetTip(tagging.GroupBox), longName), "A long group name took over the filter line.");
             Require(tagging.Rows.Count == 1, "The named group did not narrow the results.");
             CheckProgress(tagging, open: 0, finished: 1);
-            Require(tagging.GroupManageMenuModel()?.Entries.All(entry => entry.Available) == true, "Named group operations were unavailable.");
+            CheckGroupMenu(namedGroup: true);
             tagging.Filter = TaggingQueueFilter.Untagged;
             await SettleAsync(window);
             Require(tagging.Rows.Count == 0 && tagging.FilterBox.IsEffectivelyVisible && tagging.EmptyShowAllButton.IsEffectivelyVisible,
@@ -690,6 +689,17 @@ internal static class TaggingPageChecks
             tagging.GroupBox.SelectedIndex = 0;
             await window.SessionHost.DeleteTagQueueGroupAsync(group);
             tagging.Refresh();
+        }
+
+        void CheckGroupMenu(bool namedGroup)
+        {
+            (string Id, bool Available)[] expected = [
+                ("tagging.group.new", true), ("tagging.group.rename", namedGroup),
+                ("tagging.group.delete", namedGroup), ("tagging.group.checklist", true)
+            ];
+            var actual = tagging.GroupManageMenuModel()?.Entries.Select(entry => (entry.Id, entry.Available)).ToArray();
+            Require(actual?.SequenceEqual(expected) == true,
+                $"Manage groups has wrong commands or availability (named group: {namedGroup}): {string.Join(", ", actual ?? [])}.");
         }
     }
 
