@@ -547,7 +547,7 @@ targets and duplicates locally, optionally **Group by target**, then choose
 sources and addresses with existing download work stay visible in the review.
 
 Um mehrere Adressen vor dem Hinzufügen zu prüfen, öffne **Downloads → ⋯ →
-Links sammeln …**. Der Inhalt des URL-Felds wird übernommen. Füge weitere
+Links sammeln…**. Der Inhalt des URL-Felds wird übernommen. Füge weitere
 Adressen ein, wähle **Links aus Zwischenablage prüfen** oder ziehe Links auf
 die Liste. Prüfe Ziele und Duplikate lokal. Du kannst **Nach Ziel gruppieren**
 und mit **Ausgewählte Links hinzufügen** die markierten Einträge übergeben.

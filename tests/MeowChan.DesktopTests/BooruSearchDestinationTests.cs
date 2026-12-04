@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -321,11 +322,10 @@ public sealed class BooruSearchDestinationTests
             TextBlock title = page.View.Header.GetVisualDescendants().OfType<TextBlock>()
                 .Single(text => text.Classes.Contains("page-title"));
             WrapPanel actions = Assert.IsType<WrapPanel>(help.GetVisualParent());
-            Button contentRules = Assert.IsType<Button>(actions.Children[0]);
-            Button more = Assert.IsType<Button>(actions.Children[1]);
-            Assert.Equal("BooruContentSettings", AutomationProperties.GetAutomationId(contentRules));
-            Assert.Equal("BooruMore", AutomationProperties.GetAutomationId(more));
-            Assert.Same(help, actions.Children[^1]);
+            ComboBox profiles = FindVisual<ComboBox>(actions, "BooruContentProfileQuickSelect");
+            Button contentRules = FindVisual<Button>(actions, "BooruContentSettings");
+            ToggleButton privacy = FindVisual<ToggleButton>(actions, "BooruPreviewPrivacy");
+            Button more = FindVisual<Button>(actions, "BooruMore");
             Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
             foreach (string language in new[] { "en", "de", "pl", "ja" })
             {
@@ -345,7 +345,8 @@ public sealed class BooruSearchDestinationTests
                 Rect actionsBox = InPage(actions);
                 Rect browserBox = InPage(browser);
                 Assert.True(buttonBox.Width > 0 && helpBox.Width > 0);
-                Assert.True(contentRules.IsEffectivelyVisible && more.IsEffectivelyVisible);
+                Assert.False(profiles.IsEffectivelyVisible); // The fixture has no alternate content profile.
+                Assert.True(contentRules.IsEffectivelyVisible && privacy.IsEffectivelyVisible && more.IsEffectivelyVisible);
                 AssertHeaderTabOrder();
                 Assert.Equal(browserBox.Left, titleBox.Left, 0);
                 Assert.Equal(PageHeader.PageTopOffset, titleBox.Top, 0);
@@ -365,12 +366,12 @@ public sealed class BooruSearchDestinationTests
             {
                 IFocusManager focus = window.FocusManager!;
                 Assert.True(contentRules.Focus());
-                foreach (Button next in new[] { more, help, button })
+                foreach (Button next in new[] { privacy, more, help, button })
                 {
                     Assert.True(focus.TryMoveFocus(NavigationDirection.Next));
                     Assert.Same(next, focus.GetFocusedElement());
                 }
-                foreach (Button previous in new[] { help, more, contentRules })
+                foreach (Button previous in new[] { help, more, privacy, contentRules })
                 {
                     Assert.True(focus.TryMoveFocus(NavigationDirection.Previous));
                     Assert.Same(previous, focus.GetFocusedElement());
