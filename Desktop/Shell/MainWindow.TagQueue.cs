@@ -151,11 +151,12 @@ public partial class MainWindow
         TaggingWalk tagging = new(items, unavailable, queue, new HostTaggingQueueWriter(_session), TaggingSettings.UndoDepth(_config), groupId, ungrouped, groupName);
         SetGalleryWalkStamp(queue, groupId);
         _galleryFocusWalkReturn = returnToQueue;
-        StartGalleryTagging(tagging, entries);
+        // Opening the queue shows Tags while keeping the gallery's shortcut focus.
+        StartGalleryTagging(tagging, entries, focusTagField: false);
     }
 
     // Starts the mode on the gallery that now shows exactly the walk's list; otherwise (closed meanwhile, another list) the walk ends unused.
-    private void StartGalleryTagging(TaggingWalk walk, IReadOnlyList<GalleryEntry> entries)
+    private void StartGalleryTagging(TaggingWalk walk, IReadOnlyList<GalleryEntry> entries, bool focusTagField = true)
     {
         if (_isClosing || _gallery == null || _galleryEntries.Count != entries.Count
             || !_galleryEntries.Select(entry => entry.EntryKey).SequenceEqual(entries.Select(entry => entry.EntryKey)))
@@ -167,7 +168,7 @@ public partial class MainWindow
         _galleryTagging = walk;
         _galleryTaggingList = entries;
         _gallery.SetTaggingAvailable(true); // the switch's Tag half can come back to this walk after View
-        _gallery.StartTaggingMode(walk, _galleryTagPanelOwner ??= new GalleryTagPanelOwner(this), _galleryFocusWalkReturn != null);
+        _gallery.StartTaggingMode(walk, _galleryTagPanelOwner ??= new GalleryTagPanelOwner(this), _galleryFocusWalkReturn != null, focusTagField);
         UpdateGalleryPosition();
     }
 

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -68,6 +69,35 @@ internal static class TaggingModeChecks
                     "The shared sidebar pill did not follow the queue position.");
             }
             CheckPill(1);
+
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(viewer.IsKeyboardFocused, "The queue opened with focus outside the gallery surface.");
+            await UntilAsync(() => viewer.DecisionRow?.View.Available == true && viewer.TaggingSkipButton.IsEffectivelyEnabled,
+                "The first queue entry was not ready for rating and skips.");
+            PressFocused(Key.D3);
+            await UntilAsync(() => viewer.DecisionRow?.View.Rating == 3
+                && viewer.TagSurface?.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 3),
+                "3 did not rate the first queue entry.");
+            Require(Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open,
+                "Rating should leave the first entry open and selected.");
+            PressFocused(Key.S);
+            await UntilAsync(() => Shown(viewer) == looseA.EntryKey && State(host, 0) == TagQueueState.Skipped
+                && !walk.Busy && viewer.TaggingBackButton.IsEffectivelyEnabled, "S did not skip the first queue entry and advance.");
+            PressFocused(Key.Back);
+            await UntilAsync(() => Shown(viewer) == bound.EntryKey && State(host, 0) == TagQueueState.Open
+                && !walk.Busy && viewer.TaggingBackButton.IsEffectivelyEnabled, "Undo did not restore the first queue entry.");
+            PressFocused(Key.Back);
+            await UntilAsync(() => viewer.DecisionRow?.View.Rating == null && !walk.Busy, "Undo did not remove the test rating.");
+
+            void PressFocused(Key key)
+            {
+                var focused = window.FocusManager?.GetFocusedElement() as Control
+                    ?? throw new InvalidOperationException("The queue has no focused control.");
+                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                focused.RaiseEvent(args);
+                Require(args.Handled, $"{key} did not reach the queue from {focused.GetType().Name}.");
+            }
+
             Program.CaptureWindow(window, "smoke-112-p2-tagging-gallery-tags.png");
             viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.SidePanel.Segment == GallerySidePanelSegment.Post,
@@ -82,6 +112,21 @@ internal static class TaggingModeChecks
 
             PrivateMediaTagTarget target = GalleryMediaTagTarget.Resolve(bound, out _) ?? throw new InvalidOperationException("The bound fixture has no tag target.");
             QuickTagSurface tags = viewer.TagSurface!;
+            await UntilAsync(() => tags.Input.IsKeyboardFocusWithin, "Explicitly opening Tags did not focus the editor.");
+            TextBox editor = tags.Input.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsKeyboardFocusWithin);
+            foreach ((Key key, string symbol) in new[] { (Key.D3, "3"), (Key.S, "s") })
+            {
+                var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeySymbol = symbol };
+                editor.RaiseEvent(args);
+                Require(!args.Handled, $"{symbol} was taken from the focused tag editor.");
+                editor.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = symbol });
+            }
+            await UntilAsync(() => tags.Input.Text == "3s", "3 and S did not enter text in the tag editor.");
+            Require(viewer.DecisionRow?.View is { Available: true, Rating: null }
+                && State(host, 0) == TagQueueState.Open && Shown(viewer) == bound.EntryKey,
+                "Typing changed the rating or skipped the first queue entry.");
+            editor.Text = string.Empty;
+            tags.Input.Dismiss();
             await tags.Session.AddAsync("undo-after-close", tags.WriteToken);
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "undo-after-close"),
                 "The close-and-undo fixture must actually save its tag.");

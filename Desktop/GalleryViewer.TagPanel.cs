@@ -63,14 +63,14 @@ internal sealed partial class GalleryViewer
     /// Opens the tag panel for the medium shown now (or focuses its field when it is open): it takes the slot of the post panel, follows
     /// the gallery from medium to medium and stays open. No-op without a medium.
     /// </summary>
-    internal void ShowTagPanel(IGalleryTagPanelOwner owner)
+    internal void ShowTagPanel(IGalleryTagPanelOwner owner, bool focusField = true)
     {
         ArgumentNullException.ThrowIfNull(owner);
         if (_terminalRetirement || _entry is not { } entry) return;
         _tagOwner = owner;
         if (_tagPanelOpen)
         {
-            _tagSurface?.FocusField();
+            if (focusField) _tagSurface?.FocusField();
             return;
         }
         _marks ??= new GalleryMarks(owner.Options.MarkedMediaLimit);
@@ -83,7 +83,13 @@ internal sealed partial class GalleryViewer
         }
         else controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
         QuickTagSurface surface = new(controller.Session, owner.Options, TagPanelName)
-        { NavigationEnabled = true, FillSuggestions = true, ReadSourceTags = owner.ReadSourceTags, WriteToken = controller.WriteToken };
+        {
+            NavigationEnabled = true,
+            FillSuggestions = true,
+            ReadSourceTags = owner.ReadSourceTags,
+            WriteToken = controller.WriteToken,
+            FocusOnAttach = focusField
+        };
         surface.FilterMediaByTag = MediaTagFilterRequested;
         surface.Suggestions = controller.Suggestions;
         surface.TargetLabel = GalleryTagPanelCommands.LabelOf(entry);
