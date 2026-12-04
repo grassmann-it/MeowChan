@@ -363,6 +363,7 @@ internal sealed class ThreadContentContext
     internal async Task<IReadOnlyList<DownloadItem>?> SelectAdmittedAsync(ProfileAdmissionToken admission, BaseThread owner,
         IEnumerable<DownloadItem> candidates, CancellationToken cancellationToken)
     {
+        MeowChan.Diagnostics.PerformanceDiagnostics.Record("thread.media.select", watch: owner.Url);
         ValidateAdmission(admission);
         cancellationToken.ThrowIfCancellationRequested();
         try

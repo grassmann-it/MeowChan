@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Linq.Expressions;
+using System.Net;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using MeowChan.Archive;
@@ -20,12 +21,59 @@ namespace MeowChan.SourceAdapter.Tests;
 // Real Registry -> PluginSourceThread -> linked source lifetime -> Catalog.
 // Only the worker result is synthetic. No copied admission or provider implementation.
 // Reflection observes/calls existing internal seams; no new friend-assembly grant.
-public sealed class PluginSourceContentAdmissionTests
+public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private static readonly ResourceId Id = new("4chan", "g", "123");
     private const string Url = "https://boards.4chan.org/g/thread/123";
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnchangedPluginThreadDoesNoDurableMediaWork(bool notModified)
+    {
+        ReadGate first = new("same"), second = new("same") { NotModified = notModified };
+        await using Fixture f = await Fixture.OpenAsync(true, first, second);
+        await f.Content.Rules.SaveAsync([]);
+        f.ServeMedia = true;
+        WorkStateStore store = new(f.Lease.ProfileDirectory, f.Lease);
+        BaseThread thread = await AddAsync(f.NewRegistry(workStore: store));
+        DownloadQueue queue = Assert.Single(f.Queues);
+        using (Completion settled = new(thread))
+        {
+            first.Release.TrySetResult();
+            await settled.Task.WaitAsync(Deadline);
+        }
+        await thread.StopMonitoringAsync().WaitAsync(Deadline);
+        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        Assert.Null(thread.LastCheckFailure);
+        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(store.LoadMedia(Url, Assert.Single(store.LoadResources()).Generation)).Status);
+        Assert.Equal(1, f.HttpRequests);
+
+        Type diagnostics = typeof(Registry).Assembly.GetType("MeowChan.Diagnostics.PerformanceDiagnostics", throwOnError: true)!;
+        using IDisposable run = (IDisposable)diagnostics.GetMethod("BeginRun", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, ["unchanged-thread", "", "", 1024, true])!;
+        Task check = thread.checkThreadAsync(queue);
+        await second.Entered.Task.WaitAsync(Deadline);
+        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        second.Release.TrySetResult();
+        await check.WaitAsync(Deadline);
+        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        Assert.Equal(2, f.Reads);
+        Assert.Equal(1, f.HttpRequests);
+        object snapshot = Call(run, "Snapshot")!;
+        Assert.Equal(0L, Property(snapshot, "Dropped"));
+        var counts = ((IEnumerable)Property(snapshot, "Events")!).Cast<object>()
+            .ToLookup(item => (string)Property(item, "Phase")!);
+        int writes = counts["work.conditional"].Count(item => Equals(Property(item, "Outcome"), "begin"));
+        int workers = counts["queue.worker"].Count(item => Equals(Property(item, "Outcome"), "begin"));
+        int hashes = counts["media.file.hash"].Count();
+        int manifests = counts["media.manifest.parse"].Count();
+        int selections = counts["thread.media.select"].Count();
+        output.WriteLine($"HTTP {(notModified ? 304 : 200)}: writes={writes}, hashes={hashes}, workers={workers}, manifests={manifests}, selections={selections}");
+        Assert.Equal((0, 0, 0, 0, notModified ? 1 : 2), (writes, hashes, workers, manifests, selections));
+    }
 
     [Fact]
     public async Task SwitchAfterPluginSnapshotPathsArePreparedKeepsKnownPathAndBindsNewAttachmentToNewRoot()
@@ -363,6 +411,7 @@ public sealed class PluginSourceContentAdmissionTests
 
     private sealed class ReadGate(string title, bool notFound = false, params string[] media)
     {
+        internal bool NotModified { get; init; }
         internal TaskCompletionSource Entered { get; } = Signal();
         internal TaskCompletionSource Release { get; } = Signal();
         internal TaskCompletionSource Cancelled { get; } = Signal();
@@ -376,13 +425,15 @@ public sealed class PluginSourceContentAdmissionTests
             Entered.TrySetResult();
             await Release.Task.WaitAsync(Deadline, CancellationToken.None); // adversarial result ignores cancellation, bounded watchdog
             if (notFound) return new ThreadNotFound(request.Thread);
+            if (NotModified) return new ThreadUnchanged(request.Thread, request.Validators!);
             string[] ids = media.Length == 0 ? ["777"] : media;
             return new MeowChan.PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
                 new Uri(Url), title, SourceThreadState.Active,
                 [new SourcePost("123", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments,
                     Text: title + " body", TextFormat: SourceTextFormat.PlainText,
                     Attachments: ids.Select((id, position) => new SourceAttachment(position, id,
-                        Url: new Uri($"https://i.4cdn.org/g/{id}.png"), OriginalFileName: id + ".png", Extension: ".png")).ToArray())]));
+                        Url: new Uri($"https://i.4cdn.org/g/{id}.png"), OriginalFileName: id + ".png", Extension: ".png")).ToArray())],
+                new SourceValidators(EntityTag: "\"fixture\"")));
         }
     }
 
@@ -413,6 +464,7 @@ public sealed class PluginSourceContentAdmissionTests
         private int _reads;
         internal int Reads => Volatile.Read(ref _reads);
         internal int HttpRequests => Volatile.Read(ref _deny.Requests);
+        internal bool ServeMedia { set => _deny.ServeMedia = value; }
         internal ProfileLease Lease { get; }
         internal object Admission => Property(Lease, "Admission")!;
         internal ThreadContentRuntime Content { get; }
@@ -448,13 +500,13 @@ public sealed class PluginSourceContentAdmissionTests
             }
             catch { await f.DisposeAsync(); throw; }
         }
-        internal Registry NewRegistry(string? outputRoot = null, ISessionStore? session = null)
+        internal Registry NewRegistry(string? outputRoot = null, ISessionStore? session = null, IWorkStateStore? workStore = null)
         {
             DownloadQueue queue = new(1, 1048576);
             Queues.Add(queue);
             // Deliberately runtime-only: exercises BoundProfileLease's real runtime fallback.
             Registry registry = new([Source], queue, outputRoot ?? _profile.Path, TimeSpan.FromHours(1), 3600,
-                session, contentRuntime: Content);
+                session, contentRuntime: Content, workStore: workStore);
             _registries.Add(registry);
             return registry;
         }
@@ -479,9 +531,12 @@ public sealed class PluginSourceContentAdmissionTests
     private sealed class DenyHttp : HttpMessageHandler
     {
         internal int Requests;
+        internal bool ServeMedia;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Interlocked.Increment(ref Requests);
+            if (ServeMedia)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
             throw new InvalidOperationException("Plugin admission regression must never send HTTP.");
         }
     }

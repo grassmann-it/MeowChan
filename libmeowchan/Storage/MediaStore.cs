@@ -671,6 +671,7 @@ public sealed partial class MediaStore
             }
 
             _onFileHashStarting?.Invoke(path);
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("media.file.hash");
             return await CopyAndHashAsync(stream, null, cancellationToken, counters: counters).ConfigureAwait(false);
         }
         catch (FileNotFoundException)
@@ -1061,6 +1062,7 @@ public sealed partial class MediaStore
             bytes = await ReadManifestBytesAsync(path, cancellationToken, root, allowRecall).ConfigureAwait(false);
             string generation = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             // Preserve the declared schema even if a typed field later fails deserialization.
+            MeowChan.Diagnostics.PerformanceDiagnostics.Record("media.manifest.parse");
             using JsonDocument wireDocument = JsonDocument.Parse(bytes);
             wireParsed = true;
             if (wireDocument.RootElement.ValueKind == JsonValueKind.Object
