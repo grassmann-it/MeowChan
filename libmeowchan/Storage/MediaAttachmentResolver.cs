@@ -58,6 +58,9 @@ public static class MediaAttachmentResolver
         private readonly CancellationToken _token;
         private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)>? _legacy;
 
+        internal int LegacyIndexBuilds { get; private set; }
+        internal int LegacyCandidatesExamined { get; private set; }
+
         internal SnapshotSet(IEnumerable<MediaAssetSnapshot> snapshots, CancellationToken token)
         {
             ArgumentNullException.ThrowIfNull(snapshots);
@@ -73,14 +76,19 @@ public static class MediaAttachmentResolver
             if (attachment.AttachmentRevisionKey != null) return ResolveExact(_ordered, resource, postId, attachment);
             if (!HasLegacyEvidence(attachment)) return null;
 
+            if (indexLegacy && _legacy == null)
+            {
+                LegacyIndexBuilds++;
+                _legacy = EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
+            }
             var candidates = indexLegacy
-                ? (_legacy ??= EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant)))
-                    [(attachment.MediaId!, attachment.Variant)]
+                ? _legacy![(attachment.MediaId!, attachment.Variant)]
                 : EnumerateAssets();
             (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)? first = null;
             bool ambiguous = false;
             foreach (var candidate in candidates)
             {
+                LegacyCandidatesExamined++;
                 if (!LegacyMatches(attachment, candidate.Asset)) continue;
                 if (first is not { } selected)
                     first = candidate;

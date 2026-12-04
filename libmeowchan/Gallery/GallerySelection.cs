@@ -30,7 +30,11 @@ public sealed record GalleryEntry(GalleryAssetKey Key, MediaAssetSnapshot Manife
     internal bool LocalTagEligible { get; init; }
 }
 
-public sealed record GalleryThreadResult(IReadOnlyList<GalleryEntry> Entries, IReadOnlyList<string> Warnings);
+public sealed record GalleryThreadResult(IReadOnlyList<GalleryEntry> Entries, IReadOnlyList<string> Warnings)
+{
+    internal int LegacyIndexBuilds { get; init; }
+    internal int LegacyCandidatesExamined { get; init; }
+}
 
 /// <summary>Builds one thread's image order from passive archive and manifest snapshots.</summary>
 public static class GallerySelection
@@ -108,7 +112,11 @@ public static class GallerySelection
             return comparison != 0 ? comparison : string.Compare(left.Key.Directory, right.Key.Directory, StringComparison.Ordinal);
         });
         token.ThrowIfCancellationRequested();
-        return new GalleryThreadResult(Array.AsReadOnly(entries.ToArray()), Array.AsReadOnly(warnings.ToArray()));
+        return new GalleryThreadResult(Array.AsReadOnly(entries.ToArray()), Array.AsReadOnly(warnings.ToArray()))
+        {
+            LegacyIndexBuilds = resolver.LegacyIndexBuilds,
+            LegacyCandidatesExamined = resolver.LegacyCandidatesExamined
+        };
 
         void AppendPost(CapturedPost post)
         {

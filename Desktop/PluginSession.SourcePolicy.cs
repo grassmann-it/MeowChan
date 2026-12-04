@@ -28,7 +28,8 @@ internal sealed partial class PluginSession
                 string owner = _sourceOwners[source];
                 SourceWordingClassification? classification = null;
                 if (_active.TryGetValue(owner, out PluginActivationSnapshot? activation)
-                    && activation.Active is { } release && release.Description.Sources.Contains(source.Description))
+                    && activation.Active is { } release && release.Description.Sources.Any(description =>
+                        ReferenceEquals(description, source.Description)))
                 {
                     IReadOnlyList<SourceWordingClassification> classifications =
                         SourceWordingEvidence.DisplayClassifications(release.Description, release.ExecutionRevision);

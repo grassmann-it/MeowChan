@@ -51,6 +51,20 @@ public sealed class SourcePolicyProjectionReuseTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task EqualSourceDescriptionFromAnotherActivationDoesNotInheritClassification()
+    {
+        await using ProjectionFixture fixture = new();
+        PluginDescription description = Describe("fixture.sources", new CountingInformation(), 1);
+        fixture.Install(description, "build-1");
+        Assert.NotNull(fixture.Session.GetSourceMediaIntegrityAuthorities()[0].Classification);
+
+        fixture.Activate(description with { Sources = [description.Sources[0] with { }] }, "build-2");
+
+        var authority = Assert.Single(fixture.Session.GetSourceMediaIntegrityAuthorities());
+        Assert.Null(authority.Classification);
+    }
+
+    [Fact]
     public async Task BuildReplacementSiteSwitchRevocationAndMissingActiveReleaseKeepLiveAuthority()
     {
         await using ProjectionFixture fixture = new();
@@ -210,7 +224,7 @@ public sealed class SourcePolicyProjectionReuseTests(ITestOutputHelper output)
                     string owner = _owners[source];
                     PluginReleaseSnapshot? active = Activations.TryGetValue(owner, out var activation) ? activation.Active : null;
                     SourceWordingClassification? classification = active is { } release &&
-                        release.Description.Sources.Contains(source.Description)
+                        release.Description.Sources.Any(description => ReferenceEquals(description, source.Description))
                         ? SourceWordingEvidence.Classify(release.Description, source.Description, release.ExecutionRevision)
                         : null;
                     return new PluginSourcePolicyAuthority(owner, source.Name, source.Description.Maturity,
