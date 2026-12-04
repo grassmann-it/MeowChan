@@ -90,7 +90,8 @@ public sealed class Gelbooru02SourceTests
         BooruAccountDescriptor account = Assert.IsType<BooruAccountDescriptor>(Gelbooru.Account);
         Assert.Equal(BooruAccountAccess.Required, account.Access);
         Assert.Equal(BooruAccountScheme.Query, account.Scheme);
-        Assert.Equal(BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher, account.Operations);
+        // The operator's approval for automatic hourly authenticated checks is open: no Watcher operation in 1.2.0.
+        Assert.Equal(BooruAccountOperations.Search | BooruAccountOperations.ReadPost, account.Operations);
         Assert.Equal(new Uri("https://gelbooru.com/index.php?page=account&s=options"), account.HelpUri);
         Assert.Collection(account.Fields,
             field => Assert.Equal(("api_key", BooruAccountFieldKind.ApiKey, true, "api_key"),

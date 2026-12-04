@@ -865,6 +865,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _createWatcher.IsVisible = model.SupportsWatchers(view);
         _createWatcher.IsEnabled = model.CanCreateWatcher && !creatingWatcher;
         string createHelp = Texts.T(creatingWatcher ? "booru.ui.watcher.creating"
+            : model.WatchersWithheld(view) ? "booru.ui.watcher.createWithheld"
             : view.Mode == BooruInputMode.Post ? "booru.ui.watcher.createNeedsTags"
             : model.CanCreateWatcher ? "booru.ui.watcher.createHint"
             : "booru.ui.watcher.createInvalidTags");
@@ -1540,6 +1541,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.budget"), Classes = { "workspace-help" } });
         if (cooling is { } until)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.cooldown", BooruText.Time(until)), Classes = { "workspace-warning" } });
+        if (model.SourceWithheld)
+            panel.Children.Add(new TextBlock { Text = BooruText.WatcherBlock(BooruWatcherBlock.SourceWithheld, null),
+                TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" } });
         if (watcher.Status == BooruWatcherStatus.Error)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.error", BooruText.CodeText(watcher.ErrorCode)), Classes = { "workspace-error" } });
         if (row.Message is { } message)

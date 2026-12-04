@@ -376,7 +376,8 @@ public partial class MainWindow
         && !_downloadsWatcherAccounts.ContainsKey(source.Services);
 
     private string? DownloadsWatcherGrantProblem(WatcherSource source) =>
-        _downloadsWatcherAccounts.TryGetValue(source.Services, out var account)
+        source.Services.WatchersWithheld ? "booru.ui.watcher.why.SourceWithheld"
+        : _downloadsWatcherAccounts.TryGetValue(source.Services, out var account)
             ? DownloadsWatcherProjection.AccountProblem(account, errorCode: null) : null;
 
     private string? DownloadsWatcherAccountProblem(WatcherSource source, BooruWatcherView watcher) =>
@@ -387,7 +388,7 @@ public partial class MainWindow
         if (!DownloadsWatcherTabShowing) return;
         List<WatcherRow> rows = new();
         List<string> errors = new();
-        bool canCreateWatcher = CanOpenBooru && _session.ActiveBooruServices.Any(source => source.SupportsWatchers);
+        bool canCreateWatcher = CanOpenBooru && _session.ActiveBooruServices.Any(source => source.CanCreateWatchers);
         bool loading = !_restoreCompleted;
         bool anyRows = false;
         bool sessionPaused = _session.Projection.IsPaused;
