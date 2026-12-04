@@ -401,6 +401,59 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Equal(2, session.GetTagQueue()!.Items.Count);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaQueueOfferStartsOnlyFromItsOriginalVisit(bool revisit) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        Button media = ById<Button>(window, "MediaNavigationButton");
+        media.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+
+        string group = Assert.Single((await session.CreateTagQueueGroupAsync("Media queue")).Groups).Id;
+        TagQueueItem outsideGroup = Assert.IsType<TagQueueItem>(TagQueueItem.From(entries[1], DateTimeOffset.UnixEpoch));
+        await session.EnqueueTagQueueAsync([outsideGroup]);
+        MediaLibraryEntry selected = Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "101");
+        await page.AddEntriesToQueueInGroupAsync([selected], group);
+        TagQueueItem added = Assert.Single(session.GetTagQueue()!.Items, item => item.GroupId == group);
+
+        string walkLabel = Texts.T("media.queue.walkNow");
+        IEnumerable<FeedbackToastContent> Offers() => window.GetVisualDescendants().OfType<FeedbackToastContent>()
+            .Where(toast => toast.ActionButton is { } action && AutomationProperties.GetName(action) == walkLabel);
+        await BooruTestSupport.WaitAsync(() => Offers().Any(), "the media queue walk offer");
+        FeedbackToastContent offer = Assert.Single(Offers());
+
+        // Reopening Media keeps the same page instance, but starts a different visit.
+        if (revisit)
+        {
+            Assert.IsType<Button>(window.FindControl<Button>("DownloadsNavigationButton"))
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+            media.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
+            Assert.Same(page, window.MediaPageForTests);
+        }
+
+        await offer.RunActionAsync();
+        ContentControl gallery = ById<ContentControl>(window, "GalleryHost");
+        Assert.Equal(!revisit, gallery.IsEffectivelyVisible);
+        if (revisit) Assert.Null(window.GalleryTagging);
+        else
+        {
+            TaggingWalk walk = Assert.IsType<TaggingWalk>(window.GalleryTagging);
+            Assert.Equal(added.Key, Assert.Single(walk.Items).Key);
+        }
+        Assert.Equal(2, session.GetTagQueue()!.Count);
+    });
+
     [Fact]
     public void FavoritesAndTheirGalleryUseTheConfirmedCeiling() => BooruComponentDispatcher.Run(async () =>
     {
