@@ -247,6 +247,7 @@ internal sealed partial class GalleryViewer
     // StartTaggingMode and EndTaggingMode: the switch, the chrome and the screen reader follow the mode.
     private void OnGalleryModeChanged()
     {
+        RefreshSpread();
         PresentModeSwitch();
         ApplyChrome();
         _modeAnnouncement.Text = Texts.T(IsTagMode ? "gallery.mode.announce.tag" : "gallery.mode.announce.view");

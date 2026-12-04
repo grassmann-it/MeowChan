@@ -455,6 +455,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
         InitializeSavedRotationMenu();
         InitializeAppearanceMenu();
+        InitializeSpreadMenu();
         AddOverflowSeparator();
         CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
         _manageRatingsButton.Click += (_, _) => { PauseSlideshow(); ManageRatingsRequested?.Invoke(); };
@@ -529,6 +530,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         AutomationProperties.SetAutomationId(_quality, "GalleryQuality");
         _viewport.Children.Add(_themeBackdrop);
         _viewport.Children.Add(_image);
+        InitializeSpreadStage();
         _statusPlate.Child = _status;
         _viewport.Children.Add(_statusPlate);
         InitializeFileOnlyPlate();
@@ -576,7 +578,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             LayoutContext();
             ApplyChrome(); // the width moves blocks under "More" in the plan's overflow order
         };
-        _viewport.SizeChanged += (_, _) => FitIfAutomatic();
+        _viewport.SizeChanged += (_, _) =>
+        {
+            FitIfAutomatic();
+            RefreshSpread();
+        };
         InitializeViewTransform();
         _viewport.PointerWheelChanged += OnViewWheel;
         _viewport.PointerPressed += OnViewportPointerPressed;
@@ -665,6 +671,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshOverflowItems();
         RefreshGifTransport();
         RefreshAppearanceMenuText();
+        RefreshSpreadMenu();
         RefreshTaggingTexts();
         UpdateGalleryStampBar();
         PresentModeSwitch();
@@ -994,7 +1001,10 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         _sidebarPosition = sidebarPosition;
         _mediaAhead = mediaAhead;
-        _position.Text = _compactPosition.Text = label; _previous.IsEnabled = previous; _next.IsEnabled = next;
+        _position.Text = _compactPosition.Text = label;
+        _galleryPreviousAvailable = previous;
+        _galleryNextAvailable = next;
+        UpdateSpreadNavigation();
         RefreshTaggingBack();
         ToolTip.SetTip(_compactPosition, ThreadPositions is { Unavailable: > 0 } media
             ? Texts.T("thread.media.unavailable", media.Unavailable) : null);
@@ -1376,6 +1386,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ReleaseTransientOverlays();
         TrackFocusTagTransfer(entry, _entry);
         _entry = entry; _manualZoom = _actualZoom = false; _panX = _panY = 0;
+        RefreshSpread();
         RefreshFitModeRows();
         UpdatePictureBackground();
         RefreshPanelCounter();
@@ -1563,6 +1574,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 else _fitBitmap = bitmap;
                 _info = info;
                 _image.Source = _highBitmap ?? bitmap;
+                UpdateSpreadStage();
                 DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
@@ -1798,10 +1810,13 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         LayoutContextPlacement();
         FitIfAutomatic();
     }
-    private void Move(int delta)
+    private void Move(int delta) => RequestGalleryMove(SpreadTurnDelta(delta));
+
+    private void RequestGalleryMove(int delta)
     {
+        if (delta == 0) return;
         CancelFilmstripContextRequest();
-        if (!(delta < 0 ? _previous.IsEnabled : _next.IsEnabled)) return;
+        if (!(delta < 0 ? _galleryPreviousAvailable : _galleryNextAvailable)) return;
         _browseQueue.Clear(); // an explicit move supersedes wheel turns still waiting
         _navigationPending = true; // No old-media timer while the shell resolves the next entry.
         MoveRequested?.Invoke(delta);
@@ -2107,6 +2122,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
     private void ClearBitmaps()
     {
+        ClearSpread();
         _image.Source = null;
         DisposeBitmap(_highBitmap, _entry?.Key, _navigationId, AssociationRevision); _highBitmap = null;
         DisposeBitmap(_fitBitmap, _entry?.Key, _navigationId, AssociationRevision); _fitBitmap = null;

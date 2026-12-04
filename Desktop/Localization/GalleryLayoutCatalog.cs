@@ -15,6 +15,11 @@ internal static class GalleryLayoutCatalog
         ("settings.galleryPostTagChipLimit", "Tags listed in the Post panel", "Tags im Post-Panel"),
         ("settings.galleryPostTagChipLimitHint", "How many tags the Post segment of the gallery lists as chips. The rest becomes one “+N more” chip; the whole list is one click away in the Tags segment. Default {0}, from {1} to {2}.", "Wie viele Tags der Post-Abschnitt der Galerie als Chips auflistet. Der Rest wird zu einem einzigen Chip „+N weitere“; die ganze Liste ist im Tags-Abschnitt einen Klick entfernt. Standard {0}, von {1} bis {2}."),
         // GL3: the layout menu (the "Layout" button beside "More" and the right click on free dock area).
+        ("gallery.spread.single", "Single page", "Einzelseite"),
+        ("gallery.spread.ltr", "Two pages left to right", "Doppelseite von links nach rechts"),
+        ("gallery.spread.rtl", "Two pages right to left", "Doppelseite von rechts nach links"),
+        ("gallery.spread.cover", "Start with a single cover", "Titelblatt einzeln anzeigen"),
+        ("gallery.spread.unavailable", "Page unavailable", "Seite nicht verfügbar"),
         ("gallery.layout.button", "Layout", "Layout"),
         ("gallery.layout.help", "Choose which blocks the gallery shows: filmstrip, tools, info line and hints.", "Wähle, welche Blöcke die Galerie zeigt: Filmstreifen, Werkzeuge, Infozeile und Hinweise."),
         ("gallery.layout.mode", "Layout for the mode: {0}", "Layout für den Modus: {0}"),

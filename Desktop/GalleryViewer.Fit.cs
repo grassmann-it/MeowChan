@@ -150,7 +150,7 @@ internal sealed partial class GalleryViewer
         // The default arrows scroll along the fitted axis when it overflows.
         // A saved navigation shortcut keeps its assigned action.
         bool assigned = ShortcutService.CurrentSection is { IsEditable: true } bindings && bindings.HasOverride(commandId);
-        if (assigned || !RouteFitScrollKey(e)) Move(direction);
+        if (assigned || _spreadStage.IsVisible || !RouteFitScrollKey(e)) Move(ReadingKeyDirection(e, direction));
     }
 
     private bool ScrollFitImage(GalleryViewGeometry geometry, double pages)
