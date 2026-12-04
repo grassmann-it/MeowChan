@@ -135,8 +135,9 @@ public sealed class ReaderFontsTests
             && (string?)setter.Attribute("Value") == "{DynamicResource " + ReaderFonts.UiFamilyResource + "}");
         XElement page = Source("Desktop/Views/Archive/ArchivePage.axaml");
         XElement[] readingText = page.Descendants().Where(element => (string?)element.Attribute("Classes") == "reader-body").ToArray();
-        Assert.Equal(2, readingText.Length);
+        Assert.Equal(3, readingText.Length);
         Assert.All(readingText, element => Assert.Equal("ReaderBodyTextBlock", element.Name.LocalName));
+        Assert.Contains(readingText, element => (string?)element.Attribute(X + "Name") == "ReaderReferenceBody");
         // App.ApplyControlLanguage republishes the fonts on every language change.
         string app = File.ReadAllText(Path("App.axaml.cs"));
         Assert.Contains("ReaderFonts.Apply(this, Texts.Language)", app);
