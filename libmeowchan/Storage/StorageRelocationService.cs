@@ -789,7 +789,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             StorageRelocationPaths.VerifyDirectory(directory, stage.TargetIdentity);
             if (!OperatingSystem.IsWindows())
                 return WithFinding(new(StorageRelocationIssueCode.UnpublishedCopyRetained, directory,
-                    "The unpublished copy remains here because this platform cannot delete it by verified file identity."));
+                    StorageRelocationIssues.UnpublishedCopyReleaseUnsupportedDetail));
 
             DeleteUnpublishedWindowsCopy(journal, stage, directory);
             return journal;

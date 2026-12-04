@@ -218,7 +218,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         try
         {
             LegacyTrashOwner? parsed = JsonSerializer.Deserialize<LegacyTrashOwner>(raw);
-            if (parsed?.Entry is null) return false;
+            if (parsed?.Entry?.Thread is not { Source.Length: > 0, Board.Length: > 0, Thread.Length: > 0 }) return false;
             owner = parsed;
             return true;
         }
@@ -228,8 +228,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
     internal static bool IsAllowedByContentBoundary(LegacyTrashEntry entry, MediaContentBoundary? boundary)
     {
         if (boundary == null) return true;
-        if (!TryReadOwner(entry, out LegacyTrashOwner? owner)) return true;
-        return IsAllowedByContentBoundary(owner!.Occurrence, boundary);
+        return TryReadOwner(entry, out LegacyTrashOwner? owner) && IsAllowedByContentBoundary(owner!.Occurrence, boundary);
     }
 
     internal static bool IsAllowedByContentBoundary(MediaLibraryEntry occurrence, MediaContentBoundary? boundary)

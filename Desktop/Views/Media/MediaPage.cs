@@ -454,7 +454,7 @@ public sealed partial class MediaPage : UserControl
         // MP1/MP4: the page-side terms (tagging queue, source tags), the queue keys taken now and the reader of the source tags (it reads
         // the Booru catalog, so a presentation with source tags always runs off the UI thread).
         internal MediaPageTermFilter? PageTerms { get; init; }
-        internal Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
+        internal Func<IReadOnlyList<MediaLibraryEntry>, int, CancellationToken, Task<ScopedAlbumMembers>>? ResolveAlbum { get; init; }
         internal Func<MediaLibraryEntry, CancellationToken, bool>? OrientationMatches { get; init; }
         internal IReadOnlySet<TagQueueKey>? Queue { get; init; }
         internal Func<MediaSourceTagIndex?>? SourceTags { get; init; }
@@ -527,8 +527,8 @@ public sealed partial class MediaPage : UserControl
                 ScopedAlbumMembers? album = null;
                 if (inputs.ResolveAlbum is { } resolve)
                 {
-                    IReadOnlyList<MediaLibraryEntry> admitted = inputs.Holder?.Visible.Entries ?? inputs.All;
-                    album = await resolve(admitted, presenting.Token).ConfigureAwait(false);
+                    (IReadOnlyList<MediaLibraryEntry> admitted, int hidden) = inputs.Holder?.Visible ?? (inputs.All, 0);
+                    album = await resolve(admitted, hidden, presenting.Token).ConfigureAwait(false);
                 }
                 PresentResult computed = ComputePresent(inputs, presenting.Token, album);
                 if (gate != null) await gate(run, presenting.Token).ConfigureAwait(false);

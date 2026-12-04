@@ -351,8 +351,7 @@ internal sealed class BooruCatalogStore
     /// </summary>
     internal const int MaximumWatcherPage = 1_000_000;
 
-    private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, WatcherFindingCache>
-        WatcherCounts = new();
+    private static readonly ConditionalWeakTable<object, WatcherFindingCache> WatcherCounts = new();
 
     private sealed class CatalogChanges(ProfileLease lease)
     {
@@ -421,7 +420,7 @@ internal sealed class BooruCatalogStore
 
     internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
     {
-        if (_changes.FailedContentWrites.TryAdd(key, 0)) _changes.PublishLocalRating();
+        if (_changes.FailedContentWrites.TryAdd(key, 0)) PublishContentConfirmationChanged(key);
         // A catalog read can itself fail before the normal write-ahead fence is installed.
         using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
         _lease.RunStoreWrite(admission, () =>
@@ -430,6 +429,12 @@ internal sealed class BooruCatalogStore
             pending.Set(key, pending.For(key) | fields);
             return true;
         });
+    }
+
+    private void PublishContentConfirmationChanged(BooruPostKey key)
+    {
+        _changes.PublishLocalRating();
+        _changes.PublishWatcherFindings(key);
     }
 
     // This also covers pending originals and writes from another store for the same profile.
@@ -533,21 +538,25 @@ internal sealed class BooruCatalogStore
         }
     });
 
-    /// <summary>Visible findings, computed once per immutable post list and content filter.</summary>
+    /// <summary>Visible findings, computed once per presentation revision and content filter.</summary>
     internal static IReadOnlyDictionary<(string Source, string Instance, string Watcher), BooruWatcherFindings> WatcherFindings(
-        BooruCatalogSnapshot snapshot, BooruContentFilter? filter) =>
-        WatcherCounts.GetValue(snapshot.Posts, static posts => new WatcherFindingCache(posts)).For(filter);
+        BooruCatalogSnapshot snapshot, BooruContentFilter? filter)
+    {
+        // The presentation fence is shared by report overlays and replaced when the local rating revision changes.
+        object cacheKey = (object?)snapshot.ContentUnconfirmed ?? snapshot.Posts;
+        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot)).For(filter);
+    }
 
     private sealed class WatcherFindingCache
     {
-        private readonly IReadOnlyList<BooruPostRecord> _posts;
+        private readonly BooruCatalogSnapshot _snapshot;
         private readonly Lazy<Dictionary<(string, string, string), BooruWatcherFindings>> _unfiltered;
         private readonly ConditionalWeakTable<BooruContentFilter, Lazy<Dictionary<(string, string, string), BooruWatcherFindings>>>
             _filtered = new();
 
-        internal WatcherFindingCache(IReadOnlyList<BooruPostRecord> posts)
+        internal WatcherFindingCache(BooruCatalogSnapshot snapshot)
         {
-            _posts = posts;
+            _snapshot = snapshot;
             _unfiltered = new(() => Compute(null));
         }
 
@@ -558,9 +567,10 @@ internal sealed class BooruCatalogStore
         {
             Dictionary<(string, string, string), BooruWatcherFindings> counts = new();
             HashSet<string> seen = new(StringComparer.Ordinal);
-            foreach (BooruPostRecord post in _posts)
+            foreach (BooruPostRecord post in _snapshot.Posts)
             {
                 if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
+                    || _snapshot.ContentUnconfirmed?.Invoke(post.Identity) == true
                     || filter?.Evaluate(post.Post).IsAllowed == false) continue;
                 bool locallyLinked = post.LocalAssetId is { Length: > 0 };
                 seen.Clear();
@@ -710,8 +720,9 @@ internal sealed class BooruCatalogStore
                 }
                 var remaining = required & ~confirmed;
                 pending.Set(identity, remaining);
-                if (remaining == 0 && (_changes.FailedContentWrites.TryRemove(identity, out _) || before != 0))
-                    _changes.PublishLocalRating();
+                bool clearedFailure = remaining == 0 && _changes.FailedContentWrites.TryRemove(identity, out _);
+                if (clearedFailure || (before == 0) != (remaining == 0))
+                    PublishContentConfirmationChanged(identity);
                 return changed || before != 0;
             }
         });

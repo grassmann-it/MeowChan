@@ -28,9 +28,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private readonly GalleryFavoriteCommandQueue<FavoriteAssetKey> _favoriteChanges = new();
-    internal MediaContentBoundary? ReadLocalGalleryBoundary() =>
-        MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile()) is { } filter
-            ? new MediaContentBoundary(filter, _session.ReadBooruCatalog) : null;
+    internal MediaContentBoundary ReadLocalGalleryBoundary() => _session.ReadLocalMediaBoundary();
 
     private long _galleryContentGeneration;
     private GalleryContentSnapshot? _galleryContent;
@@ -58,7 +56,7 @@ public partial class MainWindow
     private Task<GalleryContentSnapshot?> LoadGalleryContentAsync(Func<bool>? current) =>
         GalleryContentSnapshot.ReadAsync(GalleryContentGeneration, () =>
         {
-            if (MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile()) is not { } filter) return null;
+            BooruContentFilter? filter = MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile());
             BooruCatalogSnapshot? catalog = _session.ReadBooruCatalog();
             return new MediaContentBoundary(filter, () => catalog);
         }, current);
@@ -71,8 +69,8 @@ public partial class MainWindow
     private bool AllowsLocalGalleryStampWrite(IReadOnlyList<GalleryEntry> entries)
     {
         if (!entries.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread))) return true;
-        MediaContentBoundary? boundary = ReadLocalGalleryBoundary();
-        return boundary == null || entries.All(entry => boundary.Allows(entry.Key.Thread));
+        MediaContentBoundary boundary = ReadLocalGalleryBoundary();
+        return entries.All(entry => boundary.Allows(entry.Key.Thread));
     }
 
     private async Task<bool> RefreshLocalGalleryContentBoundaryAsync()

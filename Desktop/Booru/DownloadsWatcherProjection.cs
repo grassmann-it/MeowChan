@@ -86,7 +86,7 @@ internal static class DownloadsWatcherProjection
                 if (finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcher.WatcherId
                     && (found is null || finding.FoundAtUtc > found.Value)) found = finding.FoundAtUtc;
             if (found is null) continue;
-            if (filter?.Evaluate(post.Post).IsAllowed == false) continue;
+            if (catalog.ContentUnconfirmed?.Invoke(identity) == true || filter?.Evaluate(post.Post).IsAllowed == false) continue;
             DownloadsWatcherFindingState state = FindingState(post, reserved);
             counts[(int)state]++;
             rows.Add(new(identity, found.Value, state));

@@ -13,10 +13,10 @@ using MeowChan.Transfer;
 
 namespace MeowChan.Gallery;
 
-/// <summary>The rating ceiling for already saved Booru media, evaluated against local provider claims.</summary>
-internal sealed class MediaContentBoundary(BooruContentFilter filter, Func<BooruCatalogSnapshot?>? readCatalog)
+/// <summary>The content confirmation and rating checks for already saved Booru media.</summary>
+internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<BooruCatalogSnapshot?>? readCatalog)
 {
-    private readonly Lazy<BooruCatalogSnapshot?> _catalog = new(() => readCatalog?.Invoke());
+    private readonly Lazy<BooruCatalogSnapshot?>? _catalog = readCatalog is null ? null : new(readCatalog);
 
     internal static bool SameCeiling(BooruContentProfileSnapshot? first, BooruContentProfileSnapshot? second) =>
         first?.State == second?.State && first?.Settings.MaximumRating == second?.Settings.MaximumRating;
@@ -31,8 +31,11 @@ internal sealed class MediaContentBoundary(BooruContentFilter filter, Func<Booru
 
     internal BooruContentReason ReasonFor(BooruPostKey identity)
     {
-        BooruCatalogSnapshot? catalog = _catalog.Value;
+        if (!identity.IsValid) return BooruContentReason.InvalidPostIdentity;
+        BooruCatalogSnapshot? catalog = _catalog?.Value;
         if (catalog?.ContentUnconfirmed?.Invoke(identity) == true) return BooruContentReason.InsufficientMetadata;
+        if (filter is null)
+            return catalog is null && _catalog is not null ? BooruContentReason.ProfileUnavailable : BooruContentReason.Allowed;
         BooruPostClaim claim = catalog?.TryGetPost(identity)?.Post
             ?? new BooruPostClaim(identity.SourceId, identity.PostId, BooruPostClaimPresence.None, InstanceId: identity.InstanceId);
         return filter.Evaluate(claim).Reason;

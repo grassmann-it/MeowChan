@@ -896,8 +896,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 automatic = VideoEngineFallback.Open(automatic, CreateNative, ReleaseAutomaticAttempt, exception =>
                 {
                     Serilog.Log.Warning(exception, "Automatic video decoding could not start. Opening the video with software decoding.");
-                    fallback = VideoDecodeFailure.AutomaticUnavailable;
-                    PerformanceDiagnostics.Record("video.decoding.fallback", "EngineUnavailable", request, revision: generation);
+                    fallback = VideoDecodeFailure.EngineUnavailable;
+                    VideoDecoding.UseSoftware(entry.Asset.Sha256, codec);
+                    PerformanceDiagnostics.Record("video.decoding.fallback", fallback.Value.ToString(), request, revision: generation);
                 });
                 if (player == null || media == null) throw new InvalidOperationException("The video player was not created.");
             }

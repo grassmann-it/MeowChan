@@ -62,14 +62,19 @@ internal sealed partial class LegacyTrashStore
     internal static LegacyTrashDirectoryReservations ReadDirectoryReservations(string profileDirectory)
     {
         var result = new LegacyTrashDirectoryReservations();
+        foreach (LegacyTrashEntry entry in ReadDirectoryReservationEntries(profileDirectory)) result.Add(entry);
+        return result;
+    }
+
+    internal static IEnumerable<LegacyTrashEntry> ReadDirectoryReservationEntries(string profileDirectory)
+    {
         using SqliteConnection? db = OpenReservations(profileDirectory);
-        if (db == null) return result;
+        if (db == null) yield break;
         using var command = db.CreateCommand();
         // A copy of the profile cannot act on another owner's parked object, but must protect its name.
         command.CommandText = "SELECT id,original_path,phase,entry_json FROM legacy_trash";
         using var rows = command.ExecuteReader();
-        while (rows.Read()) result.Add(ReadEntry(rows));
-        return result;
+        while (rows.Read()) yield return ReadEntry(rows);
     }
 
     internal static bool HasDirectoryReservation(string profileDirectory, string directory) =>

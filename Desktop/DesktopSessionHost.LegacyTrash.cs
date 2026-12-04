@@ -9,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Desktop;
 
@@ -58,15 +59,37 @@ internal sealed partial class DesktopSessionHost
         {
             token.ThrowIfCancellationRequested();
             EnsureReady();
-            return LegacyTrashSelection.FilterByContentBoundary(entries, ReadLegacyTrashContentBoundary());
+            return LegacyTrashSelection.FilterByContentBoundary(entries, ReadLocalMediaBoundary());
         }, token);
 
-    private MediaContentBoundary? ReadLegacyTrashContentBoundary() =>
-        MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is { } filter
-            ? new MediaContentBoundary(filter, ReadBooruCatalog) : null;
-
     private bool AllowsLegacyTrashOccurrence(MediaLibraryEntry occurrence) =>
-        LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLegacyTrashContentBoundary());
+        LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLocalMediaBoundary());
+
+    internal Task<IReadOnlySet<string>> ReadVisibleTrashReservationDirectoriesAsync(string[] directories,
+        CancellationToken token) => Task.Run<IReadOnlySet<string>>(() =>
+    {
+        try
+        {
+            return _profileLease.RunExclusive(() =>
+            {
+                var visible = new LegacyTrashDirectoryReservations();
+                var hidden = new LegacyTrashDirectoryReservations();
+                MediaContentBoundary boundary = ReadLocalMediaBoundary();
+                foreach (LegacyTrashEntry entry in LegacyTrashStore.ReadDirectoryReservationEntries(_profileLease.ProfileDirectory))
+                {
+                    token.ThrowIfCancellationRequested();
+                    (LegacyTrashSelection.IsAllowedByContentBoundary(entry, boundary) ? visible : hidden).Add(entry);
+                }
+                return directories.Where(directory => !hidden.Contains(directory) && visible.Contains(directory))
+                    .ToHashSet(LegacyTrashStore.DirectoryComparer);
+            });
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or SqliteException or ObjectDisposedException)
+        {
+            return new HashSet<string>();
+        }
+    }, token);
 
     internal Task<LegacyTrashConflictObservation> InspectLegacyTrashConflictAsync(LegacyTrashEntry entry, CancellationToken token)
         => Task.Run(() => { EnsureReady(); return LegacyTrash.InspectConflict(entry); }, token);

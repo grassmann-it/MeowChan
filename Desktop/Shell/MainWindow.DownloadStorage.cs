@@ -57,7 +57,7 @@ public partial class MainWindow
                 return new([], [], 0, 0, null, 0, [], null);
             StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes, verifiedRoot);
             DownloadStorageThread[] candidates = discovering ? DiscoverStorageThreads(active.Values, preview) : [];
-            string[] findings = preview.Findings.Select(DescribeStorageFinding).ToArray();
+            string[] findings = await DescribeStorageFindingsAsync(preview.Findings, token);
             bool eligible = all || selection.Threads.All(active.ContainsKey);
             bool hasWork = preview.Candidates.Count > 0 ||
                 preview.Findings.Any(finding => finding.Code == StorageRelocationIssueCode.PendingTransfer);
@@ -109,7 +109,7 @@ public partial class MainWindow
                 : Texts.T("downloadStorage.selectedCount", status.Request.Threads?.Count ?? 0);
             return new(status.OperationId, phase, status.Request.DestinationRoot, scope,
                 status.CopiedBytes, status.SwitchedBytes, status.ReleasedBytes, status.ProtectedBytes, status.ReleaseRequested,
-                status.Findings.Select(DescribeStorageFinding).ToArray(), BlocksNewOperation: !completed || running,
+                await DescribeStorageFindingsAsync(status.Findings, token), BlocksNewOperation: !completed || running,
                 CanResume: !running && (recoverable || retryRelease),
                 CanPause: _activeDownloadStorageCommand is { IsCancellationRequested: false } ||
                     !running && status.State == StorageRelocationState.WaitingForTransfers,
@@ -164,14 +164,32 @@ public partial class MainWindow
             pair.First.IncludesBooru == pair.Second.IncludesBooru && pair.First.MayRelease == pair.Second.MayRelease &&
             pair.First.Threads.SequenceEqual(pair.Second.Threads));
 
-    private static string DescribeStorageFinding(StorageRelocationIssue finding)
+    private async Task<string[]> DescribeStorageFindingsAsync(IReadOnlyList<StorageRelocationIssue> findings, CancellationToken token)
+    {
+        string[] reservations = findings.Where(finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation)
+            .Select(finding => finding.Path).Distinct(LegacyTrashStore.DirectoryComparer).ToArray();
+        IReadOnlySet<string>? visible = reservations.Length == 0 ? null
+            : await _session.ReadVisibleTrashReservationDirectoriesAsync(reservations, token);
+        return findings.Select(finding => DescribeStorageFinding(finding, visible?.Contains(finding.Path) == true)).ToArray();
+    }
+
+    private static string DescribeStorageFinding(StorageRelocationIssue finding, bool showReservationPath)
     {
         if (finding.Code == StorageRelocationIssueCode.LegacyTrashReservation)
-            return Texts.T("downloadStorage.finding.LegacyTrashReservation", finding.Path);
+            return showReservationPath ? Texts.T("downloadStorage.finding.LegacyTrashReservation", finding.Path)
+                : Texts.T("downloadStorage.finding.LegacyTrashReservationHidden");
         string key = "downloadStorage.finding." + finding.Code;
         string label = Texts.T(key);
         if (label == key) label = Texts.T("downloadStorage.finding.other");
         if (finding.BlocksStart) label = Texts.T("downloadStorage.finding.blocking", label);
-        return string.Join(" · ", new[] { label, finding.Path, finding.Detail }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        string? detail = finding.Code switch
+        {
+            StorageRelocationIssueCode.InventoryChanged => null,
+            StorageRelocationIssueCode.UnpublishedCopyRetained when
+                finding.Detail == StorageRelocationIssues.UnpublishedCopyReleaseUnsupportedDetail =>
+                Texts.T("downloadStorage.finding.UnpublishedCopyReleaseUnsupported"),
+            _ => finding.Detail
+        };
+        return string.Join(" · ", new[] { label, finding.Path, detail }.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 }
