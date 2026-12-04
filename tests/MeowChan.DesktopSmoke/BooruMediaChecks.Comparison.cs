@@ -5,11 +5,13 @@ using Avalonia.Controls.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Testing;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopSmoke;
 
