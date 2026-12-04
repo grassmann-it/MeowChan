@@ -282,14 +282,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }, RoutingStrategies.Tunnel);
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
         DataContextChanged += (_, _) => { Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync(); };
-        EffectiveViewportChanged += (_, e) =>
+        ThumbnailViewport.Track(this, visible =>
         {
-            bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
-        };
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+        });
     }
 
     private void OnPicturePointerMoved(object? sender, PointerEventArgs e)

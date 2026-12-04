@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -50,6 +49,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     {
         internal GCHandle Root;
         internal int Retired;
+        internal byte[]? Spare; // Owned by this format; only touched under _allocations.
     }
 
     internal int PresentedFrames => Volatile.Read(ref _presented);
@@ -146,6 +146,8 @@ internal sealed class SoftwareVideoSurface : IDisposable
                 // VLC's vmem Close calls cleanup after this vout's final display.
                 // UI work owns a byte copy; it never reads the native allocation.
                 Volatile.Write(ref buffer.Retired, 1);
+                buffer.Spare = null;
+                if (ReferenceEquals(_pending?.Buffer, buffer)) _pending = null;
                 if (_allocations.Remove(buffer))
                 {
                     Marshal.FreeHGlobal(buffer.Allocation);
@@ -155,8 +157,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
             Dispatcher.UIThread.Post(() =>
             {
                 if (!ReferenceEquals(_visibleBuffer, buffer)) return;
-                if (ReferenceEquals(_image.Source, _bitmap)) _image.Source = null;
-                _visibleBuffer = null;
+                DisposeBitmap();
             });
         }
         catch { } // The callback ABI cannot carry managed exceptions.
@@ -171,28 +172,31 @@ internal sealed class SoftwareVideoSurface : IDisposable
         lock (_allocations)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
-            byte[]? bytes = null;
             try
             {
                 FrameBuffer buffer = Resolve(opaque);
                 if (Volatile.Read(ref buffer.Retired) != 0) return;
                 int length = checked(buffer.Pitch * buffer.Height);
-                bytes = ArrayPool<byte>.Shared.Rent(length);
+                // The UI takes its copy under the same lock. While it is stalled, overwrite
+                // the pending copy in place. A presented copy goes back only to its live format.
+                var pending = _pending;
+                _pending = null;
+                byte[] bytes;
+                if (pending is { } queued && queued.Bytes.Length == length) bytes = queued.Bytes;
+                else
+                {
+                    bytes = buffer.Spare ?? GC.AllocateUninitializedArray<byte>(length);
+                    buffer.Spare = null;
+                }
                 Marshal.Copy(buffer.Pixels, bytes, 0, length);
                 if (Volatile.Read(ref _blackProbe) == 1 && HasVisiblePixels(bytes, buffer))
                     Volatile.Write(ref _blackProbe, 2);
                 Interlocked.Increment(ref _captured);
                 // A populated slot already has a dispatcher job waiting to take it.
-                if (_pending is { } replaced)
-                    ArrayPool<byte>.Shared.Return(replaced.Bytes);
-                else
-                    Dispatcher.UIThread.Post(PresentPending, DispatcherPriority.Render);
+                if (pending == null) Dispatcher.UIThread.Post(PresentPending, DispatcherPriority.Render);
                 _pending = (bytes, buffer);
             }
-            catch
-            {
-                if (bytes != null) ArrayPool<byte>.Shared.Return(bytes);
-            }
+            catch { } // No exception crosses the unmanaged ABI.
         }
     }
 
@@ -257,7 +261,11 @@ internal sealed class SoftwareVideoSurface : IDisposable
                     }
             }
         }
-        finally { ArrayPool<byte>.Shared.Return(bytes); }
+        finally
+        {
+            lock (_allocations)
+                if (_disposed == 0 && buffer.Retired == 0) buffer.Spare = bytes;
+        }
     }
 
     private void DisposeBitmap()
@@ -276,10 +284,10 @@ internal sealed class SoftwareVideoSurface : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         lock (_allocations)
         {
-            if (_pending is { } pending) ArrayPool<byte>.Shared.Return(pending.Bytes);
             _pending = null;
             foreach (FrameBuffer buffer in _allocations)
             {
+                buffer.Spare = null;
                 Marshal.FreeHGlobal(buffer.Allocation);
                 buffer.Root.Free();
             }

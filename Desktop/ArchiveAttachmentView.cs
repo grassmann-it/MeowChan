@@ -481,7 +481,7 @@ public sealed class ArchiveAttachmentView : UserControl
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
-        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
+        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
         EffectiveViewportChanged += (_, e) =>
         {
             Rect bounds = new(Bounds.Size);
@@ -512,8 +512,17 @@ public sealed class ArchiveAttachmentView : UserControl
             subscribed = false;
         }
         this.AttachedToVisualTree += SubscribeLayout;
-        AttachedToVisualTree += (_, _) => { MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel; UpdateLabel(); };
-        DetachedFromVisualTree += (_, _) => MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        AttachedToVisualTree += (_, _) =>
+        {
+            WatchAspect(DataContext as ArchiveAttachmentRow);
+            MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel;
+            UpdateLabel();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            WatchAspect(null);
+            MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        };
         this.DetachedFromVisualTree += UnsubscribeLayout;
         DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); _ = _inlineVideo?.ReleaseAsync(); };
     }

@@ -84,18 +84,15 @@ internal sealed class TaggingThumbnail : Border
             if (_source is { } source) source.PreviewPresentationChanged += OnPreviewPresentationChanged;
             OnPreviewPresentationChanged();
         };
-        EffectiveViewportChanged += (_, e) =>
+        ThumbnailViewport.Track(this, visible =>
         {
-            bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
-        };
+        });
         DetachedFromVisualTree += (_, _) =>
         {
             if (_source is { } source) source.PreviewPresentationChanged -= OnPreviewPresentationChanged;
-            _visible = false;
-            Reset();
             _presentation.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
         };
     }
