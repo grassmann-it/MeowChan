@@ -313,6 +313,48 @@ public sealed class MediaPageContentBoundaryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void OpenOccurrencesAreRevokedWhenTheirPostBecomesHidden(bool unconfirmed) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit,
+            unconfirmed ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        MediaLibraryTileRow row = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), item => item.Entry.BooruPostId == "102");
+        page.ShowOccurrences(row.Tile);
+        MediaOccurrencesWindow occurrences = Assert.IsType<MediaOccurrencesWindow>(page.OccurrencesWindow);
+        occurrences.UpdateLayout();
+        StackPanel occurrence = Assert.Single(occurrences.GetVisualDescendants().OfType<StackPanel>(), item => item.Name == "MediaOccurrence");
+        Assert.Contains("102", AutomationProperties.GetName(occurrence));
+        Assert.Contains("fixture.png", AutomationProperties.GetName(occurrence));
+        Assert.Contains(occurrences, window.OwnedWindows);
+
+        ProfileLease lease = session.ProfileLeaseForTests;
+        if (unconfirmed)
+            new BooruCatalogStore(session.ProfileDirectory, lease).MarkContentUnconfirmed(row.Entry.BooruIdentity!.Value, BooruPostClaimPresence.Rating);
+        else
+            session.LocalMediaContent.Publish(SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General));
+
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Normal);
+        await page.PresentTask;
+        Assert.Null(page.OccurrencesWindow);
+        Assert.False(occurrences.IsVisible);
+        Assert.DoesNotContain(occurrences, window.OwnedWindows);
+        Assert.DoesNotContain(page.Grid.Items.OfType<MediaLibraryTileRow>(), item => item.Entry.BooruPostId == "102");
+
+        page.ShowOccurrences(row.Tile);
+        Assert.Null(page.OccurrencesWindow);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void RatingCorrectionAndTheFirstChoiceRetireAnOpeningGallery(bool firstChoice) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

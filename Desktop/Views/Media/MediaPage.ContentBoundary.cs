@@ -48,6 +48,7 @@ namespace MeowChan
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
+            if (_occurrences is { IncludesBooru: true }) _occurrences.Close();
             if (_activeAlbumDialog?.HasOnlyLocalDraft != true) _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();

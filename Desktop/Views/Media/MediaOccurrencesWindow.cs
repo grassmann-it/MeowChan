@@ -37,12 +37,15 @@ internal sealed class MediaOccurrencesWindow : Window
     private CancellationTokenSource? _sourceTagRead;
     private int? _copiedCount;
 
+    internal bool IncludesBooru { get; }
+
     internal MediaOccurrencesWindow(MediaLibraryTile tile, Func<MediaLibraryEntry, string> tagsOf, Func<MediaLibraryEntry, bool> canJump,
         Action<MediaLibraryEntry> showInThread, Func<MediaLibraryEntry, string?>? providerOf = null,
         Func<MediaLibraryEntry, Action, Control?>? extraOf = null,
         Func<bool, CancellationToken, Task<Dictionary<MediaLibraryEntry, IReadOnlyList<BooruPostClaimTag>>?>>? readSourceTags = null)
     {
         _readSourceTags = readSourceTags;
+        IncludesBooru = tile.Entry.BooruPostId != null || tile.ProviderPostCount != 0;
         Name = "MediaOccurrences";
         // Modals plan MD1: modeless (minimize and taskbar stay), the list step, fitted to the screen.
         DialogWindow.Configure(this, DialogSize.M, modal: false);

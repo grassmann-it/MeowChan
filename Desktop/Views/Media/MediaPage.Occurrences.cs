@@ -30,9 +30,16 @@ public sealed partial class MediaPage
     {
         ArgumentNullException.ThrowIfNull(tile);
         if (_lifetime.IsCancellationRequested) return;
+        BooruCatalogSnapshot? catalog = null;
+        if (tile.Entry.BooruPostId != null || tile.ProviderPostCount != 0)
+        {
+            // A tile can still be on screen while the grid is rebuilding after a rule or rating change.
+            catalog = SafeReadBooruCatalog();
+            MediaContentBoundary current = new(MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()),
+                ReadBooruCatalog == null ? null : () => catalog);
+            if (current.Apply([tile.Entry]).Hidden != 0 || current.Apply(tile.Occurrences).Hidden != 0) return;
+        }
         _occurrences?.Close();
-        // Findings describe the tile at opening time. Source tags are subject to the current local rules.
-        BooruCatalogSnapshot? catalog = tile.Occurrences.Any(entry => entry.BooruPostId != null) ? SafeReadBooruCatalog() : null;
         MediaOccurrencesWindow window = new(tile, OccurrenceTags, entry => entry.PostId != null && ShowInThread != null,
             entry => OpenActions.Start(() => ShowOccurrenceInThreadAsync(entry), "media.occurrences.thread"), entry => ProviderFindings(catalog, entry),
             FolderVersionNoticeOf, SourceTagsReader(tile));
