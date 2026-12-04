@@ -220,8 +220,8 @@ internal sealed partial class BooruWorkbenchView
     {
         if (view.LoadFilter == BooruLoadFilter.All || view.Rows.IsEmpty) return null;
         string filter = Texts.T(view.LoadFilter == BooruLoadFilter.ToLoad ? "booru.ui.loadFilter.toLoad" : "booru.ui.loadFilter.saved");
-        string counts = Texts.T("booru.ui.loadFilter.count", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
-        return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.empty", filter) + Environment.NewLine + counts : counts;
+        string counts = Texts.T("booru.ui.loadFilter.summary", visibleCount, view.Rows.Length, filter, view.Rows.Length - visibleCount);
+        return visibleCount == 0 ? Texts.T("booru.ui.loadFilter.noMatches", filter) + Environment.NewLine + counts : counts;
     }
 
     /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>

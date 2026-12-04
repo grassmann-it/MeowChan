@@ -184,7 +184,7 @@ internal static class BooruText
     }
 
     internal static string ProviderRating(BooruPostView post) =>
-        Texts.T("booru.ui.post.rating", Rating(post.Rating), ProviderName(post.SourceId));
+        Texts.T("booru.ui.post.providerRating", Rating(post.Rating), ProviderName(post.SourceId));
 
     internal static string ProviderRatingAndScore(BooruPostView post)
     {
@@ -249,11 +249,11 @@ internal static class BooruText
             "booru.ui.tab.search", "booru.ui.tab.watchers", "booru.ui.tab.watchers.one",
             "booru.ui.mode.label", "booru.ui.mode.tags", "booru.ui.mode.post",
             "booru.ui.input.label", "booru.ui.input.placeholder.tags", "booru.ui.input.placeholder.post", "booru.ui.search",
-            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint",
+            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint.tagLimit",
             "booru.ui.query.hint.philomena", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
             "booru.ui.page.info", "booru.ui.page.current", "booru.ui.page.jump", "booru.ui.page.providerLimit", "booru.ui.page.previous", "booru.ui.page.next", "booru.ui.page.limit",
             "booru.ui.loadFilter.name", "booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved",
-            "booru.ui.loadFilter.count", "booru.ui.loadFilter.unknown",
+            "booru.ui.loadFilter.summary", "booru.ui.loadFilter.noMatches", "booru.ui.loadFilter.unknown",
             "booru.ui.status.idle", "booru.ui.status.idlePost", "booru.ui.status.searching", "booru.ui.status.lookingUp",
             "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.postFound", "booru.ui.status.empty", "booru.ui.status.offline",
             "booru.ui.status.rateLimited", "booru.ui.status.cooldown", "booru.ui.status.pauseOver", "booru.ui.status.denied",
@@ -263,7 +263,7 @@ internal static class BooruText
             "booru.ui.repair.releasesPin", "booru.ui.repair.confirmed", "booru.ui.repair.confirmedHint", "booru.ui.repair.blocked",
             "booru.ui.repair.nothing", "booru.ui.repair.openPlugin", "booru.ui.repair.notReady", "booru.ui.repair.startup",
             "booru.ui.repair.busy", "booru.ui.repair.notOpened",
-            "booru.ui.post.title", "booru.ui.post.rating", "booru.ui.post.score", "booru.ui.post.favorites",
+            "booru.ui.post.title", "booru.ui.post.providerRating", "booru.ui.post.score", "booru.ui.post.favorites",
             "booru.ui.post.created", "booru.ui.post.urlLabel", "booru.ui.post.noPreview", "booru.ui.post.previewLoading",
             "booru.ui.post.previewUnavailable", "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
             "booru.ui.post.field.rating", "booru.ui.post.field.score", "booru.ui.post.field.favorites", "booru.ui.post.field.created",
