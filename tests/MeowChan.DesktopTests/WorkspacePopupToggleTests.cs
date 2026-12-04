@@ -1174,7 +1174,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         var list = new PluginSelectionList { Width = 360 };
         var first = new PluginListRow("first", "first", PluginListGroup.Chans, "Eine außergewöhnlich lange Quellenbezeichnung",
             "", "Экспериментальный", false, false, false, false);
-        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "Перезапуск", Warning = true };
+        var second = first with { Id = "second", Group = PluginListGroup.Boorus, Name = "Second", Status = "", Details = "Signature needs review", Warning = true };
         var before = new Button { Content = "Before" };
         var after = new Button { Content = "After" };
         var grid = new Grid { RowDefinitions = new("Auto,*,Auto"), Children = { before, list, after } };
@@ -1194,6 +1194,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.InRange(Switch(row).Bounds.Width, 39, 41);
             Assert.InRange(Right(Switch(row)), 320, 359);
             Assert.Equal(Right(Switch(row)), Right(Switch(other)), 1);
+            Assert.Contains(second.Details, AutomationProperties.GetName(other), StringComparison.Ordinal);
+            Assert.Equal(second.Details, ToolTip.GetTip(Assert.Single(other.GetVisualDescendants().OfType<Panel>(),
+                panel => panel.MaxWidth == 150)));
 
             Assert.True(before.Focus());
             PressAtFocus(window, Key.Tab);
