@@ -69,7 +69,8 @@ internal static partial class MediaPageChecks
                 await CheckSingleMediaPerformerAsync(shell, page);
                 RequirePerformerFile(catalogFile);
             });
-            Require(written.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "Read-only reopen changed the performer catalog.");
+            byte[] reopenedCatalog = await File.ReadAllBytesAsync(catalogFile);
+            Require(written.SequenceEqual(reopenedCatalog), "Read-only reopen changed the performer catalog.");
             Console.WriteLine("SMOKE performer tags: Media selection, single-file dialog and direct context action after re-projection, Tagging batch, partial coverage and undo, alias collision, exact occurrence filtering, and ID query after reopen.");
         }
         finally { Texts.SetLanguage(language); }
@@ -90,7 +91,7 @@ internal static partial class MediaPageChecks
     private static async Task InPerformerShellAsync(MainWindow owner, string profile, Func<MainWindow, MediaPage, Task> exercise)
     {
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
-        MainWindow shell = new(host) { Width = 1350, Height = 880 };
+        await using MainWindow shell = new(host) { Width = 1350, Height = 880 };
         Exception? failure = null;
         try
         {
@@ -189,7 +190,8 @@ internal static partial class MediaPageChecks
 
         await SavePerformerDetailsAsync(editor);
         Require(undo.IsEffectivelyEnabled && undo.IsEffectivelyVisible, "Saving unchanged details must keep the assignment Undo available.");
-        Require(before.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "An unchanged details save must leave the catalog byte-identical.");
+        byte[] unchangedCatalog = await File.ReadAllBytesAsync(catalogFile);
+        Require(before.SequenceEqual(unchangedCatalog), "An unchanged details save must leave the catalog byte-identical.");
 
         await SavePerformerDetailsAsync(editor, "Alex Temporary");
         Require(C<ListBox>(editor, "MediaPersonResults").SelectedItem?.ToString()?.Contains("Alex Temporary", StringComparison.Ordinal) == true,
@@ -224,7 +226,8 @@ internal static partial class MediaPageChecks
             ClickPerformerButton(editor, "MediaPersonAddMissing");
             await UntilAsync(() => C<TextBlock>(editor, "MediaPersonStatus") is { IsEffectivelyVisible: true } status
                 && status.Text == Texts.T("media.persons.conflict"));
-            Require(before.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "Replacing an included occurrence must refuse the whole batch without writing.");
+            byte[] catalogAfterRefusal = await File.ReadAllBytesAsync(catalogFile);
+            Require(before.SequenceEqual(catalogAfterRefusal), "Replacing an included occurrence must refuse the whole batch without writing.");
         }
         finally { await File.WriteAllBytesAsync(name, original); }
     }
@@ -270,7 +273,7 @@ internal static partial class MediaPageChecks
         TopLevel popup = TopLevel.GetTopLevel(rateAndTag)!;
         Point point = rateAndTag.TranslatePoint(new Point(rateAndTag.Bounds.Width / 2, rateAndTag.Bounds.Height / 2), popup)
             ?? throw new InvalidOperationException("The Rate and tag entry detached before the click.");
-        using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+        using (Avalonia.Input.Pointer pointer = new(Avalonia.Input.Pointer.GetNextFreeId(), PointerType.Mouse, true))
         {
             rateAndTag.RaiseEvent(new PointerPressedEventArgs(rateAndTag, pointer, popup, point, 0,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
