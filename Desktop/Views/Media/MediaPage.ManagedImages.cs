@@ -54,6 +54,7 @@ public sealed partial class MediaPage
     {
         string name = Texts.T("media.managed.open");
         _managedImages.Content = name;
+        IconButtons.WithText(_managedImages, "image");
         AutomationProperties.SetName(_managedImages, name);
     }
 

@@ -43,12 +43,12 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
     private readonly TextBlock _status = Line("LegacyTrashStatus");
     private readonly TextBlock _error = Line("LegacyTrashError");
-    private readonly Button _refresh = Button("LegacyTrashRefresh", "legacyTrash.refresh");
-    private readonly Button _recheck = Button("LegacyTrashRecheck", "legacyTrash.recheck");
-    private readonly Button _return = Button("LegacyTrashReturn", "legacyTrash.returnChoose");
-    private readonly Button _release = Button("LegacyTrashRelease", "legacyTrash.releaseCheck");
-    private readonly Button _restore = Button("LegacyTrashRestore", "legacyTrash.restore");
-    private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
+    private readonly Button _refresh = IconButtons.WithText(Button("LegacyTrashRefresh", "legacyTrash.refresh"), "refresh-cw");
+    private readonly Button _recheck = IconButtons.WithText(Button("LegacyTrashRecheck", "legacyTrash.recheck"), "refresh-cw");
+    private readonly Button _return = IconButtons.WithText(Button("LegacyTrashReturn", "legacyTrash.returnChoose"), "corner-up-left");
+    private readonly Button _release = IconButtons.WithText(Button("LegacyTrashRelease", "legacyTrash.releaseCheck"), "minus");
+    private readonly Button _restore = IconButtons.WithText(Button("LegacyTrashRestore", "legacyTrash.restore"), "rotate-ccw");
+    private readonly Button _emptyBin = IconButtons.WithText(Button("LegacyTrashPurge", "legacyTrash.emptyBin"), "x-circle");
     private readonly Button _close = Button("LegacyTrashClose", "action.close");
     private IReadOnlyList<LegacyTrashEntry> _shown = [];
     private bool _loaded, _busy, _closed, _disposed;

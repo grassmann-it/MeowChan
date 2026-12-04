@@ -148,6 +148,7 @@ public partial class ArchivePage
         SplitButton split = ArchiveSavedSearches;
         EnsureSavedSearchMenu();
         string label = CommandCatalog.Label(id);
+        CommandBindings.EnsureIconBeforeText(split, CommandCatalog.Get(id).Icon);
         if (!Equals(split.Content, label)) split.Content = label;
         string tip = CommandBindings.Tooltip(id) + " · " + CommandCatalog.Label("archive.saved-searches.save-current");
         ToolTip.SetTip(split, tip);

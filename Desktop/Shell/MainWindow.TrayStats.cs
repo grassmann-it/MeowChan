@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan;
 
@@ -33,6 +34,15 @@ public partial class MainWindow
             // DBusMenu resets the root layout on property changes and provides no menu lifecycle events.
             // Windows keeps the existing three-line live mode through header bindings, without menu lifecycle events.
             useStatisticsShortcut: OperatingSystem.IsLinux());
+        RefreshTrayStatsIcons();
+    }
+
+    private void RefreshTrayStatsIcons()
+    {
+        if (_trayStats == null) return;
+        string icon = CommandCatalog.Get("navigation.status").Icon;
+        foreach (NativeMenuItem item in _trayStats.Items)
+            ApplyTrayCommandItem(item, "navigation.status", icon);
     }
 
     private void DisposeTrayStats()

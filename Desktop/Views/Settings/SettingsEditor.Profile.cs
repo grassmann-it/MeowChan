@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using Serilog;
@@ -132,6 +133,7 @@ namespace MeowChan
                     ? Texts.T("profile.backup.beforeUpgrade", date, size)
                     : date + " · " + size;
                 Button open = new() { Content = Texts.T("settings.profileFolderOpen"), VerticalAlignment = VerticalAlignment.Center };
+                CommandBindings.EnsureIconBeforeText(open, CommandCatalog.Get("profile.open-folder").Icon);
                 AutomationProperties.SetAutomationId(open, "ProfileBackupOpen-" + Path.GetFileName(entry.Path));
                 AutomationProperties.SetHelpText(open, description);
                 open.Click += async (_, _) => await OpenProfileBackupAsync(entry.Path);
@@ -140,6 +142,7 @@ namespace MeowChan
                 if (entry.BeforeUpgrade && TopLevel.GetTopLevel(this) is MainWindow main)
                 {
                     Button restore = new() { Content = ProfileUpgradeCatalog.ReturnShort };
+                    CommandBindings.EnsureIconBeforeText(restore, CommandCatalog.Get("plugins.rollback").Icon);
                     AutomationProperties.SetAutomationId(restore, "ProfileBackupRestore-" + Path.GetFileName(entry.Path));
                     restore.Click += async (_, _) =>
                     {

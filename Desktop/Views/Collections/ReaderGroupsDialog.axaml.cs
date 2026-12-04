@@ -123,7 +123,7 @@ public partial class ReaderGroupsDialog : Window
             ("add-members", "CandidateActions"), ("save", "GroupFooter"), ("read", "GroupFooter") })
         {
             string id = "reader-groups." + action;
-            Button button = CommandBindings.CreateButton(id, () => _ = ExecuteCommandAsync(id), () => CanExecute(id));
+            Button button = CommandBindings.CreateButton(id, () => _ = ExecuteCommandAsync(id), () => CanExecute(id), iconWithLabel: true);
             button.Name = "GroupCommand_" + action.Replace('-', '_');
             if (action == "save") button.Classes.Add("primary");
             if (action == "delete" || action == "remove-member") button.Classes.Add("danger");

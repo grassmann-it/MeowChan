@@ -26,6 +26,7 @@ internal sealed partial class BooruWorkbenchView
             content.PreviewPresentationChanged += OnPreviewPrivacyChanged;
         }
         AutomationProperties.SetAutomationId(_previewPrivacyButton, "BooruPreviewPrivacy");
+        CommandBindings.EnsureIconBeforeText(_previewPrivacyButton, CommandCatalog.Get(PreviewPrivacyCommand).Icon);
         _previewPrivacyButton.Click += (_, _) => TogglePreviewPrivacy();
         KeyDown += OnPreviewPrivacyKey;
         _mediaSidebar.Treatment = PreviewTreatment;

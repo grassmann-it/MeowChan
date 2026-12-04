@@ -5,6 +5,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -101,6 +102,7 @@ internal sealed partial class GalleryViewer
     {
         string label = Texts.T("tagging.focus.copyPrevious");
         _copyPreviousTags.Content = label;
+        IconButtons.WithText(_copyPreviousTags, "copy");
         AutomationProperties.SetName(_copyPreviousTags, label);
         string help = Texts.T("tagging.focus.copyPreviousHelp");
         ToolTip.SetTip(_copyPreviousTags, help);

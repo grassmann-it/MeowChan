@@ -126,6 +126,7 @@ internal sealed partial class GalleryVideoPlayer
         };
 
         _abLoopButton.Content = AbLoopLabel;
+        IconButtons.WithText(_abLoopButton, CommandCatalog.Get("video.ab-loop").Icon);
         AutomationProperties.SetLiveSetting(_abLoopButton, AutomationLiveSetting.Polite); // "A–B loop 0:04–0:09" is announced.
         ToolTip.SetShowOnDisabled(_abLoopButton, true);
         _abLoopButton.Click += (_, _) => ToggleAbLoop();

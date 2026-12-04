@@ -224,8 +224,10 @@ internal sealed class BooruMediaDetailsDialog : Window
 
         // Actions first, so they are reachable without scrolling past a long tag list. Copying never needs the provider.
         Button copyAll = new() { Name = "BooruCopyAllTags", Content = Texts.T("booru.media.tags.copyAll") };
+        CommandBindings.EnsureIconBeforeText(copyAll, "copy");
         copyAll.Click += async (_, _) => await CopyTagsAsync(details.Tags.Select(tag => tag.Name).ToArray());
         _copySelectedTags.Content = Texts.T("booru.media.tags.copySelected");
+        CommandBindings.EnsureIconBeforeText(_copySelectedTags, "copy");
         _copySelectedTags.Click += async (_, _) => await CopyTagsAsync(SelectedTagNames());
         WrapPanel actions = new() { Name = "BooruSourceTagActions", ItemSpacing = 8, LineSpacing = 8 };
         actions.Children.Add(copyAll);
@@ -233,6 +235,7 @@ internal sealed class BooruMediaDetailsDialog : Window
         if (IsSearchActionAvailable())
         {
             _useAsSearchButton.Content = Texts.T("booru.media.tags.useAsSearch");
+            CommandBindings.EnsureIconBeforeText(_useAsSearchButton, "search");
             ToolTip.SetTip(_useAsSearchButton, Texts.T("booru.media.tags.useAsSearch.tip"));
             AutomationProperties.SetHelpText(_useAsSearchButton, Texts.T("booru.media.tags.useAsSearch.tip"));
             _useAsSearchButton.Click += (_, _) => OpenActions.Start(OpenSelectedTagDraftAsync, "booru.source-tags.open-search-draft");
@@ -253,6 +256,7 @@ internal sealed class BooruMediaDetailsDialog : Window
             TextBlock title = new() { Name = "BooruSourceTagCategory", Text = category, VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
             Button copyCategory = new() { Name = "BooruCopyCategory:" + group.Key, Content = Texts.T("booru.media.tags.copyCategory") };
+            CommandBindings.EnsureIconBeforeText(copyCategory, "copy");
             AutomationProperties.SetName(copyCategory, Texts.T("booru.media.tags.copyCategoryFor", category));
             ToolTip.SetTip(copyCategory, Texts.T("booru.media.tags.copyCategoryFor", category));
             copyCategory.Click += async (_, _) => await CopyTagsAsync(names);

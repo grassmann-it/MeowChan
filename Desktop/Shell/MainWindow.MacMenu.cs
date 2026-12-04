@@ -80,6 +80,7 @@ public partial class MainWindow
             {
                 string submenuKey = node.TitleKey!;
                 NativeMenuItem submenu = new(Texts.T(submenuKey)) { Menu = BuildMacMenuItems(node.Items!) };
+                if (node.IconCommandId is { } iconCommand) CommandBindings.ApplyNativeIcon(submenu, iconCommand);
                 if (submenuKey == "profile.menu") _macProfileMenu = submenu.Menu;
                 _macMenuTitles.Add((submenu, submenuKey));
                 menu.Items.Add(submenu);
@@ -114,6 +115,7 @@ public partial class MainWindow
     {
         if (_macProfileMenu is not { } menu) return null;
         NativeMenuItem item = new();
+        CommandBindings.ApplyNativeIcon(item, "plugins.rollback");
         item.Click += (_, _) =>
         {
             if (CanUseProfiles) MeowChan.Desktop.OpenActions.Start(open, "profile.upgrade.return");

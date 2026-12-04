@@ -239,6 +239,13 @@ namespace MeowChan
             InitializeBooruListFields();
             InitializeResetIcons();
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders");
+            CommandBindings.EnsureIconBeforeText(SettingsReaderReturn, "arrow-left");
+            CommandBindings.EnsureIconBeforeText(CreateThemeButton, "plus");
+            CommandBindings.EnsureIconBeforeText(ImportThemeButton, "download-cloud");
+            CommandBindings.EnsureIconBeforeText(ExportThemeButton, "download");
+            CommandBindings.EnsureIconBeforeText(RemoveThemeButton, "minus");
+            CommandBindings.EnsureIconBeforeText(ManageDownloadStorageButton, "hard-drive");
+            CommandBindings.EnsureIconBeforeText(MarketplaceSettingsButton, CommandCatalog.Get("navigation.sources").Icon);
             CommandBindings.EnsureIconBeforeText(GalleryLayoutResetButton, "rotate-ccw");
             CommandBindings.EnsureIconBeforeText(ForgetReadingPositionButton, "x-circle");
             CommandBindings.EnsureIconBeforeText(CheckDestinationButton, "check");

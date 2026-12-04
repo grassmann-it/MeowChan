@@ -50,12 +50,12 @@ internal sealed class BooruSearchMemoryDialog
         Identify(_status, prefix + "Status", title);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         _list.MinHeight = 120;
-        _use = Action("Use", Texts.T(pins ? "booru.searchMemory.useTag" : "booru.searchMemory.useQuery"));
+        _use = IconButtons.WithText(Action("Use", Texts.T(pins ? "booru.searchMemory.useTag" : "booru.searchMemory.useQuery")), pins ? "tag" : "search");
         _use.Classes.Add("primary");
-        _remove = Action("Remove", Texts.T(pins ? "booru.searchMemory.unpin" : "booru.searchMemory.remove"));
-        _clear = Action("Clear", Texts.T("booru.searchMemory.clear"));
+        _remove = IconButtons.WithText(Action("Remove", Texts.T(pins ? "booru.searchMemory.unpin" : "booru.searchMemory.remove")), "minus");
+        _clear = IconButtons.WithText(Action("Clear", Texts.T("booru.searchMemory.clear")), "x-circle");
         _close = Action("Close", Texts.T("savedSearch.close"));
-        _pin = Action("Pin", Texts.T("booru.searchMemory.pin"));
+        _pin = IconButtons.WithText(Action("Pin", Texts.T("booru.searchMemory.pin")), "tag");
         _tag.Text = tagDraft;
         _tag.Watermark = Texts.T("booru.searchMemory.tag");
         Identify(_tag, prefix + "Tag", Texts.T("booru.searchMemory.tag"));

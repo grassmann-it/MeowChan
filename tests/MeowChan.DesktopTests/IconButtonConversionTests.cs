@@ -102,8 +102,11 @@ public sealed class IconButtonConversionTests
             "ArchiveFilterApply", "ArchiveLayoutList", "ArchiveLayoutTable", "ArchiveManageRatingsButton",
             "ArchiveMediaLayoutTable", "ArchiveMediaLayoutTiles",
             "ArchiveMediaSelectionClear", "ArchiveMediaSelectionExport", "ArchiveMediaSelectionGallery", "ArchiveMediaSelectionQueue",
-            "ArchiveMediaSelectionTag", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
-            "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton", "ReaderFindRetry", "ReaderFindSearch", "ReaderTagAdd", "ReaderTagManage" },
+            "ArchiveMediaSelectionStamp", "ArchiveMediaSelectionTag", "ArchiveMediaStampUndo", "ArchiveResetFilters", "ArchiveRetrySearch", "ArchiveRetrySuggestions", "ArchiveTagManage",
+            "ArchiveThreadMediaMenuButton", "ArchiveUseDeviceZone", "PreviewArchiveMediaButton",
+            "ReaderFindListToggle", "ReaderFindRetry", "ReaderFindSearch", "ReaderFindShowHit",
+            "ReaderReferenceClose", "ReaderReferenceToggle", "ReaderReplyDraftCopy", "ReaderReplyDraftHide",
+            "ReaderShowNewPosts", "ReaderTagAdd", "ReaderTagManage", "ReaderThreadDayOpen", "ReaderThreadInfoOpen" },
             ArchivePage.ToolButtonIcons.Select(entry => entry.Name).Order(StringComparer.Ordinal).ToArray());
         Assert.Contains("InitializeToolButtonIcons();", ReadSource("Desktop/Views/Archive/ArchivePage.axaml.cs"));
         Assert.Contains("EnsureIconBeforeText(Control<Button>(name), icon)", ReadSource("Desktop/Views/Archive/ArchivePage.ToolIcons.cs"));

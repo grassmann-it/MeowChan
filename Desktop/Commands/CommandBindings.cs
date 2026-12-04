@@ -191,6 +191,14 @@ public static class CommandBindings
         }
     }
 
+    /// <summary>Applies a shared catalog native menu icon (re-applied on theme/binding refreshes) without replacing the caller's label.</summary>
+    internal static void ApplyNativeIcon(NativeMenuItem item, string id)
+    {
+        Observe(item, () => ApplyNativeIcon(item, id));
+        Bitmap icon = NativeIcon(id);
+        if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
+    }
+
     public static void Apply(Button button, string id, Func<string?>? unavailableReason = null,
         bool iconOnly = false, int iconSize = 16, bool iconWithLabel = false, string? keyContext = null)
     {
@@ -403,19 +411,42 @@ public static class CommandBindings
     /// action of a toolbar carries an icon (the Reader toolbar rule) whatever sets its label. A button that holds a control as
     /// content (a button of <see cref="ApplyLabeled"/>) is not templated.
     /// </summary>
-    internal static void ShowIconBeforeText(Button button, string icon, int size = 16, bool closeWhenChecked = false, IObservable<bool>? showLabel = null)
+    internal static void ShowIconBeforeText(Button button, string icon, int size = 16, bool closeWhenChecked = false, IObservable<bool>? showLabel = null) =>
+        ShowIconBeforeText((ContentControl)button, icon, size, closeWhenChecked, showLabel, wrapText: false);
+
+    internal static void ShowIconBeforeText(ContentControl control, string icon, int size = 16, bool closeWhenChecked = false,
+        IObservable<bool>? showLabel = null, bool wrapText = false)
     {
-        MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
-        button.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
+        if (control is Button button) MeowChan.Desktop.Controls.IconButtons.Record(button, icon);
+        control.ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<object>((content, _) =>
         {
             TextBlock text = new() { Text = content?.ToString(), VerticalAlignment = VerticalAlignment.Center };
+            if (wrapText)
+            {
+                text.TextWrapping = TextWrapping.Wrap;
+                text.Classes.Add("workspace-body-text");
+            }
             if (showLabel != null) text.Bind(Visual.IsVisibleProperty, showLabel);
+            Control glyph = ButtonIcon(icon, size, text, byKey: true);
+            if (wrapText && !closeWhenChecked)
+            {
+                glyph.VerticalAlignment = VerticalAlignment.Center;
+                Grid grid = new()
+                {
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                    ColumnSpacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { glyph, text }
+                };
+                Grid.SetColumn(text, 1);
+                return grid;
+            }
             StackPanel panel = new()
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 4,
                 VerticalAlignment = VerticalAlignment.Center,
-                Children = { ButtonIcon(icon, size, text, byKey: true), text }
+                Children = { glyph, text }
             };
             // F17: a toggle tool shows a small x inside its own button while it is on (the bar it opened closes with it).
             if (closeWhenChecked)
@@ -426,7 +457,7 @@ public static class CommandBindings
                 close.Name = "ToolActiveClose";
                 // Follows the owner's IsChecked through the captured button (no ancestor lookup, which is not resolvable while the template
                 // content is still detached); the subscription ends with the content (a new label builds a new content).
-                Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)button;
+                Avalonia.Controls.Primitives.ToggleButton owner = (Avalonia.Controls.Primitives.ToggleButton)control;
                 close.IsVisible = owner.IsChecked == true;
                 WeakReference<Avalonia.Controls.Shapes.Path> weak = new(close);
                 void Follow(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -449,6 +480,11 @@ public static class CommandBindings
     internal static void EnsureIconBeforeText(Button button, string icon, int size = 16)
     {
         if (button.ContentTemplate == null) ShowIconBeforeText(button, icon, size);
+    }
+
+    internal static void EnsureIconBeforeText(ContentControl control, string icon, int size = 16, bool wrapText = false)
+    {
+        if (control.ContentTemplate == null) ShowIconBeforeText(control, icon, size, wrapText: wrapText);
     }
 
     internal static Control ButtonIcon(string id, int size, TextBlock? label = null, bool byKey = false)

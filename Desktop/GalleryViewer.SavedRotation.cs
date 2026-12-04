@@ -33,9 +33,9 @@ internal sealed partial class GalleryViewer
     private void InitializeSavedRotationMenu()
     {
         AddOverflowItem(_rememberRotation, "gallery.remember-rotation", keepOpen: true,
-            label: () => Texts.T("viewer.view.rememberRotation"));
+            label: () => Texts.T("viewer.view.rememberRotation"), iconKey: "save");
         AddOverflowItem(_forgetRotation, "gallery.forget-rotation", keepOpen: true,
-            label: () => Texts.T("viewer.view.forgetRotation"));
+            label: () => Texts.T("viewer.view.forgetRotation"), iconKey: "rotate-ccw");
         _rememberRotation.Click += (_, _) => RequestSavedRotation(_rotation);
         _forgetRotation.Click += (_, _) => RequestSavedRotation(0);
         AutomationProperties.SetLiveSetting(_savedRotationStatus, AutomationLiveSetting.Polite);

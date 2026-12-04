@@ -48,7 +48,7 @@ public partial class MainWindow
             menu.IsEnabled = CanOpenReaderGroups;
         }
         if (_archivePage?.FindControl<Button>("ArchiveReaderGroups") is Button button)
-        { CommandBindings.Apply(button, "reader-groups.open-manager"); button.IsEnabled = CanOpenReaderGroups; }
+        { CommandBindings.Apply(button, "reader-groups.open-manager", iconWithLabel: true); button.IsEnabled = CanOpenReaderGroups; }
     }
 
     internal async Task OpenReaderGroupsAsync(Control? origin = null)

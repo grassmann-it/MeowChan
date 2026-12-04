@@ -694,6 +694,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         ActionName(_loop, "video.loop", _repeatOwnedBySlideshow && _repeatOwnedReason != null ? _repeatOwnedReason
             : Texts.T(_loop.IsChecked == true ? "viewer.video.loop.disable" : "viewer.video.loop.enable"));
         _speed.Content = RateLabel(Rate);
+        IconButtons.WithText(_speed, CommandCatalog.Get("video.speed-choose").Icon);
         string speed = Texts.T("viewer.video.speed", RateLabel(Rate));
         string speedKeys = string.Join(" · ", new[] { "video.speed-down", "video.speed-up", "video.speed-reset" }
             .Select(id => CommandCatalog.ShortcutTooltipDisplay(id, ShortcutContext)).Where(gesture => gesture != null));

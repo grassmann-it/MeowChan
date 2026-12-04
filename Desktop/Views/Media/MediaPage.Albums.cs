@@ -41,6 +41,7 @@ public sealed partial class MediaPage
         _sort.IsEnabled = _scopedAlbum is null;
         if (_scopedAlbum is not { } album) return;
         _albumScope.Content = Texts.T("media.albums.scope", album.Name);
+        IconButtons.WithText(_albumScope, "x");
         AutomationProperties.SetName(_albumScope, Texts.T("media.albums.clearScope", album.Name));
         ToolTip.SetTip(_albumScope, Texts.T("media.albums.clearScope", album.Name));
     }

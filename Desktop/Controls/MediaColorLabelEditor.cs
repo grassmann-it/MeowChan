@@ -141,11 +141,15 @@ internal sealed class MediaColorLabelEditor : Button
         foreach (var (color, item) in _choices)
         {
             item.Header = CommandCatalog.Label(color == null ? "media.label.clear" : MediaLabelText.CommandId(color));
-            if (color != null && item.Icon == null && this.IsAttachedToVisualTree())
-                item.Icon = new Avalonia.Controls.Shapes.Ellipse
-                {
-                    Width = 8, Height = 8, Fill = new SolidColorBrush(MediaLabelText.Of(this, color))
-                };
+            if (item.Icon == null && this.IsAttachedToVisualTree())
+            {
+                item.Icon = color != null
+                    ? new Avalonia.Controls.Shapes.Ellipse
+                    {
+                        Width = 8, Height = 8, Fill = new SolidColorBrush(MediaLabelText.Of(this, color))
+                    }
+                    : CommandBindings.Icon("media.label.clear");
+            }
         }
     }
 }

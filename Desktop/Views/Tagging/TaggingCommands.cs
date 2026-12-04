@@ -200,7 +200,7 @@ internal static class TaggingQueueMenu
                 menu.Command(id, action(id), state.Available, state.Reason, dangerous: id == TaggingCommands.Remove, keyContext: "tagging");
             }
             if (section == 0 && openSuggestions is not null && context.Selected.Count == 1)
-                menu.Item("tagging.suggestions", Texts.T("tagging.page.suggestions.open"), openSuggestions);
+                menu.Item("tagging.suggestions", Texts.T("tagging.page.suggestions.open"), openSuggestions, icon: "search");
             // Groups sit between decisions and navigation in the row menu.
             if (section == 1) AddGroups(menu.Section(), context, action);
         }

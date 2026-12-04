@@ -23,6 +23,7 @@ internal sealed partial class BooruWorkbenchView
     private void WireSearchAccount(Panel status)
     {
         AutomationProperties.SetAutomationId(_manageSearchAccount, ManageSearchAccountName);
+        CommandBindings.EnsureIconBeforeText(_manageSearchAccount, CommandCatalog.Get("navigation.settings").Icon);
         _manageSearchAccount.Click += (_, _) => RequestSearchAccount();
         status.Children.Add(_manageSearchAccount);
     }

@@ -164,7 +164,7 @@ internal sealed partial class BooruWorkbenchView
             destinations.Item(OtherSourceMenuId(source), source.ProviderName, () =>
             {
                 if (result.IsCurrent()) SearchOtherSource(query, source);
-            }, availableWhen: result.IsCurrent);
+            }, availableWhen: result.IsCurrent, icon: CommandCatalog.Get("booru.open").Icon);
         }
         foreach (BooruDisabledSourceInfo disabled in _model.DisabledSources)
         {
@@ -174,7 +174,7 @@ internal sealed partial class BooruWorkbenchView
                 label, () =>
                 {
                     if (result.IsCurrent()) SearchOtherDisabledSource(query, disabled);
-                }, availableWhen: result.IsCurrent);
+                }, availableWhen: result.IsCurrent, icon: CommandCatalog.Get("booru.open").Icon);
         }
         ContextMenuModel choices = destinations.ToModel();
         if (choices.Entries.Any())

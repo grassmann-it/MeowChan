@@ -97,6 +97,7 @@ public partial class AboutWindow : Window
         ToolTip.SetTip(CatLogoDark, Texts.T("about.logoMila"));
         VersionText.Text = Texts.T("shell.version", _version);
         CopyVersionButton.Content = Texts.T("about.copyVersion");
+        CommandBindings.EnsureIconBeforeText(CopyVersionButton, CommandCatalog.Get("about.copy-version").Icon);
         TaglineText.Text = Texts.T("shell.subtitle");
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");
@@ -307,8 +308,11 @@ public partial class AboutWindow : Window
         AvailableUpdateText.Text = view.Update is { } available ? Texts.T("updates.available", available.Version) : string.Empty;
         UpdateActions.IsEnabled = !view.IsChecking;
         UpdateReleaseButton.Content = Texts.T("updates.releaseNotes");
+        CommandBindings.EnsureIconBeforeText(UpdateReleaseButton, "file-text");
         UpdateDownloadButton.Content = Texts.T("updates.download");
+        CommandBindings.EnsureIconBeforeText(UpdateDownloadButton, "download");
         SkipUpdateButton.Content = Texts.T("updates.skip");
+        CommandBindings.EnsureIconBeforeText(SkipUpdateButton, "skip-forward");
         UpdateBrowserHint.Text = Texts.T("updates.browserOnly");
         UpdatePrivacyText.Text = Texts.T("updates.privacy");
         UpdateActionErrorText.Text = _updateActionFailed ? Texts.T("updates.error.skip") : string.Empty;

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Avalonia.Platform;
 using MeowChan.Desktop.Commands;
 using SkiaSharp;
@@ -10,6 +12,8 @@ public sealed class IconMaskCatalogGuardTests
     [Fact]
     public void CatalogAndStateIconsResolveToPackagedAlphaMasks() => BooruComponentDispatcher.Run(() =>
     {
+        foreach (CommandDefinition command in CommandCatalog.All)
+            Assert.False(string.IsNullOrWhiteSpace(command.Icon), command.Id + ": missing icon");
         var keys = CommandCatalog.All.Select(command => (Id: command.Id, Icon: command.Icon))
             .Concat(CommandCatalog.StateIcons.SelectMany(command => command.Value.Keys.Select(state =>
                 (Id: command.Key + "/" + state, Icon: CommandCatalog.IconForState(command.Key, state)))))
@@ -17,6 +21,26 @@ public sealed class IconMaskCatalogGuardTests
         Assert.NotEmpty(keys);
         foreach (var uses in keys)
             AssertMask(uses.Key, string.Join(", ", uses));
+    });
+
+    [Fact]
+    public void EveryMenuAndIconLiteralInProductSourcesResolvesToAPackagedAlphaMask() => BooruComponentDispatcher.Run(() =>
+    {
+        Regex literal = new(
+            "(?:\\bicon\\s*:\\s*|\\biconKey\\s*:\\s*|NamedIcon\\(\\s*|IconFromKey\\(\\s*)\"([a-z0-9-]+)\"",
+            RegexOptions.CultureInvariant);
+        string desktopRoot = Root("Desktop");
+        int seen = 0;
+        foreach (string file in Directory.EnumerateFiles(desktopRoot, "*.cs", SearchOption.AllDirectories)
+                     .Where(path => !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)))
+        {
+            foreach (Match match in literal.Matches(File.ReadAllText(file)))
+            {
+                seen++;
+                AssertMask(match.Groups[1].Value, Path.GetRelativePath(desktopRoot, file));
+            }
+        }
+        Assert.True(seen > 20, "The menu-icon scan found only " + seen + " icon literals.");
     });
 
     [Theory]
@@ -44,4 +68,7 @@ public sealed class IconMaskCatalogGuardTests
         Assert.Contains(pixels, pixel => pixel.Alpha == 0);
         Assert.Contains(pixels, pixel => pixel.Alpha > 0);
     }
+
+    private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
 }
