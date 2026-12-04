@@ -128,15 +128,8 @@ public sealed partial class MediaStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string temporary = Path.Combine(directory, ".meowchan-payload-" + Guid.NewGuid().ToString("N") + ".part");
-                await using (FileStream output = OpenCandidateNewFile(temporary))
-                {
-                    TransferMeasuredBlob measured = await plan.Stage.CopyPayloadToAsync(payload.Measured.Sha256,
-                        output, cancellationToken).ConfigureAwait(false);
-                    if (measured != payload.Measured) throw new InvalidDataException("The staged payload changed.");
-                    await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                    output.Flush(flushToDisk: true);
-                    checkpoint?.Invoke(PassiveMediaCandidatePhase.PayloadFlushed, directory);
-                }
+                await WriteRepresentationCandidatePayloadAsync(plan.Stage, payload.Measured, directory, temporary,
+                    checkpoint, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 string destination = Path.Combine(directory, payload.FileName);
                 ValidateCandidateRegularFile(temporary);
@@ -168,6 +161,18 @@ public sealed partial class MediaStore
             or FormatException or KeyNotFoundException or OverflowException)
         { throw new PassiveMediaCandidateWriteException(directory, error); }
         // Unknown/incomplete children, including partial files, deliberately remain INACTIVE.
+    }
+
+    private static async Task WriteRepresentationCandidatePayloadAsync(NativeTransferImportStage stage,
+        TransferMeasuredBlob expected, string directory, string temporary, Action<PassiveMediaCandidatePhase, string>? checkpoint,
+        CancellationToken token)
+    {
+        await using FileStream output = OpenCandidateNewFile(temporary);
+        TransferMeasuredBlob measured = await stage.CopyPayloadToAsync(expected.Sha256, output, token).ConfigureAwait(false);
+        if (measured != expected) throw new InvalidDataException("The staged payload changed.");
+        await output.FlushAsync(token).ConfigureAwait(false);
+        output.Flush(flushToDisk: true);
+        checkpoint?.Invoke(PassiveMediaCandidatePhase.PayloadFlushed, directory);
     }
 
     // Called only after the existing inspection method has acquired the existing child lock.

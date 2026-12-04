@@ -647,8 +647,9 @@ public sealed class HttpPolicyTests
         try
         {
             handler = new RequestPolicyHandler(transport, source, policy);
-            HttpClient client = new(handler) { Timeout = Timeout.InfiniteTimeSpan };
-            handler = null; // Ownership passed to HttpClient.
+            HttpClient client = new(handler);
+            handler = null;
+            client.Timeout = Timeout.InfiniteTimeSpan;
             return client;
         }
         finally { handler?.Dispose(); }
