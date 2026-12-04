@@ -60,8 +60,7 @@ public sealed partial class MediaStore
                 temporaryStream.Flush(flushToDisk: true);
             }
 
-            SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-            await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            using IDisposable directoryLock = await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false);
             try
             {
                 using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName,
@@ -152,7 +151,6 @@ public sealed partial class MediaStore
                     DeleteOwnTemporaryFile(temporaryPath);
                     if (createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
                 }
-                directoryLock.Release();
             }
         }
         finally
@@ -180,9 +178,7 @@ public sealed partial class MediaStore
         directory = Path.GetFullPath(directory);
         targetVolume?.Require(directory);
         if (!Directory.Exists(directory)) return;
-        SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-        await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using (await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false))
         {
             bool removeEmptyDirectory = false;
             using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName,
@@ -228,10 +224,6 @@ public sealed partial class MediaStore
 
             if (removeEmptyDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory, targetVolume);
             targetVolume?.Require(directory);
-        }
-        finally
-        {
-            directoryLock.Release();
         }
     }
 

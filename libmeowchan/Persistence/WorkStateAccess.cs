@@ -48,7 +48,7 @@ internal sealed class WorkStateAccess
     private static readonly ConditionalWeakTable<object, WorkStateAccess> Instances = new();
     private readonly IWorkStateStore _store;
     private readonly object _sync = new();
-    private readonly Dictionary<string, Entry> _gates = new(StringComparer.Ordinal);
+    private readonly KeyedGate _gates = new(StringComparer.Ordinal);
     private const int MaximumDirtyResources = 256;
     private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
@@ -58,7 +58,7 @@ internal sealed class WorkStateAccess
     private WorkStateAccess(IWorkStateStore store) => _store = store;
     internal WorkQueryCounts Counts => new(Interlocked.Read(ref _resourcePoints), Interlocked.Read(ref _mediaPoints),
         Interlocked.Read(ref _conditionalWrites), Interlocked.Read(ref _fallbackReads), Interlocked.Read(ref _fallbackWrites));
-    internal int GateCount { get { lock (_sync) return _gates.Count; } }
+    internal int GateCount => _gates.Count;
 
     internal WorkResource? FindResource(string url)
     {
@@ -244,43 +244,8 @@ internal sealed class WorkStateAccess
         return result;
     }
 
-    internal IDisposable Enter(string url)
-    {
-        Entry entry = Retain(url);
-        try { entry.Gate.Wait(); return new Lease(this, url, entry); }
-        catch { Release(url, entry, acquired: false); throw; }
-    }
+    internal IDisposable Enter(string url) => _gates.Enter(url);
 
-    internal async ValueTask<IDisposable> EnterAsync(string url, CancellationToken token = default)
-    {
-        Entry entry = Retain(url);
-        try { await entry.Gate.WaitAsync(token).ConfigureAwait(false); return new Lease(this, url, entry); }
-        catch { Release(url, entry, acquired: false); throw; }
-    }
-
-    private Entry Retain(string url)
-    {
-        lock (_sync)
-        {
-            if (!_gates.TryGetValue(url, out Entry? entry)) _gates.Add(url, entry = new());
-            entry.Users++;
-            return entry;
-        }
-    }
-
-    private void Release(string url, Entry entry, bool acquired)
-    {
-        lock (_sync)
-        {
-            if (acquired) entry.Gate.Release();
-            if (--entry.Users == 0) { _gates.Remove(url); entry.Gate.Dispose(); }
-        }
-    }
-
-    private sealed class Entry { internal readonly SemaphoreSlim Gate = new(1, 1); internal int Users; }
-    private sealed class Lease(WorkStateAccess owner, string url, Entry entry) : IDisposable
-    {
-        private int _released;
-        public void Dispose() { if (Interlocked.Exchange(ref _released, 1) == 0) owner.Release(url, entry, acquired: true); }
-    }
+    internal ValueTask<IDisposable> EnterAsync(string url, CancellationToken token = default) =>
+        _gates.EnterAsync(url, token);
 }

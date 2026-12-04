@@ -1,6 +1,5 @@
 using System;
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -58,7 +57,7 @@ public sealed partial class MediaStore
     private const int MaximumRecoveryCandidates = 256;
     private const int MaximumVerificationCacheEntries = 4096;
     private static readonly TimeSpan VerificationCacheLifetime = TimeSpan.FromMinutes(10);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _directoryLocks = new(
+    private readonly KeyedGate _directoryLocks = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Action<string, string, bool> _moveFile;
     private readonly Func<string, string?> _readTargetVolume;
@@ -124,10 +123,7 @@ public sealed partial class MediaStore
             return null;
         }
 
-        SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-
-        await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        using (await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false))
         {
             // Opening the lease never creates the thread directory. A missing destination can
             // still be imported from its legacy path below, without a read probe creating files.
@@ -218,10 +214,6 @@ public sealed partial class MediaStore
         {
             // No current thread directory exists. Legacy import, if verified, will create it.
             ForgetVerifiedFile(destination);
-        }
-        finally
-        {
-            directoryLock.Release();
         }
 
         if (item.ExpectedSize.HasValue && expectedMd5 != null && !string.IsNullOrWhiteSpace(item.LegacyPath))
@@ -401,9 +393,7 @@ public sealed partial class MediaStore
                 localFlushedIdentity = named;
             }
 
-            SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
-            await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            using (await _directoryLocks.EnterAsync(directory, cancellationToken).ConfigureAwait(false))
             {
                 using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
                 using SafeFileHandle? localTargetRoot = localSource?.OpenStagingDirectory();
@@ -676,10 +666,6 @@ public sealed partial class MediaStore
                     };
                 }
             }
-            finally
-            {
-                directoryLock.Release();
-            }
         }
         catch (LocalOriginalUnavailableException error) when (error.PreserveTemporary)
         {
@@ -854,7 +840,9 @@ public sealed partial class MediaStore
         using MediaFileHasher hasher = new(AdditionalDigests.All);
         // Keep the established chunk size for network throttling.
         const int bufferSize = 81920;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        // An idle timeout can detach an uncooperative network read. Its task can still
+        // write into this array after our copy has stopped, so the transfer owns it.
+        byte[] buffer = GC.AllocateUninitializedArray<byte>(bufferSize);
         try
         {
             while (hasher.Length < prefixLength)
@@ -908,7 +896,6 @@ public sealed partial class MediaStore
             interrupted(hasher.Complete());
             throw;
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     private static FileStream OpenRead(string path)
