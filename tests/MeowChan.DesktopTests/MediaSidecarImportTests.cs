@@ -62,13 +62,14 @@ public sealed class MediaSidecarImportTests
     public async Task RepeatedFlatSidecarImportPreservesPersonAssignments(bool xmp)
     {
         using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
         string media = Directory.CreateDirectory(Path.Combine(folder.Path, "media")).FullName;
         new Config
         {
             DownloadPath = media,
             DownloadsPaused = true,
             AutomaticUpdateChecks = false
-        }.SaveConfig(folder.Path);
+        }.SaveConfig(profile);
 
         ResourceId thread = new("source", "board", "42");
         const string fileName = "original.png";
@@ -109,21 +110,21 @@ public sealed class MediaSidecarImportTests
         Guid personId = Guid.Parse("a17fea79-e2b0-4092-8098-c7ccba326758");
         const string personName = "Existing Performer";
         const string alias = "Shared Alias";
-        using (ProfileLease lease = ProfileLease.Acquire(folder.Path))
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
-            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(folder.Path, lease);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
             await catalog.CapturePreservingRevisionsAsync(new(thread, "https://fixture.invalid/thread/42", "Fixture",
                 ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, media, [post]));
             Assert.True(PrivateMediaTagTarget.TryCreate(binding.Reference, provider.MediaId, provider.Variant,
                 TransferMediaRole.Original, sha256, out var bound, out _));
 
-            MediaPersonStore people = new(folder.Path, lease);
+            MediaPersonStore people = new(profile, lease);
             using var admission = lease.Admission.EnterStoreWriter();
             Assert.Single(people.SetAdmitted(personId, new(personId, personName, "Fixture Qualifier", [alias]),
                 [new MediaTagSubject.Bound(bound!)], true, 0, admission).Added);
         }
 
-        string peoplePath = Path.Combine(folder.Path, MediaPersonStore.FileName);
+        string peoplePath = Path.Combine(profile, MediaPersonStore.FileName);
         byte[] peopleBefore = await File.ReadAllBytesAsync(peoplePath);
         string sidecarPath = Path.Combine(folder.Path, xmp ? "external.png.xmp" : "external.png.json");
         string[] flatTags = [personName, alias, "performer:External Performer", "artist:Example", "character:Example"];
@@ -133,7 +134,7 @@ public sealed class MediaSidecarImportTests
         await File.WriteAllBytesAsync(sidecarPath, sidecar.Utf8.ToArray());
 
         MediaTagSubject.Bound target;
-        await using (DesktopSessionHost host = new(folder.Path, []))
+        await using (DesktopSessionHost host = new(profile, []))
         {
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(DesktopSessionState.Ready, host.State);
@@ -160,8 +161,8 @@ public sealed class MediaSidecarImportTests
         }
 
         Assert.Equal(peopleBefore, await File.ReadAllBytesAsync(peoplePath));
-        using ProfileLease reopened = ProfileLease.Acquire(folder.Path);
-        MediaPersonSnapshot snapshot = new MediaPersonStore(folder.Path, reopened).ReadSnapshot();
+        using ProfileLease reopened = ProfileLease.Acquire(profile);
+        MediaPersonSnapshot snapshot = new MediaPersonStore(profile, reopened).ReadSnapshot();
         Assert.Equal(personId, Assert.Single(snapshot.Persons).PersonId);
         Assert.Single(snapshot.Assignments);
         Assert.True(snapshot.Carries(personId, target));
