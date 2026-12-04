@@ -16,6 +16,24 @@
   is optional.
 - The Endchan plugin supports Magrathea as a separate source, including board and
   thread watches, rechecks and original downloads from its own backend.
+- The Plugins page lists sources in groups (Imageboards and Boorus) with name,
+  status and switch per row. Beside the list, a source overview names every active
+  source that needs attention, why, and the button for the next step.
+- Open **Downloads → Booru Watchers** to see how many watchers you have, filter
+  them by status and remove a watcher from the details menu, the context menu or
+  with Delete. Findings and the last check report use plainer wording and times
+  show relative to now.
+- Saved files carry a verification receipt that skips a full recheck while it is
+  fresh (72 hours by default). Under **Settings → Downloads**, set how long a
+  receipt counts and how many files per minute are rechecked in the background
+  while the queue is idle. **Check local files…** always verifies in full.
+- Video playback uses hardware decoding by default and falls back to the CPU for
+  a video that does not start properly or after a player crash. Turn it off under
+  **Settings → Reading & media**.
+- Toolbars keep every action that fits on the bar and move the rest into a **More**
+  menu in a fixed order.
+- The ten preview languages are stored compressed in the app and load only when
+  you choose them.
 
 ## 1.1.3 — 2026-11-29 (planned)
 
