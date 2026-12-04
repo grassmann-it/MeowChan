@@ -222,16 +222,16 @@ public sealed class ReaderToolbarAppearanceTests
         Assert.NotNull(action.FocusAdorner);
 
         if (!action.IsEffectivelyEnabled) return;
-        // TOGGLE-2 review: “Den Öffner unfokussierbar lassen”; these openers have their own commands.
         string? id = AutomationProperties.GetAutomationId(action);
-        if (id is "ReaderFindOpen" or "ReaderTagsOpen" or "ReaderThreadOpen" or "ReaderSettingsOpen"
-            or "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
+        if (id is "ReaderThreadOpen" or "ReaderSettingsOpen" or "ArchiveThreadColumnsButton" or "ArchiveMediaColumnsButton")
         {
             Assert.False(action.Focusable);
             Assert.False(action.Focus(NavigationMethod.Tab), id);
         }
         else
         {
+            if (id is "ReaderFindOpen" or "ReaderTagsOpen")
+                Assert.True(action.IsTabStop, id);
             Assert.True(action.Focus(NavigationMethod.Tab), action.Name);
             Assert.Contains(":focus-visible", action.Classes);
             Assert.Equal(Colors.Transparent, ColorOf(presenter.BorderBrush));
