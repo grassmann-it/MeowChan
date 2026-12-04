@@ -1184,19 +1184,21 @@ internal sealed class BooruCatalogStore
         if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
             && (previous is null || AffectsWatcherFindings(previous, frozen)))
             _changes.PublishWatcherFindings(frozen.Identity);
-        if (previous is { LocalAssetId: not null } && RatingChanged(previous.Post, frozen.Post))
+        if (previous is { LocalAssetId: not null } && ContentFieldsChanged(previous.Post, frozen.Post))
             _changes.PublishLocalRating();
         return frozen;
     }
 
-    private static bool RatingChanged(BooruPostClaim previous, BooruPostClaim next) =>
+    private static bool ContentFieldsChanged(BooruPostClaim previous, BooruPostClaim next) =>
         previous.Rating != next.Rating || previous.RawRating != next.RawRating
-        || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating);
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating)
+        || previous.Score != next.Score
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Score) != next.Fields.HasFlag(BooruPostClaimPresence.Score)
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Fields.HasFlag(BooruPostClaimPresence.Tags)
+        || !previous.Tags.SequenceEqual(next.Tags);
 
     private static bool AffectsWatcherFindings(BooruPostRecord previous, BooruPostRecord next) =>
-        RatingChanged(previous.Post, next.Post)
-        || previous.Post.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Post.Fields.HasFlag(BooruPostClaimPresence.Tags)
-        || !previous.Post.Tags.SequenceEqual(next.Post.Tags)
+        ContentFieldsChanged(previous.Post, next.Post)
         || previous.LocalAssetId != next.LocalAssetId || previous.LocalPath != next.LocalPath
         || previous.OriginalIntent != next.OriginalIntent || !previous.Findings.SequenceEqual(next.Findings);
 
