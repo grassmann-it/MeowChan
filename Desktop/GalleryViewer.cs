@@ -463,7 +463,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CreateTagsButton(_overflowPanel);
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
         { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }, overflow: true);
-        AddOverflowItem(_importSidecar, "media.sidecar.import", label: () => Texts.T("media.sidecar.import"));
+        AddOverflowItem(_importSidecar, "media.sidecar.import",
+            label: () => Texts.T("media.sidecar.import"), iconKey: "download-cloud");
         _importSidecar.Click += (_, _) =>
         {
             if (_entry is not { } entry || !CanImportSidecar)

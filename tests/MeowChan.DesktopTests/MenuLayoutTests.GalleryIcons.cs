@@ -118,6 +118,8 @@ public sealed partial class MenuIconLayoutTests
             Assert.False(playback.Focusable);
             Assert.False(view.Focusable);
             ComboBox mode = ById<ComboBox>(menu, "GalleryPlaybackModeSelector");
+            ComboBox order = ById<ComboBox>(menu, "GallerySlideshowOrder");
+            ToggleButton pictureOnly = ById<ToggleButton>(menu, "gallery.slideshow-picture-only");
             var seconds = ById<NumericUpDown>(menu, "GallerySlideshowSecondsInput");
             ComboBox videos = ById<ComboBox>(menu, "GallerySlideshowVideoRuleSelector");
             foreach (var language in Texts.Languages)
@@ -127,6 +129,7 @@ public sealed partial class MenuIconLayoutTests
                 Assert.Equal(Texts.T("viewer.playback.group.playback"), playback.Text);
                 Assert.Equal(Texts.T("viewer.playback.group.view"), view.Text);
                 CheckSetting(mode, "viewer.playback.menu.mode");
+                CheckSetting(order, "viewer.playback.order");
                 CheckSetting(seconds, "viewer.playback.menu.seconds");
                 CheckSetting(videos, "viewer.playback.menu.videos");
             }
@@ -134,6 +137,10 @@ public sealed partial class MenuIconLayoutTests
             Press(repeat, Key.Down);
             Assert.True(mode.IsKeyboardFocusWithin);
             Press(mode, Key.Down);
+            Assert.True(order.IsKeyboardFocusWithin);
+            Press(order, Key.Down);
+            Assert.True(pictureOnly.IsFocused);
+            Press(pictureOnly, Key.Down);
             Assert.True(seconds.IsKeyboardFocusWithin);
             decimal value = seconds.Value!.Value;
             SendMenuKey((Control)Focused(seconds)!, Key.Up, KeyModifiers.Alt);
@@ -213,6 +220,9 @@ public sealed partial class MenuIconLayoutTests
                 string expected = entry.Id switch
                 {
                     "gallery.slideshow-pause-on-focus-loss" => "pause-circle",
+                    "gallery.slideshow-picture-only" => "image",
+                    "media.sidecar.import" => "download-cloud",
+                    "gallery.fit-limit" => "zoom-in",
                     "gallery.wheel-browse" => "mouse-pointer",
                     "gallery.filmstrip-toggle" => "film",
                     "gallery.post-overlay-toggle" => "layers",
