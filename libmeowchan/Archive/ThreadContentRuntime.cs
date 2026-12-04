@@ -521,9 +521,10 @@ internal sealed class ThreadContentContext
                 CandidateDecisionRequest[] requests = new CandidateDecisionRequest[count];
                 for (int offset = 0; offset < count; offset++)
                 {
-                    (DownloadItem item, CandidateMetadata metadata, _) = slots[pending[start + offset]];
-                    requests[offset] = new CandidateDecisionRequest(metadata,
-                        FindPreviouslySavedDestination(item.MediaIdentifier, item.Variant) != null || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant));
+                    var (pendingItem, pendingMetadata, _) = slots[pending[start + offset]];
+                    requests[offset] = new CandidateDecisionRequest(pendingMetadata,
+                        FindPreviouslySavedDestination(pendingItem.MediaIdentifier, pendingItem.Variant) != null
+                        || owner.IsMediaDownloaded(pendingItem.MediaIdentifier, pendingItem.Variant));
                 }
                 IReadOnlyList<CandidateDecision> written = await _runtime.Catalog.GetOrCreateDecisionsAdmittedAsync(admission,
                     requests, _runtime.Rules, cancellationToken, registerMediaDirectory: true).ConfigureAwait(false);
@@ -540,9 +541,9 @@ internal sealed class ThreadContentContext
             List<DownloadItem> selected = new List<DownloadItem>();
             int excluded = 0;
             FailureInfo? filterFailure = null;
-            foreach ((_, _, CandidateDecision? slotDecision) in slots)
+            foreach ((DownloadItem Item, CandidateMetadata Metadata, CandidateDecision? Decision) slot in slots)
             {
-                CandidateDecision decision = slotDecision!;
+                CandidateDecision decision = slot.Decision!;
                 if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));
                 else if (decision.Selection.Outcome == MediaSelectionOutcome.Excluded) excluded++;
                 else filterFailure = new FailureInfo(FailureKind.Storage, decision.Selection.FilterReason ?? "Filter unavailable");
