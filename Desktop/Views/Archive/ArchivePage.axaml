@@ -477,7 +477,12 @@
                                                            AutomationProperties.LiveSetting="Polite" />
                                             </Grid>
                                         </Border>
-                                        <Grid x:Name="ReaderPostSurface" Grid.Row="1" Margin="0,0,0,8" Background="{DynamicResource Reader.Canvas}">
+                                        <Grid x:Name="ReaderReferenceLayout" Grid.Row="1" RowDefinitions="Auto,*" ColumnDefinitions="*,0"
+                                              SizeChanged="OnReaderReferenceSizeChanged">
+                                            <Button x:Name="ReaderReferenceToggle" Classes="localized" Tag="reader.reference.show" IsVisible="False"
+                                                    AutomationProperties.AutomationId="ReaderReferenceToggle"
+                                                    HorizontalAlignment="Left" Margin="8,4" Click="OnReaderReferenceToggle" />
+                                            <Grid x:Name="ReaderPostSurface" Grid.Row="1" Margin="0,0,0,8" Background="{DynamicResource Reader.Canvas}">
                                             <!-- Reader post cards (study 2026-11-13, variant A): each post is a card with a
                                                  1-px edge (>= 3:1 against the page) on the darker page tone. The active post is an
                                                  AccentSurface card with the accent edge; keyboard focus adds a heavier edge and the
@@ -756,8 +761,30 @@
                                             <!-- P3: the quoted post is outlined while its reference is hovered or focused (one overlay, no animation, never per post). -->
                                             <Border x:Name="ReaderQuoteHighlight" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
                                                     CornerRadius="{StaticResource Workspace.Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Reader.Link}" />
+                                            </Grid>
+                                            <Border x:Name="ReaderReferencePane" Grid.Row="1" Grid.Column="1" IsVisible="False" ZIndex="1"
+                                                    AutomationProperties.AutomationId="ReaderReferencePane"
+                                                    Background="{DynamicResource Workspace.Card}" Padding="12" Margin="0,0,0,8">
+                                                <Grid RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                                        <TextBlock x:Name="ReaderReferenceTitle" Classes="section-title"
+                                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                        <Button x:Name="ReaderReferenceClose" Grid.Column="1" Classes="localized" Tag="reader.reference.unpin"
+                                                                AutomationProperties.AutomationId="ReaderReferenceClose" Click="OnReaderReferenceClose" />
+                                                    </Grid>
+                                                    <ScrollViewer x:Name="ReaderReferenceScroll" Grid.Row="1" Focusable="True" HorizontalScrollBarVisibility="Disabled">
+                                                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                                            <SelectableTextBlock x:Name="ReaderReferenceSubject" TextWrapping="Wrap" />
+                                                            <desktop:ReaderBodyTextBlock x:Name="ReaderReferenceBody" Classes="reader-body" TextWrapping="Wrap" Expanded="True"
+                                                                                         FontSize="{Binding #ArchivePosts.FontSize}" LinkInvoked="OnInlineLinkInvoked" />
+                                                            <TextBlock x:Name="ReaderReferenceEmpty" Classes="workspace-meta localized"
+                                                                       Tag="reader.reference.noText" TextWrapping="Wrap" IsVisible="False" />
+                                                        </StackPanel>
+                                                    </ScrollViewer>
+                                                </Grid>
+                                            </Border>
                                             <!-- An external link opens only after this confirmation: the full address, its host in ASCII form and highlighted. -->
-                                            <Border x:Name="ReaderLinkDialog" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
+                                            <Border x:Name="ReaderLinkDialog" Grid.RowSpan="2" Grid.ColumnSpan="2" Margin="0,0,0,8" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
                                                 <Border Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
                                                         CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                                                     <StackPanel Spacing="{StaticResource Workspace.Space.12}">

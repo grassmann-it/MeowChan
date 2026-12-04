@@ -52,7 +52,7 @@ public partial class ArchivePage
     private void OnPostBookmarkContext(object? sender, ContextRequestedEventArgs e)
     {
         if (e.Handled || _ended || IsReaderDialogOpen || !_available || _thread == null
-            || e.Source is not Control source || IsReplyDraftSource(source)) return;
+            || e.Source is not Control source || IsReplyDraftSource(source) || IsReaderReferenceSource(source)) return;
         Control[] ancestors = source.GetSelfAndVisualAncestors().OfType<Control>().ToArray();
         if (ancestors.OfType<ArchiveAttachmentView>().Any()) return; // Existing media menu carries the same action.
         ArchivePostRow? row = ancestors.Select(node => node.DataContext).OfType<ArchivePostRow>().FirstOrDefault();
@@ -149,6 +149,7 @@ public partial class ArchivePage
         if (link != null)
             builder.Command("post.copy-link", () => _ = CopyPostTextAsync(link, "post.copy.linkDone"),
                 available: CanCopy(), availableWhen: CanCopy);
+        AddReaderReferenceMenuItem(builder, thread, row);
         AddReplyDraftMenuItems(builder, thread, row, selectedText);
         if (EditPostBookmark != null)
         {
@@ -175,7 +176,7 @@ public partial class ArchivePage
     /// </summary>
     private void OnPostCopyLinkKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || IsReaderDialogOpen || _ended || _thread == null
+        if (e.Handled || IsReaderReferenceSource(e.Source) || ShortcutService.IsCapturing || IsReaderDialogOpen || _ended || _thread == null
             || ArchivePosts.SelectedItem is not ArchivePostRow row || _thread.FindPostIndex(row.Id) < 0
             || !CommandBindings.Matches(e, "post.copy-link")) return;
         e.Handled = true;

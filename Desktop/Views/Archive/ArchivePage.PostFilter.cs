@@ -82,7 +82,11 @@ public partial class ArchivePage
         ResourceId? open = _thread?.Summary.Id;
         bool before = open != null && _postFilter.IsActive(open);
         _postFilter.Update(snapshot);
-        if (before || open != null && _postFilter.IsActive(open)) RequestProjectionRebuild();
+        if (before || open != null && _postFilter.IsActive(open))
+        {
+            ValidateReaderReference();
+            RequestProjectionRebuild();
+        }
     }
 
     private bool CanChangePostFilters => !_ended && !IsFilenameSearchOpen && _postFilters?.Current?.CanWrite == true;
@@ -111,7 +115,7 @@ public partial class ArchivePage
 
     private void OnPostFilterKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !ArchivePostsTab.IsSelected || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(sender as Control ?? ArchiveReaderPane, e.Source)
+        if (e.Handled || IsReaderReferenceSource(e.Source) || !ArchivePostsTab.IsSelected || ShortcutService.IsCapturing || !CommandRouter.IsRoutingContextActive(sender as Control ?? ArchiveReaderPane, e.Source)
             || ReaderSelectionOwnsActivationKey(e) || IsReaderDialogOpen || !CanChangePostFilters || _thread == null
             || ArchivePosts.SelectedItem is not ArchivePostRow row || _thread.FindPostIndex(row.Id) < 0) return;
         ResourceId thread = _thread.Summary.Id;
