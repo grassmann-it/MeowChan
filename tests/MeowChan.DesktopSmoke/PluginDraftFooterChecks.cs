@@ -39,11 +39,12 @@ internal static partial class PluginManagementChecks
             {
                 Texts.SetLanguage(language);
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                Require(Texts.Language == language && VisibleFooter() && FullyVisibleWithin(status, footer) && FullyVisibleWithin(reasons, footer)
-                    && reasons.Text?.Contains(Texts.T("plugins.reason.unchanged"), StringComparison.Ordinal) == true
-                    && !save.IsEnabled, $"The unchanged draft reason or its actions are clipped or incorrect in {language}.");
+                // Without a draft (or with an unchanged one) the footer is not in the card at all: no two disabled actions
+                // and no "No changed draft is available." noise.
+                Require(Texts.Language == language && !footer.IsEffectivelyVisible,
+                    $"The draft footer was shown without a draft in {language}.");
                 if (language is "en" or "de")
-                    Program.CaptureWindow(window, $"smoke-plugin-draft-footer-unchanged-{language}.png");
+                    Program.CaptureWindow(window, $"smoke-plugin-draft-footer-idle-{language}.png");
             }
 
             PluginSettingsEditor editor = await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);

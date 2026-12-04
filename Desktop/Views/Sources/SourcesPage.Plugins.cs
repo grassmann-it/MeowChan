@@ -97,6 +97,7 @@ public partial class SourcesPage
         this.FindControl<Border>("SourcePluginBlock")!.IsVisible = plugin != null;
         this.FindControl<Border>("SourcePluginBlock")!.IsEnabled = !IsBusy;
         if (plugin == null) return;
+        plugin = SourcePluginManagement.RepresentativeOrSelf(plugin);
         if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.Key != plugin.Key)
             SourcePluginManagement.SelectSourcePlugin(plugin.Key);
         if (SourcePluginManagement.Selected?.Key != plugin.Key) return;

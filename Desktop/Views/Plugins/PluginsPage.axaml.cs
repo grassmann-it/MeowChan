@@ -37,7 +37,8 @@ public partial class PluginsPage : UserControl, IDisposable
     private string? _renderedKey;
     internal const double NarrowPaneWidth = 900;
     internal const double ListPaneWidth = 360;
-    internal const double DetailPaneMaxWidth = 820;
+    // The detail takes the width the window offers; only the reading measure inside a card decides line length, not the pane.
+    internal const double DetailPaneMaxWidth = double.PositiveInfinity;
     private bool _narrow;
     private bool _showDetails;
     private bool _ended;
@@ -359,9 +360,13 @@ public partial class PluginsPage : UserControl, IDisposable
         C<TextBlock>("PluginDraftStatus").Text = Texts.T(stale ? "plugins.stale" : draft?.Dirty == true ? "plugins.draft"
             : savedBuildDraft ? "plugins.draftBuildLocked" : _savedNoticeKey != null ? "plugins.savedNextStart" : "plugins.settingsHint");
         C<TextBlock>("PluginDraftStatus").Classes.Set("workspace-error", stale);
+        // The footer is an action surface for a real draft. Without one (or with an unchanged draft) it showed two disabled
+        // buttons and "No changed draft is available." (Tom, 04.12.); it now stays out of the card entirely.
+        bool hasDraft = draft?.HasDiscardableChanges == true || stale || savedBuildDraft || _savedNoticeKey == _selectedKey;
+        C<Border>("PluginDraftFooter").IsVisible = hasDraft;
         TextBlock draftSummary = C<TextBlock>("PluginDraftSummary");
         draftSummary.Text = C<TextBlock>("PluginDraftStatus").Text;
-        draftSummary.IsVisible = stale || draft?.Dirty == true || savedBuildDraft;
+        draftSummary.IsVisible = hasDraft;
         draftSummary.Classes.Set("workspace-error", stale);
         SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
         SetAction("PluginDiscard", "plugins.reason.noDraft", draft != null);
@@ -409,8 +414,8 @@ public partial class PluginsPage : UserControl, IDisposable
     private void FitPluginDraftFooter(object? sender, EventArgs e)
     {
         Grid layout = C<Grid>("PluginDetailLayout");
-        if (_ended || !layout.IsEffectivelyVisible || layout.Bounds.Height <= 0) return;
         Border footer = C<Border>("PluginDraftFooter");
+        if (_ended || !footer.IsVisible || !layout.IsEffectivelyVisible || layout.Bounds.Height <= 0) return;
         SelectableTextBlock reasons = C<SelectableTextBlock>("PluginDraftReasons");
         double actionsHeight = C<WrapPanel>("PluginPrimaryActions").DesiredSize.Height;
         double rest = footer.DesiredSize.Height - reasons.DesiredSize.Height;

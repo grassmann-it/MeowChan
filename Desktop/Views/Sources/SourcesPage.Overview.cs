@@ -154,6 +154,7 @@ public partial class SourcesPage
         if (IsBusy || SourcePluginManagement.IsDiscardConfirmationOpen || !_rows.Any(row => row.Id == action.Id)) return;
         SelectSource(action.Id);
         if (Selected?.Plugin is not { } entry || Selected.Id != action.Id) return;
+        entry = SourcePluginManagement.RepresentativeOrSelf(entry);
         switch (action.Next)
         {
             case PluginNextAction.ReviewRepair:
