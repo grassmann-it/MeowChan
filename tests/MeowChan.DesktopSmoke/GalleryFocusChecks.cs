@@ -64,12 +64,14 @@ internal static class GalleryFocusChecks
                 Require(ReferenceEquals(diagnosticFocus, window.FocusManager?.GetFocusedElement())
                     && viewer.CaptureState() == diagnosticSelection && toggle.IsChecked == true && !info.IsVisible,
                     "Technical diagnostics changed focus, selection/context/zoom or expanded collapsed metadata.");
-                Require(!Find<Control>(viewer, "GalleryFavoriteError").IsEffectivelyVisible
-                    && string.IsNullOrEmpty(Find<SelectableTextBlock>(viewer, "GalleryFavoriteError").Text)
-                    && string.IsNullOrEmpty(Find<TextBlock>(viewer, "GalleryWarnings").Text)
-                    && !(Find<TextBlock>(viewer, "GalleryRatingStatus").Text ?? "").Contains("Rating could not be saved")
-                    && !(Find<TextBlock>(viewer, "GalleryStatus").Text ?? "").Contains("Media cannot be decoded"),
+                var visibleText = viewer.GetGalleryVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible && TopLevel.GetTopLevel(text) != null)
+                    .Select(text => text.Text ?? string.Empty).ToArray();
+                Require(!reports.Any(report => visibleText.Any(text => text.Contains(report.Message, StringComparison.Ordinal))),
                     "Technical diagnostic text leaked into the gallery.");
+                Require(!viewer.GetGalleryVisualDescendants().OfType<Control>()
+                    .Any(control => control.Name == "GalleryFavoriteError" && control.IsEffectivelyVisible),
+                    "A favorite diagnostic exposed an inline error control.");
             }
             void CheckReport(string operation, string message, Action publish)
             {

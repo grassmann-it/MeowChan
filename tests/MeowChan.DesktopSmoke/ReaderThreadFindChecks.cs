@@ -573,8 +573,11 @@ internal static class ReaderThreadFindChecks
                 }
                 Require(unexpectedClicks == 0 && routedAtShell == 19,
                     "Find Enter gestures clicked a button or did not traverse the real Window tunnel.");
-                // Toggle audit: the unfocusable opener and effective find shortcut both return to the working post.
-                Require(!toggle.Focusable, "The Find opener takes keyboard focus.");
+                // Find is a keyboard action both inline and under More. The shortcut still returns to the working post.
+                Require(toggle.Focusable && toggle.IsTabStop, "The Find opener is missing from keyboard navigation.");
+                if (toggle.IsEffectivelyVisible)
+                    Require(toggle.Focus(NavigationMethod.Tab) && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), toggle),
+                        "The visible Find opener could not receive keyboard focus.");
                 KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
                 await SendAsync(C<TextBox>("ReaderFindQuery"), Key.F, primary);
                 Require(!C<StackPanel>("ReaderFindBar").IsVisible && C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindOpen").IsChecked != true
