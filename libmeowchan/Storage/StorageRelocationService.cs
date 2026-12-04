@@ -677,34 +677,34 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         {
             string path = Path.Combine(stage.Source, file.Name);
             if (replaying && !StorageRelocationPaths.Exists(path)) continue;
-            RelocationReleaseEvidence expected = verified[file.Name];
-            string targetPath = Path.Combine(target, file.Name);
-            FileStream? sourceFile = null;
-            FileStream? targetFile = null;
-            try
-            {
-                sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true);
-                targetFile = OpenReleaseFile(targetDirectory, targetPath);
-                if (VerifyFileIdentity(operation, targetPath, targetFile, file) != expected.Target) throw VerifiedFileChanged(targetPath);
-                if (VerifyFileIdentity(operation, path, sourceFile, file) != expected.Source) throw VerifiedFileChanged(path);
-                StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-                StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
-                VerifySource(journal, stage.Source, stage.SourceIdentity);
-                _journal.EnsureOwner(journal);
-                token.ThrowIfCancellationRequested();
-                if (RegularProfileFile.TryGetIdentity(targetFile) != expected.Target) throw VerifiedFileChanged(targetPath);
-                if (RegularProfileFile.TryGetIdentity(sourceFile) != expected.Source) throw VerifiedFileChanged(path);
-                LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle);
-            }
-            finally
-            {
-                try { targetFile?.Dispose(); }
-                finally { sourceFile?.Dispose(); }
-            }
+            DeleteVerifiedWindowsFile(journal, stage, sourceDirectory, targetDirectory, operation, file, verified[file.Name], token);
             if (firstRemoval) AfterFirstSourceRemovalForTests?.Invoke();
             firstRemoval = false;
         }
         return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void DeleteVerifiedWindowsFile(RelocationJournal journal, RelocationStage stage, SafeFileHandle sourceDirectory,
+        SafeFileHandle targetDirectory, ProfileCopyOperation operation, RelocationFile file, RelocationReleaseEvidence expected,
+        CancellationToken token)
+    {
+        string root = journal.Request.DestinationRoot;
+        string target = stage.Target(root);
+        string path = Path.Combine(stage.Source, file.Name);
+        string targetPath = Path.Combine(target, file.Name);
+        using FileStream sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true);
+        using FileStream targetFile = OpenReleaseFile(targetDirectory, targetPath);
+        if (VerifyFileIdentity(operation, targetPath, targetFile, file) != expected.Target) throw VerifiedFileChanged(targetPath);
+        if (VerifyFileIdentity(operation, path, sourceFile, file) != expected.Source) throw VerifiedFileChanged(path);
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+        StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+        VerifySource(journal, stage.Source, stage.SourceIdentity);
+        _journal.EnsureOwner(journal);
+        token.ThrowIfCancellationRequested();
+        if (RegularProfileFile.TryGetIdentity(targetFile) != expected.Target) throw VerifiedFileChanged(targetPath);
+        if (RegularProfileFile.TryGetIdentity(sourceFile) != expected.Source) throw VerifiedFileChanged(path);
+        LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle);
     }
 
     private static RegularProfileFileIdentity ReadReleaseIdentity(ProfileCopyOperation operation, SafeFileHandle directory,
