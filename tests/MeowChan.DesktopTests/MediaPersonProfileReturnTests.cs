@@ -8,6 +8,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Tests.Shared;
 using SkiaSharp;
 using Xunit.Abstractions;
 
