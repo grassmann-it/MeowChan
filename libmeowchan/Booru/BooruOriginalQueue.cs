@@ -302,7 +302,7 @@ internal sealed class BooruOriginalQueue
                 BooruPostClaimPresence fresh = FreshContentFields(post, observationStamp, previous);
                 if (fresh == 0 && !withdraw && !previous.NeedsPersistence
                     && !(post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp > _startupStamp
-                        && _catalog.IsContentUnconfirmed(post.Identity))) return false;
+                        && _catalog.NeedsContentConfirmation(post.Identity))) return false;
 
                 PostOwner? owner = FindOwner(key);
                 using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
@@ -341,14 +341,14 @@ internal sealed class BooruOriginalQueue
         try
         {
             BooruPostRecord? record = _catalog.TryGetPost(key);
-            if (record is null && !withdraw && !_catalog.IsContentUnconfirmed(key))
+            if (record is null && !withdraw && !_catalog.NeedsContentConfirmation(key))
                 return known is not null && (previous.Known is { } unstored
-                    ? ContentChanged(unstored, known) : !AllowsContent(known));
+                    ? ContentChanged(unstored, known) : _allowsContent?.Invoke(known) == false);
 
             attempted = known is null ? BooruPostClaimPresence.None
                 : record is null ? known.Fields : ChangedFields(record.Post, known);
             var update = known is null || attempted == 0 ? null : WithContent(ContentIdentity(known), known, attempted);
-            if (update is null && !withdraw && !_catalog.IsContentUnconfirmed(key)) return false;
+            if (update is null && !withdraw && !_catalog.NeedsContentConfirmation(key)) return false;
             return _catalog.SaveObservedContent(key, _timeProvider.GetUtcNow(), cancellationToken,
                 update, withdraw, known?.Fields ?? BooruPostClaimPresence.None);
         }

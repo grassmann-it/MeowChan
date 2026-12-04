@@ -82,6 +82,61 @@ public sealed class BooruWatcherContentBoundaryTests
         Assert.Null(profile.Catalog.TryGetPost(post.Identity)!.LocalAssetId);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task InterruptedPageObservesLaterPendingPostBeforeAdmission(bool cancel, bool cancelAtReceipt)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        SchedulerClock clock = new(DateTimeOffset.UnixEpoch);
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client,
+            allowsContent: post => post.Rating == BooruPostClaimRating.General);
+        var original = cdn.Claim(42);
+        original = original with { Fields = original.Fields | BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.General };
+        await profile.Queue!.SetPausedAsync(true);
+        var pending = await originals.AdmitAsync(original, BooruFindingKind.Search, query: "cat");
+        using CancellationTokenSource stop = new();
+        var admission = new InterruptedObservation(new DanbooruWatcherQueueAdmission(originals, profile.Catalog),
+            () =>
+            {
+                Assert.True(profile.Catalog.IsContentUnconfirmed(original.Identity));
+                if (cancel) stop.Cancel();
+                else throw new BooruCatalogPersistenceException(new IOException("First observation failed"));
+            });
+        FakeDanbooruSearch search = new(clock);
+        search.Next((_, _) =>
+        {
+            if (cancelAtReceipt) stop.Cancel();
+            return new DanbooruWatcherSearchSnapshot("cat", null, [cdn.Claim(43), original with { Rating = BooruPostClaimRating.Explicit }], true);
+        });
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock);
+        scheduler.Load();
+        Assert.True(scheduler.AddWatcher("cat").Accepted);
+        var stopped = await scheduler.RunNextAsync(stop.Token);
+        Assert.Equal(cancel ? DanbooruWatcherCheckKind.Cancelled : DanbooruWatcherCheckKind.Failed, stopped!.Kind);
+        Assert.Equal(BooruPostClaimRating.Explicit, profile.Catalog.TryGetPost(original.Identity)!.Post.Rating);
+        await profile.Queue.SetPausedAsync(false);
+        Assert.Equal(BooruOriginalDownloadState.ContentBlocked, (await pending.Completion.WaitAsync(TestWait.Timeout)).State);
+        Assert.Empty(cdn.Requests);
+        Assert.Null(profile.Catalog.TryGetPost(original.Identity)!.LocalAssetId);
+    }
+
+    private sealed class InterruptedObservation(DanbooruWatcherQueueAdmission admission, Action interrupt) : IDanbooruWatcherAdmissionPort
+    {
+        public Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken token)
+        {
+            if (post.PostId == "43") interrupt();
+            return admission.ObserveAsync(post, stamp, token);
+        }
+
+        public Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+            CancellationToken token) => throw new InvalidOperationException("Interrupted page admitted a finding.");
+    }
+
     [Fact]
     public async Task CancellationAfterAHiddenClaimReplaysTheRestOfThePage()
     {

@@ -357,6 +357,7 @@ internal sealed class BooruCatalogStore
     {
         internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
+        internal ConcurrentDictionary<BooruPostKey, int> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
@@ -407,7 +408,34 @@ internal sealed class BooruCatalogStore
 
     internal long LocalRatingRevision => _changes.LocalRatingRevision;
 
-    internal bool IsContentUnconfirmed(BooruPostKey key)
+    internal IDisposable HoldObservedPage(IReadOnlyList<BooruPostClaim> posts) => new ObservedPage(_changes, posts);
+
+    private sealed class ObservedPage : IDisposable
+    {
+        private readonly CatalogChanges _changes;
+        private readonly IReadOnlyList<BooruPostClaim> _posts;
+
+        internal ObservedPage(CatalogChanges changes, IReadOnlyList<BooruPostClaim> posts)
+        {
+            _changes = changes;
+            _posts = posts;
+            foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, 1, static (_, count) => count + 1);
+        }
+
+        public void Dispose()
+        {
+            foreach (var post in _posts)
+            {
+                if (_changes.ObservingPage.AddOrUpdate(post.Identity, 0, static (_, count) => count - 1) == 0)
+                    _changes.ObservingPage.TryRemove(new KeyValuePair<BooruPostKey, int>(post.Identity, 0));
+            }
+        }
+    }
+
+    internal bool IsContentUnconfirmed(BooruPostKey key) =>
+        _changes.ObservingPage.GetValueOrDefault(key) > 0 || NeedsContentConfirmation(key);
+
+    internal bool NeedsContentConfirmation(BooruPostKey key)
     {
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
         try
