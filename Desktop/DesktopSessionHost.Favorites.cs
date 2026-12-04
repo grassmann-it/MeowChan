@@ -86,6 +86,7 @@ internal sealed partial class DesktopSessionHost
         MediaTileThumbnails.Configure(Config.ThumbnailCacheTiles);
         Controls.MediaBadgeLimits.Configure(Config); // MB1: the thumbnail sizes at which the badges collapse or hide, and the corner capacity
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiB); // P-042: 0 turns the persisted image tiles off
     }
 
     /// <summary>The write limits the profile's private lists currently enforce (tests, diagnostics).</summary>

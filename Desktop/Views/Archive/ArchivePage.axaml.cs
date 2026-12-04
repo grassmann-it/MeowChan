@@ -882,7 +882,7 @@ public partial class ArchivePage : UserControl
             // P-063: views missing the same key share one decode, each with its own lease and cancellation.
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
                 decodeToken => Task.Run(() => DecodeThumbnailAsync(match, decodeToken,
-                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified), decodeToken), loading.Token).ConfigureAwait(false);
+                    maximumWidth, maximumHeight, MediaTileThumbnails.Verified, persistTile: key != null), decodeToken), loading.Token).ConfigureAwait(false);
         }
         row = row with
         {
@@ -1009,8 +1009,10 @@ public partial class ArchivePage : UserControl
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
 
+    /// <param name="persistTile">P-042: keep the decoded tile on disk (<see cref="ImageTileDiskCache"/>) and use a stored one after the
+    /// original verified. Only for tile-sized decodes that are also kept in memory.</param>
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
-        VerifiedFileMemo? verifiedFiles = null)
+        VerifiedFileMemo? verifiedFiles = null, bool persistTile = false)
     {
         string extension = System.IO.Path.GetExtension(row.Asset.Path).ToLowerInvariant();
         if (extension is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp")) return null;
@@ -1021,6 +1023,20 @@ public partial class ArchivePage : UserControl
             verified = await row.Manifest.OpenSessionVerifiedReadAsync(row.Asset.AssetId, verifiedFiles, cancellationToken).ConfigureAwait(false);
         PerformanceDiagnostics.Record("gallery.thumbnail.verified-bytes", request: request, asset: row.Asset.AssetId, value: row.Asset.Length);
         await using Stream stream = verified;
+        // P-042: the original is verified (above, through the session memo) before a stored tile may stand in for its pixels.
+        string? tilePath = null;
+        if (persistTile)
+        {
+            string tileDirectory = ImageTileDiskCache.DirectoryFor(row.Manifest);
+            ImageTileDiskCache.ClearIfDisabled(tileDirectory);
+            tilePath = ImageTileDiskCache.PathFor(tileDirectory, row.Asset, maximumWidth, maximumHeight);
+            if (tilePath != null && await ImageTileDiskCache.TryLoadAsync(tilePath, maximumWidth, maximumHeight, cancellationToken)
+                    .ConfigureAwait(false) is { } stored)
+            {
+                PerformanceDiagnostics.Record("gallery.thumbnail.disk", "hit", request, asset: row.Asset.AssetId);
+                return stored;
+            }
+        }
         using var decode = PerformanceDiagnostics.Measure("gallery.thumbnail.decode", request, asset: row.Asset.AssetId);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
@@ -1040,6 +1056,7 @@ public partial class ArchivePage : UserControl
         cancellationToken.ThrowIfCancellationRequested();
         Bitmap bitmap = ImageOrientation.DecodeScaled(codec, target);
         if (cancellationToken.IsCancellationRequested) { bitmap.Dispose(); cancellationToken.ThrowIfCancellationRequested(); }
+        if (tilePath != null) ImageTileDiskCache.TrySave(tilePath, bitmap);
         return bitmap;
     }
 

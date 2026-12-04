@@ -1,4 +1,6 @@
 using MeowChan.Desktop;
+using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -218,6 +220,95 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         admission.BudgetBytes = 100;
         using IDisposable granted = await second.WaitAsync(Wait);
         Assert.Equal(80, admission.BytesInUse);
+    }
+
+    // ---- P-042: persisted image tiles ----
+
+    private static byte[] Png(int width, int height)
+    {
+        using SKBitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using SKImage image = SKImage.FromBitmap(bitmap);
+        return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
+    }
+
+    private static MediaAssetReference Asset(string sha, long length = 1234) =>
+        new("a1", "m", "original", "f.png", "/nowhere/f.png", length, sha, "", "f.png", true);
+
+    [Fact]
+    public void ATileIsKeyedByContentLengthAndBoxAndOnlyForTileSizes()
+    {
+        string sha = new('a', 64);
+        string? path = ImageTileDiskCache.PathFor("/tiles", Asset(sha), 160, 120);
+        Assert.Equal(Path.Combine("/tiles", sha + "-1234-160x120.png"), path);
+        Assert.NotEqual(path, ImageTileDiskCache.PathFor("/tiles", Asset(sha, 1235), 160, 120));
+        Assert.NotEqual(path, ImageTileDiskCache.PathFor("/tiles", Asset(sha), 240, 180));
+        Assert.Null(ImageTileDiskCache.PathFor("/tiles", Asset("short"), 160, 120));
+        Assert.Null(ImageTileDiskCache.PathFor("/tiles", Asset(new string('z', 64)), 160, 120));
+        Assert.Null(ImageTileDiskCache.PathFor("/tiles", Asset(sha), ImageTileDiskCache.MaximumTileWidth + 1, 120));
+    }
+
+    [Fact]
+    public async Task AStoredTileIsReadBackAndADamagedOneIsDeleted()
+    {
+        using TempDirectory temp = new();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        string path = ImageTileDiskCache.PathFor(temp.Path, Asset(new string('b', 64)), 160, 120)!;
+        byte[] png = Png(160, 90);
+        ImageTileDiskCache.Publish(path, png);
+        Assert.Equal(png, await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+        Assert.Empty(Directory.EnumerateFiles(temp.Path, ".tile-*.tmp")); // the write was atomic
+
+        // A tile larger than its box (another decoder wrote it, or it was tampered with) is not used.
+        ImageTileDiskCache.Publish(path, Png(320, 240));
+        Assert.Null(await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+        Assert.False(File.Exists(path));
+
+        // Truncated: deleted, so the next view decodes the original again.
+        ImageTileDiskCache.Publish(path, png);
+        await File.WriteAllBytesAsync(path, png.AsSpan(0, png.Length / 2).ToArray());
+        Assert.Null(await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void TheDiskBudgetEvictsTheLeastRecentlyUsedTilesButNeverTheOneJustSaved()
+    {
+        using TempDirectory temp = new();
+        byte[] png = Png(100, 100);
+        string[] paths = Enumerable.Range(0, 4).Select(index =>
+            ImageTileDiskCache.PathFor(temp.Path, Asset(new string((char)('a' + index), 64)), 160, 120)!).ToArray();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        for (int index = 0; index < paths.Length; index++)
+        {
+            ImageTileDiskCache.Publish(paths[index], png);
+            File.SetLastWriteTimeUtc(paths[index], DateTime.UtcNow.AddMinutes(index - 10));
+        }
+        long remaining = ImageTileDiskCache.Trim(temp.Path, png.Length * 2L, protectedPath: paths[0]);
+        Assert.Equal(png.Length * 2L, remaining);
+        Assert.True(File.Exists(paths[0])); // protected although oldest
+        Assert.False(File.Exists(paths[1]));
+        Assert.False(File.Exists(paths[2]));
+        Assert.True(File.Exists(paths[3]));
+    }
+
+    [Fact]
+    public async Task ABudgetOfZeroTurnsTheCacheOffAndRemovesItsTiles()
+    {
+        using TempDirectory temp = new();
+        ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault);
+        string path = ImageTileDiskCache.PathFor(temp.Path, Asset(new string('c', 64)), 160, 120)!;
+        ImageTileDiskCache.Publish(path, Png(16, 16));
+        try
+        {
+            ImageTileDiskCache.Configure(0);
+            Assert.Null(await ImageTileDiskCache.ReadAsync(path, 160, 120, CancellationToken.None));
+            ImageTileDiskCache.ClearIfDisabled(temp.Path);
+            Assert.False(File.Exists(path));
+            ImageTileDiskCache.Publish(path, Png(16, 16));
+            Assert.False(File.Exists(path)); // nothing is written while off
+        }
+        finally { ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault); }
     }
 
     private static async Task WaitUntil(Func<bool> condition)

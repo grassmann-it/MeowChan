@@ -196,7 +196,7 @@ internal static class MediaTileThumbnails
         if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video)
             return await LoadLibraryPosterAsync(tile, openManifest, posterCacheDirectory, token).ConfigureAwait(false);
         return await KeepGatedAsync(null, ThumbnailDecodePriority.Image, MediaLibraryGrouping.ByteKey(entry), decodeToken =>
-            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), decodeToken, verifiedFiles: Verified), token).ConfigureAwait(false);
+            ArchivePage.DecodeThumbnailAsync(new ArchiveAssetRow(manifest, asset), decodeToken, verifiedFiles: Verified, persistTile: true), token).ConfigureAwait(false);
     }
 
     private static async Task<Bitmap?> LoadLibraryPosterAsync(MediaLibraryTile tile, ManifestOpener openManifest,
