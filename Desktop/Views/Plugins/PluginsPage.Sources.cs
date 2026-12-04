@@ -32,6 +32,8 @@ public partial class PluginsPage
     internal event EventHandler? CatalogChanged;
     internal event EventHandler? PresentationChanged;
     internal event EventHandler? SourceOverviewRequested;
+    internal event EventHandler? SourcePluginPaneChanged;
+    private bool _sourcePluginPaneVisible;
     /// <summary>Set by the Sources page: focuses its selected source card (or the detail heading, narrow). False when it has none.</summary>
     internal Func<bool>? FocusSourceCard { get; set; }
     internal Func<string?>? FocusedSourcePluginKey { get; set; }
@@ -111,7 +113,7 @@ public partial class PluginsPage
         PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry, WorkersFor(entry), CurrentDraft, _catalog?.Profile.Revision, sdkMismatch: _services?.HasSdkMismatch);
         summary.Text = Texts.T("sources.pluginSummary", entry.Name, PluginContentPresentation.DescribeStatus(presentation));
         RenderLifecycleSteps(steps, entry, presentation);
-        next.Text = C<TextBlock>("PluginLifecycleNext").Text;
+        next.Text = LifecycleNextText(entry, presentation);
         next.IsVisible = !string.IsNullOrEmpty(next.Text);
         string[] siblings = presentation.Sources.Where(source => source.SourceId != sourceId).Select(source => source.Name).ToArray();
         shared.Text = siblings.Length > 0 ? Texts.T("sources.appliesTogether", string.Join(", ", siblings)) : string.Empty;

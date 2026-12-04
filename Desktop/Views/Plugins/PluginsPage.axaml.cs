@@ -35,7 +35,9 @@ public partial class PluginsPage : UserControl, IDisposable
     // Plugin whose configuration was just saved: its status line says when the saved values apply.
     private string? _savedNoticeKey;
     private string? _renderedKey;
-    internal const double NarrowPaneWidth = 886;
+    internal const double NarrowPaneWidth = 900;
+    internal const double ListPaneWidth = 360;
+    internal const double DetailPaneMaxWidth = 820;
     private bool _narrow;
     private bool _showDetails;
     private bool _ended;
@@ -289,8 +291,6 @@ public partial class PluginsPage : UserControl, IDisposable
         C<TextBlock>("PluginType").Text = PluginContentPresentation.DescribeType(presentation.DescriptionMetadata);
         string classifications = PluginContentPresentation.DescribeSourceClassifications(presentation);
         C<Border>("PluginExperimentalChip").IsVisible = presentation.HasSourceClassifications;
-        // The warning tone of the Sources "Experimental" chip; the words say it too.
-        C<Border>("PluginExperimentalChip").Classes.Set("chip-warning", presentation.HasExperimentalSources);
         TextBlock classificationText = C<TextBlock>("PluginExperimental");
         classificationText.Text = classifications;
         AutomationProperties.SetName(classificationText, classifications);
@@ -326,14 +326,7 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Desktop.Controls.StatFooterRow>("PluginStats").Update(PluginCardStats.Items(presentation, GroupMembers(entry).Count(Included),
             PluginActivityTracker.IsBusy(presentation)));
         RenderPluginAccounts(entry, presentation);
-        // Problems belong beside the normal actions. Paths, fingerprints and full
-        // compiler diagnostics remain available in the optional developer details.
-        string attention = string.Join("\n", new[] { presentation.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : null,
-            presentation.CandidateProblem, presentation.VisibleActivationProblem,
-            presentation.HasWorkerProblem ? presentation.Worker?.FailureMessage : null }
-            .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.Ordinal));
-        C<TextBlock>("PluginAttention").Text = attention;
-        C<TextBlock>("PluginAttention").IsVisible = attention.Length > 0;
+        RefreshPluginAttention(entry, presentation);
         string hint = PluginContentPresentation.DescribeStatusHint(presentation);
         C<TextBlock>("PluginStatusHint").Text = hint;
         C<TextBlock>("PluginStatusHint").IsVisible = hint.Length > 0;
@@ -423,29 +416,34 @@ public partial class PluginsPage : UserControl, IDisposable
         FitListTools();
         Grid list = C<Grid>("PluginListPane");
         list.IsVisible = !sources && (!_narrow || !_showDetails || !hasSelection);
-        C<ContentControl>("SourceContentHost").IsVisible = sources && !ShowingSourcePluginDetails;
+        bool showingSourcePlugin = ShowingSourcePluginDetails;
+        C<ContentControl>("SourceContentHost").IsVisible = sources && (!_narrow || !showingSourcePlugin);
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
         FitHeaderActions();
-        Grid.SetColumn(detail, sources ? 0 : 1);
-        Grid.SetColumnSpan(detail, sources ? 2 : 1);
         C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
-        if (ShowingSourcePluginDetails) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
+        if (showingSourcePlugin) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
         else CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "plugins.back", Texts.T("plugins.back"));
+        if (_sourcePluginPaneVisible != showingSourcePlugin)
+        {
+            _sourcePluginPaneVisible = showingSourcePlugin;
+            SourcePluginPaneChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
     private void OnPageSizeChanged(object? sender, SizeChangedEventArgs e)
     {
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         bool ContainsFocus(Control pane) => focused != null &&
             (ReferenceEquals(focused, pane) || focused.GetVisualAncestors().Contains(pane));
-        bool listHadFocus = ContainsFocus(C<Grid>("PluginListPane"));
+        bool listHadFocus = ContainsFocus(C<Grid>("PluginListPane")) || _sourceList != null && ContainsFocus(_sourceList);
         bool detailsHadFocus = ContainsFocus(C<Border>("PluginDetailCard"));
         // Shared breakpoint for both list/detail surfaces.
-        bool narrow = Bounds.Width < NarrowPaneWidth;
+        bool narrow = Bounds.Width <= NarrowPaneWidth;
         if (narrow && !_narrow && listHadFocus) _showDetails = false;
         _narrow = narrow;
         // The page head places itself (PageHeader): actions beside the title while they fit, under it otherwise and below 900 dip.
-        C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : 280);
+        C<Grid>("PluginSplit").ColumnDefinitions[0].Width = new GridLength(_narrow ? 0 : ListPaneWidth);
+        C<Grid>("PluginSplit").ColumnDefinitions[1].MaxWidth = _narrow ? double.PositiveInfinity : DetailPaneMaxWidth;
         C<Grid>("PluginSplit").ColumnSpacing = _narrow ? 0 : 16;
         Grid.SetColumn(C<Grid>("PluginListPane"), _narrow ? 1 : 0); ApplyPaneVisibility();
         // Handoff is limited to focus that belonged to a pane that became unavailable.

@@ -28,6 +28,7 @@ public partial class SourcesPage
         WorkViewMoreSurface.PrepareKeyboardToggle(more);
         SourcePluginManagement.CatalogChanged += (_, _) => RefreshSourceRows();
         SourcePluginManagement.PresentationChanged += (_, _) => RenderSourcePluginBlock(select: false);
+        SourcePluginManagement.SourcePluginPaneChanged += (_, _) => RenderDetails();
         SourcePluginManagement.BusyChanged += (_, _) => { RenderDetails(); BusyChanged?.Invoke(this, EventArgs.Empty); };
         SourcePluginManagement.SourceOverviewRequested += (_, _) =>
         {
@@ -104,6 +105,10 @@ public partial class SourcesPage
             this.FindControl<TextBlock>("SourcePluginNext")!, this.FindControl<TextBlock>("SourcePluginShared")!,
             this.FindControl<Button>("SourcePluginEnabled")!, this.FindControl<Button>("SourcePluginCandidate")!, this.FindControl<Button>("SourcePluginSdk")!, row!.Id,
             this.FindControl<Button>("SourcePluginReview"));
+        var next = this.FindControl<TextBlock>("SourcePluginNext")!;
+        if (next.Text == this.FindControl<TextBlock>("SourceAttentionReason")!.Text
+            && this.FindControl<Desktop.Controls.WorkspaceBanner>("SourceAttentionBanner")!.IsVisible)
+            next.IsVisible = false;
         ApplySiteSwitch(plugin, row);
         Button details = this.FindControl<Button>("SourcePluginButton")!;
         CommandBindings.ApplyLabeled(details, "plugins.details", Texts.T("sources.pluginDetails"));

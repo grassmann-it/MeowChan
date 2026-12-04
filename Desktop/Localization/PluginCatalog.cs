@@ -5,6 +5,7 @@ internal static class PluginCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("plugins.list.search", "Search plugins and sources", "Plugins und Quellen suchen"),
+        ("plugins.list.searchSources", "Search sources", "Quellen durchsuchen"),
         ("plugins.list.filter", "Filter", "Filter"),
         ("plugins.list.filter.All", "Any status", "Jeder Status"),
         ("plugins.list.filter.Active", "Active", "Aktiv"),
@@ -18,7 +19,7 @@ internal static class PluginCatalog
         ("plugins.list.enable", "Enable {0}", "{0} aktivieren"),
         ("plugins.list.disable", "Disable {0}", "{0} deaktivieren"),
         ("plugins.list.results", "Matches: {0} of {1}", "Treffer: {0} von {1}"),
-        ("plugins.list.group.Chans", "Chans", "Chans"),
+        ("plugins.list.group.Chans", "Imageboards", "Imageboards"),
         ("plugins.list.group.Boorus", "Boorus", "Boorus"),
         ("plugins.list.group.Taggers", "Taggers", "Tagger"),
         ("plugins.list.group.Other", "Other", "Sonstige"),
@@ -26,8 +27,8 @@ internal static class PluginCatalog
         ("plugins.list.expanded", "{0}, expanded", "{0}, ausgeklappt"),
         ("plugins.list.collapsed", "{0}, collapsed", "{0}, eingeklappt"),
         ("plugins.list.mark", "Select {0}", "{0} auswählen"),
-        ("plugins.list.review", "Review needed", "Prüfung nötig"),
-        ("plugins.list.restart", "Restart needed", "Neustart nötig"),
+        ("plugins.list.review", "Review", "Prüfen"),
+        ("plugins.list.restart", "Restart", "Neustart"),
         ("plugins.list.accountActivate", "Activate this source to manage its account.", "Aktiviere diese Quelle, um ihr Konto zu verwalten."),
         ("plugins.list.accountManage", "Manage account", "Konto verwalten"),
         ("plugins.list.accountFor", "Manage account for {0}", "Konto für {0} verwalten"),

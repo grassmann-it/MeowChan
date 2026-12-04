@@ -103,7 +103,7 @@ public partial class PluginsPage
     {
         bool sourceOverview = Filter == SourcesPluginsFilter.Sources && _sourceList != null && !ShowingSourcePluginDetails;
         bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
-        C<WrapPanel>("PluginListTools").IsVisible = !ShowingSourcePluginDetails && !singlePaneDetail;
+        C<WrapPanel>("PluginListTools").IsVisible = !singlePaneDetail;
         // Keep room for the focused detail field when an error and the fixed footer are visible together.
         C<TextBlock>("PluginsSubtitle").IsVisible = !singlePaneDetail;
         C<TextBlock>("PluginsCount").IsVisible = !singlePaneDetail && (_catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0);
@@ -130,7 +130,7 @@ public partial class PluginsPage
         try
         {
             var search = C<TextBox>("PluginListSearch");
-            search.PlaceholderText = Texts.T("plugins.list.search");
+            search.PlaceholderText = Texts.T(ActiveList == _sourceList ? "plugins.list.searchSources" : "plugins.list.search");
             AutomationProperties.SetName(search, search.PlaceholderText);
             var filter = C<ComboBox>("PluginListFilter");
             int selected = Math.Max(0, filter.SelectedIndex);
@@ -176,20 +176,22 @@ public partial class PluginsPage
         return new(GroupId(entry), entry.Key, group, view.Name,
             string.Join(' ', members.SelectMany(member => new[] { member.Name, member.PluginId, member.Key, member.LoaderPath })
                 .Concat(sites.SelectMany(source => new[] { source.Name, source.SourceId, source.BaseUri.AbsoluteUri }.Concat(source.HttpHosts.Select(host => host.Host))))),
-            status ?? (view.HasExperimentalSources ? warnings.FirstOrDefault() : null) ?? activation,
-            view.Availability == PluginAvailability.Active, problem, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
+            status ?? (view.HasExperimentalSources ? Texts.T("sources.maturity.experimental") : string.Empty),
+            view.Availability == PluginAvailability.Active, status != null, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
             entry.Activation?.Enabled, entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
             Details: warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null,
-            Warning: status != null || view.HasExperimentalSources, Dirty: dirty, Repair: view.NeedsRepairReview);
+            Warning: status != null, Dirty: dirty, Repair: view.NeedsRepairReview);
     }
 
     internal static string? ExceptionalStatus(PluginEntryPresentation view, bool problem) => view.NeedsRepairReview || view.HasAutomaticSdkTransition
         ? Texts.T("plugins.list.review") : view.PendingKind != PluginPendingKind.None ? Texts.T("plugins.list.restart")
         : problem ? Texts.T("plugins.problem") : null;
 
-    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool problem, out bool dirty, out bool repair)
+    internal bool HasPluginInventory => _catalog != null;
+
+    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool dirty, out bool repair)
     {
-        problem = GroupNeedsAttention(entry);
+        bool problem = GroupNeedsAttention(entry);
         dirty = GroupMembers(entry).Any(member => _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true);
         var view = ListPresentation(entry);
         repair = view.NeedsRepairReview;
@@ -232,6 +234,9 @@ public partial class PluginsPage
     {
         if (_localizingList) return;
         var list = ActiveList;
+        var search = C<TextBox>("PluginListSearch");
+        search.PlaceholderText = Texts.T(list == _sourceList ? "plugins.list.searchSources" : "plugins.list.search");
+        AutomationProperties.SetName(search, search.PlaceholderText);
         IReadOnlyList<PluginListRow> rows = list == PluginList ? _pluginRows ?? (IReadOnlyList<PluginListRow>)Array.Empty<PluginListRow>() : _sourceRows;
         string query = Query;
         PluginListFilter filter = ListFilter;
