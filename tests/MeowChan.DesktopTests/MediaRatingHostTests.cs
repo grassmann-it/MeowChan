@@ -65,6 +65,37 @@ public sealed class MediaRatingHostTests
         Assert.Null(await reader.ReadThreadAsync(Key.Thread));
     }
     [Fact]
+    public async Task ArchiveDeletionCountsColorLabelsWithoutStarsOnlyForSelectedThreads()
+    {
+        using TempDirectory temp = new();
+        new Config().SaveConfig(temp.Path);
+        FavoriteAssetKey keep = Key with { Thread = new("4chan", "g", "43") };
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
+        {
+            await catalog.RegisterThreadAsync(new(Key.Thread, "https://boards.4chan.org/g/thread/42", "42",
+                Path.Combine(temp.Path, "missing-media"), true));
+            MediaRatingStore store = new(temp.Path, lease);
+            store.SetLabel(Key, MediaLabelColors.Red);
+            store.SetLabel(keep, MediaLabelColors.Blue);
+            store.Set(keep, 3);
+        }
+
+        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([Key.Thread]);
+        Assert.Equal(0, plan.RatingCount);
+        Assert.Equal(1, plan.ColorLabelCount);
+        Assert.Equal(MediaLabelColors.Red, host.GetMediaLabel(Key));
+
+        ArchivePermanentDeletionResult result = await host.DeleteArchivePermanentlyAsync(plan);
+        Assert.Equal(new[] { Key.Thread }, result.DeletedThreads);
+        Assert.Null(host.GetMediaLabel(Key));
+        Assert.Equal(MediaLabelColors.Blue, host.GetMediaLabel(keep));
+        Assert.Equal(3, host.GetMediaRating(keep));
+    }
+
+    [Fact]
     public async Task InvalidRatingIndexBlocksDeletionBeforeFilesAndDoesNotBlockFavorites()
     {
         using TempDirectory temp = new();

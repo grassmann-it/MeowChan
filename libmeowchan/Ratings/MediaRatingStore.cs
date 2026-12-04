@@ -157,6 +157,17 @@ public sealed class MediaRatingStore
         });
     }
 
+    internal (int Ratings, int Labels) CountForThreads(IReadOnlyCollection<ResourceId> threads)
+    {
+        HashSet<ResourceId> ids = threads.ToHashSet();
+        return _lease.RunExclusive(() =>
+        {
+            Document document = Read();
+            return (document.Entries.Count(entry => ids.Contains(entry.Key.Thread)),
+                document.Labels?.Count(entry => ids.Contains(entry.Key.Thread)) ?? 0);
+        });
+    }
+
     public int RemoveThreads(IReadOnlyCollection<ResourceId> threads, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(threads);

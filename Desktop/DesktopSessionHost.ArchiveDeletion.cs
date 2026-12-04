@@ -13,7 +13,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
-internal sealed record ArchivePermanentDeletionPlan(ArchiveDeletionPlan Catalog, ArchiveFilesPlan Files, int RatingCount = 0);
+internal sealed record ArchivePermanentDeletionPlan(ArchiveDeletionPlan Catalog, ArchiveFilesPlan Files, int RatingCount = 0, int ColorLabelCount = 0);
 
 internal sealed record ArchivePermanentDeletionResult(IReadOnlyList<ResourceId> DeletedThreads,
     IReadOnlyList<string> Errors, ArchiveFilesResult? Files, IReadOnlyList<ResourceId>? RatingCleanupThreads = null,
@@ -39,12 +39,12 @@ internal sealed partial class DesktopSessionHost
         {
             EnsureReady();
             ArchiveDeletionPlan catalog = await _content.Catalog.PrepareDeletionAsync(ids, token).ConfigureAwait(false);
-            int ratingCount = ValidateMediaRatingsForDeletion(catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            (int ratingCount, int colorLabelCount) = ReadMediaAnnotationsForDeletion(catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
             ArchiveDeletionStorage storage = await ReadArchiveDeletionStorageAsync(catalog, token).ConfigureAwait(false);
             ArchiveFilesPlan files = await ArchiveDeletionFiles.PrepareAsync(
                 catalog.Threads.SelectMany(thread => thread.MediaDirectories), ProfileDirectory, token, storage)
                 .ConfigureAwait(false);
-            return new ArchivePermanentDeletionPlan(catalog, files, ratingCount);
+            return new ArchivePermanentDeletionPlan(catalog, files, ratingCount, colorLabelCount);
         }
         finally { _commands.Release(); }
     }
@@ -70,7 +70,7 @@ internal sealed partial class DesktopSessionHost
                     ? Texts.T("archive.delete.recycleReservation") : error.Message], null);
             }
             using var protectedSelection = directoryUse;
-            ValidateMediaRatingsForDeletion(plan.Catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            ReadMediaAnnotationsForDeletion(plan.Catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
             List<string> errors = new();
             IReadOnlyList<ResourceId>? ratingCleanupThreads = null;
             IReadOnlyList<ResourceId>? tagCleanupThreads = null;
