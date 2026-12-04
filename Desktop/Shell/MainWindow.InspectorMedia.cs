@@ -43,6 +43,20 @@ public partial class MainWindow
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
     private LocalBooruPreviewPolicy? _inspectorBooruPreviewPolicy;
+    private InspectorThreadReads? _inspectorThreadReads;
+
+    // P-056: posts and media request their archive reads here, one shared read per selection state.
+    internal InspectorThreadReads InspectorReads => _inspectorThreadReads ??= new(
+        async (thread, token) =>
+        {
+            await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
+            return await reader.ReadThreadAsync(thread, token).ConfigureAwait(false);
+        },
+        async (thread, recent, token) =>
+        {
+            await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
+            return await reader.ReadThreadExcerptAsync(thread, recent, token).ConfigureAwait(false);
+        });
 
     private Control? _inspectorMediaDown, _inspectorMediaRight;
 
@@ -323,31 +337,43 @@ public partial class MainWindow
         }
         _inspectorMediaRead = new CancellationTokenSource();
         CancellationToken token = _inspectorMediaRead.Token;
-        OpenActions.Start(() => LoadInspectorMediaAsync(stamp, filters, token), "inspector.media");
+        long generation = InspectorReads.Select(stamp);
+        OpenActions.Start(() => LoadInspectorMediaAsync(stamp, filters, generation, token), "inspector.media");
     }
 
-    private async Task LoadInspectorMediaAsync(InspectorThreadStamp stamp, CompiledPostFilters filters, CancellationToken token)
+    private async Task LoadInspectorMediaAsync(InspectorThreadStamp stamp, CompiledPostFilters filters, long generation,
+        CancellationToken token)
     {
         try
         {
             await Task.Delay(InspectorPreviewDebounce, token);
-            GalleryEntry[] entries = await Task.Run(async () =>
+            GalleryEntry[] entries = [];
+            if (await Task.Run(() => AllowsInspectorThread(stamp.Thread), token))
             {
-                if (!AllowsInspectorThread(stamp.Thread)) return [];
-                await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
-                ArchivedThreadView? thread = await reader.ReadThreadAsync(stamp.Thread, token).ConfigureAwait(false);
-                if (thread == null) return [];
-                ReaderPostVerdict[]? verdicts = InspectorPostProjection.Classify(thread, filters, token);
-                return await ReadInspectorGalleryAsync(thread, verdicts, token).ConfigureAwait(false);
-            }, token);
+                // The complete thread and the manifests are shared with the posts of the same selection state.
+                ArchivedThreadView? thread = await InspectorReads.ReadThreadAsync(generation, token);
+                if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
+                if (thread != null)
+                {
+                    InspectorManifestSet manifests = await InspectorReads.ReadManifestsAsync(generation, stamp,
+                        thread.MediaDirectories, thread.ProfileDirectory, token);
+                    if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
+                    entries = await Task.Run(() => BuildInspectorGallery(thread,
+                        manifests, InspectorPostProjection.Classify(thread, filters, token), token), token);
+                }
+            }
             if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible) return;
+            if (!InspectorReads.Accept(generation)) { AbandonInspectorMediaRead(token); return; }
             CancelInspectorMediaRead();
             _inspectorMediaEntries = entries;
             SetInspectorMediaCount(stamp, _inspectorMediaEntries.Length);
             _inspectorAppliedTileCount = -1;
             ApplyInspectorMediaEntries();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
+        {
+            AbandonInspectorMediaRead(token);
+        }
         catch (Exception error)
         {
             if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible) return;
@@ -377,6 +403,14 @@ public partial class MainWindow
         InspectorMediaSkeleton.IsVisible = key == "detail.previewLoading";
         InspectorMediaNotice.IsVisible = key != null;
         InspectorMediaNotice.Text = key == null ? string.Empty : Texts.T(key);
+    }
+
+    // A discarded answer of an ended selection state must not leave this read pending: the next refresh reads again.
+    private void AbandonInspectorMediaRead(CancellationToken token)
+    {
+        if (token.IsCancellationRequested || _inspectorMediaRead?.Token != token) return;
+        CancelInspectorMediaRead();
+        _inspectorMediaNeedsRead = true;
     }
 
     private void CancelInspectorMediaRead()
@@ -420,12 +454,14 @@ public partial class MainWindow
         ++_inspectorMediaVisit;
         PauseInspectorMedia();
         PauseInspectorPosts();
+        _inspectorThreadReads?.Reset();
     }
 
     private void ClearInspectorPreviews()
     {
         ClearInspectorMedia();
         ClearInspectorPosts();
+        _inspectorThreadReads?.Reset();
         _inspectorSelectionWatch = null;
         _inspectorSelectionThread = null;
         _inspectorCountStamp = null;
@@ -447,16 +483,18 @@ public partial class MainWindow
     internal static async Task<GalleryEntry[]> ReadInspectorGalleryAsync(ArchivedThreadView thread,
         ReaderPostVerdict[]? verdicts, CancellationToken token)
     {
-        List<MediaAssetSnapshot> manifests = new();
-        Exception? manifestFailure = null;
-        foreach (string directory in thread.MediaDirectories)
-        {
-            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false)); }
-            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-            { manifestFailure ??= error; }
-        }
+        InspectorManifestSet manifests = await InspectorThreadReads.ReadManifestSetAsync(thread.MediaDirectories, thread.ProfileDirectory,
+            (directory, profile, cancellation) => MediaAssetReader.OpenAsync(directory, profile, cancellation), token).ConfigureAwait(false);
+        return BuildInspectorGallery(thread, manifests, verdicts, token);
+    }
+
+    internal static GalleryEntry[] BuildInspectorGallery(ArchivedThreadView thread, InspectorManifestSet manifests,
+        ReaderPostVerdict[]? verdicts, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
-        GalleryThreadResult result = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: false, includeOtherMedia: true, token);
+        Exception? manifestFailure = manifests.Failure;
+        GalleryThreadResult result = GallerySelection.BuildCancellable(thread, manifests.Manifests, allSavedVersions: false,
+            includeOtherMedia: true, token);
         if (result.Entries.Count == 0 && (manifestFailure != null || result.Warnings.Count > 0))
             throw new IOException(manifestFailure?.Message ?? result.Warnings[0], manifestFailure);
         bool concealed = verdicts?.Any(verdict => verdict.Visibility != ReaderPostVisibility.Shown) == true;
