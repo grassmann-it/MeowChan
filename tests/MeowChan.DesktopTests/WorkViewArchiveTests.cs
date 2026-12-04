@@ -126,7 +126,7 @@ public sealed class WorkViewArchiveTests
         Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.refresh", WorkView.Simple)));
         Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Simple)));
         Assert.Equal(OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(P("archive.header.cleanup", WorkView.Advanced)));
-        Assert.All(new[] { "refresh", "cleanup", "transfer-preview", "transfer-export" }, name =>
+        Assert.All(new[] { "post-link", "refresh", "cleanup", "transfer-preview", "transfer-export" }, name =>
             Assert.NotNull(WorkViewPolicy.Get("archive.header." + name).CommandId));
     }
 
