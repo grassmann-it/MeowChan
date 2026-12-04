@@ -380,14 +380,16 @@ internal sealed class ThreadContentContext
                 CandidateMetadata metadata;
                 try
                 {
+                    // P-030: derive the acquisition key once per candidate and reuse it for lookup and metadata.
+                    string acquisition = MediaIntegrityValidation.Acquisition(item);
                     metadata = new CandidateMetadata(new CandidateKey(_id, item.MediaIdentifier, item.Variant), item.DownloadUri,
                         item.DestinationPath, item.ExpectedSize, item.ExpectedMd5, item.OriginalFileName, item.LegacyPath,
                         Path.GetExtension(item.OriginalFileName ?? item.DestinationPath))
                     {
                         ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
-                        AcquisitionRevisionKey = MediaIntegrityValidation.Acquisition(item),
+                        AcquisitionRevisionKey = acquisition,
                         AttachmentReferences = Array.AsReadOnly(item.AttachmentReferences.Concat(
-                            _attachmentReferences.GetValueOrDefault(MediaIntegrityValidation.Acquisition(item)) ?? Array.Empty<AttachmentRevisionReference>()).Distinct().ToArray())
+                            _attachmentReferences.GetValueOrDefault(acquisition) ?? Array.Empty<AttachmentRevisionReference>()).Distinct().ToArray())
                     };
                 }
                 // Host validation of one attachment is deterministic: skip and mark that item, never fail the thread or retry.

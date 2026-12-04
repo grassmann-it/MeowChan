@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Globalization;
@@ -103,30 +104,59 @@ public static class MediaRevisionKeys
         ArgumentNullException.ThrowIfNull(provider);
         return provider.ExpectedSha1 != null || provider.ProviderSizeHint != null;
     }
+    // P-030: one canonical, length-prefixed byte stream in a pooled buffer and a single
+    // one-shot SHA-256. Bytes are identical to the former per-field IncrementalHash form.
     private static string Hash(string prefix, ResourceId resource, MediaProviderMetadata provider, string? post, int? position)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(provider);
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        void Add(string? value)
+        bool extended = Extended(provider);
+        string? size = provider.ExpectedSize?.ToString(CultureInfo.InvariantCulture);
+        MediaProviderSizeHint? hint = provider.ProviderSizeHint;
+        string? precision = hint == null ? null : ((int)hint.Precision).ToString(CultureInfo.InvariantCulture);
+        string? positionText = position?.ToString(CultureInfo.InvariantCulture);
+        int length = Measure(prefix) + Measure(resource.Source) + Measure(resource.Board) + Measure(resource.Thread)
+            + Measure(provider.MediaId) + Measure(provider.Variant) + Measure(provider.Url) + Measure(provider.OriginalFileName)
+            + Measure(size) + Measure(provider.ExpectedMd5) + Measure(provider.ExpectedSha256);
+        if (extended) length += Measure(provider.ExpectedSha1) + Measure(hint?.RawValue) + Measure(hint?.UnitLabel) + Measure(precision);
+        if (position.HasValue) length += Measure(post) + Measure(positionText);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
         {
-            byte[]? bytes = value == null ? null : KeyEncoding.GetBytes(value);
-            Span<byte> length = stackalloc byte[4];
-            BinaryPrimitives.WriteInt32BigEndian(length, bytes?.Length ?? -1);
-            hash.AppendData(length);
-            if (bytes != null) hash.AppendData(bytes);
+            int offset = 0;
+            Write(buffer, ref offset, prefix); Write(buffer, ref offset, resource.Source); Write(buffer, ref offset, resource.Board);
+            Write(buffer, ref offset, resource.Thread); Write(buffer, ref offset, provider.MediaId); Write(buffer, ref offset, provider.Variant);
+            Write(buffer, ref offset, provider.Url); Write(buffer, ref offset, provider.OriginalFileName); Write(buffer, ref offset, size);
+            Write(buffer, ref offset, provider.ExpectedMd5); Write(buffer, ref offset, provider.ExpectedSha256);
+            if (extended)
+            {
+                Write(buffer, ref offset, provider.ExpectedSha1); Write(buffer, ref offset, hint?.RawValue);
+                Write(buffer, ref offset, hint?.UnitLabel); Write(buffer, ref offset, precision);
+            }
+            if (position.HasValue) { Write(buffer, ref offset, post); Write(buffer, ref offset, positionText); }
+            if (offset != length) throw new InvalidOperationException("Revision key stream length changed while hashing.");
+            Span<byte> digest = stackalloc byte[32];
+            SHA256.HashData(buffer.AsSpan(0, length), digest);
+            // Former form: prefix + ToHexString(...).ToLowerInvariant(); identical ASCII output.
+            return string.Concat(prefix, Convert.ToHexStringLower(digest));
         }
-        Add(prefix); Add(resource.Source); Add(resource.Board); Add(resource.Thread);
-        Add(provider.MediaId); Add(provider.Variant); Add(provider.Url); Add(provider.OriginalFileName);
-        Add(provider.ExpectedSize?.ToString(CultureInfo.InvariantCulture)); Add(provider.ExpectedMd5); Add(provider.ExpectedSha256);
-        if (Extended(provider))
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    // Strict UTF-8 (throwOnInvalidBytes) keeps lone surrogates rejected exactly as before.
+    private static int Measure(string? value) => 4 + (value == null ? 0 : KeyEncoding.GetByteCount(value));
+
+    private static void Write(byte[] buffer, ref int offset, string? value)
+    {
+        if (value == null)
         {
-            Add(provider.ExpectedSha1);
-            Add(provider.ProviderSizeHint?.RawValue); Add(provider.ProviderSizeHint?.UnitLabel);
-            Add(provider.ProviderSizeHint == null ? null : ((int)provider.ProviderSizeHint.Precision).ToString(CultureInfo.InvariantCulture));
+            BinaryPrimitives.WriteInt32BigEndian(buffer.AsSpan(offset, 4), -1);
+            offset += 4;
+            return;
         }
-        if (position.HasValue) { Add(post); Add(position.Value.ToString(CultureInfo.InvariantCulture)); }
-        return prefix + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+        int written = KeyEncoding.GetBytes(value, buffer.AsSpan(offset + 4));
+        BinaryPrimitives.WriteInt32BigEndian(buffer.AsSpan(offset, 4), written);
+        offset += 4 + written;
     }
 }
 
