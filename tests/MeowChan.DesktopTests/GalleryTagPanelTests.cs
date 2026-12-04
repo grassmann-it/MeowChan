@@ -408,6 +408,46 @@ public sealed class GalleryTagPanelTests : IDisposable
         Assert.Equal("Rückgängig bei first.png: „cat“ wieder entfernt.", session.Status.Text);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UndoFromAnUnavailableMediumUsesTheOriginalWriteGuard(bool revoked)
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        PrivateMediaTagTarget original = Media("a", "1", Hex('a'));
+        MediaTagSession origin = new(new MediaTagSubject.Bound(original),
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (name, subject, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, [subject], null, token)),
+            (tag, subject, assigned, token) => revoked
+                ? throw new PrivateTagStoreException(PrivateTagStoreError.StaleTarget)
+                : Task.FromResult(store.SetMediaSubjects(tag, [subject], assigned, null, token)));
+        using QuickTagSession session = new(QuickTagTarget.For(origin)) { Label = "first.png" };
+        await session.AddAsync("cat");
+        IQuickTagTarget shown = new GalleryTagUnavailableTarget("no tag target");
+        session.Retarget(shown);
+
+        Assert.True(session.CanUndo);
+        await session.UndoAsync();
+
+        Assert.Same(shown, session.Target);
+        Assert.Null(session.Snapshot);
+        if (revoked)
+        {
+            Assert.Equal(QuickTagStatusKind.Error, session.Status.Kind);
+            Assert.Single(store.ReadSnapshot().TagsOf(original));
+            Assert.Single(session.UndoSteps);
+        }
+        else
+        {
+            Assert.Equal(QuickTagStatusKind.UndoneAdd, session.Status.Kind);
+            Assert.Equal("first.png", session.Status.Medium);
+            Assert.Empty(store.ReadSnapshot().TagsOf(original));
+            Assert.Empty(session.UndoSteps);
+        }
+    }
+
     [Fact]
     public async Task AnUndoOnTheSameMediumOrWithoutNamesStaysUnnamed()
     {

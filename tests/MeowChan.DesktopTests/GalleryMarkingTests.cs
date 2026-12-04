@@ -233,15 +233,20 @@ public sealed class GalleryMarkingTests : IDisposable
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         PrivateTagStore store = new(temp.Path, lease);
         MediaTagSubject a = Subject("a", 'a'), b = Subject("b", 'b'), shown = Subject("s", 's');
-        using QuickTagSession session = new(QuickTagTarget.For(Selection(store, [a, b])));
+        MediaSelectionTagSession marked = Selection(store, [a, b]);
+        using QuickTagSession session = new(QuickTagTarget.For(marked));
         await session.AddAsync("cat");
-        session.Retarget(QuickTagTarget.For(Single(store, shown)));
+        MediaTagSession current = Single(store, shown);
+        IQuickTagTarget currentTarget = QuickTagTarget.For(current);
+        session.Retarget(currentTarget);
         await session.AddAsync("dog"); // a later step on the single medium
 
         await session.UndoAsync();     // reverts dog on the shown medium
         Assert.Empty(NamesOn(store, shown));
         Assert.Equal(new[] { "cat" }, NamesOn(store, a));
         await session.UndoAsync();     // reverts the selection step on exactly a and b
+        Assert.True(marked.Undone);
+        Assert.Same(currentTarget, session.Target);
         Assert.Empty(NamesOn(store, a));
         Assert.Empty(NamesOn(store, b));
         Assert.Empty(NamesOn(store, shown));
