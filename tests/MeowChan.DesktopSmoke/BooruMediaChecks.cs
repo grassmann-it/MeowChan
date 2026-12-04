@@ -39,6 +39,7 @@ internal static partial class BooruMediaChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly ResourceId Chan = new("booru-media-fixture", "g", "900");
+    private static readonly ResourceId ComparisonChan = new("booru-media-fixture", "g", "901");
     private static readonly DateTimeOffset Observed = DateTimeOffset.Parse("2026-11-12T12:00:00Z");
     private static readonly Dictionary<string, byte[]> Files = new()
     {
@@ -100,7 +101,7 @@ internal static partial class BooruMediaChecks
         ],
         SourceClaim: "https://source.example/art/" + id);
 
-    private static async Task SeedAsync(string profile)
+    private static async Task SeedAsync(string profile, bool comparisonLocalPair = false)
     {
         // Each replacement composition must reserve a fresh in-memory draft. The media restart below retains
         // the catalog and media, while dedicated Booru tab tests cover restoring searches from the profile.
@@ -114,6 +115,13 @@ internal static partial class BooruMediaChecks
             await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
             await catalog.CaptureAsync(new CapturedThreadSnapshot(Chan, "https://offline.invalid/900", "Chan thread", ThreadSourceState.Archived,
                 DateTimeOffset.UnixEpoch, chanDirectory, [new CapturedPost("900", 0, PostFieldPresence.All, Html: "No attachments.")]));
+            if (comparisonLocalPair)
+            {
+                string second = Path.Combine(profile, "media", "chan-second");
+                await WriteOriginalAsync(second, "chan-second.png", "m-chan-second", Picture(SKColors.SlateBlue, SKColors.Orange));
+                await catalog.CaptureAsync(new CapturedThreadSnapshot(ComparisonChan, "https://offline.invalid/901", "Second chan thread",
+                    ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, second, [new CapturedPost("901", 0, PostFieldPresence.All, Html: "No attachments.")]));
+            }
         }
         // The Danbooru catalog exactly as finished original downloads leave it: files and manifests in post folders, a claim and a link per post.
         using ProfileLease booru = ProfileLease.Acquire(profile);

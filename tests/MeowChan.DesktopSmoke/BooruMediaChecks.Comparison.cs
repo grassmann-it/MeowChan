@@ -20,7 +20,7 @@ internal static partial class BooruMediaChecks
         try
         {
             Texts.SetLanguage("en");
-            await SeedAsync(profile);
+            await SeedAsync(profile, comparisonLocalPair: true);
             var (host, shell, page) = await OpenAsync(owner, profile);
             try
             {
@@ -89,8 +89,23 @@ internal static partial class BooruMediaChecks
                 Require(!pending.IsVisible, "A canceled comparison must stay closed after the decoder is released.");
                 RequireComparisonCleared(pendingPanes, "after releasing the canceled decode");
                 fresh.Close();
+
+                MediaComparisonDialog local = await OpenComparisonAsync(shell, page, localOnly: true);
+                ComparisonPane[] localPanes = Panes(local);
+                await UntilAsync(() => localPanes.All(pane => pane.Image.Source != null));
+                var localImages = localPanes.Select(pane => pane.Image.Source).ToArray();
+                string?[] localNames = localPanes.Select(pane => pane.Caption.Text).ToArray();
+                Require(localNames is ["chan.png", "chan-second.png"] or ["chan-second.png", "chan.png"],
+                    "The independent comparison must show the two channel originals.");
+                await SetComparisonCeilingAsync(host, BooruPostClaimRating.General);
+                await UntilAsync(() => Rows(page).All(row => row.Entry.BooruPostId != "124"));
+                Require(local.IsVisible && localPanes.Select(pane => pane.Image.Source).SequenceEqual(localImages)
+                    && localPanes.Select(pane => pane.Caption.Text).SequenceEqual(localNames)
+                    && localPanes.Select(pane => AutomationProperties.GetName(pane.Viewport)).SequenceEqual(localNames),
+                    "Changing the Booru boundary must preserve the open channel comparison and its images and captions.");
+                local.Close();
                 Require(offline.ProviderRequests == 0, "The comparison and content editor must stay offline.");
-                Console.WriteLine("SMOKE media comparison content PASS: real content-profile revocation after display and during decode, with both pixels and names cleared.");
+                Console.WriteLine("SMOKE media comparison content PASS: real content-profile revocation after display and during decode, with both pixels and names cleared, while the independent channel comparison stayed open.");
             }
             finally { await CloseAsync(host, shell); }
         }
@@ -101,10 +116,11 @@ internal static partial class BooruMediaChecks
         }
     }
 
-    private static async Task<MediaComparisonDialog> OpenComparisonAsync(MainWindow shell, MediaPage page)
+    private static async Task<MediaComparisonDialog> OpenComparisonAsync(MainWindow shell, MediaPage page, bool localOnly = false)
     {
         page.Grid.Selection.Clear();
-        foreach (MediaLibraryTileRow row in Rows(page).Where(row => row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan))
+        foreach (MediaLibraryTileRow row in Rows(page).Where(row => localOnly ? row.Entry.Thread == Chan || row.Entry.Thread == ComparisonChan
+            : row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan))
             page.Grid.Selection.Select(row.Index);
         Button compare = C<Button>(page, "MediaSelectionCompare");
         await UntilAsync(() => compare.IsEffectivelyVisible && compare.IsEffectivelyEnabled);
