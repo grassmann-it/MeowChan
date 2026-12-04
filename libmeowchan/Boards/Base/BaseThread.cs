@@ -470,6 +470,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 foreach (string mediaIdentifier in snapshot)
                     _verifiedDestinations[(mediaIdentifier, "original")] = new HashSet<string>(DestinationComparer) { string.Empty };
             }
+            Interlocked.Increment(ref _localMediaEvidence);
             OnPropertyChanged(nameof(DownloadedMedia));
             OnPropertyChanged(nameof(DownloadedMediaCount));
             OnPropertyChanged(nameof(Progress));
@@ -1158,6 +1159,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         lock (_stateLock)
         {
             if (!_rejectedMedia.Remove((mediaIdentifier, variant), out string? destinationKey)) return;
+            Interlocked.Increment(ref _localMediaEvidence);
             if (_destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures) && failures.Remove(destinationKey))
                 RefreshMediaFailureLocked(mediaIdentifier);
         }
@@ -1208,8 +1210,20 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         _mediaFailures[mediaIdentifier] = string.Join("; ", failures.Values.Select(failure => failure.Message));
     }
 
+    // P-038: bumped whenever completed, failed or rejected media change, including file loss detected by the queue.
+    private long _localMediaEvidence;
+
+    /// <summary>
+    /// P-038: inputs of the local media pre-round besides the candidate set: rule revision, storage relocation
+    /// (target), output root, watch generation and local media evidence. Equal values mean an identical selection.
+    /// </summary>
+    internal LocalSelectionFingerprint CaptureLocalSelectionFingerprint(long candidateVersion) => new(candidateVersion,
+        _content?.RuleRevision, _content?.RelocationRevision ?? 0, MediaOutputRoot, WatchGeneration,
+        Interlocked.Read(ref _localMediaEvidence));
+
     private void NotifyMediaStateChanged(bool mediaChanged, bool failuresChanged, bool statusChanged)
     {
+        if (mediaChanged || failuresChanged) Interlocked.Increment(ref _localMediaEvidence);
         if (mediaChanged)
         {
             OnPropertyChanged(nameof(DownloadedMedia));
@@ -1239,3 +1253,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
     }
 }
+
+/// <summary>P-038: value identity of everything the local media pre-round depends on.</summary>
+internal readonly record struct LocalSelectionFingerprint(long CandidateVersion, string? RuleRevision, long RelocationRevision,
+    string OutputRoot, long Generation, long LocalEvidence);

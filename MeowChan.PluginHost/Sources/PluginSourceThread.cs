@@ -23,6 +23,11 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         return gate;
     }
     private DateTimeOffset? _retryAt;
+    // P-038: candidate-set version (bumped on every change of _knownMedia) and the fingerprint of the last
+    // completed local pre-round. Only while the retry deadline is pending may an identical pre-round be skipped.
+    private long _knownMediaVersion;
+    private LocalSelectionFingerprint? _lastLocalRound;
+    internal int LocalRoundsForTests { get; private set; }
     private SourceCheckDeferredException? _deferredHistory;
     private Exception? _retryFailure;
     private TimeProvider _clock = TimeProvider.System;
@@ -74,7 +79,9 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
     {
         _clock = queue.Clock;
         await base.checkThreadAsync(queue, token).ConfigureAwait(false);
+        int knownBefore = _knownMedia.Count;
         await RestorePluginContentCandidatesAsync(_knownMedia, token).ConfigureAwait(false);
+        if (_knownMedia.Count != knownBefore) _knownMediaVersion++;
         await CaptureContentAsync(null, token).ConfigureAwait(false);
         if (SourceState != ThreadSourceState.Active)
         {
@@ -88,9 +95,21 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         // its linked child. Retire this explicit scope before lifetime is disposed.
         using ContentCancellationScope contentScope = BindContentCancellationScope(token, lifetime.Token);
         token = lifetime.Token;
+        // P-038: check the retry deadline first. A rejected early attempt repeats the local pre-round only when
+        // its inputs changed (media, rules, target, generation or local evidence such as a lost file); a due
+        // check always runs it, so replaced/missing files and repairs reach the queue without a new response.
+        bool deferred = _retryAt is DateTimeOffset pending && pending > _clock.GetUtcNow();
+        LocalSelectionFingerprint fingerprint = CaptureLocalSelectionFingerprint(_knownMediaVersion);
+        bool skipLocalRound = deferred && _lastLocalRound == fingerprint;
         // Previously captured, still eligible media need not wait for fresh metadata admission.
-        bool selectedKnownMedia = _knownMedia.Count > 0
+        bool selectedKnownMedia = !skipLocalRound && _knownMedia.Count > 0
             && await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+        if (selectedKnownMedia)
+        {
+            LocalRoundsForTests++;
+            // Evidence changed by this round itself (e.g. a cleared rejection) is part of its result.
+            _lastLocalRound = CaptureLocalSelectionFingerprint(_knownMediaVersion);
+        }
         if (_retryAt is DateTimeOffset due && due > _clock.GetUtcNow())
             throw _deferredHistory ?? new SourceCheckDeferredException(due, "source_failure_retry", false, _retryFailure);
         using var history = new Http.PluginHostHttp.MetadataHistory(progress =>
@@ -242,6 +261,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         CapturedThreadSnapshot capture = new(resource, Url, title,
             state, DateTimeOffset.UtcNow, DownloadDirectory, posts.AsReadOnly())
             { DecimalPostOrder = Source.Description.PostOrder == PostOrderKind.DecimalPostId };
+        _knownMediaVersion++;
         IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, observedMedia,
             capture, state == ThreadSourceState.Archived, token, contentScope).ConfigureAwait(false);
         _retryAt = null;

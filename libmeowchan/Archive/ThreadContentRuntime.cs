@@ -180,6 +180,9 @@ internal sealed class ThreadContentContext
 
     internal ProfileLease ProfileLease => _runtime.ProfileLease;
     internal ArchiveCatalog Catalog => _runtime.Catalog;
+    // P-038: selection inputs for the local pre-round fingerprint.
+    internal string RuleRevision => _runtime.Rules.Current.Revision;
+    internal long RelocationRevision => _runtime.Catalog.StorageRelocationRevision;
     internal Task<T> WithStoreWriterAsync<T>(Func<ProfileAdmissionToken, Task<T>> operation, CancellationToken cancellationToken)
         => _runtime.WithStoreWriterAsync(operation, cancellationToken);
     internal void ValidateAdmission(ProfileAdmissionToken admission) => _runtime.ValidateAdmission(admission);
