@@ -652,7 +652,8 @@ internal sealed class BooruCatalogStore
     }
 
     /// <summary>Persists a provider withdrawal without adding a finding or admitting a download.</summary>
-    internal bool WithdrawOriginal(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken)
+    internal bool WithdrawOriginal(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken,
+        BooruPostClaim? content = null)
     {
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
@@ -667,7 +668,7 @@ internal sealed class BooruCatalogStore
                 if (index < 0)
                 {
                     string? instance = identity.InstanceId == BooruPostKey.DefaultInstance ? null : identity.InstanceId;
-                    BooruPostClaim claim = new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
+                    BooruPostClaim claim = content ?? new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
                         InstanceId: instance);
                     WritePostLocked(cache, index, new(identity.SourceId, identity.PostId, claim, observedAtUtc, observedAtUtc,
                         OriginalIntent: BooruOriginalIntent.Unavailable, InstanceId: instance, OriginalWasWithdrawn: true),
@@ -676,11 +677,11 @@ internal sealed class BooruCatalogStore
                 }
                 BooruPostRecord current = cache.Snapshot.Posts[index];
                 var media = current.Post.Media;
-                if (current.OriginalWasWithdrawn && !current.HasPendingOriginal
+                if (content is null && current.OriginalWasWithdrawn && !current.HasPendingOriginal
                     && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original && item.Url != null)) return false;
                 BooruPostRecord next = current with
                 {
-                    Post = current.Post with
+                    Post = (content is null ? current.Post : MergeClaims(current.Post, content)) with
                     {
                         Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
                             ? item with { Url = null } : item).ToArray()

@@ -62,12 +62,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             return Task.FromResult<string?>(BooruCodes.MalformedPost);
         }
-        return PersistObservationAsync(post.Identity, async token =>
-        {
-            bool withdrawn = post.WithdrawsOriginal && await _originals
-                .WithdrawOriginalAsync(post.Identity, post.ObservationStamp, token).ConfigureAwait(false);
-            return await _originals.ObserveContentAsync(claim, post.ObservationStamp, token).ConfigureAwait(false) || withdrawn;
-        }, cancellationToken);
+        return PersistObservationAsync(post.Identity, token =>
+            _originals.ObserveContentAsync(claim, post.ObservationStamp, token, post.WithdrawsOriginal), cancellationToken);
     }
 
     public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp,

@@ -319,6 +319,47 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Single(cdn.Requests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawalAndExplicitRatingAreAppliedTogetherToALinkedOriginal(bool failWrite)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        BooruWorkspaceContent content = GeneralOnly();
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn, content);
+        target.Answer = GeneralPost(target);
+        Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        var preview = new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog);
+        Assert.Equal(BooruPreviewTreatment.Show, preview.For(target.Key));
+        target.Answer = new(target.Answer.Id, BooruFieldPresence.IsDeleted | BooruFieldPresence.Rating,
+            Rating: BooruRating.Explicit, RawRating: "e", IsDeleted: true);
+        int writes = 0;
+        session.Catalog.BeforeAdmittedMutationForTests = _ =>
+        {
+            writes++;
+            if (failWrite) throw new IOException("Combined observation interrupted");
+        };
+        try
+        {
+            using BooruSearchModel search = target.Workbench();
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.Equal(1, writes);
+            Assert.Equal(failWrite ? BooruSearchStatus.Failed : BooruSearchStatus.Results, search.View.Status);
+            Assert.Empty(search.View.Rows);
+            Assert.Equal(BooruPreviewTreatment.Hide, preview.For(target.Key));
+            Assert.Equal(BooruPreviewTreatment.Hide,
+                new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog).For(target.Key));
+            var stored = session.Catalog.TryGetPost(target.Key)!;
+            Assert.NotNull(stored.LocalAssetId);
+            Assert.Equal(!failWrite, stored.OriginalWasWithdrawn);
+            Assert.Equal(failWrite ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit, stored.Post.Rating);
+        }
+        finally { session.Catalog.BeforeAdmittedMutationForTests = null; }
+    }
+
     [Fact]
     public async Task DelayedWithdrawalFromOlderSearchCannotCancelANewerAcceptedOriginal()
     {
