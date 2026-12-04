@@ -182,30 +182,36 @@ internal sealed class ProcessProfileLauncher : IProfileLauncher
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "The observed exit task owns the started process. Startup failure disposes it locally.")]
     private static void StartExtractedImage(ProcessStartInfo info)
     {
         // The runtime otherwise shares one extraction directory per image and removes it on exit.
         DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-appimage-");
-        info.Environment["TMPDIR"] = temp.FullName;
-        Process process;
+        Process? process = null;
         try
         {
-            process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
+            info.Environment["TMPDIR"] = temp.FullName;
+            Process started = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
+            process = started;
+            OpenActions.Start(() => ReleaseExtractionAsync(started, temp), "profile.appImageExtraction");
         }
         catch
         {
-            DeleteEmptyTempDirectory(temp);
+            try { process?.Dispose(); }
+            finally { DeleteEmptyTempDirectory(temp); }
             throw;
         }
-
-        _ = ReleaseExtractionAsync(process, temp);
     }
 
     private static async Task ReleaseExtractionAsync(Process process, DirectoryInfo temp)
     {
-        using (process)
-            await process.WaitForExitAsync().ConfigureAwait(false);
-        DeleteEmptyTempDirectory(temp);
+        try
+        {
+            using (process)
+                await process.WaitForExitAsync().ConfigureAwait(false);
+        }
+        finally { DeleteEmptyTempDirectory(temp); }
     }
 
     private static void DeleteEmptyTempDirectory(DirectoryInfo temp)
