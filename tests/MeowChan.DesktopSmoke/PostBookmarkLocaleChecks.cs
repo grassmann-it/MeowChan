@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Styling;
@@ -73,7 +74,7 @@ internal static class PostBookmarkLocaleChecks
                     && !save.IsEnabled && !save.Command!.CanExecute(null) && open.IsEnabled,
                     "Language change lost the invalid draft, validation status or command guards.");
             }
-            await CaptureAsync(dialog, "smoke-bookmark-locale-invalid-de-light-barebones-minimum.png");
+            await CaptureAsync(dialog, owner, "smoke-bookmark-locale-invalid-de-light-barebones-minimum.png");
             await EditAsync(dialog, raw);
             await SetLanguageAsync(owner, "en");
             open.Command!.Execute(null);
@@ -82,6 +83,7 @@ internal static class PostBookmarkLocaleChecks
             releaseOpen.SetResult(false); // Actual asynchronous Open callback completes after the language changed.
             await Program.WaitUntilAsync(() => dialog.IsVisible && status.Text == Texts.T("bookmarks.missing") && open.IsEnabled);
             Require(note.Text == raw, "Delayed Open failure changed the raw note.");
+            await CaptureAsync(dialog, owner, "smoke-bookmark-locale-open-failed-de-light-barebones-minimum.png");
 
             ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([key.Thread]);
             await host.DeleteArchivePermanentlyAsync(plan);
@@ -96,7 +98,7 @@ internal static class PostBookmarkLocaleChecks
                     && !open.IsEnabled && !open.Command!.CanExecute(null) && save.IsEnabled && save.Command!.CanExecute(null),
                     "Language change lost the missing-target status, raw note or command guards.");
             }
-            await CaptureAsync(dialog, "smoke-bookmark-locale-missing-de-light-barebones-minimum.png");
+            await CaptureAsync(dialog, owner, "smoke-bookmark-locale-missing-de-light-barebones-minimum.png");
             byte[] after = await File.ReadAllBytesAsync(Path.Combine(profile, "post-bookmarks.json"));
             Require(stored.SequenceEqual(after), "Status language changes modified stored bookmark bytes.");
             Console.WriteLine("SMOKE bookmark locale: available title args, 8001 raw draft/disabled Save, delayed Open failure and exact missing target relocalized EN↔DE; bookmark bytes and command guards preserved.");
@@ -134,11 +136,27 @@ internal static class PostBookmarkLocaleChecks
         try { note.Text = text; await Program.WaitUntilAsync(() => changed); }
         finally { note.TextChanged -= Changed; }
     }
-    private static async Task CaptureAsync(PostBookmarksDialog dialog, string file)
+    private static async Task CaptureAsync(PostBookmarksDialog dialog, MainWindow owner, string file)
     {
-        dialog.UpdateLayout(); await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded); dialog.UpdateLayout();
-        Require(dialog.ActualThemeVariant == ThemeVariant.Light && Texts.Language == "de"
-            && PresentationChecks.MatchesRequestedSize(dialog, 640, 480), "Targeted DE/Light minimum scene mismatch.");
+        const double width = 640, height = 480;
+        await SmokeDispatcher.SettleAsync();
+        await Program.WaitUntilAsync(() =>
+        {
+            dialog.UpdateLayout();
+            return dialog.IsVisible && ReferenceEquals(dialog.Owner, owner)
+                && dialog.ActualThemeVariant == ThemeVariant.Light && Texts.Language == "de"
+                && owner.SessionHost.Config.WorkspaceMode == "Barebones"
+                && PresentationChecks.MatchesRequestedSize(dialog, width, height);
+        }, () => JsonSerializer.Serialize(new
+        {
+            file, expectedClient = new Size(width, height).ToString(),
+            language = Texts.Language, theme = dialog.ActualThemeVariant.ToString(),
+            mode = owner.SessionHost.Config.WorkspaceMode, dialog.IsVisible,
+            owned = ReferenceEquals(dialog.Owner, owner),
+            bounds = dialog.Bounds.ToString(), client = dialog.ClientSize.ToString(),
+            frame = dialog.FrameSize?.ToString(), dialog.Width, dialog.Height, dialog.MinWidth, dialog.MinHeight,
+            dialog.RenderScaling, dialog.DesktopScaling, position = dialog.Position.ToString()
+        }));
         Program.CaptureWindow(dialog, file);
     }
     private static void Require(bool condition, string message)

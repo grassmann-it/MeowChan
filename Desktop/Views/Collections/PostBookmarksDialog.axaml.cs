@@ -36,6 +36,7 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
     private int _resolveGeneration;
     private bool _targetAvailable;
     private Vector? _overviewOffset;
+    private Window? _overviewOwner;
     private readonly SemaphoreSlim _rowResolves = new(4);
     private int _activeRowResolves;
     private bool _closed;
@@ -422,18 +423,27 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
         try
         {
             _overviewOffset = List.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()?.Offset;
+            _overviewOwner = Owner as Window;
             Hide();
             bool opened = await _open(_key!, _lifetimeToken);
-            if (!opened && !_closed) { Show(); SetStatus("bookmarks.missing"); }
+            if (!opened && !_closed) { ShowOverview(); SetStatus("bookmarks.missing"); }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { if (!_closed) { Show(); ShowError(error); } }
+        { if (!_closed) { ShowOverview(); ShowError(error); } }
         finally { _busy = false; if (!_closed) Refresh(); }
     }
+    private void ShowOverview()
+    {
+        // Avalonia detaches the native owner when a window is hidden.
+        if (_overviewOwner is { IsVisible: true } owner) Show(owner);
+        else Show();
+        _overviewOwner = null;
+    }
+
     internal async void ReturnFromReader()
     {
         if (_closed) return;
-        Show(); Activate();
+        ShowOverview(); Activate();
         await ReloadAsync(preserveDraft: true);
         if (_closed) return;
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
