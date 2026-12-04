@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -111,8 +112,12 @@ public sealed class FavoriteOriginalContentBoundaryTests
         Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
 
-        void WriteCeiling(string maximum, long revision) => File.WriteAllText(rulesPath,
-            $$"""{"schemaVersion":1,"revision":{{revision}},"settings":{"maximumRating":"{{maximum}}","globalBlacklist":"","sourceBlacklists":[]}}""");
+        void WriteCeiling(string maximum, long revision) => File.WriteAllText(rulesPath, JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            revision,
+            settings = new { maximumRating = maximum, globalBlacklist = string.Empty, sourceBlacklists = Array.Empty<string>() }
+        }));
     }
 
     private static BooruPostClaim Claim(string id, BooruPostClaimRating rating) =>
