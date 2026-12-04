@@ -171,8 +171,11 @@ public partial class MainWindow
     // Called by NavigateWorkspace after the page became the shown one.
     private void ActivateTaggingPage()
     {
+        int visit = _taggingPageVisit;
         _taggingPage?.ApplyPanelLayout();
-        _ = _taggingPage?.ActivateAsync();
+        // The covered page stays visible while the gallery opens. A delayed queue load must leave keyboard focus there.
+        _ = _taggingPage?.ActivateAsync(() => visit == _taggingPageVisit && _selectedPage == WorkspacePage.Tagging
+            && !_largeReaderOpen && TaggingEntryCurrent());
     }
 
     private void AddToTaggingQueueFromPage()

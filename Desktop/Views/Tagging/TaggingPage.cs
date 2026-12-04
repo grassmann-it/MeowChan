@@ -352,7 +352,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     }
 
     /// <summary>Reads the queue file (the page was opened) and shows it. An unreadable file is shown as an error, never emptied.</summary>
-    internal async Task ActivateAsync()
+    internal async Task ActivateAsync(Func<bool>? canFocus = null)
     {
         if (_queueWork.Ended || _queueWork.Loading) return;
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
@@ -368,7 +368,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             // A selection may exist when the page loads. A user who already focused Start still owns the next Space.
-            if (!_clearConfirm.IsEffectivelyVisible && !IsKeyboardFocusWithin
+            if (canFocus?.Invoke() != false && !_clearConfirm.IsEffectivelyVisible && !IsKeyboardFocusWithin
                 && (focus?.GetFocusedElement() is not { } current || ReferenceEquals(current, previousFocus)))
                 FocusOnOpen();
         }, DispatcherPriority.Input);
