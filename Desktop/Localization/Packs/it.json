@@ -6763,6 +6763,7 @@
     "downloadStorage.finding.UnownedSource": "Uso esclusivo non accertato. I vecchi file rimangono al loro posto.",
     "downloadStorage.finding.LegacyTrashReservation": "Il cestino riserva un nome in «{0}». Per trasferire questa cartella, ripristina gli originali ancora nel cestino e poi riapri l’anteprima.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Una prenotazione del cestino blocca parte del trasferimento. Le regole sui contenuti attuali possono nascondere l’originale interessato.",
+    "downloadStorage.finding.contentHidden": "Il limite dei contenuti nasconde alcuni dettagli di archiviazione oppure non è stato possibile verificarli.",
     "downloadStorage.finding.InventoryChanged": "Il trasferimento richiede un nuovo inventario. Termina il trasferimento bloccato, controlla l’anteprima dei file rimanenti e confermali di nuovo.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Copia non pubblicata conservata",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "Su questa piattaforma, l’app non può eliminare la copia tramite l’identità verificata del file.",

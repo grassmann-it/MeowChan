@@ -6757,6 +6757,7 @@
     "downloadStorage.finding.UnownedSource": "No se ha establecido el uso exclusivo. Los archivos antiguos permanecen en su sitio.",
     "downloadStorage.finding.LegacyTrashReservation": "La papelera reserva un nombre en «{0}». Para transferir esta carpeta, restaura allí los originales que sigan apartados y vuelve a abrir la vista previa.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Una reserva de la papelera bloquea parte de la transferencia. Las reglas de contenido actuales pueden ocultar el original afectado.",
+    "downloadStorage.finding.contentHidden": "El límite de contenido oculta algunos detalles del almacenamiento o no se han podido verificar.",
     "downloadStorage.finding.InventoryChanged": "La transferencia necesita un nuevo inventario. Finaliza la transferencia bloqueada, vuelve a revisar los archivos restantes en la vista previa y confírmalos.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Se conserva la copia sin publicar",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "En esta plataforma, la aplicación no puede eliminar la copia mediante la identidad verificada del archivo.",

@@ -6802,6 +6802,7 @@
     "downloadStorage.finding.UnownedSource": "Исключительное использование не подтверждено. Старые файлы останутся на месте.",
     "downloadStorage.finding.LegacyTrashReservation": "Корзина резервирует имя в папке «{0}». Чтобы перенести эту папку, восстановите оставшиеся в корзине оригиналы и повторите предварительный просмотр.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Резервирование в корзине блокирует часть переноса. Текущие правила содержимого могут скрывать соответствующий оригинал.",
+    "downloadStorage.finding.contentHidden": "Некоторые сведения о хранилище скрыты ограничением содержимого или не поддаются проверке.",
     "downloadStorage.finding.InventoryChanged": "Для переноса нужна повторная проверка файлов. Завершите заблокированный перенос, просмотрите оставшиеся файлы и подтвердите их снова.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Неопубликованная копия сохранена",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "На этой платформе приложение не может удалить копию по проверенному идентификатору файла.",

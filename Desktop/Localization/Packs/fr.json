@@ -6757,6 +6757,7 @@
     "downloadStorage.finding.UnownedSource": "Aucun profil exclusif établi. Les anciens fichiers restent en place.",
     "downloadStorage.finding.LegacyTrashReservation": "La corbeille réserve un nom dans « {0} ». Pour transférer ce dossier, restaurez les fichiers de ce dossier qui sont encore dans la corbeille, puis relancez l’aperçu.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Une réservation de la corbeille bloque une partie du transfert. Les règles de contenu en vigueur peuvent masquer l’original concerné.",
+    "downloadStorage.finding.contentHidden": "La limite de contenu masque certains détails de stockage ou leur vérification a échoué.",
     "downloadStorage.finding.InventoryChanged": "Le transfert nécessite un nouvel inventaire. Mettez fin au transfert bloqué, vérifiez l’aperçu des fichiers restants, puis confirmez de nouveau.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Copie non publiée conservée",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "Sur cette plateforme, l’application ne peut pas supprimer la copie à partir de l’identité vérifiée du fichier.",

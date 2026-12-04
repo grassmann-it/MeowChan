@@ -6824,6 +6824,7 @@
     "downloadStorage.finding.UnownedSource": "Nie potwierdzono wyłącznego użycia. Stare pliki pozostają na miejscu.",
     "downloadStorage.finding.LegacyTrashReservation": "Kosz rezerwuje nazwę w folderze „{0}”. Aby przenieść ten folder, przywróć oryginały pozostające w koszu i ponownie otwórz podgląd.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Rezerwacja w koszu blokuje część przenoszenia. Bieżące reguły dotyczące treści mogą ukrywać dany oryginał.",
+    "downloadStorage.finding.contentHidden": "Niektóre szczegóły pamięci masowej zostały ukryte przez ograniczenie treści lub nie udało się ich zweryfikować.",
     "downloadStorage.finding.InventoryChanged": "Przenoszenie wymaga ponownego sprawdzenia plików. Zakończ zablokowane przenoszenie, sprawdź podgląd pozostałych plików i potwierdź je ponownie.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Zachowano nieopublikowaną kopię",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "Na tej platformie aplikacja nie może usunąć kopii na podstawie zweryfikowanej tożsamości pliku.",

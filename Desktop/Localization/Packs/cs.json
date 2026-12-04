@@ -6824,6 +6824,7 @@
     "downloadStorage.finding.UnownedSource": "Výhradní použití nebylo prokázáno. Původní soubory zůstávají na místě.",
     "downloadStorage.finding.LegacyTrashReservation": "Koš rezervuje název ve složce „{0}“. Chcete-li složku přenést, obnovte v koši její odložený originál a poté znovu otevřete náhled.",
     "downloadStorage.finding.LegacyTrashReservationHidden": "Rezervace v koši blokuje část přenosu. Aktuální pravidla obsahu mohou dotčený originál skrývat.",
+    "downloadStorage.finding.contentHidden": "Některé údaje o úložišti skrývá omezení obsahu nebo se je nepodařilo ověřit.",
     "downloadStorage.finding.InventoryChanged": "Přenos vyžaduje novou kontrolu souborů. Ukončete zablokovaný přenos, zkontrolujte náhled zbývajících souborů a znovu je potvrďte.",
     "downloadStorage.finding.UnpublishedCopyRetained": "Nezveřejněná kopie zůstala zachována",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "Na této platformě aplikace nemůže smazat kopii podle ověřené identity souboru.",

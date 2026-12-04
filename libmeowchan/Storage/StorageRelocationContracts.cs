@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using MeowChan.Booru;
 
 namespace MeowChan.Storage;
 
@@ -17,7 +19,14 @@ internal sealed record StorageRelocationRequest(string DestinationRoot, StorageR
     bool PrivateDestination = false);
 
 internal sealed record StorageRelocationIssue(StorageRelocationIssueCode Code, string Path, string Detail,
-    bool BlocksStart = false);
+    bool BlocksStart = false)
+{
+    // Filesystem errors can report an entry other than the directory being inventoried.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceDirectory { get; init; }
+}
+
+internal sealed record StorageRelocationBooruDirectory(string Directory, BooruPostKey Post);
 
 internal sealed record StorageRelocationCandidate(string Directory, IReadOnlyList<ResourceId> Threads,
     int FileCount, long Bytes, bool WaitingForTransfers, bool IncludesBooru, bool MayRelease);
@@ -28,12 +37,18 @@ internal sealed record StorageRelocationPreview(string DestinationRoot, IReadOnl
 {
     internal string? TargetIdentity { get; init; }
     internal string? SourceFingerprint { get; init; }
+    internal IReadOnlyList<StorageRelocationBooruDirectory>? BooruDirectories { get; init; }
+    internal IReadOnlyList<BooruPostKey> BooruPosts { get; init; } = [];
     internal bool CanStart => TargetIdentity != null && SourceFingerprint != null && !Findings.AnyBlocksStart();
 }
 
 internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocationRequest Request,
     StorageRelocationState State, long CopiedBytes, long SwitchedBytes, long ReleasedBytes, long ProtectedBytes,
-    bool ReleaseRequested, IReadOnlyList<StorageRelocationIssue> Findings, bool CanReleaseSources);
+    bool ReleaseRequested, IReadOnlyList<StorageRelocationIssue> Findings, bool CanReleaseSources)
+{
+    internal IReadOnlyList<StorageRelocationBooruDirectory> BooruDirectories { get; init; } = [];
+    internal IReadOnlyList<BooruPostKey> BooruPosts { get; init; } = [];
+}
 
 internal static class StorageRelocationIssues
 {

@@ -58,6 +58,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private DownloadStorageStatus? _status;
     private DownloadStorageThread[]? _candidates;
     private Action? _cancelTransfer;
+    private Action? _unsubscribeContentChanges;
+    private long _contentRevision;
     private bool _transferCancelRequested;
     private bool _reading, _statusKnown, _busy, _committingSettings, _closed, _disposed;
 
@@ -121,6 +123,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         Closed += (_, _) =>
         {
             _closed = true;
+            StopContentRefresh();
             _timer.Stop();
             if (!_disposed) _reads.Cancel();
         };
@@ -128,6 +131,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         {
             close.Focus();
             if (_actions == null) return;
+            _unsubscribeContentChanges = _actions.SubscribeToContentChanges?.Invoke(OnContentChanged);
             _timer.Start();
             await RefreshStatusAsync();
         };
@@ -174,10 +178,31 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         if (_disposed) return;
         _disposed = true;
         _closed = true;
+        StopContentRefresh();
         _timer.Stop();
         try { _reads.Cancel(); }
         catch (ObjectDisposedException) { }
         _reads.Dispose();
+    }
+
+    private void StopContentRefresh()
+    {
+        _unsubscribeContentChanges?.Invoke();
+        _unsubscribeContentChanges = null;
+    }
+
+    private void OnContentChanged()
+    {
+        Interlocked.Increment(ref _contentRevision);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closed) return;
+            _status = null;
+            _statusKnown = false;
+            RenderStatus();
+            InvalidatePreview();
+            _ = RefreshStatusAsync();
+        }, DispatcherPriority.Send);
     }
 
     private Control ThreadRow(DownloadStorageThread row)
@@ -269,8 +294,9 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         InvalidatePreview();
         await RunAsync("downloadStorage.inspecting", "downloadStorage.previewFailed", async () =>
         {
+            long revision = Volatile.Read(ref _contentRevision);
             DownloadStoragePreview result = await _actions!.Preview(request, _reads.Token);
-            if (_closed) return;
+            if (_closed || revision != Volatile.Read(ref _contentRevision)) return;
             if (!all && request.Threads.Count == 0)
             {
                 _candidates = result.Threads.ToArray();
@@ -403,7 +429,10 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _reading = true;
         try
         {
-            _status = await _actions.ReadStatus(_reads.Token);
+            long revision = Volatile.Read(ref _contentRevision);
+            DownloadStorageStatus? status = await _actions.ReadStatus(_reads.Token);
+            if (_closed || revision != Volatile.Read(ref _contentRevision)) return;
+            _status = status;
             _statusKnown = true;
         }
         catch (OperationCanceledException) when (_closed) { }

@@ -6629,6 +6629,7 @@
     "downloadStorage.finding.UnownedSource": "无法确认专用关系，旧文件将保留在原处。",
     "downloadStorage.finding.LegacyTrashReservation": "回收站保留了“{0}”中的一个名称。要迁移此文件夹，请先恢复回收站中仍保留的原文件，然后重新预览。",
     "downloadStorage.finding.LegacyTrashReservationHidden": "回收站中的保留项阻止了部分迁移。当前内容规则可能会隐藏受影响的原文件。",
+    "downloadStorage.finding.contentHidden": "部分存储详情因内容限制而隐藏，或无法核实。",
     "downloadStorage.finding.InventoryChanged": "迁移需要重新清点文件。请结束受阻的迁移，重新预览并确认剩余文件。",
     "downloadStorage.finding.UnpublishedCopyRetained": "未发布的副本已保留",
     "downloadStorage.finding.UnpublishedCopyReleaseUnsupported": "在此平台上，应用无法根据已验证的文件标识删除该副本。",
