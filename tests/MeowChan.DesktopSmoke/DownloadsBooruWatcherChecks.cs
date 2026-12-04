@@ -86,14 +86,18 @@ internal static class DownloadsBooruWatcherChecks
             reconcile.Invoke(window, null);
             await WorkViewCaptures.ResizeAsync(window, 1340, 850);
             TabControl tabs = Find<TabControl>("DownloadsTabs");
+            TabItem watchersTab = Find<TabItem>("BooruWatchersTab");
+            ListBox watchers = Find<ListBox>("DownloadsWatcherList");
+            Border inspector = Find<Border>("WorkspaceInspector");
+            // The synthetic rows fixture deliberately freezes host capture. Exercise the
+            // real pause transition before it takes ownership of the published projection.
+            await CheckSessionPauseAsync(tabs, watchersTab, watchers, inspector);
+
             DataGrid threads = Find<DataGrid>("ThreadsDataGrid");
             var syntheticThread = SnapshotFixtures.Thread(982000001, "982000001", "Unrelated selected thread", 0, 0, board: "wg");
             await using SyntheticShellRows rows = await SyntheticShellRows.CreateAsync(window, [syntheticThread]);
             threads.SelectedItem = rows.Threads[0];
-            TabItem watchersTab = Find<TabItem>("BooruWatchersTab");
             tabs.SelectedItem = watchersTab;
-            ListBox watchers = Find<ListBox>("DownloadsWatcherList");
-            Border inspector = Find<Border>("WorkspaceInspector");
             await Program.WaitUntilAsync(() => watchers.ItemCount == 4);
             Require(!threads.IsEffectivelyVisible && ReferenceEquals(threads.SelectedItem, rows.Threads[0]), "The old thread selection was disturbed on entry.");
             Require(fixture.Watchers.Calls.All(call => call == "list") && search.Requests == 0 && fixture.ProviderRequests == 0,
@@ -123,23 +127,9 @@ internal static class DownloadsBooruWatcherChecks
             SelectFilter("Waiting");
             Require(watchers.ItemCount == 1, "Waiting includes a paused or blocked watcher.");
             watchers.SelectedIndex = 0;
+            if (!inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("DetailsToggleButton"));
+            await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible);
             Require(Find<TextBlock>("DownloadsWatcherReason").Text!.Contains(Texts.T("booru.ui.watcher.createHint")), "The baseline explanation is missing.");
-            bool wasSessionPaused = window.SessionHost.Projection.IsPaused;
-            try
-            {
-                await window.SessionHost.SetPausedAsync(true);
-                string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
-                await Program.WaitUntilAsync(() => watchers.ItemCount == 1
-                    && Find<TextBlock>("DownloadsWatcherReason").Text?.Contains(sessionPause, StringComparison.Ordinal) == true);
-                Require(Find<Button>("DownloadsWatcherCheck").IsEnabled, "Session pause disabled a manual watcher check.");
-                SelectFilter("Paused");
-                watchers.SelectedIndex = 0;
-                string? pauseReasons = Find<TextBlock>("DownloadsWatcherReason").Text;
-                Require(pauseReasons?.Contains(sessionPause, StringComparison.Ordinal) == true
-                    && pauseReasons.Contains(Texts.T("downloads.watcher.pausedHelp"), StringComparison.Ordinal),
-                    "The individual and session pause explanations did not appear together.");
-            }
-            finally { await window.SessionHost.SetPausedAsync(wasSessionPaused); }
             SelectFilter("Blocked");
             Require(watchers.ItemCount == 2, "Blocked did not include both cooldown and error.");
             watchers.SelectedIndex = 0;
@@ -324,6 +314,47 @@ internal static class DownloadsBooruWatcherChecks
             Texts.SetLanguage(language);
             window.SessionHost.BooruServices = originalService;
             reconcile.Invoke(window, null);
+        }
+
+        async Task CheckSessionPauseAsync(TabControl tabs, TabItem watchersTab, ListBox watchers, Border inspector)
+        {
+            object? previousTab = tabs.SelectedItem;
+            bool wasSessionPaused = window.SessionHost.Projection.IsPaused;
+            tabs.SelectedItem = watchersTab;
+            await Program.WaitUntilAsync(() => watchers.ItemCount == 4);
+            SelectFilter("Waiting");
+            Require(watchers.ItemCount == 1, "The waiting watcher was missing before pausing the session.");
+            watchers.SelectedIndex = 0;
+            if (!inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("DetailsToggleButton"));
+            TextBlock reason = Find<TextBlock>("DownloadsWatcherReason");
+            Button check = Find<Button>("DownloadsWatcherCheck");
+            string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
+            string PauseState() => $"Host paused={window.SessionHost.Projection.IsPaused}, rows={watchers.ItemCount}, "
+                + $"selected={watchers.SelectedIndex}, inspector visible={inspector.IsEffectivelyVisible}, "
+                + $"reason visible={reason.IsEffectivelyVisible}, check enabled={check.IsEffectivelyEnabled}, reason={reason.Text}";
+            try
+            {
+                await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible, PauseState);
+                await window.SessionHost.SetPausedAsync(true);
+                Require(window.SessionHost.Projection.IsPaused, "The host did not publish the real pause. " + PauseState());
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
+                    && inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
+                    && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) == true, PauseState);
+                await Program.WaitUntilAsync(() => check.IsEffectivelyEnabled, PauseState);
+                SelectFilter("Paused");
+                watchers.SelectedIndex = 0;
+                await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
+                    && reason.Text is { } text && text.Contains(sessionPause, StringComparison.Ordinal)
+                    && text.Contains(Texts.T("downloads.watcher.pausedHelp"), StringComparison.Ordinal), PauseState);
+            }
+            finally
+            {
+                await window.SessionHost.SetPausedAsync(wasSessionPaused);
+                if (inspector.IsEffectivelyVisible) SmokeActionClick.Execute(Find<Button>("InspectorCloseButton"));
+                SelectFilter("All");
+                watchers.SelectedIndex = -1;
+                tabs.SelectedItem = previousTab;
+            }
         }
 
         async Task<BooruWatcherCheckReportView> SeedFindingsAsync()
