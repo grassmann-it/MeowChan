@@ -101,19 +101,17 @@ public sealed class MediaPolishBTests : IDisposable
     }
 
     [Fact]
-    public void DefaultImportBatchNameUsesDisplayTimeInActiveAppLanguage()
+    public void DefaultImportBatchNameKeepsTheSortableIsoStampInEveryLanguage()
     {
         DateTimeOffset instant = new(2026, 12, 4, 14, 55, 0, TimeSpan.Zero);
+        string stamp = instant.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
         Texts.SetLanguage("en");
-        string english = ManualImportSession.DefaultBatchName(instant);
-        Assert.Equal(Texts.T("import.batch.default", DisplayTime.Exact(instant)), english);
-        Assert.DoesNotContain("2026-12-04", english, StringComparison.Ordinal);
+        Assert.Equal(Texts.T("import.batch.default", stamp), ManualImportSession.DefaultBatchName(instant));
 
         Texts.SetLanguage("de");
-        string german = ManualImportSession.DefaultBatchName(instant);
-        Assert.Equal(Texts.T("import.batch.default", DisplayTime.Exact(instant)), german);
-        Assert.NotEqual(english, german);
+        Assert.Equal(Texts.T("import.batch.default", stamp), ManualImportSession.DefaultBatchName(instant));
+        Assert.Contains(stamp, ManualImportSession.DefaultBatchName(instant), StringComparison.Ordinal);
     }
 
     private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
