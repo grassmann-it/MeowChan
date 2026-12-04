@@ -4017,7 +4017,7 @@
     "booru.ui.noFilterNote": "MeowChan nie dodaje filtra klasyfikacji ani dodatkowych wyrażeń. Oryginały trafiają do zwykłej kolejki pobierania.",
     "booru.ui.tab.search": "Wyszukiwanie",
     "booru.ui.tab.watchers": "Obserwacje ({0})",
-    "booru.ui.tab.watchers.one": "Obserwacja ({0})",
+    "booru.ui.tab.watchers.one": "Obserwacje ({0})",
     "booru.ui.tab.watchers.few": "Obserwacje ({0})",
     "booru.tabs.source": "Źródło wyszukiwania",
     "booru.ui.mode.label": "Rodzaj danych",

@@ -18,8 +18,8 @@ internal static class BooruUiCatalog
         ("booru.ui.provider", "Provider: {0} (public, read-only)", "Anbieter: {0} (öffentlich, nur lesend)"),
         ("booru.ui.noFilterNote", "MeowChan adds no rating filter or extra search terms. Originals you load use the normal download queue.", "MeowChan fügt keinen Einstufungsfilter und keine weiteren Suchbegriffe hinzu. Geladene Originale nutzen die normale Downloadwarteschlange."),
         ("booru.ui.tab.search", "Search", "Suche"),
-        ("booru.ui.tab.watchers", "Watchers ({0})", "Suchbeobachtungen ({0})"),
-        ("booru.ui.tab.watchers.one", "Watcher ({0})", "Suchbeobachtung ({0})"),
+        ("booru.ui.tab.watchers", "Watchers ({0})", "Watcher ({0})"),
+        ("booru.ui.tab.watchers.one", "Watchers ({0})", "Watcher ({0})"),
 
         ("booru.ui.mode.label", "Input type", "Eingabeart"),
         ("booru.ui.mode.tags", "Tag search", "Tag-Suche"),

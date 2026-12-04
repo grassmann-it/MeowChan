@@ -4378,7 +4378,7 @@
     "booru.ui.noFilterNote": "MeowChan n’ajoute ni filtre de classification ni terme de recherche. Les originaux rejoignent la file de téléchargement habituelle.",
     "booru.ui.tab.search": "Recherche",
     "booru.ui.tab.watchers": "Veilles ({0})",
-    "booru.ui.tab.watchers.one": "Veille ({0})",
+    "booru.ui.tab.watchers.one": "Veilles ({0})",
     "booru.tabs.source": "Source de recherche",
     "booru.ui.mode.label": "Type de saisie",
     "booru.ui.mode.tags": "Recherche par tags",

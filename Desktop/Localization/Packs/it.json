@@ -3990,7 +3990,7 @@
     "booru.ui.noFilterNote": "MeowChan non aggiunge filtri di classificazione o altri termini. Gli originali vengono aggiunti alla normale coda dei download.",
     "booru.ui.tab.search": "Ricerca",
     "booru.ui.tab.watchers": "Monitoraggi ({0})",
-    "booru.ui.tab.watchers.one": "Monitoraggio ({0})",
+    "booru.ui.tab.watchers.one": "Monitoraggi ({0})",
     "booru.tabs.source": "Fonte di ricerca",
     "booru.ui.mode.label": "Tipo di input",
     "booru.ui.mode.tags": "Ricerca per tag",
