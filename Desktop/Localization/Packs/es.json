@@ -6836,7 +6836,7 @@
     "media.collections.deleteConfirm": "Eliminar colección",
     "media.collections.deletePrompt": "¿Eliminar los filtros guardados de «{0}»? Los archivos multimedia se conservarán en la biblioteca.",
     "media.collections.deleted": "Colección eliminada.",
-    "media.collections.empty": "No hay colecciones guardadas.",
+    "media.collections.empty": "Aún no hay colecciones. Guarda los filtros actuales para crear una.",
     "media.collections.name": "Nombre de la colección",
     "media.collections.savePrompt": "Elige un nombre para los filtros de medios actuales.",
     "media.collections.threadSet": "Quita el filtro «estos hilos» para guardar una colección.",

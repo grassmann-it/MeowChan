@@ -6903,7 +6903,7 @@
     "media.collections.deleteConfirm": "Odstranit sbírku",
     "media.collections.deletePrompt": "Odstranit uložené filtry sbírky „{0}“? Mediální soubory zůstanou v knihovně.",
     "media.collections.deleted": "Sbírka byla odstraněna.",
-    "media.collections.empty": "Žádné uložené sbírky.",
+    "media.collections.empty": "Zatím žádné kolekce. Uložte aktuální filtry a vytvořte novou.",
     "media.collections.name": "Název sbírky",
     "media.collections.savePrompt": "Zvolte název pro aktuální filtry médií.",
     "media.collections.threadSet": "Chcete-li uložit sbírku, odeberte filtr „tato vlákna“.",

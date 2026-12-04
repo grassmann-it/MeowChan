@@ -6836,7 +6836,7 @@
     "media.collections.deleteConfirm": "Supprimer la collection",
     "media.collections.deletePrompt": "Supprimer les filtres enregistrés de « {0} » ? Les fichiers multimédias resteront dans la bibliothèque.",
     "media.collections.deleted": "Collection supprimée.",
-    "media.collections.empty": "Aucune collection enregistrée.",
+    "media.collections.empty": "Aucune collection pour le moment. Enregistrez les filtres actuels pour en créer une.",
     "media.collections.name": "Nom de la collection",
     "media.collections.savePrompt": "Choisissez un nom pour les filtres de médias actuels.",
     "media.collections.threadSet": "Retirez le filtre « ces fils » pour enregistrer une collection.",

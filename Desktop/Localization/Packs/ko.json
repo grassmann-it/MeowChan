@@ -6708,7 +6708,7 @@
     "media.collections.deleteConfirm": "컬렉션 삭제",
     "media.collections.deletePrompt": "‘{0}’의 저장된 필터를 삭제할까요? 미디어 파일은 라이브러리에 남습니다.",
     "media.collections.deleted": "컬렉션이 삭제되었습니다.",
-    "media.collections.empty": "저장된 컬렉션이 없습니다.",
+    "media.collections.empty": "아직 컬렉션이 없습니다. 현재 필터를 저장해 새로 만드세요.",
     "media.collections.name": "컬렉션 이름",
     "media.collections.savePrompt": "현재 미디어 필터의 이름을 정하세요.",
     "media.collections.threadSet": "컬렉션을 저장하려면 ‘이 스레드들’ 필터를 제거하세요.",

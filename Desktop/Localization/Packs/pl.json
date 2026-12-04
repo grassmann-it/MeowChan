@@ -6903,7 +6903,7 @@
     "media.collections.deleteConfirm": "Usuń kolekcję",
     "media.collections.deletePrompt": "Usunąć zapisane filtry kolekcji „{0}”? Pliki multimedialne pozostaną w bibliotece.",
     "media.collections.deleted": "Kolekcja została usunięta.",
-    "media.collections.empty": "Brak zapisanych kolekcji.",
+    "media.collections.empty": "Nie ma jeszcze kolekcji. Zapisz bieżące filtry, aby utworzyć pierwszą.",
     "media.collections.name": "Nazwa kolekcji",
     "media.collections.savePrompt": "Wybierz nazwę dla bieżących filtrów multimediów.",
     "media.collections.threadSet": "Aby zapisać kolekcję, usuń filtr „te wątki”.",

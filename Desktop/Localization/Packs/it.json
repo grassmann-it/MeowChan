@@ -6842,7 +6842,7 @@
     "media.collections.deleteConfirm": "Elimina raccolta",
     "media.collections.deletePrompt": "Eliminare i filtri salvati di «{0}»? I file multimediali rimarranno nella libreria.",
     "media.collections.deleted": "Raccolta eliminata.",
-    "media.collections.empty": "Nessuna raccolta salvata.",
+    "media.collections.empty": "Nessuna raccolta al momento. Salva i filtri attuali per crearne una.",
     "media.collections.name": "Nome della raccolta",
     "media.collections.savePrompt": "Scegli un nome per i filtri multimediali attuali.",
     "media.collections.threadSet": "Rimuovi il filtro «queste discussioni» per salvare una raccolta.",

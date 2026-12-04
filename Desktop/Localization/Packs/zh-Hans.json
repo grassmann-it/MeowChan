@@ -6708,7 +6708,7 @@
     "media.collections.deleteConfirm": "删除合集",
     "media.collections.deletePrompt": "要删除“{0}”的已保存筛选条件吗？媒体文件会保留在媒体库中。",
     "media.collections.deleted": "合集已删除。",
-    "media.collections.empty": "没有已保存的合集。",
+    "media.collections.empty": "还没有收藏集。保存当前筛选条件即可创建一个。",
     "media.collections.name": "合集名称",
     "media.collections.savePrompt": "请为当前媒体筛选条件指定名称。",
     "media.collections.threadSet": "请移除“这些主题”筛选条件后再保存合集。",

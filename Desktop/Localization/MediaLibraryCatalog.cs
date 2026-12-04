@@ -54,7 +54,7 @@ internal static class MediaLibraryCatalog
         ("media.collections.deleteConfirm", "Delete collection", "Sammlung löschen"),
         ("media.collections.deletePrompt", "Delete the saved filters for “{0}”? The media files stay in the library.", "Gespeicherte Filter für „{0}“ löschen? Die Mediendateien bleiben in der Bibliothek."),
         ("media.collections.deleted", "Collection deleted.", "Sammlung gelöscht."),
-        ("media.collections.empty", "No saved collections.", "Keine gespeicherten Sammlungen."),
+        ("media.collections.empty", "No collections yet. Save the current filters to create one.", "Noch keine Sammlungen. Speichere die aktuellen Filter, um eine anzulegen."),
         ("media.collections.name", "Collection name", "Name der Sammlung"),
         ("media.collections.savePrompt", "Choose a name for the current media filters.", "Wähle einen Namen für die aktuellen Medienfilter."),
         ("media.collections.threadSet", "Remove the ‘these threads’ filter to save a collection.", "Entferne den Filter „diese Threads“, um eine Sammlung zu speichern."),

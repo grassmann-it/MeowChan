@@ -6881,7 +6881,7 @@
     "media.collections.deleteConfirm": "Удалить коллекцию",
     "media.collections.deletePrompt": "Удалить сохранённые фильтры коллекции «{0}»? Медиафайлы останутся в библиотеке.",
     "media.collections.deleted": "Коллекция удалена.",
-    "media.collections.empty": "Нет сохранённых коллекций.",
+    "media.collections.empty": "Коллекций пока нет. Сохраните текущие фильтры, чтобы создать первую.",
     "media.collections.name": "Название коллекции",
     "media.collections.savePrompt": "Выберите название для текущих фильтров медиа.",
     "media.collections.threadSet": "Чтобы сохранить коллекцию, снимите фильтр «эти треды».",

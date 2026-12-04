@@ -32,6 +32,8 @@ internal sealed class MediaCollectionsDialog : Window
         ItemTemplate = new FuncDataTemplate<SavedMediaCollection>((item, _) => new TextBlock { Text = item?.Name, TextWrapping = TextWrapping.Wrap })
     };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("MediaCollectionsEmpty", Texts.T("media.collections.empty"),
+        sentenceName: "MediaCollectionsEmptyText");
     private readonly TextBlock _prompt = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _name = new() { MaxLength = 240 };
     private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
@@ -82,6 +84,9 @@ internal sealed class MediaCollectionsDialog : Window
         body.Children.Add(_status);
         Grid.SetRow(_list, 1);
         body.Children.Add(_list);
+        _empty.IsVisible = false;
+        Grid.SetRow(_empty, 1);
+        body.Children.Add(_empty);
         Grid.SetRow(_comparison, 1);
         body.Children.Add(_comparison);
         Grid.SetRow(_editor, 2);
@@ -197,7 +202,7 @@ internal sealed class MediaCollectionsDialog : Window
         _edit = Edit.None;
         _editId = null;
         _comparison.Content = null;
-        SetStatus(_list.ItemCount == 0 ? Texts.T("media.collections.empty") : null);
+        SetStatus(null);
         RefreshActions();
         FocusList();
     }
@@ -286,9 +291,11 @@ internal sealed class MediaCollectionsDialog : Window
     {
         bool list = _edit == Edit.None;
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
+        bool empty = list && _snapshot is not null && _list.ItemCount == 0;
         _editor.IsVisible = !list;
         _comparison.IsVisible = _edit == Edit.Replace;
-        _list.IsVisible = !_comparison.IsVisible;
+        _empty.IsVisible = empty;
+        _list.IsVisible = !_comparison.IsVisible && !empty;
         _list.IsEnabled = list && ready;
         _save.IsVisible = _open.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = _close.IsVisible = list;
         _cancel.IsVisible = _confirm.IsVisible = !list;

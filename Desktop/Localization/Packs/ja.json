@@ -6708,7 +6708,7 @@
     "media.collections.deleteConfirm": "コレクションを削除",
     "media.collections.deletePrompt": "「{0}」の保存済みフィルターを削除しますか？メディアファイルはライブラリに残ります。",
     "media.collections.deleted": "コレクションを削除しました。",
-    "media.collections.empty": "保存済みのコレクションはありません。",
+    "media.collections.empty": "コレクションはまだありません。現在のフィルターを保存して作成できます。",
     "media.collections.name": "コレクション名",
     "media.collections.savePrompt": "現在のメディアフィルターに名前を付けてください。",
     "media.collections.threadSet": "コレクションを保存するには「これらのスレッド」フィルターを外してください。",
