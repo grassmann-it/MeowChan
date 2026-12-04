@@ -1352,13 +1352,28 @@ This workflow does not support uploads, remote voting or tag edits, pools, or HT
 ### Sources and plugins
 
 **English:** Open **Plugins** from the footer or **More**. In **Show**, choose **Sources**,
-**Image filters** or **All plugins**. Sources shows both registered sources and
-source plugins that are not active yet. Select a source for its capabilities,
+**Image filters** or **All plugins**. **Sources** shows both registered sources and
+source plugins that are not active yet. The sources are listed in two groups,
+**Imageboards** and **Boorus**; each row shows the name, the status and a switch.
+A row that needs a step carries a warning mark and a short word: **Review** when a
+bundled repair waits for your approval, **Restart** when a saved change applies
+at the next start.
+
+On the right, the page shows the **Source overview** until you select a source.
+The overview names every active source that needs attention, with a one-sentence
+reason and a button for the next step (for example **Review bundled repairs**,
+**Explicitly review SDK transition** or **Details**); when only a restart is
+missing, it says so without a button. Inactive sources with an open note are
+listed separately below. If nothing is open, the overview says that all is well. The search and the
+status filter narrow the list, not the overview.
+
+Select a source for its capabilities,
 observed watches, integrity permission and the plugin behind it. The plugin block
 shows its activation steps and next action; a plugin shared by several sources
 applies to them together. **Plugin details** opens the second level for settings,
 repair, testing and technical information; **Back to source** returns to the source.
-In narrow windows, the list and details appear one after the other. Registration
+In narrow windows, the list and details appear one after the other, and the
+overview shrinks to a one-line summary that you can expand. Registration
 or a plugin's session status does not prove website availability.
 
 In **All plugins**, cards with current or recent request activity come first.
@@ -1384,14 +1399,31 @@ this page.
 The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
 
 **Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
-**Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter Quellen
-siehst du registrierte Quellen und noch nicht aktive Quellenplugins. Wähle eine
+**Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
+siehst du registrierte Quellen und noch nicht aktive Quellenplugins. Die Quellen
+stehen in zwei Gruppen, **Imageboards** und **Boorus**; jede Zeile zeigt Name,
+Status und einen Schalter. Eine Zeile mit offenem Schritt trägt ein Warnzeichen
+und ein Kurzwort: **Prüfen**, wenn eine mitgelieferte Reparatur auf deine
+Freigabe wartet, **Neustart**, wenn eine gespeicherte Änderung erst beim nächsten
+Start gilt.
+
+Rechts zeigt die Seite die **Quellenübersicht**, solange du keine Quelle
+gewählt hast. Sie nennt jede aktive Quelle, die Aufmerksamkeit braucht, mit einem
+Satz zum Grund und einer Schaltfläche für den nächsten Schritt (zum Beispiel
+**Gebündelte Reparaturen prüfen**, **Übergang ausdrücklich freigeben** oder
+**Details**); fehlt nur ein Neustart, steht das ohne Schaltfläche da. Inaktive
+Quellen mit offenem Hinweis stehen getrennt darunter. Ist nichts offen, meldet die Übersicht, dass
+alles in Ordnung ist. Suche und Statusfilter schränken die Liste ein, nicht die
+Übersicht.
+
+Wähle eine
 Quelle für Fähigkeiten, Beobachtungen, Integritätserlaubnis und das zugehörige
 Plugin. Der Plugin-Block zeigt Aktivierungsschritte und die nächste Aktion. Versorgt
 ein Plugin mehrere Quellen, gilt seine Einstellung für sie zusammen.
 **Plugin-Details** öffnet die zweite Ebene für Einstellungen, Reparatur, Tests und
 technische Angaben; **Zurück zur Quelle** führt dich zur Quelle zurück. In schmalen
-Fenstern folgen Liste und Details aufeinander. Registrierung und Sitzungsstatus
+Fenstern folgen Liste und Details aufeinander, und die Übersicht schrumpft zu
+einer aufklappbaren Zeile. Registrierung und Sitzungsstatus
 belegen nicht, dass die Website erreichbar ist.
 
 Unter **Alle Plugins** stehen Karten mit laufender oder kürzlich beobachteter
@@ -1423,8 +1455,14 @@ or a thread such as `https://rf.dobrochan.net/vichan/d/res/1307.html` under **Do
 If the site is disabled, enable it under **Plugins → Sources**. Updating an older
 vichan bundle can require approval for the added source and host.
 
+For `magrathea.endchan.net`, add a board such as `https://magrathea.endchan.net/{board}/`
+or a thread link under **Downloads → Add**. Magrathea is a source of its own, **Endchan
+Magrathea**, supplied by the Endchan plugin. Its watches, archive and files are kept
+apart from `endchan.net`, even when board names or thread numbers match, and it
+asks for the same activation as the other experimental sources below.
+
 Adding a matching URL for a disabled experimental source offers activation.
-For Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
+For Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5
 mismatches for that profile and source. 2ch, Uboachan, ZZZchan, SushiChan and Dobrochan Refuge have
 strict checks and no mismatch permission. Manual **Enable plugin** grants no

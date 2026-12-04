@@ -23,7 +23,7 @@ Every row produces `plugins/<identity>.plugin.json` and
 | Examples / filters | `MeowChan.Plugin.VichanFamily` |
 | Examples / filters | `MeowChan.Plugin.Kohlchan` |
 | Examples / filters | `MeowChan.ImageDimensionsFilter` |
-| Examples / filters | `MeowChan.Plugin.Endchan` |
+| Examples / filters | `MeowChan.Plugin.Endchan` (serves `endchan.net` and `magrathea.endchan.net`) |
 | Examples / filters | `MeowChan.FileRulesFilter` |
 | Examples / filters | `MeowChan.HashBlocklistFilter` |
 | Examples / filters | `MeowChan.AnimationFormatFilter` |

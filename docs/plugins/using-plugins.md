@@ -18,8 +18,13 @@ are required for the corresponding plugin operations. See
    **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search. Filters include
    **Image dimensions (example)** and the four [local media filters](local-media-filters.md).
    Selecting an entry shows
-   its purpose, current status and available actions. Use the category selector
-   for sources, image filters or all plugins. Sources → source details →
+   its purpose, current status and available actions. Use **Show** to switch
+   between sources, image filters and all plugins. **Sources** lists the sites in
+   two groups, **Imageboards** and **Boorus**, with name, status and a switch per
+   row; a row that needs a step carries a warning mark and **Review** or
+   **Restart**. With nothing selected, the **Source overview** on the right names
+   each active source that needs attention, why, and the button for the next
+   step. Sources → source details →
    **Show plugin** is another route to that source's entry.
 2. Choose **Enable plugin** or **Disable plugin** to change availability now.
    These actions use the already selected valid build; manual enablement grants
@@ -83,7 +88,8 @@ this section. To add or edit a trusted `.cs` source, follow the next sections.
 ## Experimental sources and media checks
 
 The supplied experimental board/thread sources are Kohlchan, Wizchan, Endchan,
-Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
+Magrathea (`magrathea.endchan.net`, a source of the Endchan plugin with its own
+source ID), Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
 CapybaraChan, 8chan.moe and Fchan. Setup lists these sites under **Bundled sources**. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
 at startup when their bundles are absent.
 Existing profiles keep their saved enable/disable and permission choices; an
@@ -108,7 +114,7 @@ starts strict again until you allow it once more on the Sources page.
 
 | Sources | Activation confirmation | Integrity behavior |
 | --- | --- | --- |
-| Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
+| Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
 | 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
 
 Experimental describes the current support status. It grants no exception.
@@ -118,7 +124,7 @@ Provider SHA-1 always remains strict, including Uboachan SHA-1 metadata; it is
 compared separately from any MD5 metadata.
 
 The following combined permission flow applies to the sources in the first table
-row (Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan,
+row (Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan,
 8chan.moe and Fchan):
 
 When you explicitly submit a matching URL for a disabled source, a warning appears

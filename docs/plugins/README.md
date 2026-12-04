@@ -37,7 +37,7 @@ editable `.cs` file; there is no separate documentation copy to keep in sync.
 | [VichanFamily.cs](../../plugins/Examples/VichanFamily/VichanFamily.cs) · [sites, notes and evidence](../../plugins/Examples/VichanFamily/README.md) | One engine-family plugin for several sites: a site table with per-site hosts, routes and evidence-backed quirks; thread/catalog parsing, field presence, ordered primary/additional files, validators | Lainchan, Leftypol, SushiChan, Uboachan, Wizchan and Dobrochan Refuge. See the site notes for evidence and limits. |
 | [Kohlchan.cs](../../plugins/Examples/Kohlchan/Kohlchan.cs) · [notes and evidence](../../plugins/Examples/Kohlchan/README.md) | LynxChan OP/reply shape, multiple files, original paths, final archived snapshot | Source plugin; catalog coverage remains limited; see provider notes for evidence and limits |
 | [JschanFamily.cs](../../plugins/Examples/JschanFamily/JschanFamily.cs) · [sites, notes and evidence](../../plugins/Examples/JschanFamily/README.md) | Engine family for jschan sites: JSON root opener and replies, provider SHA-256 and size | Source plugin for ZZZchan; see the site notes for evidence and limits |
-| [Endchan.cs](../../plugins/Examples/Endchan/Endchan.cs) · [notes and evidence](../../plugins/Examples/Endchan/README.md) | Independent SDK-only source, LynxChan OP/replies and original-media metadata | Source plugin; see provider notes for evidence and limits |
+| [Endchan.cs](../../plugins/Examples/Endchan/Endchan.cs) · [notes and evidence](../../plugins/Examples/Endchan/README.md) | Independent SDK-only source for `endchan.net` and, as a separate source, `magrathea.endchan.net`: LynxChan OP/replies and original-media metadata | Source plugin; see provider notes for evidence and limits |
 | [ImageDimensionsFilter.cs](../../plugins/Examples/ImageDimensionsFilter/ImageDimensionsFilter.cs) | Scoped rule schema, domain validation, token-based original-byte reads | Static JPEG/PNG dimensions and aspect ratio; no OCR or general image decoding |
 | [SyntheticPlugin.cs](../../samples/MeowChan.PluginSdk.Consumer/SyntheticPlugin.cs) · [consumer](../../samples/MeowChan.PluginSdk.Consumer/Program.cs) | Small independent SDK consumer, settings and passive information | Synthetic data only; references the SDK package |
 | [Official source plugins](../../plugins/Official/README.md) | 4chan and 8kun board sources and Danbooru, AIBooru, e621, e926, Safebooru.org, Gelbooru.com, Konachan, yande.re and Derpibooru post search | Bundled official source implementations |
@@ -67,7 +67,7 @@ AIBooru, e621 and e926, Safebooru.org and Gelbooru.com, Konachan and yande.re,
 and Derpibooru. Two of the board and thread entries are engine families that serve
 several sites with their own source IDs: the vichan family (Lainchan, Leftypol,
 SushiChan, Uboachan, Wizchan, Dobrochan Refuge) and the jschan family (ZZZchan). The other example
-sources are Kohlchan, Endchan, 2ch / Двач, 7chan, BBW-Chan, CapybaraChan,
+sources are Kohlchan, Endchan (with magrathea.endchan.net as a separate source of the same plugin), 2ch / Двач, 7chan, BBW-Chan, CapybaraChan,
 8chan.moe and Fchan. Filters are Image dimensions,
 File rules, Hash blocklist, Animation format and PNG metadata; see the
 [local media filter guide](local-media-filters.md).
