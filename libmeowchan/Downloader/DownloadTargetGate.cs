@@ -53,8 +53,12 @@ internal sealed class DownloadTargetGate
     {
         get { lock (_sync) return _targets.Values.Where(e => e.Reason != null).Select(e => (DateTimeOffset?)e.NextCheckAt).Min(); }
     }
-    public bool IsBlocked(string path, long? expectedSize, string? volume = null)
-    { lock (_sync) return _targets.TryGetValue(Key(path, volume), out Entry? entry) && entry.Blocks(expectedSize); }
+    public bool IsBlocked(string path, long? expectedSize, string? volume = null,
+        bool allowSmallerReserveProbe = false, ProfileLease? profile = null)
+    {
+        lock (_sync) return _targets.TryGetValue(Key(path, volume), out Entry? entry) && entry.Blocks(expectedSize)
+            && !(allowSmallerReserveProbe && entry.CanProbeSmallerReserve(expectedSize, profile));
+    }
 
     // Called while publishing the accepted replacement under the queue lock.
     // Keep the block/volume until an authorized probe of the new demand succeeds.
@@ -110,9 +114,8 @@ internal sealed class DownloadTargetGate
                 entry = GetEntryLocked(path, volume, captureVolume);
                 // A failed size does not rule out a smaller new admission. It must
                 // prove its own demand without bypassing a volume or revision wait.
-                if (!force && entry.Blocks(expectedSize) && !(allowSmallerReserveProbe
-                    && entry.Reason == "free-space-reserve" && !entry.RevisedDemand
-                    && ReferenceEquals(entry.BlockedProfile, profile) && (expectedSize ?? 0) < (entry.ExpectedSize ?? 0)))
+                if (!force && entry.Blocks(expectedSize)
+                    && !(allowSmallerReserveProbe && entry.CanProbeSmallerReserve(expectedSize, profile)))
                     return default;
                 check = entry.Probe ?? StartProbeLocked(entry, expectedSize, profile, recheck: force);
                 matches = entry.ProbingSize == expectedSize && ReferenceEquals(entry.ProbingProfile, profile)
@@ -370,6 +373,8 @@ internal sealed class DownloadTargetGate
         // its worker. Let the smaller one reach its own fresh physical check.
         public bool Blocks(long? size) => Reason != null
             && (RevisedDemand || Reason != "free-space-reserve" || !(ReadyThrough >= (size ?? 0)));
+        public bool CanProbeSmallerReserve(long? size, ProfileLease? profile) => Reason == "free-space-reserve"
+            && !RevisedDemand && ReferenceEquals(BlockedProfile, profile) && (size ?? 0) < (ExpectedSize ?? 0);
         public Task<ProbeResult>? Probe;
         public long Revision;
         public long ProbingRevision;

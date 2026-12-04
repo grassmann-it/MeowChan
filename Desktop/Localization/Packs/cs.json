@@ -1880,6 +1880,7 @@
     "work.pendingCount": "nevyřízeno: {0} ({1})",
     "work.transferPending": "čeká na přenos",
     "work.transferFailure": "selhání přenosu",
+    "work.responseEnded": "přenos skončil předčasně",
     "work.nextDue": "Nejbližší pokus: {0}. Fronta a limity zdrojů platí dál.",
     "work.deadline": "Automatické pokusy končí: {0}",
     "work.capturePending": "Uložení posledního zachycení stále čeká; dokončení je blokováno.",

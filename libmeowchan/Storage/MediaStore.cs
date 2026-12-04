@@ -264,10 +264,10 @@ public sealed partial class MediaStore
         => CommitCoreAsync(item, source, cancellationToken, throttle, null, null, null,
             validator: validator, prefix: prefix, retain: retain);
 
-    internal bool CanResumeDownload(DownloadItem item, MediaDownloadPartial partial)
+    internal bool CanResumeDownload(DownloadItem item, MediaDownloadPartial partial, ProfileLease? profile = null)
         => PathsEqual(Path.GetFullPath(item.DestinationPath), Path.GetFullPath(partial.Item.DestinationPath))
             && item.ExpectedTargetVolume == partial.Item.ExpectedTargetVolume
-            && ReferenceEquals(item.ContentProfileLease, partial.Item.ContentProfileLease)
+            && ReferenceEquals(profile ?? item.ContentProfileLease, partial.Item.ContentProfileLease)
             && ReferenceEquals(item.Thread, partial.Item.Thread)
             && item.WorkGeneration == partial.Item.WorkGeneration
             && MediaIntegrityValidation.Acquisition(item) == partial.Revision
@@ -275,13 +275,36 @@ public sealed partial class MediaStore
             && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, item)
             && RegularProfileFile.TryGetIdentity(partial.Path) == partial.Identity;
 
-    internal void DiscardDownloadPartial(MediaDownloadPartial partial)
+    internal MediaDownloadPartial? RestoreDownloadPartial(DownloadItem item, MediaDownloadResumeReceipt receipt, bool mayRetry)
     {
-        if (partial.Item.ContentProfileLease is not { IsHeld: false }
-            && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, partial.Item)
-            && RegularProfileFile.TryGetIdentity(partial.Path) is { } current
-            && NamesSameLocalFile(partial.Identity, current))
-            DeleteOwnTemporaryFile(partial.Path);
+        const string prefix = ".meowchan-media-";
+        const string suffix = ".part";
+        string file = receipt.FileName;
+        if (file == null || file.Length != prefix.Length + 32 + suffix.Length
+            || !file.StartsWith(prefix, StringComparison.Ordinal) || !file.EndsWith(suffix, StringComparison.Ordinal)
+            || !Guid.TryParseExact(file.AsSpan(prefix.Length, 32), "N", out _)
+            || string.IsNullOrWhiteSpace(receipt.TargetVolume)) return null;
+        string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
+        string path = Path.Combine(directory, file);
+        if (mayRetry && item.Filter == null && item.ExpectedMimeType == null
+            && item.ExpectedTargetVolume == receipt.TargetVolume && receipt.ReadValidator() is { } validator
+            && receipt.Revision == MediaIntegrityValidation.Acquisition(item))
+        {
+            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity);
+            // A missing mount is a storage wait. Recheck the file when its volume returns.
+            if (!MatchesTargetVolume(directory, item) || CanResumeDownload(item, partial)) return partial;
+        }
+        DiscardDownloadPartial(path, item.WithTargetVolume(receipt.TargetVolume), receipt.Identity);
+        return null;
+    }
+
+    internal void DiscardDownloadPartial(MediaDownloadPartial partial) => DiscardDownloadPartial(partial.Path, partial.Item, partial.Identity);
+
+    private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity)
+    {
+        if (item.ContentProfileLease is not { IsHeld: false } && MatchesTargetVolume(Path.GetDirectoryName(path)!, item)
+            && RegularProfileFile.TryGetIdentity(path) == identity)
+            DeleteOwnTemporaryFile(path);
     }
 
     internal Task<MediaCommitResult> CommitVerifiedAsync(DownloadItem item, Stream source, string sha256,

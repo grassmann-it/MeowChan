@@ -63,14 +63,15 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         }
         return false;
     }
-    private static IEnumerable<(string Id, string Variant, long Generation, string? Acquisition, string? Failure, int? HttpStatus,
+    private static IEnumerable<(string Id, string Variant, long Generation, string? Acquisition, string? Failure,
+        MeowChan.Persistence.MediaWorkFailureReason? FailureReason, int? HttpStatus,
         MeowChan.Persistence.MediaWorkStatus Status)> WorkFailures(ThreadWorkSnapshot? work)
         => (work?.Media ?? Array.Empty<MeowChan.Persistence.MediaWork>())
-            .Where(item => item.Failure != null || item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
+            .Where(item => item.HasFailure || item.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired)
             .OrderBy(item => item.MediaIdentifier, StringComparer.Ordinal).ThenBy(item => item.Variant, StringComparer.Ordinal)
             .ThenBy(item => item.Generation).ThenBy(item => item.AcquisitionRevisionKey, StringComparer.Ordinal)
-            .ThenBy(item => item.Failure, StringComparer.Ordinal).ThenBy(item => item.HttpStatus).ThenBy(item => item.Status)
-            .Select(item => (item.MediaIdentifier, item.Variant, item.Generation, item.AcquisitionRevisionKey, item.Failure, item.HttpStatus, item.Status));
+            .ThenBy(item => item.Failure, StringComparer.Ordinal).ThenBy(item => item.FailureReason).ThenBy(item => item.HttpStatus).ThenBy(item => item.Status)
+            .Select(item => (item.MediaIdentifier, item.Variant, item.Generation, item.AcquisitionRevisionKey, item.Failure, item.FailureReason, item.HttpStatus, item.Status));
 
 }
 

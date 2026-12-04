@@ -2336,6 +2336,7 @@
     "work.pendingCount": "{0} en attente ({1})",
     "work.transferPending": "en attente de transfert",
     "work.transferFailure": "échec du transfert",
+    "work.responseEnded": "transfert interrompu prématurément",
     "work.nextDue": "Prochaine tentative au plus tôt : {0}. Les limites de la file d’attente et des sources restent applicables.",
     "work.deadline": "Fin des tentatives automatiques : {0}",
     "work.capturePending": "L’enregistrement de la capture finale est toujours en attente ; l’achèvement est bloqué.",

@@ -85,13 +85,15 @@ public static class WorkStatusFormatter
         foreach (MediaWork item in missing.Take(5))
         {
             string name = string.IsNullOrWhiteSpace(item.OriginalFileName) ? Texts.T("work.unnamedMedia") : item.OriginalFileName;
+            bool responseEnded = item.FailureReason == MediaWorkFailureReason.ResponseEnded;
             string cause = item.HttpStatus is int code ? code.ToString(CultureInfo.InvariantCulture)
+                : responseEnded ? Texts.T("work.responseEnded")
                 : Texts.T(item.Status == MediaWorkStatus.Ready && item.Failure == null ? "work.transferPending" : "work.transferFailure");
             string detail = Texts.T("work.mediaDetail", name, cause, item.Attempts);
             details.Add(detail);
             if (item.Status is MediaWorkStatus.Waiting or MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired
-                || !string.IsNullOrWhiteSpace(item.Failure)) issues.Add(detail);
-            if (!string.IsNullOrWhiteSpace(item.Failure))
+                || responseEnded || !string.IsNullOrWhiteSpace(item.Failure)) issues.Add(detail);
+            if (!responseEnded && !string.IsNullOrWhiteSpace(item.Failure))
             {
                 details.Add(item.Failure); issues.Add(item.Failure);
             }

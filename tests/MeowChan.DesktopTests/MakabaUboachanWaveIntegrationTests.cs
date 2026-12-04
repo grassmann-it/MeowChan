@@ -163,6 +163,7 @@ public sealed class MakabaUboachanWaveIntegrationTests
             await host.SetPausedAsync(true);
             MediaWork waiting = Assert.Single(host.GetThreadWorkSnapshots().Single().Media, row => row.MediaIdentifier == "123-1");
             Assert.Equal(MediaWorkStatus.Waiting, waiting.Status);
+            Assert.Equal(MediaWorkFailureReason.ResponseEnded, waiting.FailureReason);
             Assert.Equal(TimeSpan.FromMinutes(1), waiting.DueAt - waiting.LastAttemptAt);
             Assert.Null(waiting.CommittedAssetId);
             Assert.False(File.Exists(waiting.DestinationPath));
@@ -323,7 +324,7 @@ public sealed class MakabaUboachanWaveIntegrationTests
     {
         var work = host.GetThreadWorkSnapshots().SingleOrDefault(row => row.Url == MakabaUboachanWaveFixtures.ThreadUrl(source));
         return work?.Media is { Count: 2 } media && media.Single(row => row.MediaIdentifier == "123-0").Status == MediaWorkStatus.Succeeded
-            && (expectedFailure ? media.Single(row => row.MediaIdentifier == "123-1") is { LastAttemptAt: not null, Failure: not null }
+            && (expectedFailure ? media.Single(row => row.MediaIdentifier == "123-1") is { LastAttemptAt: not null, HasFailure: true }
                 : media.All(row => row.Status == MediaWorkStatus.Succeeded));
     }
 

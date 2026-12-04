@@ -1860,6 +1860,7 @@
     "work.pendingCount": "{0} pendentes ({1})",
     "work.transferPending": "aguardando transferência",
     "work.transferFailure": "falha de transferência",
+    "work.responseEnded": "a transferência terminou prematuramente",
     "work.nextDue": "Nova tentativa mais cedo: {0}. Fila e limites da fonte continuam valendo.",
     "work.deadline": "As novas tentativas automáticas terminam em: {0}",
     "work.capturePending": "O salvamento da captura final ainda está pendente; a conclusão está bloqueada.",

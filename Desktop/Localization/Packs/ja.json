@@ -2201,6 +2201,7 @@
     "work.pendingCount": "保留中 {0}（{1}）",
     "work.transferPending": "転送待ち",
     "work.transferFailure": "転送失敗",
+    "work.responseEnded": "転送が途中で終了しました",
     "work.nextDue": "最短の再試行: {0}。キューとソースの上限は引き続き適用されます。",
     "work.deadline": "自動再試行の終了: {0}",
     "work.capturePending": "最終取得の保存がまだ保留中のため、完了はブロックされています。",

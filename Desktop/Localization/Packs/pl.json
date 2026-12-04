@@ -1879,6 +1879,7 @@
     "work.pendingCount": "Czekające: {0} ({1})",
     "work.transferPending": "oczekuje na transfer",
     "work.transferFailure": "błąd transferu",
+    "work.responseEnded": "transfer zakończył się przedwcześnie",
     "work.nextDue": "Najwcześniejsze ponowienie: {0}. Limity kolejki i źródła nadal obowiązują.",
     "work.deadline": "Automatyczne ponowienia kończą się: {0}",
     "work.capturePending": "Zapis końcowego przechwycenia jeszcze trwa; zakończenie jest zablokowane.",
