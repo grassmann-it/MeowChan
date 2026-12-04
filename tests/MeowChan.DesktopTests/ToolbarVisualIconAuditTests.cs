@@ -61,7 +61,11 @@ public sealed class ToolbarVisualIconAuditTests
             Audit(page.SelectionBar, "TaggingSelectionTag", "TaggingSelectionDone", "TaggingSelectionMore", "TaggingSelectionClear");
             Assert.Equal("more-horizontal", IconButtons.KeyOf(page.SelectionMoreButton));
             Assert.Equal(CommandCatalog.Get(TaggingCommands.Tag).Icon, IconButtons.KeyOf(page.SelectionTagButton));
-            Assert.Equal(new[] { "plus", "edit-2", "x-circle" }, page.GroupManageMenuModel()!.Entries.Select(item => item.Icon));
+            (string Id, string? Icon)[] groupCommands = [
+                ("tagging.group.new", "plus"), ("tagging.group.rename", "edit-2"),
+                ("tagging.group.delete", "x-circle"), ("tagging.group.checklist", null)
+            ];
+            Assert.Equal(groupCommands, page.GroupManageMenuModel()!.Entries.Select(item => (item.Id, item.Icon)));
             for (int change = 0; change < 2; change++)
             {
                 bool shown = page.ShowPreviewColumn;
