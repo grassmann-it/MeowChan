@@ -31,6 +31,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
     [InlineData("meowchan.source.kohlchan", "kohlchan", true)]
     [InlineData("meowchan.source.wizchan", "wizchan", true)]
     [InlineData("meowchan.source.endchan", "endchan", true)]
+    [InlineData("meowchan.source.endchan", "magrathea", true)]
     [InlineData("meowchan.source.leftypol", "leftypol", true)]
     [InlineData("meowchan.source.2ch", "2ch", true)]
     [InlineData("meowchan.source.uboachan", "uboachan", true)]
@@ -551,7 +552,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.NotNull(host.Plugins);
         Assert.Empty(host.Plugins.Warnings);
         // A booru post-search source is served by the booru host services, never as a chan board adapter.
-        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,dobrochan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
+        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,dobrochan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,magrathea,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
         AssertNewSourceRouting(host);
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.Unexpected);
@@ -599,7 +600,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
                 "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" or "dobrochan" => ChanSourceFamilies.Vichan,
                 "zzzchan" => ChanSourceFamilies.Jschan,
                 "kohlchan" => "meowchan.source.kohlchan",
-                "endchan" => "meowchan.source.endchan",
+                "endchan" or "magrathea" => "meowchan.source.endchan",
                 "2ch" => "meowchan.source.2ch",
                 "sevenchan" => "meowchan.source.sevenchan",
                 "bbwchan" => "meowchan.source.bbwchan",
@@ -629,11 +630,10 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             (Source: "endchan", Input: "https://endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
             (Source: "endchan", Input: "https://endchan.org/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
             (Source: "endchan", Input: "https://endchan.org/demo/res/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html"),
-            // magrathea.endchan.net (lynxphp) serves the same Endchan boards and thread numbers.
-            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
-            (Source: "endchan", Input: "https://magrathea.endchan.net/demo", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
-            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/catalog.html", Kind: SourceResourceKind.Board, Canonical: "https://endchan.net/demo/"),
-            (Source: "endchan", Input: "https://magrathea.endchan.net/demo/thread/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://endchan.net/demo/res/123.html")
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/catalog.html", Kind: SourceResourceKind.Board, Canonical: "https://magrathea.endchan.net/demo/"),
+            (Source: "magrathea", Input: "https://magrathea.endchan.net/demo/thread/123.html#124", Kind: SourceResourceKind.Thread, Canonical: "https://magrathea.endchan.net/demo/thread/123.html")
         })
         {
             var source = host.Plugins!.Sources.Single(source => source.Name == route.Source);
@@ -666,7 +666,9 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.False(endchan.Router.TryResolve(new Uri("https://endchan.net/demo+other/res/123.html"), out _, out _, out _, out _));
         foreach (string hostName in new[] { "endchan.gg", "endchan.eu" })
             Assert.False(endchan.Router.TryResolve(new Uri("https://" + hostName + "/demo/res/123.html"), out _, out _, out _, out _));
-        // Only magrathea's observed board, catalog and thread link forms are aliases; its backend port is not a page.
+        var magrathea = host.Plugins.Sources.Single(source => source.Name == "magrathea");
+        Assert.False(endchan.CanHandle(new Uri("https://magrathea.endchan.net/demo/thread/123.html")));
+        Assert.False(magrathea.CanHandle(new Uri("https://endchan.net/demo/res/123.html")));
         foreach (string input in new[]
         {
             "https://magrathea.endchan.net/demo/res/123.html",
@@ -677,7 +679,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             "https://magrathea.endchan.net:8443/demo/thread/123.html",
             "https://magrathea.endchan.net/demo+other/thread/123.html"
         })
-            Assert.False(endchan.Router.TryResolve(new Uri(input), out _, out _, out _, out _), input);
+            Assert.False(magrathea.Router.TryResolve(new Uri(input), out _, out _, out _, out _), input);
         Assert.Empty(host.Plugins.Runtime.GetSnapshots());
     }
 

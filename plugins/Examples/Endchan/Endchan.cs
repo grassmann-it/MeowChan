@@ -15,20 +15,26 @@ public sealed class EndchanPlugin : ISourcePlugin
 {
     public const string SourceId = "endchan";
     private const string Host = "endchan.net";
+    public const string MagratheaSourceId = "magrathea";
     private const string MagratheaHost = "magrathea.endchan.net";
     private static readonly Uri Origin = new Uri("https://" + Host + "/");
+    private static readonly Uri MagratheaOrigin = new Uri("https://" + MagratheaHost + "/");
+    private static readonly Uri MagratheaBackend = new Uri("https://" + MagratheaHost + ":8443/");
     private static readonly SettingsSchema EmptySchema = new SettingsSchema("1", Array.Empty<SettingDefinition>());
 
+    private static readonly SourceDescription Endchan = EndchanDescription();
+    private static readonly SourceDescription Magrathea = MagratheaDescription();
+
     public PluginDescription Describe() => new PluginDescription("meowchan.source.endchan", "Endchan",
-        "1.0.1", SdkContract.Version,
+        "1.1.0", SdkContract.Version,
         "Reads Endchan threads and board catalogs, including post text and original-file links.",
-        [Description()], Array.Empty<FilterDescription>(), EmptySchema,
+        [Endchan, Magrathea], Array.Empty<FilterDescription>(), EmptySchema,
         [new InformationEntry("support", "Accepted links", InformationKind.Text,
-            "Accepts endchan.net board and thread links. Matching endchan.org links and magrathea.endchan.net board, catalog and thread links use endchan.net."),
+            "Accepts Endchan and Magrathea board and thread links. Matching endchan.org links use endchan.net."),
          new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list or previews. Catalogs may be incomplete. Archived threads are not detected.")],
         Author: "MeowChan contributors", DocumentationUrl: new Uri("https://endchan.net/"));
 
-    private static SourceDescription Description() => new SourceDescription(SourceId, "Endchan", Origin,
+    private static SourceDescription EndchanDescription() => new SourceDescription(SourceId, "Endchan", Origin,
         SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
         [new UrlRoute(SourceResourceKind.Board, Host, "/{board}/", IsCanonical: true)
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
@@ -37,28 +43,39 @@ public sealed class EndchanPlugin : ISourcePlugin
          new UrlRoute(SourceResourceKind.Board, "endchan.org", "/{board}/")
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
          new UrlRoute(SourceResourceKind.Thread, "endchan.org", "/{board}/res/{thread}.html", AllowTrailingSlash: false)
-            { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal },
-         // magrathea.endchan.net is a lynxphp frontend over the same Endchan boards, thread numbers and media
-         // (README: 2026-12-04 comparison). Its links are aliases of the endchan.net resources, not a second archive.
-         new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/")
+            { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal }], [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+        EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
+
+    private static SourceDescription MagratheaDescription() => new SourceDescription(MagratheaSourceId, "Endchan Magrathea", MagratheaOrigin,
+        SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+        [new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/", IsCanonical: true)
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
          new UrlRoute(SourceResourceKind.Board, MagratheaHost, "/{board}/catalog.html", AllowTrailingSlash: false)
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord },
-         new UrlRoute(SourceResourceKind.Thread, MagratheaHost, "/{board}/thread/{thread}.html", AllowTrailingSlash: false)
+         new UrlRoute(SourceResourceKind.Thread, MagratheaHost, "/{board}/thread/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
             { BoardIdentifierKind = RouteIdentifierKind.AsciiWord, ThreadIdentifierKind = RouteIdentifierKind.Decimal }],
-        [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+        [new HttpHostDeclaration(MagratheaHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
         EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
+
+    private static SourceDescription? FindSource(string sourceId) => sourceId switch
+    {
+        SourceId => Endchan,
+        MagratheaSourceId => Magrathea,
+        _ => null
+    };
 
     public async Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginCallContext context,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (request.Board.SourceId != SourceId || !BoardValid(request.Board.BoardId))
+        SourceDescription? source = FindSource(request.Board.SourceId);
+        if (source is null || !BoardValid(request.Board.BoardId))
             return new CatalogFailure(request.Board, new FailureDetail("invalid_resource", "Source or board identity is invalid."));
         if (request.Cursor is not null || request.Page is not null)
             return new CatalogFailure(request.Board, new FailureDetail("unsupported_page", "This endpoint returns its catalog in one response; no cursor or page is supported."));
-        Uri endpoint = Endpoint(request.Board.BoardId, "catalog.json");
-        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(SourceId, HostHttpMethod.Get,
+        bool magrathea = source == Magrathea;
+        Uri endpoint = magrathea ? MagratheaEndpoint(request.Board.BoardId, "catalog.json") : Endpoint(request.Board.BoardId, "catalog.json");
+        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(source.SourceId, HostHttpMethod.Get,
             endpoint, Headers: new Dictionary<string, string> { ["Accept"] = "application/json" },
             Validators: request.HasSnapshot ? request.Validators : null), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -75,8 +92,10 @@ public sealed class EndchanPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            CatalogSnapshot snapshot = ParseCatalog(request.Board, document.RootElement, response.Validators);
-            if (SdkValidation.ValidateCatalogResult(request, snapshot, Description()).Count != 0)
+            CatalogSnapshot snapshot = magrathea
+                ? ParseMagratheaCatalog(request.Board, document.RootElement, response.Validators)
+                : ParseCatalog(request.Board, document.RootElement, response.Validators);
+            if (SdkValidation.ValidateCatalogResult(request, snapshot, source).Count != 0)
                 return new CatalogFailure(request.Board, InvalidPayload());
             return snapshot;
         }
@@ -87,10 +106,13 @@ public sealed class EndchanPlugin : ISourcePlugin
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (request.Thread.SourceId != SourceId || !BoardValid(request.Thread.BoardId) || !DecimalIdValid(request.Thread.ThreadId))
+        SourceDescription? source = FindSource(request.Thread.SourceId);
+        if (source is null || !BoardValid(request.Thread.BoardId) || !DecimalIdValid(request.Thread.ThreadId))
             return new ThreadFailure(request.Thread, new FailureDetail("invalid_resource", "Source, board or thread identity is invalid."));
-        Uri endpoint = Endpoint(request.Thread.BoardId, "res/" + Uri.EscapeDataString(request.Thread.ThreadId) + ".json");
-        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(SourceId, HostHttpMethod.Get,
+        bool magrathea = source == Magrathea;
+        string name = Uri.EscapeDataString(request.Thread.ThreadId) + ".json";
+        Uri endpoint = magrathea ? MagratheaEndpoint(request.Thread.BoardId, "thread/" + name) : Endpoint(request.Thread.BoardId, "res/" + name);
+        HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest(source.SourceId, HostHttpMethod.Get,
             endpoint, Headers: new Dictionary<string, string> { ["Accept"] = "application/json" },
             Validators: request.HasSnapshot ? request.Validators : null), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -109,8 +131,11 @@ public sealed class EndchanPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            ThreadSnapshot snapshot = ParseThread(request.Thread, document.RootElement, response.Validators);
-            if (SdkValidation.ValidateThreadResult(request, snapshot, Description()).Count != 0)
+            if (magrathea && MagratheaStatus(document.RootElement) == 404) return new ThreadNotFound(request.Thread, 404);
+            ThreadSnapshot snapshot = magrathea
+                ? ParseMagratheaThread(request.Thread, document.RootElement, response.Validators)
+                : ParseThread(request.Thread, document.RootElement, response.Validators);
+            if (SdkValidation.ValidateThreadResult(request, snapshot, source).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
         }
@@ -163,25 +188,94 @@ public sealed class EndchanPlugin : ISourcePlugin
             foreach (JsonElement file in files.EnumerateArray())
             {
                 string path = file.GetProperty("path").GetString() ?? throw new JsonException("Missing original path.");
-                // Resolve only absolute same-origin media paths actually described by LynxChan.
-                if (!path.StartsWith("/.media/", StringComparison.Ordinal) || path.Length <= 8 || path[8..] is "." or ".."
-                    || path[8..].Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '_'))
-                    throw new JsonException("Unsupported media path.");
-                Uri url = new Uri(Origin, path);
-                if (url.Scheme != Origin.Scheme || url.IdnHost != Host || url.Port != Origin.Port || !url.AbsolutePath.StartsWith("/.media/", StringComparison.Ordinal))
-                    throw new JsonException("Unsupported media origin.");
-                string name = url.AbsolutePath[(url.AbsolutePath.LastIndexOf('/') + 1)..];
-                int dot = name.LastIndexOf('.');
-                string? extension = dot >= 0 ? name[dot..] : null;
-                int position = attachments.Count;
-                attachments.Add(new SourceAttachment(position, postId + "-" + position.ToString(CultureInfo.InvariantCulture), Url: url,
-                    OriginalFileName: Text(file, "originalName"), Extension: extension,
-                    ExpectedSize: Integer(file, "size"), MimeType: Text(file, "mime")));
+                attachments.Add(Attachment(Origin, path, postId, attachments.Count, Text(file, "originalName"),
+                    Integer(file, "size"), Text(file, "mime")));
             }
         }
         return new SourcePost(postId, 0, fields, created, Text(entry, "subject"), Text(entry, "name"), text, format,
             Attachments: attachments?.AsReadOnly());
     }
+
+    private static int MagratheaStatus(JsonElement root) => root.GetProperty("meta").GetProperty("code").GetInt32();
+
+    private static CatalogSnapshot ParseMagratheaCatalog(SourceBoardId board, JsonElement root, SourceValidators? validators)
+    {
+        if (MagratheaStatus(root) != 200) throw new JsonException("Unexpected catalog status.");
+        JsonElement data = root.GetProperty("data");
+        if (Text(data.GetProperty("board"), "uri") != board.BoardId) throw new JsonException("Catalog resource mismatch.");
+        List<SourceThreadReference> threads = new List<SourceThreadReference>();
+        JsonElement pages = data.GetProperty("pages");
+        ArrayBudget(pages, SdkLimits.MaximumCollectionCount);
+        foreach (JsonElement page in pages.EnumerateArray())
+        {
+            JsonElement entries = page.GetProperty("threads");
+            ArrayBudget(entries, SdkLimits.MaximumCollectionCount - threads.Count);
+            foreach (JsonElement entry in entries.EnumerateArray())
+            {
+                SourceThreadId thread = new SourceThreadId(board.SourceId, board.BoardId, Id(entry, "no"));
+                threads.Add(new SourceThreadReference(thread, MagratheaThreadUri(thread), Text(entry, "sub"), Text(entry, "com"),
+                    SourceTextFormat.Html, ReplyCount: Count(entry, "reply_count")));
+            }
+        }
+        return new CatalogSnapshot(new SourceCatalogSnapshot(board, threads.AsReadOnly(), IsComplete: false, Validators: validators));
+    }
+
+    private static ThreadSnapshot ParseMagratheaThread(SourceThreadId thread, JsonElement root, SourceValidators? validators)
+    {
+        if (MagratheaStatus(root) != 200) throw new JsonException("Unexpected thread status.");
+        JsonElement entries = root.GetProperty("data");
+        ArrayBudget(entries, SdkLimits.MaximumCollectionCount);
+        if (entries.GetArrayLength() == 0 || Id(entries[0], "no") != thread.ThreadId || Id(entries[0], "threadid") != "0")
+            throw new JsonException("Thread resource mismatch.");
+        List<SourcePost> posts = new List<SourcePost>();
+        foreach (JsonElement entry in entries.EnumerateArray())
+        {
+            if (posts.Count != 0 && Id(entry, "threadid") != thread.ThreadId) throw new JsonException("Post resource mismatch.");
+            posts.Add(MagratheaPost(entry));
+        }
+        return new ThreadSnapshot(new SourceThreadSnapshot(thread, MagratheaThreadUri(thread), Text(entries[0], "sub"),
+            SourceThreadState.Active, posts.AsReadOnly(), validators));
+    }
+
+    private static SourcePost MagratheaPost(JsonElement entry)
+    {
+        string postId = Id(entry, "no");
+        SourceFieldPresence fields = Present(entry, "sub", SourceFieldPresence.Subject) | Present(entry, "name", SourceFieldPresence.Author)
+            | Present(entry, "created_at", SourceFieldPresence.PostedAt)
+            | Present(entry, "com", SourceFieldPresence.Text);
+        DateTimeOffset? created = Integer(entry, "created_at") is long timestamp ? DateTimeOffset.FromUnixTimeSeconds(timestamp) : null;
+        List<SourceAttachment>? attachments = null;
+        if (entry.TryGetProperty("files", out JsonElement files))
+        {
+            fields |= SourceFieldPresence.Attachments;
+            ArrayBudget(files, 1024);
+            attachments = new List<SourceAttachment>();
+            foreach (JsonElement file in files.EnumerateArray())
+            {
+                string path = Text(file, "path") ?? throw new JsonException("Missing original path.");
+                attachments.Add(Attachment(MagratheaBackend, "/" + path, postId, attachments.Count,
+                    Text(file, "filename"), Integer(file, "size"), Text(file, "mime_type")));
+            }
+        }
+        return new SourcePost(postId, 0, fields, created, Text(entry, "sub"), Text(entry, "name"), Text(entry, "com"),
+            SourceTextFormat.Html, Attachments: attachments?.AsReadOnly());
+    }
+
+    private static SourceAttachment Attachment(Uri origin, string path, string postId, int position, string? fileName, long? size, string? mime)
+    {
+        if (!path.StartsWith("/.media/", StringComparison.Ordinal) || path.Length <= 8 || path[8..] is "." or ".."
+            || path[8..].Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '_'))
+            throw new JsonException("Unsupported media path.");
+        Uri url = new Uri(origin, path);
+        int dot = path.LastIndexOf('.');
+        string? extension = dot >= 8 ? path[dot..] : null;
+        return new SourceAttachment(position, postId + "-" + position.ToString(CultureInfo.InvariantCulture), Url: url,
+            OriginalFileName: fileName, Extension: extension, ExpectedSize: size, MimeType: mime);
+    }
+
+    private static Uri MagratheaEndpoint(string board, string suffix) => new Uri(MagratheaBackend, "opt/" + Uri.EscapeDataString(board) + "/" + suffix);
+    private static Uri MagratheaThreadUri(SourceThreadId thread) => new Uri(MagratheaOrigin,
+        Uri.EscapeDataString(thread.BoardId) + "/thread/" + Uri.EscapeDataString(thread.ThreadId) + ".html");
 
     private static (string? Text, SourceTextFormat Format) Body(JsonElement item) => item.TryGetProperty("markdown", out _)
         ? (Text(item, "markdown"), SourceTextFormat.Html) : (Text(item, "message"), SourceTextFormat.PlainText);

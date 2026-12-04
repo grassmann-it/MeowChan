@@ -8,6 +8,33 @@ namespace MeowChan.PluginHost.OriginalMedia.Tests;
 
 public sealed class PluginOriginalMediaHttpTests
 {
+    [Theory]
+    [InlineData("magrathea", "https://magrathea.endchan.net:8443/.media/original.gif", true)]
+    [InlineData("endchan", "https://magrathea.endchan.net:8443/.media/original.gif", false)]
+    [InlineData("magrathea", "https://magrathea.endchan.net:8443/opt/demo/catalog.json", false)]
+    [InlineData("magrathea", "https://magrathea.endchan.net:8444/.media/original.gif", false)]
+    [InlineData("magrathea", "https://magrathea.endchan.net:8443/.media/original.gif?query=1", false)]
+    [InlineData("magrathea", "https://elsewhere.example:8443/.media/original.gif", false)]
+    public async Task OriginalEndpointOnTheMagratheaBackendIsScopedToItsSource(string sourceId, string url, bool accepted)
+    {
+        SourceDescription source = new(sourceId, sourceId, new("https://magrathea.endchan.net/"), SourceCapabilities.OriginalMedia,
+            [], [new("magrathea.endchan.net", HttpHostPurpose.OriginalMedia)], new("1", []));
+        using OriginalTransport handler = new();
+        using HttpClient transport = new(handler, disposeHandler: false);
+        using HttpClient client = PluginOriginalMediaHttp.CreateClient(transport, source, new RequestPolicyState());
+        if (accepted)
+        {
+            using HttpResponseMessage response = await client.GetAsync(url);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(new Uri(url), handler.RequestUri);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(url));
+            Assert.Null(handler.RequestUri);
+        }
+    }
+
     [Fact]
     public async Task RangeAndIfRangeReachTheDeclaredRedirectDestination()
     {
@@ -23,6 +50,18 @@ public sealed class PluginOriginalMediaHttpTests
         Assert.Equal(2, handler.Requests);
         Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
         Assert.Equal(new byte[] { 3, 4 }, await response.Content.ReadAsByteArrayAsync());
+    }
+
+    private sealed class OriginalTransport : HttpMessageHandler
+    {
+        internal Uri? RequestUri { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request });
+        }
     }
 
     private sealed class RangeTransport : HttpMessageHandler

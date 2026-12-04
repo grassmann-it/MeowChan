@@ -1,0 +1,26 @@
+{
+  "data": [
+    {
+      "no": 123,
+      "threadid": 0,
+      "name": "Anonymous",
+      "com": "<p>Redacted opening post</p>",
+      "created_at": 1796165040,
+      "sub": "Redacted title",
+      "files": [
+        {
+          "filename": "redacted.gif",
+          "path": ".media/redacted-imagegif.gif",
+          "thumbnail_path": ".media/redacted-thumbnail.png",
+          "mime_type": "image/gif",
+          "size": 98660
+        }
+      ],
+      "closed": false,
+      "sticky": false,
+      "cyclic": false
+    },
+    { "no": 124, "threadid": 123, "name": "Anonymous", "com": "Redacted reply", "created_at": 1796402580 }
+  ],
+  "meta": { "code": 200 }
+}
