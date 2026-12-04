@@ -495,7 +495,19 @@ internal sealed partial class BooruSearchModel : IDisposable
         });
     }
 
-    private void OnLocalStatesChanged() => OpenActions.Start(() => RefreshLocalStatesAsync(), "booru.search.local-states");
+    private void OnLocalStatesChanged()
+    {
+        bool changed;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            BooruSearchView filtered = RedactObservedRows(_view);
+            changed = !ReferenceEquals(_view, filtered);
+            _view = filtered;
+        }
+        if (changed) RaiseChanged();
+        OpenActions.Start(() => RefreshLocalStatesAsync(), "booru.search.local-states");
+    }
 
     internal async Task RefreshLocalStatesAsync(long? generation = null)
     {

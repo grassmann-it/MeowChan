@@ -82,7 +82,8 @@ internal sealed class BooruSearchTabs
         return Find(_activeId) is { } active && Matches(active) ? active.Id : _slots.Find(Matches)?.Id;
     }
 
-    internal BooruSearchView? ViewOf(int id) => id == _activeId ? _search.View : Find(id)?.Snapshot;
+    internal BooruSearchView? ViewOf(int id) => id == _activeId ? _search.View
+        : Find(id)?.Snapshot is { } snapshot ? _search.RedactObservedRows(snapshot) : null;
 
     internal string? CustomTitleOf(int id) => Find(id)?.CustomTitle;
 

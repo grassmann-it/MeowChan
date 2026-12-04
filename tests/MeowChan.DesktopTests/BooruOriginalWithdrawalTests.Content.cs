@@ -10,9 +10,10 @@ namespace MeowChan.DesktopTests;
 public sealed partial class BooruOriginalWithdrawalTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NewlyReportedBlockedTagPreventsTransferAndPublicationAcrossRestart(bool inFlight)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task NewlyReportedBlockedTagPreventsTransferAndPublicationAcrossRestart(bool inFlight, bool restartWhilePaused)
     {
         using TempDirectory root = new();
         using Cdn cdn = new() { Hold = inFlight };
@@ -49,9 +50,13 @@ public sealed partial class BooruOriginalWithdrawalTests
                     default).WaitAsync(Deadline)).Code);
             }
             finally { cdn.Release.TrySetResult(); }
-            if (!inFlight) await first.Queue.SetPausedAsync(false);
-            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
-            Assert.Equal(BooruOriginalDownloadState.ContentBlocked, target.Originals.Snapshot()["42"].State);
+            if (!restartWhilePaused)
+            {
+                if (!inFlight) await first.Queue.SetPausedAsync(false);
+                await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+                Assert.Equal(BooruOriginalDownloadState.ContentBlocked, target.Originals.Snapshot()["42"].State);
+            }
+            else Assert.Empty(cdn.Requests);
             AssertNoPublication(first, key);
         }
 
@@ -73,9 +78,14 @@ public sealed partial class BooruOriginalWithdrawalTests
         using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn, GeneralOnly());
         using BooruSearchModel search = target.Workbench();
         BooruSearchTabs tabs = new(search);
-        target.Answer = GeneralPost(target);
+        BooruPost general = GeneralPost(target);
+        target.Answer = general with
+        {
+            Media = [.. general.Media!, new(BooruMediaRole.Preview, new("https://static1.e621.net/42-preview.jpg"), ".jpg")]
+        };
         await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
-        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the General result to become loadable");
+        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true, Preview: BooruPreviewState.Ready }],
+            "the General result to become loadable with a preview");
         BooruPostView older = Assert.Single(search.View.Rows).Post;
         Assert.Null(session.Catalog.TryGetPost(target.Key));
 
@@ -86,19 +96,19 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Single(search.View.HiddenPosts);
 
         Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
-        await search.RefreshLocalStatesAsync().WaitAsync(Deadline);
-        BooruResultRowView restored = Assert.Single(search.View.Rows);
-        Assert.Equal(BooruLocalState.ContentBlocked, restored.LocalState);
-        Assert.False(restored.CanLoad);
-        await search.LoadOriginalAsync("42", BooruResultTarget.From(search.View, restored)).WaitAsync(Deadline);
+        Assert.Empty(search.View.Rows);
+        Assert.Equal(older.Post.Id, Assert.Single(search.View.HiddenPosts));
+        Assert.False(search.IsMediaAllowed(older));
         Assert.Equal(BooruCodes.ContentBlocked, (await target.Port.LoadOriginalAsync(older, BooruLoadOrigin.Search,
             default).WaitAsync(Deadline)).Code);
         Assert.Null(session.Catalog.TryGetPost(target.Key));
         Assert.Empty(cdn.Requests);
     }
 
-    [Fact]
-    public async Task NewExplicitRatingInvalidatesAnAlreadyLinkedLocalPreviewAndSurvivesRestart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NewExplicitRatingInvalidatesAnAlreadyLinkedLocalPreviewAndSurvivesRestart(bool interruptWrite)
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
@@ -119,10 +129,25 @@ public sealed partial class BooruOriginalWithdrawalTests
             int ratingChanges = 0;
             first.Catalog.LocalRatingChanged += () => Interlocked.Increment(ref ratingChanges);
             target.Answer = new(target.Answer.Id, BooruFieldPresence.Rating, Rating: BooruRating.Explicit, RawRating: "e");
+            if (interruptWrite)
+            {
+                first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Catalog replacement interrupted.");
+                try
+                {
+                    await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+                    Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
+                    Assert.Equal(BooruCodes.NotAdmitted, search.View.Code);
+                    Assert.Equal(BooruPostClaimRating.General, first.Catalog.TryGetPost(key)!.Post.Rating);
+                    Assert.Equal(BooruPreviewTreatment.Hide, oldPreview.For(key));
+                    Assert.Equal(BooruPreviewTreatment.Hide,
+                        new LocalBooruPreviewPolicy(content, first.Catalog.Read, first.Catalog).For(key));
+                }
+                finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
+            }
             await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
             Assert.Empty(search.View.Rows);
             Assert.Single(search.View.HiddenPosts);
-            Assert.Equal(1, Volatile.Read(ref ratingChanges));
+            Assert.Equal(interruptWrite ? 3 : 1, Volatile.Read(ref ratingChanges));
             Assert.Equal(BooruPreviewTreatment.Hide, oldPreview.For(key));
             var refreshed = new LocalBooruPreviewPolicy(content, first.Catalog.Read, first.Catalog);
             Assert.Equal(BooruPreviewTreatment.Hide, refreshed.For(key));

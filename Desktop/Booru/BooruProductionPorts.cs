@@ -73,6 +73,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         CancellationToken cancellationToken) =>
         PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
 
+    public bool AllowsObservedContent(BooruPostView post) => AllowsResultContent(post, stored: null);
+
     private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
         CancellationToken cancellationToken)
     {
@@ -97,6 +99,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             if (!operation.IsCurrent) return BooruCodes.SourceUnavailable;
             Log.Warning(exception, "Booru post observation failed for post {PostId}", identity.PostId);
+            RaiseLocalStatesChanged();
             return BooruCodes.NotAdmitted;
         }
     }

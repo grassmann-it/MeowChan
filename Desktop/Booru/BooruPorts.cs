@@ -130,6 +130,9 @@ internal interface IBooruQueuePort
     Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
 
+    /// <summary>Checks an open result against content metadata already observed in this session.</summary>
+    bool AllowsObservedContent(BooruPostView post) => true;
+
     /// <summary>Persists an original withdrawal for a bound post. Returns an error code if persistence fails.</summary>
     Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);
