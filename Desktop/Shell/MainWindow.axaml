@@ -245,11 +245,15 @@
             <Grid x:Name="WorkspaceContentGrid" Grid.Row="2" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,Auto,*">
-                        <Border x:Name="DownloadsListHeader" Padding="8,4">
+                        <Border x:Name="DownloadsListHeader" Padding="8,4"
+                                BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,0,0,1">
                             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
                                   ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <TabControl x:Name="DownloadsTabs" Padding="0" VerticalAlignment="Center" SelectionChanged="OnWorkspaceTabChanged">
                                     <TabControl.Styles>
+                                        <Style Selector="TabControl#DownloadsTabs /template/ Border#PART_BorderSeparator">
+                                            <Setter Property="IsVisible" Value="False" />
+                                        </Style>
                                         <Style Selector="TabItem">
                                             <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
                                             <Setter Property="Padding" Value="12,4" />

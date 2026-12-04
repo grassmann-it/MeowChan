@@ -24,6 +24,26 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1414)]
+    public void TheDownloadsDividerSpansTheTabsAndTheirActions(double width) => RunWithGrid(fixture =>
+    {
+        fixture.Window.Width = width;
+        fixture.Layout();
+        Border panel = fixture.Find<Border>("DownloadsPanel");
+        Border header = fixture.Find<Border>("DownloadsListHeader");
+        TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
+        Assert.Equal(1d, header.BorderThickness.Bottom);
+        Assert.NotNull(header.BorderBrush);
+        Assert.True(header.Bounds.Width > tabs.Bounds.Width);
+        Assert.InRange(Math.Abs(header.Bounds.Width - panel.Bounds.Width), 0, 2);
+        Border tabDivider = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(),
+            border => border.Name == "PART_BorderSeparator");
+        Assert.False(tabDivider.IsVisible);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void SearchClickShortcutAndEscapeFoldOnlyTheEditor() => RunWithGrid(async fixture =>
     {
