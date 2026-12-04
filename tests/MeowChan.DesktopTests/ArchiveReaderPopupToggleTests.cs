@@ -125,9 +125,9 @@ public sealed class ArchiveReaderPopupToggleTests
         MainWindow window = fixture.Window;
         var thread = Find<Button>(window, "ReaderThreadOpen");
         var settings = Find<Button>(window, "ReaderSettingsOpen");
-        VerifyClickAndEscape(fixture, thread, () => thread.ContextMenu?.IsOpen == true);
+        VerifyClickAndEscape(fixture, thread, () => thread.ContextMenu?.IsOpen == true, focusable: true);
         Assert.True(page.IsLargeReader, "Escape in the thread menu closed the reader.");
-        VerifyClickAndEscape(fixture, settings, () => page.IsQuickSettingsOpen);
+        VerifyClickAndEscape(fixture, settings, () => page.IsQuickSettingsOpen, focusable: true);
         Assert.True(page.IsLargeReader, "Escape in quick settings closed the reader.");
 
         var posts = Find<ListBox>(window, "ArchivePosts");
@@ -221,13 +221,25 @@ public sealed class ArchiveReaderPopupToggleTests
         var toolbar = Find<ActionToolBar>(fixture.Window, "ReaderToolbar");
         var opener = Assert.Single(toolbar.Items.OfType<Button>(),
             b => AutomationProperties.GetAutomationId(b) == "ReaderThreadOpen");
-        Assert.False(opener.Focusable);
+        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        fixture.Window.Width = 1920;
+        fixture.Layout();
+        Assert.True(toolbar.IsVisualAncestorOf(opener) && opener.IsEffectivelyVisible);
+        Assert.True(opener.Focusable && opener.IsTabStop && opener.Focus(NavigationMethod.Tab));
+        Press(fixture, new KeyGesture(Key.Space));
+        Assert.True(opener.ContextMenu?.IsOpen);
+        Press(fixture, new KeyGesture(Key.Escape));
+        Assert.Null(opener.ContextMenu);
+        Assert.True(posts.IsKeyboardFocusWithin, FocusState(fixture.Window, posts));
+
         page.ArchiveColumnModePreference = WorkViewSetting.BarebonesName;
         toolbar.MaxWidth = 480;
         fixture.Layout();
         var more = Find<ToggleButton>(fixture.Window, "ReaderToolbarMore");
         Assert.False(more.IsChecked);
         Assert.False(toolbar.IsVisualAncestorOf(opener));
+        Assert.Contains(opener, toolbar.OverflowHost!.Children);
+        Assert.True(opener.Focusable && opener.IsTabStop);
         FocusPost(posts);
         var bindings = ShortcutService.CurrentSection.Set("reader.quick-settings", []);
         if (rebind) bindings = bindings.Set("reader.thread-menu", [ShortcutGesture.Parse("Primary+F9")]);
@@ -239,10 +251,14 @@ public sealed class ArchiveReaderPopupToggleTests
         Assert.True(more.ContextMenu!.IsKeyboardFocusWithin);
         Press(fixture, key);
         Assert.Null(more.ContextMenu);
+        Assert.False(more.IsChecked);
         Assert.True(posts.IsKeyboardFocusWithin);
         Press(fixture, key);
+        Assert.True(more.ContextMenu?.IsOpen);
+        Assert.False(more.IsChecked);
         Press(fixture, new KeyGesture(Key.Escape));
         Assert.Null(more.ContextMenu);
+        Assert.False(more.IsChecked);
         Assert.True(posts.IsKeyboardFocusWithin);
     });
 
@@ -478,9 +494,9 @@ public sealed class ArchiveReaderPopupToggleTests
         return page;
     }
 
-    private static void VerifyClickAndEscape(DownloadWindowFixture fixture, Button opener, Func<bool> isOpen)
+    private static void VerifyClickAndEscape(DownloadWindowFixture fixture, Button opener, Func<bool> isOpen, bool focusable = false)
     {
-        Assert.False(opener.Focusable);
+        Assert.Equal(focusable, opener.Focusable);
         Click(fixture, opener);
         Assert.True(isOpen());
         Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
