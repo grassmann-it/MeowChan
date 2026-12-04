@@ -198,6 +198,61 @@ public sealed class LegacyTrashSelectionTests
     }
 
     [Fact]
+    public async Task RelocatedBoundImportCanBeParkedAndRestoredOnItsVerifiedDestinationVolume()
+    {
+        using TempDirectory temp = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile");
+        string source = Directory.CreateDirectory(Path.Combine(root, "source-volume")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(root, "destination-volume")).FullName;
+        string destinationVolume = Assert.IsType<string>(DownloadVolumeIdentity.Read(destination, requireExistingDirectory: true));
+        const string previousVolume = "fixture:previous-volume";
+        Assert.NotEqual(previousVolume, destinationVolume);
+        ArchiveCleanupFixtures.Config(profile, destination);
+        Guid batchId = Guid.NewGuid(), itemId = Guid.NewGuid();
+        string directory = ManualImportIdentity.BatchDirectory(source, batchId);
+        string name = ManualImportIdentity.RequestedFileName(itemId, ".png");
+        byte[] content = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset(ManualImportIdentity.MediaIdentifier(itemId), "original", name, name, content));
+        MediaAssetReference asset = Assert.Single((await MediaAssetReader.OpenAsync(directory)).GetPage());
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter())
+        {
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            ManualImportBatch batch = new(batchId, "Bound import", now, now, ManualImportBatchState.Completed,
+                directory, null, false, false, [], true, [
+                    new(itemId, ManualImportItemState.Committed, asset.Sha256.ToLowerInvariant(), asset.Length,
+                        name, SavedMediaKind.Image, ".png", asset.AssetId)
+                ]) { TargetVolume = previousVolume };
+            new ManualImportCatalogStore(profile, lease).PutBatchAdmitted(batch, 0, admission);
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        StorageRelocationService service = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+        var request = new StorageRelocationRequest(destination, StorageRelocationScope.AllManaged, PreviousRoot: source);
+        StorageRelocationStatus moved = await service.StartAsync(request);
+        Assert.Equal(StorageRelocationState.Completed, moved.State);
+        ManualImportCatalogSnapshot catalog = Assert.IsType<ManualImportCatalogSnapshot>(host.ReadManualImportCatalog());
+        ManualImportBatch current = Assert.Single(catalog.Batches);
+        Assert.Equal(destination, Path.GetDirectoryName(current.Directory));
+        Assert.Equal(destinationVolume, current.TargetVolume);
+        string relocated = Path.Combine(current.Directory, name);
+        Assert.Equal(content, await File.ReadAllBytesAsync(relocated));
+
+        var (entries, _) = await ManualImportMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync);
+        await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(Assert.Single(entries)));
+        Assert.False(File.Exists(relocated));
+        Assert.Equal(content, await File.ReadAllBytesAsync(asset.Path));
+        LegacyTrashEntry parked = Assert.Single(await host.ReadLegacyTrashAsync());
+        Assert.Equal(relocated, parked.OriginalPath);
+        await host.RestoreLegacyTrashAsync(parked);
+        Assert.Equal(content, await File.ReadAllBytesAsync(relocated));
+        Assert.Empty(await host.ReadLegacyTrashAsync());
+    }
+
+    [Fact]
     public async Task ExistingImportIsParkedAndRestoredAtItsOwnPathAcrossSessionRestart()
     {
         using TempDirectory temp = new();

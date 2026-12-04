@@ -84,6 +84,8 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         Action? publishImports = null;
         bool retainedBooru = false;
         Guid[] retainedImports = [];
+        string? importRecoveryIssue = null;
+        var (targetVolume, copiedWorkOriginals) = ReadVerifiedTarget(stage, target);
         if (stage.Booru.Length != 0)
         {
             Dictionary<string, string> files = stage.Files.ToDictionary(file => Path.Combine(stage.Source, file.Name),
@@ -92,15 +94,15 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 recovering, out retainedBooru);
         }
         if (stage.Imports.Length != 0)
-            publishImports = imports.PrepareStorageDirectorySwitch(stage.Imports.ToHashSet(), stage.Source, target, recovering,
-                out retainedImports);
+            publishImports = imports.PrepareStorageDirectorySwitch(stage.Imports.ToHashSet(), stage.Source, target, targetVolume,
+                recovering, out retainedImports, out importRecoveryIssue);
         HashSet<ResourceId> switchedThreads = stage.Threads
             .Concat(stage.Imports.Except(retainedImports).Select(ManualImportIdentity.Thread))
             .Concat(retainedBooru ? [] : stage.Booru.Select(BooruMediaIdentity.Thread))
             .ToHashSet();
         List<string> catalogIssues = [];
         if (retainedBooru) catalogIssues.Add(BooruCatalogStore.FullMessage);
-        if (retainedImports.Length != 0) catalogIssues.Add(new ManualImportException(ManualImportError.CatalogTooLarge).Message);
+        if (importRecoveryIssue != null) catalogIssues.Add(importRecoveryIssue);
         // The caller holds the profile write lock. Check document changes before
         // recording Switching or updating the archive. Replay uses the same checks
         // and prepares only the references that still name the source.
@@ -125,7 +127,6 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             // failing this check. Finish replay and retain the metadata and its source.
             galleryIssue = error.Message;
         }
-        var (targetVolume, copiedWorkOriginals) = ReadCopiedWorkOriginals(stage, target);
         beforeWrite();
         // Each store commits separately after the durable marker. Repeating any
         // prefix converges to the same paths.
@@ -146,22 +147,22 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             catalogIssues.Count == 0 ? null : string.Join(" ", catalogIssues));
     }
 
-    private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadCopiedWorkOriginals(
+    private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadVerifiedTarget(
         RelocationStage stage, string target)
     {
         Dictionary<string, RelocatedWorkOriginal> originals = new(StringComparer.Ordinal);
-        if (stage.WorkUrls.Length == 0) return (null, originals);
+        if (stage.WorkUrls.Length == 0 && stage.Imports.Length == 0) return (null, originals);
 
-        // The Stage was already checked byte for byte before the reference switch. Read its
-        // exact manifest from the pinned target to distinguish requested names from published files.
         ProfileDirectoryIdentity identity = StorageRelocationPaths.DirectoryIdentity(target);
         if (identity.RelocationToken != stage.TargetIdentity)
             throw new IOException("The verified relocation directory changed.");
         using var root = identity.OpenMatchingDirectory(target);
         string? volume = readTargetVolume == null
             ? DownloadVolumeIdentity.Read(target, requireExistingDirectory: true) : readTargetVolume(target);
-        if (volume == null) return (null, originals);
+        StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+        if (volume == null || stage.WorkUrls.Length == 0) return (volume, originals);
 
+        // Read the exact manifest from the pinned target to distinguish requested names from published files.
         RelocationFile? copiedManifest = stage.Files.FirstOrDefault(file => file.Name == MediaStore.ManifestFileName)
             ?? stage.Files.FirstOrDefault(file => file.Name == MediaStore.LegacyManifestFileName);
         if (copiedManifest == null) return (null, originals);

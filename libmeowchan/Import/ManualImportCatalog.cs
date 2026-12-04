@@ -279,23 +279,41 @@ internal sealed class ManualImportCatalogStore
 
     // The relocation caller holds the profile write lock through publication of these exact bytes.
     internal Action? PrepareStorageDirectorySwitch(IReadOnlySet<Guid> selected, string source, string destination,
-        bool recovering, out Guid[] retained)
+        string? targetVolume, bool recovering, out Guid[] retained, out string? recoveryIssue)
     {
         retained = [];
+        recoveryIssue = null;
         lock (_sync)
         {
             ManualImportCatalogSnapshot current = ReadLocked(CancellationToken.None);
-            var changed = current.Batches.Where(batch => selected.Contains(batch.Id) && batch.State == ManualImportBatchState.Completed
-                && StorageRelocationPaths.Equal(batch.Directory, source)).Select(batch => batch.Id).ToHashSet();
-            if (changed.Count == 0) return null;
+            var affected = current.Batches.Where(batch => selected.Contains(batch.Id) && batch.State == ManualImportBatchState.Completed).ToArray();
+            var fromSource = affected.Where(batch => StorageRelocationPaths.Equal(batch.Directory, source)).ToArray();
+            // Older versions could publish the new directory with the source volume still attached.
+            var rebind = affected.Where(batch => recovering && StorageRelocationPaths.Equal(batch.Directory, destination)
+                && batch.TargetVolume != null && batch.TargetVolume != targetVolume);
+            ManualImportBatch[] changed = [..fromSource, ..rebind];
+            if (changed.Length == 0) return null;
+            if (targetVolume == null && changed.Any(batch => batch.TargetVolume != null))
+            {
+                const string unavailable = "The destination volume for the bound import catalog could not be verified.";
+                if (!recovering) throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, destination, unavailable);
+                retained = fromSource.Select(batch => batch.Id).ToArray();
+                recoveryIssue = unavailable;
+                return null;
+            }
+            HashSet<Guid> changedIds = changed.Select(batch => batch.Id).ToHashSet();
             ManualImportCatalogSnapshot next = new(checked(current.Revision + 1), current.Batches.Select(batch =>
-                changed.Contains(batch.Id) ? batch with { Directory = destination } : batch));
+                changedIds.Contains(batch.Id)
+                    ? batch with { Directory = destination, TargetVolume = batch.TargetVolume == null ? null : targetVolume }
+                    : batch));
             Validate(next);
             byte[] bytes = Serialize(next);
             if (bytes.Length > DocumentLimitBytes)
             {
-                if (!recovering) throw new ManualImportException(ManualImportError.CatalogTooLarge);
-                retained = changed.ToArray();
+                var limit = new ManualImportException(ManualImportError.CatalogTooLarge);
+                if (!recovering) throw limit;
+                retained = fromSource.Select(batch => batch.Id).ToArray();
+                recoveryIssue = limit.Message;
                 return null;
             }
             CheckBackup();
