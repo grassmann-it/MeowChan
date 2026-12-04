@@ -81,8 +81,10 @@ public partial class DiagnosticsPage
         RefreshWorkViewTexts();
     }
 
+    // Only what the menu would list: an action its state hides (S2 hides "Retry filtered" while the selection retry shows) leaves no entry,
+    // so "More" must not stay visible for it and open nothing.
     private int MoreCount => ReducibleActions.Count(button => WorkViewElement.GetId(button) is { } id
-        && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow);
+        && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow && WorkViewElement.GetStateVisible(button));
 
     private void RefreshMoreButton() => WorkViewMoreSurface.Configure(MoreButton, MoreCount);
 

@@ -227,6 +227,7 @@ public partial class DiagnosticsPage
         this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible = showSelection;
         // S2: show one batch-retry action at a time (selection when active, otherwise filtered).
         WorkViewGate.Apply(this.FindControl<Button>("RetryDiagnosticFilteredButton")!, _workView, !showSelection);
+        RefreshMoreButton();
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
         summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible
