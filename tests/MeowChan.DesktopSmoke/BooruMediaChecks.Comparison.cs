@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Testing;
 
@@ -23,6 +24,12 @@ internal static partial class BooruMediaChecks
             var (host, shell, page) = await OpenAsync(owner, profile);
             try
             {
+                // Keep the content editor on the host's real profile publisher even on runners without a provider plugin.
+                var offline = new BooruUiHarness();
+                host.BooruServices = new BooruWorkbenchServices(offline.Search, offline.Queue, offline.Watchers, offline.Previews, offline.Clock)
+                {
+                    Content = host.LocalMediaContent
+                };
                 string[] expected = Rows(page)
                     .Where(row => row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan)
                     .Select(row => row.Entry.Name ?? throw new InvalidOperationException("The selected fixture original has no name."))
@@ -82,6 +89,7 @@ internal static partial class BooruMediaChecks
                 Require(!pending.IsVisible, "A canceled comparison must stay closed after the decoder is released.");
                 RequireComparisonCleared(pendingPanes, "after releasing the canceled decode");
                 fresh.Close();
+                Require(offline.ProviderRequests == 0, "The comparison and content editor must stay offline.");
                 Console.WriteLine("SMOKE media comparison content PASS: real content-profile revocation after display and during decode, with both pixels and names cleared.");
             }
             finally { await CloseAsync(host, shell); }
