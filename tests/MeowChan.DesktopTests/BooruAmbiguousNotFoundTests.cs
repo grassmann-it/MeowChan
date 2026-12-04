@@ -34,10 +34,11 @@ public sealed class BooruAmbiguousNotFoundTests
             queue.ConfigureWorkState(new WorkStateStore(root.Path, lease));
             lease.Admission.CompleteStartup();
             await queue.SetPausedAsync(true);
-            using HttpClient client = new(new StubImageHandler());
+            using StubImageHandler handler = new();
+            using HttpClient client = new(handler, disposeHandler: false);
             string mediaRoot = Path.Combine(root.Path, "media");
             BooruOriginalQueue originals = new(queue, catalog, mediaRoot, client, [mediaHost], sourceId: sourceId);
-            using BooruOriginalQueuePort queuePort = new(originals, catalog, sourceId, BooruPostKey.DefaultInstance);
+            using BooruOriginalQueuePort queuePort = new(originals, catalog, sourceId, instanceId: BooruPostKey.DefaultInstance);
             BooruPostKey key = BooruPostKey.FromLegacy(sourceId, "42");
             BooruPost full = new(new(sourceId, "42"), BooruFieldPresence.Media | BooruFieldPresence.Rating,
                 new($"https://{mediaHost}/posts/42"), Rating: BooruRating.General, RawRating: "g",
@@ -67,7 +68,9 @@ public sealed class BooruAmbiguousNotFoundTests
             searchPort.Next = BooruSdkMapper.Map(new BooruPostNotFound(full.Id, 404));
             BooruCallResult<BooruPostView> confirmed = await ((IBooruSearchPort)searchPort).ReadObservedPostAsync("42", queuePort, default);
             Assert.Equal(BooruCallStatus.NotFound, confirmed.Status);
-            Assert.Equal(full.Id, confirmed.ConfirmedMissingPost);
+            Assert.NotNull(confirmed.ConfirmedMissingPost);
+            Assert.Equal(full.Id, confirmed.ConfirmedMissingPost.Value.Post);
+            Assert.True(confirmed.ConfirmedMissingPost.Value.ObservationStamp > 0);
 
             BooruPostRecord afterConfirmed = catalog.TryGetPost(key)!;
             Assert.Equal(BooruOriginalIntent.Unavailable, afterConfirmed.OriginalIntent);
@@ -111,10 +114,11 @@ public sealed class BooruAmbiguousNotFoundTests
             queue.ConfigureWorkState(new WorkStateStore(root.Path, lease));
             lease.Admission.CompleteStartup();
             await queue.SetPausedAsync(true);
-            using HttpClient client = new(new StubImageHandler());
+            using StubImageHandler handler = new();
+            using HttpClient client = new(handler, disposeHandler: false);
             BooruOriginalQueue originals = new(queue, catalog, Path.Combine(root.Path, "media"), client,
                 ["booru.example"], sourceId: source.SourceId);
-            using BooruOriginalQueuePort queuePort = new(originals, catalog, source.SourceId, BooruPostKey.DefaultInstance);
+            using BooruOriginalQueuePort queuePort = new(originals, catalog, source.SourceId, instanceId: BooruPostKey.DefaultInstance);
 
             Assert.Equal(BooruLoadStatus.Queued,
                 (await queuePort.LoadOriginalAsync(BooruPostView.From(fullSnap.Post), BooruLoadOrigin.OneShot, null, default)).Status);
@@ -151,9 +155,15 @@ public sealed class BooruAmbiguousNotFoundTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            ByteArrayContent content = new(Image);
-            content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+            ByteArrayContent? content = new(Image);
+            try
+            {
+                content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+                HttpResponseMessage response = new(HttpStatusCode.OK) { Content = content };
+                content = null;
+                return Task.FromResult(response);
+            }
+            finally { content?.Dispose(); }
         }
     }
 
