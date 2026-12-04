@@ -247,8 +247,11 @@ public sealed class TaggingPageShellTests
                 window.KeyTextInput(prior);
                 await WaitAsync(window, () => media.ShownEntries.Count == 1, "the Media filter hiding the target");
             }
-            media.Grid.SelectedIndex = media.ShownEntries.ToList().FindIndex(entry => entry.Name == prior);
-            Assert.Equal(prior, Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry.Name);
+            else
+            {
+                media.Grid.SelectedIndex = media.ShownEntries.ToList().FindIndex(entry => entry.Name == prior);
+                Assert.Equal(prior, Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry.Name);
+            }
 
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
@@ -264,6 +267,12 @@ public sealed class TaggingPageShellTests
                 await WaitAsync(window, () => note.IsEffectivelyVisible && note.Text == Texts.T("tagging.page.showInMedia.missing"), "a visible explanation for the hidden target");
                 Assert.Equal(prior, search.Text);
                 Assert.Equal(prior, Assert.Single(media.ShownEntries).Name);
+                media.RefreshUserData();
+                await media.PresentTask;
+                window.UpdateLayout();
+                Assert.Empty(media.Grid.Selection.SelectedItems);
+                Assert.True(note.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("tagging.page.showInMedia.missing"), note.Text);
             }
             else
             {
