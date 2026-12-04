@@ -144,9 +144,10 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
             return;
         }
 
-        long problemCount = result.Missing + result.Damaged + result.Unverifiable + result.InTrash;
+        long problemCount = result.Missing + result.Damaged + result.Unverifiable + result.InTrash + result.UnavailableLocations;
         _status.Text = problemCount + result.Verified == 0 ? Texts.T("archive.localCheck.empty")
-            : Texts.T("archive.localCheck.summary", result.Verified, result.Missing, result.Damaged, result.Unverifiable, result.InTrash);
+            : Texts.T("archive.localCheck.summary", result.Verified, result.Missing,
+                result.Damaged, result.Unverifiable, result.InTrash, result.UnavailableLocations);
         _previous.Content = Texts.T("command.pagination.previous");
         _next.Content = Texts.T("command.pagination.next");
         ShowIssuePage(result);
@@ -190,6 +191,7 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
                 ArchiveLocalFileState.Missing => "archive.localCheck.missing",
                 ArchiveLocalFileState.Damaged => "archive.localCheck.damaged",
                 ArchiveLocalFileState.InTrash => "archive.localCheck.inTrash",
+                ArchiveLocalFileState.DriveUnavailable => "archive.localCheck.driveUnavailable",
                 _ => "archive.localCheck.unverifiable"
             });
             string detail = issue.Name is { } name ? SafeText(name) : Texts.T("archive.localCheck.location");
