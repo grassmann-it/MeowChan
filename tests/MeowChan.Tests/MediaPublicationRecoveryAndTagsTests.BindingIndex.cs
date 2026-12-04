@@ -32,8 +32,8 @@ public sealed partial class MediaPublicationRecoveryAndTagsTests
             bindings.Add(binding.Reference.RevisionKey, binding);
             var expected = MediaTagKeyCarryOver.Handovers(bindings, [binding.Reference]);
             var actual = index.Handovers(bindings, [binding.Reference]);
-            Assert.Equal(expected.Select(h => (h.FromRevisionKey, h.To, h.Sha256, h.MediaId, h.Variant)).Order(),
-                actual.Select(h => (h.FromRevisionKey, h.To, h.Sha256, h.MediaId, h.Variant)).Order());
+            Assert.Equal(expected.OrderBy(h => h.FromRevisionKey, StringComparer.Ordinal).ToArray(),
+                actual.OrderBy(h => h.FromRevisionKey, StringComparer.Ordinal).ToArray());
         }
         // a, b, c, i form one chain (SHA case does not matter): i receives a, b and c.
         Assert.Equal(3, index.Handovers(bindings, [sequence[^1].Reference]).Count);
