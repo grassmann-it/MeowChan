@@ -304,9 +304,46 @@ internal sealed class ThreadContentContext
 
     internal async Task<IReadOnlyList<DownloadItem>> RestoreCandidatesAsync(BaseThread owner, CancellationToken cancellationToken)
     {
-        IReadOnlyList<CandidateDecision> decisions = await _runtime.Catalog.GetDecisionsAsync(_id, cancellationToken).ConfigureAwait(false);
-        foreach (CandidateDecision decision in decisions) _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
+        cancellationToken.ThrowIfCancellationRequested();
+        // P-018: the first valid restore reuses the list read while binding; otherwise read the durable state again.
+        IReadOnlyList<CandidateDecision>? bound = TakeBoundDecisions();
+        IReadOnlyList<CandidateDecision> decisions;
+        if (bound != null)
+        {
+            // In-memory updates since binding (filter outcome, explicit retry) are newer than the bound row.
+            decisions = bound.Select(decision => _decisions.GetValueOrDefault(
+                (decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)) ?? decision).ToArray();
+        }
+        else
+        {
+            decisions = await _runtime.Catalog.GetDecisionsAsync(_id, cancellationToken).ConfigureAwait(false);
+            foreach (CandidateDecision decision in decisions) _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
+        }
         return Array.AsReadOnly(decisions.Select(decision => ToItem(decision.Metadata, owner)).ToArray());
+    }
+
+    /// <summary>
+    /// P-018: the decision list loaded at bind time, bound to this watch, the rule revision and the storage
+    /// relocation revision (target). It serves exactly one restore. A relocation, a rule change or any decision
+    /// written by selection discards it, so the restore then rereads the durable list.
+    /// </summary>
+    private sealed record BoundDecisionList(IReadOnlyList<CandidateDecision> Decisions, string RuleRevision, long RelocationRevision);
+    private BoundDecisionList? _boundDecisions;
+
+    internal bool HasBoundDecisionsForTests => Volatile.Read(ref _boundDecisions) != null;
+    internal IReadOnlyList<CandidateDecision>? TakeBoundDecisionsForTests() => TakeBoundDecisions();
+
+    private void BindDecisionList(IReadOnlyList<CandidateDecision> decisions) =>
+        Volatile.Write(ref _boundDecisions, new BoundDecisionList(decisions, _runtime.Rules.Current.Revision,
+            _runtime.Catalog.StorageRelocationRevision));
+
+    private void DiscardBoundDecisions() => Volatile.Write(ref _boundDecisions, null);
+
+    private IReadOnlyList<CandidateDecision>? TakeBoundDecisions()
+    {
+        BoundDecisionList? bound = Interlocked.Exchange(ref _boundDecisions, null);
+        return bound != null && bound.RuleRevision == _runtime.Rules.Current.Revision
+            && bound.RelocationRevision == _runtime.Catalog.StorageRelocationRevision ? bound.Decisions : null;
     }
 
     internal string? FindPreviouslySavedDestination(string mediaId, string variant) =>
@@ -354,6 +391,7 @@ internal sealed class ThreadContentContext
     {
         long relocationRevision = _runtime.Catalog.StorageRelocationRevision;
         if (relocationRevision == Volatile.Read(ref _decisionRelocationRevision)) return;
+        DiscardBoundDecisions();
         _decisions.Clear();
         _previouslySaved = null;
         Volatile.Write(ref _decisionRelocationRevision, relocationRevision);
@@ -406,6 +444,8 @@ internal sealed class ThreadContentContext
                         FindPreviouslySavedDestination(item.MediaIdentifier, item.Variant) != null || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant),
                         cancellationToken, registerMediaDirectory: true).ConfigureAwait(false);
                     _decisions[(item.MediaIdentifier, item.Variant)] = decision;
+                    // P-018: a changed selection invalidates the decision list bound at startup.
+                    DiscardBoundDecisions();
                 }
                 if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));
                 else if (decision.Selection.Outcome == MediaSelectionOutcome.Excluded) excluded++;
@@ -465,6 +505,7 @@ internal sealed class ThreadContentContext
                 CandidateDecision? saved = await _runtime.Catalog.RecordFilterOmissionAdmittedAsync(admission, decision, noMatch, reason, token).ConfigureAwait(false);
                 if (saved != null)
                 {
+                    DiscardBoundDecisions();
                     lock (_state)
                     {
                         _decisions[(metadata.Key.MediaId, metadata.Key.Variant)] = saved;
@@ -488,7 +529,14 @@ internal sealed class ThreadContentContext
 
     internal async Task InitializeFiltersAsync(CancellationToken token, bool restoreDestinations = false)
     {
-        foreach (CandidateDecision decision in await _runtime.Catalog.GetDecisionsAsync(_id, token).ConfigureAwait(false))
+        // P-018: one narrow read transaction supplies decisions, the opening post and attachment references.
+        // Reply HTML is not loaded; the decision list is kept for the first restore of this binding.
+        await using ArchiveReader reader = await _runtime.OpenReaderAsync(token).ConfigureAwait(false);
+        ArchiveWatchBinding? binding = await reader.ReadWatchBindingAsync(_id, token).ConfigureAwait(false);
+        IReadOnlyList<CandidateDecision> decisions = binding?.Decisions
+            ?? await _runtime.Catalog.GetDecisionsAsync(_id, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        foreach (CandidateDecision decision in decisions)
             _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
         lock (_state)
         {
@@ -496,16 +544,14 @@ internal sealed class ThreadContentContext
             CandidateDecision? omitted = _decisions.Values.FirstOrDefault(value => value.Selection.Outcome == MediaSelectionOutcome.TechnicalOmission);
             if (omitted != null) _filterFailure = new FailureInfo(FailureKind.Storage, omitted.Selection.FilterReason ?? "Filter unavailable");
         }
-        await using ArchiveReader reader = await _runtime.OpenReaderAsync(token).ConfigureAwait(false);
-        ArchivedThreadView? view = await reader.ReadThreadAsync(_id, token).ConfigureAwait(false);
-        if (view != null)
-            OpeningTitle = ArchiveText.PlainText(ThreadTitleText.OpeningHtml(_id, view.Posts));
-        if (view != null) for (int offset = 0; offset < view.PostCount; offset += 500)
+        if (binding != null)
         {
-            IReadOnlyList<CapturedPost> posts = view.GetPosts(offset, 500);
-            RememberPostIds(posts);
-            if (restoreDestinations) RememberCapturedDestinations(posts);
+            OpeningTitle = ArchiveText.PlainText(binding.OpeningHtml);
+            RememberPostIds(binding.AttachmentPosts);
+            if (restoreDestinations) RememberCapturedDestinations(binding.AttachmentPosts);
         }
+        token.ThrowIfCancellationRequested();
+        BindDecisionList(decisions);
     }
 
     internal void RememberPostIds(IEnumerable<CapturedPost> posts)

@@ -136,6 +136,13 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         return ReadAsync((connection, transaction) => ArchiveSql.ReadThreadSnapshot(connection, transaction, id, cancellationToken), cancellationToken);
     }
 
+    /// <summary>P-018: narrow, consistent watch-binding read (opening HTML, attachments, decisions); no reply HTML.</summary>
+    internal Task<ArchiveWatchBinding?> ReadWatchBindingAsync(ResourceId id, CancellationToken cancellationToken = default)
+    {
+        ArchiveValidation.ValidateId(id);
+        return ReadAsync((connection, transaction) => ArchiveSql.ReadWatchBinding(connection, transaction, id, cancellationToken), cancellationToken);
+    }
+
     internal Task<ArchiveExportSnapshot?> ReadExportAsync(ResourceId id, CancellationToken cancellationToken, bool includeMedia = true)
     {
         ArchiveValidation.ValidateId(id);

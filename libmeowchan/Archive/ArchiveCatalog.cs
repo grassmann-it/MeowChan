@@ -383,7 +383,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 search_text=CASE WHEN $hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='') THEN excluded.search_text ELSE archive_threads.search_text END,
                 media_directory=excluded.media_directory,
                 source_state=CASE WHEN $observed=1 OR archive_threads.last_captured_at IS NULL THEN excluded.source_state ELSE archive_threads.source_state END
+            WHERE archive_threads.url IS NOT excluded.url OR archive_threads.media_directory IS NOT excluded.media_directory
+                OR ($hasTitle=1 AND ($observed=1 OR trim(archive_threads.title)='')
+                    AND (archive_threads.title IS NOT excluded.title OR archive_threads.search_text IS NOT excluded.search_text))
+                OR (($observed=1 OR archive_threads.last_captured_at IS NULL) AND archive_threads.source_state IS NOT excluded.source_state)
             """);
+        // P-018: identical master data matches no row of the upsert, so a repeated registration writes no page.
         ArchiveSql.AddId(command, registration.Id);
         command.Parameters.AddWithValue("$url", registration.Url);
         command.Parameters.AddWithValue("$title", string.IsNullOrWhiteSpace(registration.Title) ? string.Empty : registration.Title);

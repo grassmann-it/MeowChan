@@ -232,31 +232,7 @@ internal static partial class ArchiveSql
     {
         ArchiveThreadSummary? summary = ReadSummary(connection, transaction, id);
         if (summary == null) return null;
-        Dictionary<string, List<CapturedAttachment>> attachments = new Dictionary<string, List<CapturedAttachment>>(StringComparer.Ordinal);
-        using (SqliteCommand command = Command(connection, transaction, """
-            SELECT post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5
-            """ + AttachmentDimensionsColumns(connection, transaction) + ",is_deleted"
-            + AttachmentIntegrityColumns(connection, transaction) + "\n" + """
-            FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread ORDER BY post,position
-            """))
-        {
-            AddId(command, id);
-            using SqliteDataReader reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string post = reader.GetString(0);
-                if (!attachments.TryGetValue(post, out List<CapturedAttachment>? list))
-                    attachments.Add(post, list = new List<CapturedAttachment>());
-                list.Add(new CapturedAttachment(reader.GetInt32(1), NullableString(reader, 2), reader.GetString(3),
-                    NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6),
-                    reader.IsDBNull(7) ? null : reader.GetInt64(7), NullableString(reader, 8), reader.GetInt32(11) == 1)
-                    { Width = reader.IsDBNull(9) ? null : reader.GetInt32(9),
-                        Height = reader.IsDBNull(10) ? null : reader.GetInt32(10),
-                        ExpectedSha256 = NullableString(reader, 12), AttachmentRevisionKey = NullableString(reader, 13),
-                        ExpectedSha1 = NullableString(reader, 14), ProviderSizeHint = ReadSizeHint(NullableString(reader, 15)) });
-            }
-        }
+        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken);
         using SqliteCommand postsCommand = Command(connection, transaction, $"""
             SELECT post,ordinal,fields,posted_at,subject,author,html,is_deleted,{PostAttachmentPresenceColumn(connection, transaction)}
             FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post
@@ -284,6 +260,81 @@ internal static partial class ArchiveSql
             Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);
     }
 
+    private static Dictionary<string, List<CapturedAttachment>> ReadAttachmentsByPost(SqliteConnection connection,
+        SqliteTransaction transaction, ResourceId id, CancellationToken cancellationToken)
+    {
+        Dictionary<string, List<CapturedAttachment>> attachments = new Dictionary<string, List<CapturedAttachment>>(StringComparer.Ordinal);
+        using (SqliteCommand command = Command(connection, transaction, """
+            SELECT post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5
+            """ + AttachmentDimensionsColumns(connection, transaction) + ",is_deleted"
+            + AttachmentIntegrityColumns(connection, transaction) + "\n" + """
+            FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread ORDER BY post,position
+            """))
+        {
+            AddId(command, id);
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string post = reader.GetString(0);
+                if (!attachments.TryGetValue(post, out List<CapturedAttachment>? list))
+                    attachments.Add(post, list = new List<CapturedAttachment>());
+                list.Add(new CapturedAttachment(reader.GetInt32(1), NullableString(reader, 2), reader.GetString(3),
+                    NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6),
+                    reader.IsDBNull(7) ? null : reader.GetInt64(7), NullableString(reader, 8), reader.GetInt32(11) == 1)
+                    { Width = reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                        Height = reader.IsDBNull(10) ? null : reader.GetInt32(10),
+                        ExpectedSha256 = NullableString(reader, 12), AttachmentRevisionKey = NullableString(reader, 13),
+                        ExpectedSha1 = NullableString(reader, 14), ProviderSizeHint = ReadSizeHint(NullableString(reader, 15)) });
+            }
+        }
+        return attachments;
+    }
+
+    /// <summary>
+    /// P-018: narrow watch-binding read. Only the opening post's HTML, the attachment rows and the post order
+    /// are read; reply HTML stays on disk. Decisions come from the same read transaction, so the binding sees
+    /// one consistent state. Lightweight posts carry identity and attachments only (no HTML or other fields).
+    /// </summary>
+    internal static ArchiveWatchBinding? ReadWatchBinding(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
+        CancellationToken cancellationToken)
+    {
+        if (ReadSummary(connection, transaction, id) == null) return null;
+        string? openingHtml = null;
+        using (SqliteCommand opening = Command(connection, transaction,
+            "SELECT fields,html FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread AND post=$post"))
+        {
+            AddId(opening, id);
+            opening.Parameters.AddWithValue("$post", id.Thread!);
+            using SqliteDataReader reader = opening.ExecuteReader();
+            if (reader.Read())
+            {
+                PostFieldPresence fields = (PostFieldPresence)reader.GetInt32(0);
+                if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
+                if (fields.HasFlag(PostFieldPresence.Html)) openingHtml = NullableString(reader, 1);
+            }
+        }
+        Dictionary<string, List<CapturedAttachment>> attachments = ReadAttachmentsByPost(connection, transaction, id, cancellationToken);
+        List<CapturedPost> posts = new List<CapturedPost>(attachments.Count);
+        if (attachments.Count != 0)
+        {
+            // Same post order as the full snapshot; the last observation of a media id wins exactly as before.
+            using SqliteCommand order = Command(connection, transaction,
+                "SELECT post FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post");
+            AddId(order, id);
+            using SqliteDataReader reader = order.ExecuteReader();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string post = reader.GetString(0);
+                if (attachments.TryGetValue(post, out List<CapturedAttachment>? list))
+                    posts.Add(new CapturedPost(post, 0, PostFieldPresence.Attachments, Attachments: Array.AsReadOnly(list.ToArray())));
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new ArchiveWatchBinding(openingHtml, posts.AsReadOnly(), ArchiveCatalog.ReadDecisions(connection, transaction, id));
+    }
+
     internal static IReadOnlyList<string> ReadMediaDirectories(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)
     {
         using SqliteCommand command = Command(connection, transaction,
@@ -295,3 +346,7 @@ internal static partial class ArchiveSql
         return Array.AsReadOnly(directories.ToArray());
     }
 }
+
+/// <summary>P-018: the narrow state a watch needs to bind: opening HTML, attachment-bearing posts and saved decisions.</summary>
+internal sealed record ArchiveWatchBinding(string? OpeningHtml, IReadOnlyList<CapturedPost> AttachmentPosts,
+    IReadOnlyList<CandidateDecision> Decisions);
