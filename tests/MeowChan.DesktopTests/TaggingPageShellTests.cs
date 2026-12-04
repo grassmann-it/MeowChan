@@ -277,6 +277,56 @@ public sealed class TaggingPageShellTests
             // Identical bytes: the queue key belongs to the second occurrence, not the main entry of the grouped tile.
             "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
 
+    [Fact]
+    public void ShowInMediaWaitsForABuildThatReplacesTheAwaitedOne() => WithTaggingPage(false, async (_, session, _) =>
+    {
+        TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource secondEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseSecond = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int readers = 0;
+        async Task<ArchiveReader> OpenReader(CancellationToken token)
+        {
+            int call = Interlocked.Increment(ref readers);
+            if (call == 2) { firstEntered.SetResult(); await releaseFirst.Task; }
+            if (call == 3) { secondEntered.SetResult(); await releaseSecond.Task; }
+            return await session.OpenArchiveReaderAsync(token);
+        }
+
+        MediaPage media = new(OpenReader) { BackgroundPresentEntries = 0 };
+        Window mediaWindow = new() { Width = 1000, Height = 700, Content = media };
+        try
+        {
+            mediaWindow.Show();
+            await media.ActivateAsync();
+            await media.PresentTask;
+            MediaLibraryEntry target = Assert.Single(media.ShownEntries);
+            Task first = media.RebuildAsync();
+            await firstEntered.Task;
+            Task jump = media.SelectExactEntryAsync(entry => ReferenceEquals(entry, target), "missing", () => true);
+            Task second = media.RebuildAsync();
+            await secondEntered.Task;
+
+            releaseFirst.SetResult();
+            await first;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(jump.IsCompleted);
+
+            releaseSecond.SetResult();
+            await second;
+            await jump;
+            MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(Assert.Single(media.Grid.Selection.SelectedItems));
+            Assert.Same(target, selected.Entry);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            media.EndLifetime();
+            mediaWindow.Close();
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

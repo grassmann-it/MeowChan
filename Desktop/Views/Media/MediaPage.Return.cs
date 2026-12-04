@@ -103,10 +103,17 @@ public sealed partial class MediaPage
         _returnRun = run;
         Func<bool> interaction = CaptureBooruHandoffInteraction();
         bool Current() => ReferenceEquals(_returnRun, run) && stillRequested() && interaction();
-        await BuildTask;
-        if (!Current()) return;
-        await WaitForPresentAsync(run);
-        if (!Current()) return;
+        while (Current())
+        {
+            Task build = BuildTask;
+            await build;
+            if (!Current()) return;
+            await WaitForPresentAsync(run);
+            if (!Current()) return;
+            // A completed build can have been cancelled and replaced while it was awaited. Follow the replacement
+            // (and a presentation started by it) instead of treating the cancelled predecessor as the final index.
+            if (ReferenceEquals(build, BuildTask) && _building == null) break;
+        }
         Func<bool> presentationCurrent = CaptureNavigationContext(run, awaitingPresent: false);
         ExactEntryFocusResult result = await FocusExactEntryAsync(match, missingText, run, Current);
         if (!Current() || !presentationCurrent()) return;
