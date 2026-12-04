@@ -1085,7 +1085,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Empty(activeActions.Children);
 
             // The collision on source A blocks both plugins. The first is switched on and has four other sources.
-            plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true));
+            var services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true, ambiguousSource: true, addActiveIssues: true);
+            plugins.Attach(services);
             await sources.ActivateAsync();
             Layout(window);
             Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
@@ -1096,6 +1097,16 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(4, activeActions.Children.Count);
             Assert.Equal(2, inactiveActions.Children.Count);
             Assert.False(inactive.IsExpanded);
+
+            string disabledId = Assert.Single(plugins.Entries, entry => entry.Activation?.Enabled == true).PluginId!;
+            var profile = await services.ProfileStore.ReadAsync();
+            await services.ProfileStore.SetEnabledAsync(disabledId, false, profile.Revision);
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6), attention.Text);
+            Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
+                sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
+            Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
 
             Assert.True(search.Focus());
             window.KeyTextInput(firstId);

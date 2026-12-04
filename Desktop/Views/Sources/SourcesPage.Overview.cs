@@ -58,10 +58,10 @@ public partial class SourcesPage
         status.Text = Texts.T("sources.countActive", _sourceListRows.Count, enabled);
         status.IsVisible = active.Length + inactive.Length > 0;
         var attention = this.FindControl<TextBlock>("SourceOverviewAttention")!;
-        attention.Text = active.Length + inactive.Length == 0 ? allGood : activeText;
+        attention.Text = active.Length + inactive.Length == 0 ? allGood : active.Length == 0 ? inactiveText : activeText;
         attention.Classes.Set("workspace-status-warning", active.Length > 0);
-        string summary = inactive.Length == 0 ? attention.Text!
-            : activeText + " · " + inactiveText;
+        string summary = string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
+            inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
         this.FindControl<TextBlock>("SourceOverviewSummary")!.Text = (_narrow && disclosure.IsChecked == true ? "▾  " : "▸  ") + summary;
         AutomationProperties.SetName(disclosure, summary);
 
