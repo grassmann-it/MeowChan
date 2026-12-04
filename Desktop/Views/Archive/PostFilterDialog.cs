@@ -473,7 +473,7 @@ internal sealed class PostFilterDialog : Window
         string key = wanted.Key;
         if (!after.Contains(key))
         {
-            int at = Math.Max(0, before.IndexOf(key));
+            int at = Math.Max(0, IndexOfKey(before, key));
             if (after.Count == 0) { _rowFocus = null; (rules ? _rulesTab : _postsTab).Focus(); return; }
             key = after[Math.Min(at, after.Count - 1)];
         }
@@ -483,6 +483,13 @@ internal sealed class PostFilterDialog : Window
         if (target == null) return;
         target.Focus();
         _rowFocus = new RowFocus(rules, key, Array.IndexOf(actions, target));
+    }
+
+    private static int IndexOfKey(IReadOnlyList<string> keys, string key)
+    {
+        for (int index = 0; index < keys.Count; index++)
+            if (string.Equals(keys[index], key, StringComparison.Ordinal)) return index;
+        return -1;
     }
 
     private void Detach()
