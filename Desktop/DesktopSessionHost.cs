@@ -93,7 +93,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
-        StartupProfile? startupProfile = null, bool acceptBundledPlugins = false)
+        StartupProfile? startupProfile = null, bool acceptBundledPlugins = false, TimeProvider? downloadClock = null)
     {
         _admitProfileUpgrade = admitProfileUpgrade || startupProfile.HasValue;
         _logger = logger ?? Log.Logger;
@@ -127,7 +127,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             ExportHistory = new ExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             CollectionExportHistory = new CollectionExportHistoryStore(_profileLease.ProfileDirectory, _profileLease);
             _content = new ThreadContentRuntime(_profileLease.ProfileDirectory, _profileLease);
-            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, logger: _logger);
+            queue = new DownloadQueue(Config.MaxParallelDownloads, Config.BandwidthLimiter, timeProvider: downloadClock, logger: _logger);
             queue.AdaptiveRecheck = Config.GetAdaptiveRecheckSettings();
             queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
             _downloadQueue = queue;
