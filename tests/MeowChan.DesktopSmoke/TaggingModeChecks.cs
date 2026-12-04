@@ -80,11 +80,27 @@ internal static class TaggingModeChecks
                 "The queue gallery did not switch back to Tags.");
             CheckPill(1);
 
-            // Stamp & next: the stamp tag lands on the bound medium, the medium is done and the gallery shows the next one.
+            PrivateMediaTagTarget target = GalleryMediaTagTarget.Resolve(bound, out _) ?? throw new InvalidOperationException("The bound fixture has no tag target.");
+            QuickTagSurface tags = viewer.TagSurface!;
+            await tags.Session.AddAsync("undo-after-close", tags.WriteToken);
+            Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Any(tag => tag.Name.Display == "undo-after-close"),
+                "The close-and-undo fixture must actually save its tag.");
+            viewer.Focus();
+            Raise(viewer, Key.Escape, KeyModifiers.None);
+            await UntilAsync(() => !viewer.IsTagPanelOpen && viewer.IsTaggingMode, "Escape did not close only the Tags panel.");
+            Raise(viewer, Key.Back, KeyModifiers.None);
+            await UntilAsync(() => host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Count == 0,
+                "Backspace lost the tag undo when the panel closed.");
+            Require(viewer.IsTaggingMode && !viewer.IsTagPanelOpen && viewer.PositionText == "Queue 1 of 3" && walk.Steps == 0,
+                "Undo with the panel closed must keep the same medium and queue state.");
             KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            Raise(viewer, Key.T, primary | KeyModifiers.Shift);
+            await UntilAsync(() => viewer.IsTagPanelOpen, "Tags could not be reopened after the hidden-panel undo.");
+            Console.WriteLine("SMOKE tagging mode: Escape closed the Tags panel and Backspace undid its tag without changing the walk.");
+
+            // Stamp & next: the stamp tag lands on the bound medium, the medium is done and the gallery shows the next one.
             Raise(viewer, Key.Enter, primary | KeyModifiers.Shift);
             await UntilAsync(() => State(host, 0) == TagQueueState.Done && Shown(viewer) == looseA.EntryKey, "Stamp & next did not finish the first medium.");
-            PrivateMediaTagTarget target = GalleryMediaTagTarget.Resolve(bound, out _) ?? throw new InvalidOperationException("The bound fixture has no tag target.");
             Require(host.GetPrivateTagSnapshot().Snapshot!.TagsOf(target).Select(tag => tag.Name.Display).SequenceEqual(new[] { "stamped" }),
                 "The stamp was not given to the bound medium.");
             Require(viewer.PositionText == "Queue 2 of 3", "The header did not follow: " + viewer.PositionText);

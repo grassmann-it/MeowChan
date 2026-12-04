@@ -43,6 +43,7 @@ internal sealed partial class GalleryViewer
     private IGalleryTagPanelOwner? _taggingOwner;
     private bool _focusWalk;
     private TaggingUndo? _taggingUndo;
+    private GalleryTagPanelController? _taggingUndoController;
     private QuickTagSurface? _taggingSurface;
     private bool _taggingBackRunning;
 
@@ -153,6 +154,7 @@ internal sealed partial class GalleryViewer
         _focusTagSource = null;
         RefreshFocusTagTransfer();
         CloseTagPanel();
+        ReleaseClosedTaggingController();
         _taggingStatus.Text = string.Empty;
         RefreshPanelCounter();
         RefreshPlaybackControls(); // the slideshow line may speak again
@@ -163,29 +165,44 @@ internal sealed partial class GalleryViewer
     // The panel opened (or is open) during the mode: its undo button and key take the queue decisions too, and the stamp finishes.
     private void CoupleTaggingPanel(QuickTagSurface surface, GalleryTagPanelController controller)
     {
-        if (_tagging is not { } walk) return;
+        if (_tagging == null) return;
         UncoupleTaggingPanel(_taggingSurface);
-        _taggingUndo = new TaggingUndo(walk, controller.Decisions, () => controller.NewestTagStamp, ReturnToUndone, controller.WriteToken);
+        BindTaggingUndo(controller);
         surface.ExtraUndo = _taggingUndo;
         surface.StampApplied += OnTaggingStampApplied;
         _taggingSurface = surface;
-        _taggingUndo.Changed += OnTaggingBackStateChanged;
-        surface.Session.Updated += OnTaggingBackStateChanged;
         RefreshTaggingBack();
         // QW2: the panel's status line says every sentence once, so the strip's line is neither shown nor read.
         _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: true);
         AutomationProperties.SetLiveSetting(_taggingStatus, AutomationLiveSetting.Off);
     }
 
-    private void UncoupleTaggingPanel(QuickTagSurface? surface)
+    private void BindTaggingUndo(GalleryTagPanelController? controller)
+    {
+        if (_taggingUndoController is { } previous) previous.Session.Updated -= OnTaggingBackStateChanged;
+        _taggingUndo?.Dispose();
+        _taggingUndo = null;
+        _taggingUndoController = controller;
+        if (controller == null || _tagging is not { } walk) return;
+        _taggingUndo = new TaggingUndo(walk, controller.Decisions, () => controller.NewestTagStamp, ReturnToUndone, controller.WriteToken);
+        _taggingUndo.Changed += OnTaggingBackStateChanged;
+        controller.Session.Updated += OnTaggingBackStateChanged;
+    }
+
+    private void ReleaseClosedTaggingController()
+    {
+        if (_taggingUndoController is not { } controller || ReferenceEquals(controller, _tagController)) return;
+        BindTaggingUndo(null);
+        controller.Dispose();
+    }
+
+    private void UncoupleTaggingPanel(QuickTagSurface? surface, bool keepUndo = false)
     {
         if (surface == null || !ReferenceEquals(surface, _taggingSurface)) return;
         surface.StampApplied -= OnTaggingStampApplied;
-        surface.Session.Updated -= OnTaggingBackStateChanged;
         if (ReferenceEquals(surface.ExtraUndo, _taggingUndo))
             surface.ExtraUndo = ReferenceEquals(surface, _tagSurface) ? _tagController?.ExtraUndo : null;
-        _taggingUndo?.Dispose();
-        _taggingUndo = null;
+        if (!keepUndo) BindTaggingUndo(null);
         _taggingSurface = null;
         RefreshTaggingBack();
         _taggingStatus.IsVisible = GalleryChromePlan.StripStatusVisible(panelCoupled: false); // without the panel the strip shows the last sentence
@@ -224,15 +241,15 @@ internal sealed partial class GalleryViewer
 
     private TaggingBackAction NextTaggingBackAction(TaggingWalk walk)
     {
-        if (_taggingBackRunning || _cardBusy || walk.Busy || _taggingSurface?.Session.Busy == true || _tagController?.Decisions?.Busy == true)
+        if (_taggingBackRunning || _cardBusy || walk.Busy || _taggingUndoController?.Session.Busy == true || _taggingUndoController?.Decisions?.Busy == true)
             return TaggingBackAction.Saving;
-        return _taggingUndo?.BackAction(_taggingSurface?.Session.UndoSteps.Count > 0) ?? walk.BackAction;
+        return _taggingUndo?.BackAction(_taggingUndoController?.Session.UndoSteps.Count > 0) ?? walk.BackAction;
     }
 
     private bool CanTaggingBack(TaggingBackAction action) => !_navigationPending && !_terminalRetirement && !_taggingChecklistRunning && (action switch
     {
         TaggingBackAction.Previous => _previous.IsEnabled,
-        TaggingBackAction.Tag => _taggingSurface?.Session.CanUndo == true,
+        TaggingBackAction.Tag => _taggingUndoController?.Session.CanUndo == true,
         TaggingBackAction.Saving => false,
         _ => true
     });
@@ -411,6 +428,18 @@ internal sealed partial class GalleryViewer
             if (_taggingSurface is { } surface)
             {
                 await surface.UndoAsync();
+                return;
+            }
+            if (_taggingUndo is { IsNewest: true } undo)
+            {
+                string? status = await undo.UndoAsync();
+                if (ReferenceEquals(walk, _tagging) && status != null) SayTagging(status);
+                return;
+            }
+            if (_taggingUndoController is { } controller && action == TaggingBackAction.Tag)
+            {
+                await controller.Session.UndoAsync(controller.WriteToken);
+                if (ReferenceEquals(walk, _tagging)) SayTagging(controller.Session.Status.Text);
                 return;
             }
             TaggingUndoResult? undone;
