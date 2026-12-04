@@ -28,8 +28,11 @@ public sealed class MediaContactSheetTests
             using SKBitmap decoded = SKBitmap.Decode(png);
             Assert.Equal(SKColors.Red, decoded.GetPixel(88, 68));
             Assert.Equal(SKColors.Blue, decoded.GetPixel(88, 196));
-            Assert.Equal(decoded.GetPixel(248, 40), decoded.GetPixel(88, 20));
-            Assert.NotEqual(decoded.GetPixel(248, 40), decoded.GetPixel(248, 68));
+            // The second tile starts at x=176 and is 160 pixels wide. Sample the center of its missing mark.
+            const int secondTileCenter = 256;
+            SKColor tileBackground = decoded.GetPixel(secondTileCenter, 40);
+            Assert.Equal(tileBackground, decoded.GetPixel(88, 20));
+            Assert.NotEqual(tileBackground, decoded.GetPixel(secondTileCenter, 68));
         });
     }
 
