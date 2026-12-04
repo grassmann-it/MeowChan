@@ -585,7 +585,7 @@ public partial class ArchivePage : UserControl
         if (_projection is { } previous && previous.Thread.Summary.Id != threadId) _projection = null;
         if (_quoteGraph is { } graph && graph.Thread != threadId) _quoteGraph = null;
         UpdateReaderThreadActions();
-        ArchiveSelectHint.IsVisible = _thread == null && !_busy;
+        UpdateArchiveSelectHint();
         ArchiveContentTabs.IsVisible = _thread != null;
         ArchiveReaderTitle.Text = _thread?.Summary.Title ?? string.Empty;
         string status = _thread?.Summary.LastCapturedAt is DateTimeOffset captured
