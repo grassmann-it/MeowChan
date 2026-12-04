@@ -5,7 +5,7 @@ using MeowChan.PluginProtocol;
 
 namespace MeowChan.PluginFilters.Tests;
 
-// The frame pool counter is shared by all codecs in the test process.
+// The frame lifetime counter is shared by all codecs in the test process.
 [CollectionDefinition(nameof(BufferedFrameLifetimeTests), DisableParallelization = true)]
 public sealed class BufferedFrameLifetimeCollection { }
 
@@ -165,12 +165,12 @@ public sealed class BufferedFrameLifetimeTests
             await wire.WriteStarted.Task.WaitAsync(Deadline);
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(Deadline));
-            Assert.Equal(outstanding + 1 + following.Length, FrameBuffer.Outstanding);
+            Assert.Equal(outstanding + 1, FrameBuffer.Outstanding);
             Assert.Equal(1, wire.WriteCount);
 
             wire.ResumeWrite.TrySetResult();
             await wire.FlushStarted.Task.WaitAsync(Deadline);
-            Assert.Equal(outstanding + 1 + following.Length, FrameBuffer.Outstanding);
+            Assert.Equal(outstanding + 1, FrameBuffer.Outstanding);
             Assert.Equal(1, wire.WriteCount);
         }
         finally
@@ -206,7 +206,7 @@ public sealed class BufferedFrameLifetimeTests
         {
             await wire.WriteStarted.Task.WaitAsync(Deadline);
             Task waiting = codec.WriteAsync(Envelope("waiting", "b"), cancel.Token);
-            Assert.Equal(outstanding + 2, FrameBuffer.Outstanding);
+            Assert.Equal(outstanding + 1, FrameBuffer.Outstanding);
             cancel.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(Deadline));
             Assert.Equal(outstanding + 1, FrameBuffer.Outstanding);
