@@ -122,7 +122,7 @@
                         </DataGrid.Columns>
                     </controls:RowFocusDataGrid>
                 </Expander>
-                <Expander x:Name="SessionFeedbackSection" wv:WorkViewElement.Id="diagnostics.session-messages" Grid.Row="4" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <Expander x:Name="SessionFeedbackSection" wv:WorkViewElement.Id="diagnostics.session-messages" Grid.Row="4" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                         <TextBlock x:Name="SessionFeedbackEmpty" Tag="feedback.empty" Classes="muted localized" TextWrapping="Wrap" />
                         <controls:RowFocusDataGrid x:Name="SessionFeedbackGrid" AutomationProperties.AutomationId="SessionFeedbackGrid" Classes="row-focus" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="80" MaxHeight="160"
