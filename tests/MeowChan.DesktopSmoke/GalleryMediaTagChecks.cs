@@ -178,7 +178,8 @@ internal static class GalleryMediaTagChecks
             // The row shows the rating a moment before the decision's sentence reaches the status line, so wait for both.
             await UntilAsync(() => decisions.View.Rating == 4 && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 4));
             Require(rate.Handled && decisions.StarButtons[3].IsChecked == true && marking.Status.Text == Texts.T("gallery.decision.status.ratingSaved", 4)
-                && string.IsNullOrEmpty(marking.Input.Text), "Shift+4 on the stars did not rate the shown medium: " + marking.Status.Text);
+                && !viewer.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Name == "GalleryRatingSaved" && text.IsEffectivelyVisible)
+                && string.IsNullOrEmpty(marking.Input.Text), "Shift+4 should confirm the saved rating only in the inspector: " + marking.Status.Text);
             Program.CaptureWindow(window, "smoke-gallery-decision-row.png");
             Require(marking.Execute(new MeowChan.Desktop.Controls.QuickTagKeyRoute(MeowChan.Desktop.Controls.QuickTagKeyAction.Undo)), "The undo key did not reach the decision stack.");
             await UntilAsync(() => decisions.View.Rating == null);
@@ -188,7 +189,7 @@ internal static class GalleryMediaTagChecks
             MediaTagDialog dialog = window.GalleryMediaTagWindow!;
             Require(dialog.Session.Target == target, "Dialog is not bound to the shown media version.");
             Require(Rows(dialog).SequenceEqual(new[] { "#Other", "existing-" }), "Existing tags are not offered: " + string.Join("|", Rows(dialog)));
-            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summary", 0, 1), "Empty summary missing: " + dialog.Surface.Summary.Text);
+            Require(dialog.Surface.Summary.Text == Texts.T("tags.dialog.summary", 0), "Empty summary missing: " + dialog.Surface.Summary.Text);
             Require(dialog.Input.IsKeyboardFocusWithin, "The tag field must have the focus when the dialog opens.");
 
             // New tag by Enter, then an existing tag by Space on its list row.

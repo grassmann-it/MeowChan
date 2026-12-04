@@ -155,20 +155,21 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
     }
 
     [Fact]
-    public void LiveSummaryAndExplanationStayNextToRequestedInputInsideScrollableFields()
+    public void LiveSummaryStaysBesideTheRequestedInputAndLongExplanationIsUnderDetails()
     {
         XElement root = XDocument.Load(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml")).Root!;
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         XElement fields = root.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "SetupFields");
         Assert.Contains(fields.Ancestors(), e => e.Name.LocalName == "ScrollViewer");
-        XElement[] controls = fields.Elements().ToArray();
-        int input = Array.FindIndex(controls, e => (string?)e.Attribute(x + "Name") == "SetupParallelInput");
-        Assert.True(input >= 0);
-        Assert.Equal("OnDraftChanged", (string?)controls[input].Attribute("TextChanged"));
-        Assert.Equal("SetupEffectiveParallelLimit", (string?)controls[input + 1].Attribute(x + "Name"));
-        Assert.Equal("Polite", (string?)controls[input + 1].Attribute("AutomationProperties.LiveSetting"));
-        Assert.Equal("SetupParallelSafetyHint", (string?)controls[input + 2].Attribute(x + "Name"));
-        Assert.Equal("SetupLimitsError", (string?)controls[input + 3].Attribute(x + "Name"));
+        XElement Named(string name) => fields.Descendants().Single(e => (string?)e.Attribute(x + "Name") == name);
+        XElement input = Named("SetupParallelInput"), summary = Named("SetupEffectiveParallelLimit");
+        Assert.Equal("OnDraftChanged", (string?)input.Attribute("TextChanged"));
+        Assert.Same(input.Parent, summary.Parent);
+        Assert.Equal((string?)input.Attribute("Grid.Column"), (string?)summary.Attribute("Grid.Column"));
+        Assert.Equal("2", (string?)summary.Attribute("Grid.Row"));
+        Assert.Equal("Polite", (string?)summary.Attribute("AutomationProperties.LiveSetting"));
+        Assert.Contains(Named("SetupDetails"), Named("SetupParallelSafetyHint").Ancestors());
+        Assert.Same(fields, Named("SetupLimitsError").Parent);
     }
 
     [Fact]

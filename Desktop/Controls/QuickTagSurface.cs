@@ -542,6 +542,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal void UseSidebarHeader()
     {
         if (_sidebarSections != null) return;
+        BuildFooterButton(_advanced, CommandCatalog.Get("media.tags.edit").Icon);
         Grid layout = (Grid)_flow.Content!;
         Control suggestionArea = layout.Children[3];
         _sidebarSuggestionArea = suggestionArea;
@@ -1151,7 +1152,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);
         string advancedName = Texts.T("tags.quick.advancedName");
         AutomationProperties.SetName(_advanced, advancedName);
-        ToolTip.SetTip(_advanced, FooterTip("tags.quick.advanced", advancedName));
+        ToolTip.SetTip(_advanced, FooterTip(AdvancedLabelKey, advancedName));
         AutomationProperties.SetHelpText(_undo, QuickTagKeys.TextWithKey("tags.quick.undoHelp", QuickTagKeys.UndoGesture(_platform)));
         AutomationProperties.SetHelpText(_stamp, QuickTagKeys.TextWithKey("tags.quick.stamp.help", QuickTagKeys.StampGesture(_platform)));
         AutomationProperties.SetHelpText(_advanced, Texts.T("tags.quick.advancedHelp"));
@@ -1250,8 +1251,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ApplyFooterLayout(_sidebarSections != null || _compact && _decisionContent == null);
         SetFooterLabel(_undo, Texts.T("tags.quick.undo"));
         SetFooterLabel(_stamp, Texts.T("tags.quick.stamp.button"));
-        SetFooterLabel(_advanced, Texts.T("tags.quick.advanced"));
+        SetFooterLabel(_advanced, Texts.T(AdvancedLabelKey));
     }
+
+    private string AdvancedLabelKey => _sidebarSections == null ? "tags.quick.advanced" : "gallery.post.tags.edit";
 
     private void SetFooterLabel(Button button, string label)
     {

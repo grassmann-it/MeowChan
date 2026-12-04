@@ -1,5 +1,10 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -95,6 +100,12 @@ public sealed class TagToggleListTests : IDisposable
 
         list.Build(snapshot, On(1, (blue, 1)), "  BL ");
         Assert.Equal(new[] { "#Assigned", "blue_sky+", "#Matching", "Blur-" }, Shown(list));
+        Assert.Equal("Uses", list.Rows[0].UsesText);
+
+        Assert.Equal(1, list.Apply(snapshot, On(1, (blue, 1), (sky, 1))));
+        Assert.Equal((1, 0), list.Counts());
+        list.Build(snapshot, On(1, (blue, 1), (sky, 1)), "sky");
+        Assert.Equal((2, 0), list.Counts());
 
         // Case and Unicode composition never hide a tag; nothing matching leaves no rows (the dialog shows its empty text).
         list.Build(snapshot, On(1, (blue, 1)), "café");
@@ -260,6 +271,49 @@ public sealed class TagToggleListTests : IDisposable
         new(new ResourceId("s", "b", thread), "T" + thread, 1, Day, Day.AddHours(captured), "1", 1, null, 0,
             "att-v1:" + new string(hash, 64), "/dir/" + thread, "asset-" + thread, new string(hash, 64), 1, "m1", "original",
             "f" + thread + ".png", SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
+
+    [Fact]
+    public void TagDialogCountsTheDisplayedChecksWhileToggledTagsStayInPlace() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PrivateTagStore store = new(temp.Path, lease);
+        PrivateMediaTagTarget target = MediaLibraryFilterEngine.TagTarget(Entry("a", 'a'))!;
+        TagId red = store.Define("red").Tag;
+        TagId blue = store.Define("blue").Tag;
+        store.SetMedia(red, target, true);
+        MediaTagSession session = new(new MediaTagSubject.Bound(target),
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+            (name, on, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, [on], null, token)),
+            (tag, on, assigned, token) => Task.FromResult(store.SetMediaSubjects(tag, [on], assigned, null, token)));
+
+        using MediaTagDialog dialog = new(session, "example.png");
+        dialog.Show();
+        try
+        {
+            dialog.UpdateLayout();
+            Assert.Equal("Tags on this file (checked below): 1", dialog.Surface.Summary.Text);
+            Assert.Contains(dialog.TagList.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Text == "Uses");
+            TagToggleRow row = Assert.IsType<TagToggleRow>(dialog.Surface.Model.RowOf(blue));
+            int position = Array.IndexOf(dialog.Surface.Model.Rows.ToArray(), row);
+            dialog.TagList.Focus(row);
+            Assert.True(dialog.TagList.IsKeyboardFocusWithin);
+            dialog.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            dialog.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Tags on this file (checked below): 2", dialog.Surface.Summary.Text);
+            Assert.Same(row, dialog.Surface.Model.Rows[position]);
+            Assert.True(dialog.TagList.IsKeyboardFocusWithin);
+            Assert.True(row.IsChecked);
+            dialog.Input.Text = "red";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Matching tags on this file: 1", dialog.Surface.Summary.Text);
+            Assert.Null(dialog.Surface.Model.RowOf(blue));
+        }
+        finally { dialog.Close(); }
+    });
 
     [Fact]
     public async Task OneUndoRevertsTheLastChangeOfTheSingleFileDialogOnce()

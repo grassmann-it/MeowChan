@@ -3,9 +3,12 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
@@ -13,6 +16,63 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class MediaPageSelectionLayoutTests
 {
+    [Fact]
+    public void TheSameWidthKeepsTheSameActionPrefixFromEitherResizeDirection() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using MediaTileEnterTests.Fixture fixture = new();
+        MediaPage page = fixture.Page;
+        page.TagServices = new(() => new(PrivateTagLoadState.Unavailable, null, null), (_, _, _, _) => throw new InvalidOperationException(),
+            (_, _, _, _, _) => throw new InvalidOperationException());
+        page.AddToTagQueue = _ => throw new InvalidOperationException("No queue action is invoked.");
+        page.IsAvailable = true;
+        page.ApplyLayout(page.PageLayout with { Panel = false, TagList = false }, save: false);
+        page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+        ((Decorator)fixture.RootControl).Child = null;
+        Window window = new() { Content = page, Width = 1200, Height = 750 };
+        try
+        {
+            window.Show();
+            fixture.Grid.SelectedIndex = MediaTileEnterTests.Fixture.LocalIndex;
+            StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
+            Grid row = page.GetLogicalDescendants().OfType<Grid>().Single(control => control.Name == "MediaSelectionRow");
+            string[] priority = ["media.selection.queue", "media.selection.tag", "media.selection.gallery",
+                "media.selection.contact-sheet", "media.selection.copy-table"];
+            string[] Visible() => actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
+                .Select(child => WorkViewElement.GetId(child)!).ToArray();
+            Dictionary<int, (double RowWidth, string[] Actions)> fromWide = new();
+            void Resize(int width)
+            {
+                BooruReviewTestPlatform.Resize(window, width);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(row.IsEffectivelyVisible && row.Bounds.Width > 0);
+            }
+
+            int[] widths = [1200, 900, 720, 650, 600, 550, 500, 450, 400];
+            foreach (int width in widths)
+            {
+                Resize(width);
+                string[] inline = Visible();
+                Assert.Equal(priority.Take(inline.Length), inline);
+                Assert.Equal(priority.Skip(inline.Length), page.SelectionMoreIds);
+                fromWide.Add(width, (row.Bounds.Width, inline));
+            }
+            Assert.Contains(fromWide.Values, layout => layout.Actions.SequenceEqual(priority.Take(2)));
+            Assert.Contains(fromWide.Values, layout => layout.Actions.Length >= 3);
+            foreach (int width in widths.Reverse())
+            {
+                Resize(width);
+                Assert.Equal(fromWide[width].RowWidth, row.Bounds.Width);
+                Assert.Equal(fromWide[width].Actions, Visible());
+                Assert.Equal(priority.Skip(Visible().Length), page.SelectionMoreIds);
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Theory]
     [InlineData(760)]
     [InlineData(1100)]

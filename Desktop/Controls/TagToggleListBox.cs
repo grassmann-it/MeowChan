@@ -186,7 +186,7 @@ internal sealed class TagToggleRowView : Grid
         _count.Text = row.CountText;
         _count.IsVisible = !header && row.CountText.Length > 0;
         _uses.Text = row.UsesText;
-        _uses.IsVisible = !header;
+        _uses.Margin = new Thickness(8, header ? 8 : 0, 4, 0);
         ToolTip.SetTip(this, header ? null : row.ToolTipText);
         if (this.FindAncestorOfType<ListBoxItem>() is { } item) AutomationProperties.SetName(item, row.AccessibleName);
     }

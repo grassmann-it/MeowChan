@@ -41,7 +41,6 @@
                             <TextBox x:Name="SetupFolderInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupFolderLabel}" />
                             <Button x:Name="SetupBrowseButton" Grid.Column="1" Click="OnBrowseClick" />
                         </Grid>
-                        <TextBlock x:Name="SetupNormalizedPath" Classes="workspace-help" />
                         <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                             <Button x:Name="SetupCheckButton" Click="OnCheckClick" />
                             <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" IsVisible="False" />
@@ -49,16 +48,30 @@
                         <TextBlock x:Name="SetupFolderStatus" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"
                                    IsVisible="{Binding !#SetupPathError.IsVisible}" />
                         <TextBlock x:Name="SetupPathError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        <TextBlock x:Name="SetupProbePolicy" Classes="workspace-help" />
-                        <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
-                        <TextBox x:Name="SetupBandwidthInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
-                        <TextBlock x:Name="SetupParallelLabel" Classes="workspace-field-label" />
-                        <TextBox x:Name="SetupParallelInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
-                        <TextBlock x:Name="SetupEffectiveParallelLimit" Classes="workspace-help" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="SetupParallelSafetyHint" Classes="workspace-help" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                              RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
+                            <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
+                            <TextBlock x:Name="SetupParallelLabel" Grid.Column="1" Classes="workspace-field-label" />
+                            <TextBox x:Name="SetupBandwidthInput" Grid.Row="1" TextChanged="OnDraftChanged"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
+                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" TextChanged="OnDraftChanged"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
+                            <TextBlock x:Name="SetupBandwidthHint" Grid.Row="2" Classes="workspace-help" />
+                            <TextBlock x:Name="SetupEffectiveParallelLimit" Grid.Row="2" Grid.Column="1" Classes="workspace-help"
+                                       AutomationProperties.LiveSetting="Polite" />
+                        </Grid>
                         <TextBlock x:Name="SetupLimitsError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                        <TextBlock x:Name="SetupReserveHint" Classes="workspace-help" />
-                        <TextBlock x:Name="SetupScopeHint" Classes="workspace-help" />
+                        <Expander x:Name="SetupDetails" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                <TextBlock x:Name="SetupNormalizedPath" Classes="workspace-help" />
+                                <TextBlock x:Name="SetupProbePolicy" Classes="workspace-help" />
+                                <TextBlock x:Name="SetupScopeHint" Classes="workspace-help" />
+                                <TextBlock x:Name="SetupParallelSafetyHint" Classes="workspace-help" />
+                                <TextBlock x:Name="SetupReserveHint" Classes="workspace-help" />
+                                <TextBlock x:Name="SetupSourcesLaterHint" Classes="workspace-help"
+                                           IsVisible="{Binding #SetupSourcesSection.IsVisible}" />
+                            </StackPanel>
+                        </Expander>
                         <Border x:Name="SetupSourcesSection" AutomationProperties.AutomationId="SetupSourcesSection"
                                 Classes="workspace-card" Padding="12" Margin="0,4,0,0" IsVisible="False">
                             <StackPanel Spacing="{StaticResource Workspace.Space.8}">
@@ -86,7 +99,6 @@
                                         <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
                                     </StackPanel>
                                 </StackPanel>
-                                <TextBlock x:Name="SetupSourcesLaterHint" Classes="workspace-help" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -114,6 +114,7 @@ internal sealed partial class GalleryViewer
         controller.Suggestions.Ready += OnTagSuggestionsReady;
         if (controller.Decisions is { } decisions)
         {
+            ClearRatingSaved();
             _decisionRow = new GalleryDecisionRow(TagPanelName + "Decision", compact: true)
             { FieldFocused = () => surface.Input.IsKeyboardFocusWithin, ReturnFocus = () => surface.FocusField(), KeyContext = "gallery" };
             _decisionRow.UseGallerySidebarChrome();

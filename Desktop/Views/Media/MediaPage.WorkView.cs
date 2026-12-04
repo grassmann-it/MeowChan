@@ -41,6 +41,8 @@ public sealed partial class MediaPage
     /// <summary>The view this page last applied (Advanced until the shell applies the window's view).</summary>
     internal WorkView CurrentWorkView => _workView;
 
+    internal bool HasFooterNavigation { get; init; }
+
     /// <summary>Applies <paramref name="view"/>; <paramref name="viewChanged"/> also closes what the user opened for the previous view.</summary>
     internal void ApplyWorkView(WorkView view, bool viewChanged)
     {
@@ -132,7 +134,7 @@ public sealed partial class MediaPage
         ((MenuFlyout)_selMore.Flyout!).Opening += (_, _) =>
         {
             // Same rule as the header's More: never an empty "…" button or a bare flyout frame (design language, UX-LEDGER-01).
-            List<Control> items = SelectionOverflow();
+            List<Control> items = _selectionOverflow;
             UpdateMore(_selMore, items);
             FillMore((MenuFlyout)_selMore.Flyout!, items);
             if (items.Count == 0)
@@ -202,12 +204,12 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_sizeOverviewTool, view);
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
-        WorkViewGate.Apply(_booruOpen, view, stateVisible: _canOpenBooru?.Invoke() == true);
+        WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
         WorkViewGate.Apply(_booruMode, view);
         WorkViewGate.Apply(_layoutButton, view);
         WorkViewGate.Apply(_panelToggle, view, stateVisible: CanTogglePanel);
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
-        WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: OpenTaggingPage != null);
+        WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
         WorkViewGate.Apply(_tagAllMatches, view, stateVisible: TagServices != null);
         WorkViewGate.Apply(_stampAllMatches, view, stateVisible: TagServices != null);
@@ -254,10 +256,6 @@ public sealed partial class MediaPage
                 id, WorkViewPolicy.Resolve(id, _workView));
     }
 
-    // The selection line's More contains exactly the actions that did not fit, in policy order.
-    private List<Control> SelectionOverflow() => _selectionOverflow
-        .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
-
     private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
 
@@ -272,16 +270,21 @@ public sealed partial class MediaPage
         AutomationProperties.SetHelpText(more, name);
     }
 
-    // Keep width-dependent tools first, then group the fixed commands by task.
     private static int HeaderMoreGroup(Control control) => WorkViewElement.GetId(control) switch
     {
-        "media.toolbar.collections" or "media.toolbar.albums" => 1,
-        "media.toolbar.queue-walk" or "media.toolbar.tagging-page" => 2,
-        "media.toolbar.queue-all" or "media.toolbar.tag-all" or "media.toolbar.stamp-all" => 3,
-        "media.toolbar.export-all" or "media.toolbar.size-overview" => 4,
-        "media.toolbar.manage-ratings" or "media.toolbar.folders" => 5,
-        "media.toolbar.booru" => 6,
-        _ => 0
+        "media.toolbar.collections" or "media.toolbar.albums" or "media.toolbar.queue-walk"
+            or "media.toolbar.tagging-page" or "media.toolbar.booru" => 0,
+        "media.toolbar.tag-all" or "media.toolbar.stamp-all" or "media.toolbar.export-all" or "media.toolbar.queue-all" => 1,
+        _ => 2
+    };
+
+    private static string? BulkToolbarLabelKey(string id) => id switch
+    {
+        "media.toolbar.tag-all" => "media.toolbar.allMatches.tag",
+        "media.toolbar.stamp-all" => "media.toolbar.allMatches.stamp",
+        "media.toolbar.export-all" => "media.toolbar.allMatches.export",
+        "media.toolbar.queue-all" => "media.toolbar.allMatches.queue",
+        _ => null
     };
 
     // The entries forward to the moved control itself: label, enabled state and disabled reason are mirrored when the menu opens,
@@ -305,10 +308,12 @@ public sealed partial class MediaPage
             previousGroup = group;
             string id = WorkViewElement.GetId(control)!;
             WorkViewEntry entry = WorkViewPolicy.Get(id);
+            string? bulkLabelKey = groupHeader ? BulkToolbarLabelKey(id) : null;
             // MP5: the layout button is a menu itself; under More it is a submenu with the same entries.
             if (ReferenceEquals(control, _layoutButton)) { AddItem(LayoutSubmenu(), control); continue; }
             if (control is Button button && entry.CommandId != null)
             {
+                string Label() => bulkLabelKey == null ? (string)button.Content! : Texts.T(bulkLabelKey);
                 bool stampAction = control == _selStamp || control == _tagAllMatches || control == _stampAllMatches;
                 MenuItem commandItem;
                 if (stampAction)
@@ -316,7 +321,7 @@ public sealed partial class MediaPage
                     commandItem = CommandBindings.CreateMenuItem(entry.CommandId, () => WorkViewActionStateGuard.Invoke(button),
                         () => WorkViewActionStateGuard.CanInvoke(button),
                         () => button.Tag as string,
-                        () => (string)button.Content!, showShortcut: true, keyContext: "media");
+                        Label, showShortcut: true, keyContext: "media");
                     commandItem.Name = button.Name;
                     AutomationProperties.SetAutomationId(commandItem, button.Name);
                     AutomationProperties.SetHelpText(commandItem, AutomationProperties.GetHelpText(button));
@@ -324,13 +329,14 @@ public sealed partial class MediaPage
                         ToolTip.SetTip(commandItem, commandTip);
                 }
                 else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,
-                    label: button.Content is string ? () => (string)button.Content! : null);
+                    label: button.Content is string ? Label : null);
                 AddItem(commandItem, control);
                 continue;
             }
             MenuItem item = new()
             {
-                Header = control is ContentControl { Content: string text } ? text : AutomationProperties.GetName(control),
+                Header = bulkLabelKey != null ? Texts.T(bulkLabelKey)
+                    : control is ContentControl { Content: string text } ? text : AutomationProperties.GetName(control),
                 Tag = id,
                 IsEnabled = WorkViewActionStateGuard.CanInvoke(control),
                 Command = new DelegateCommand(() => WorkViewActionStateGuard.Invoke(control), () => WorkViewActionStateGuard.CanInvoke(control))
@@ -385,5 +391,5 @@ public sealed partial class MediaPage
     internal IReadOnlyList<string> HeaderMoreIds => HeaderOverflow().Select(control => WorkViewElement.GetId(control)!).ToArray();
 
     /// <summary>The overflow entries of the selection bar's More right now (tests and smokes).</summary>
-    internal IReadOnlyList<string> SelectionMoreIds => SelectionOverflow().Select(control => WorkViewElement.GetId(control)!).ToArray();
+    internal IReadOnlyList<string> SelectionMoreIds => _selectionOverflow.Select(control => WorkViewElement.GetId(control)!).ToArray();
 }
