@@ -144,8 +144,8 @@ public partial class ArchivePage
     {
         bool marked = !_readerView.IsDefault;
         string label = Texts.T("reader.settings.button");
-        string tip = Texts.T("quicksettings.reader.title");
-        if (marked) tip += Environment.NewLine + Texts.T("reader.settings.active");
+        // Rule 2.11: the label already says "Reader settings"; the tooltip only adds the active view filter, otherwise there is none.
+        string? tip = marked ? Texts.T("reader.settings.active") : null;
         Button button = ReaderSettingsOpen;
         if (!Equals(button.Content, label)) button.Content = label;
         if (!Equals(ToolTip.GetTip(button), tip)) ToolTip.SetTip(button, tip);
