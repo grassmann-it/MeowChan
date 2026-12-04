@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.Linq;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -55,12 +54,6 @@ internal sealed class SettingsRecoveryRequiredException : InvalidOperationExcept
             catch (CultureNotFoundException) { return "en"; }
         }
 
-        var languages = Texts.Languages;
-        for (CultureInfo current = culture; current.Name.Length != 0; current = current.Parent)
-        {
-            LanguageInfo? language = languages.FirstOrDefault(info => string.Equals(info.Code, current.Name, StringComparison.OrdinalIgnoreCase));
-            if (language is not null) return language.Code;
-        }
-        return "en";
+        return Texts.ResolveCulture(culture);
     }
 }
