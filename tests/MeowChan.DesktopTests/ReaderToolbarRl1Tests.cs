@@ -123,7 +123,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.False(BuiltInCatalog.English.ContainsKey("reader.view.menu"));
         foreach (string code in new[] { "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" })
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             Assert.False(strings.TryGetProperty("reader.view.menu", out _), code);
@@ -140,7 +140,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         // The glossary (F6): the thread's tags are "Thread tags" in every language, not the bare word that also names a media's tags.
         Assert.All(new[] { "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" }, code =>
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             Assert.NotEqual(document.RootElement.GetProperty("strings").GetProperty("tags.open").GetString(),
                 document.RootElement.GetProperty("strings").GetProperty("command.thread.tags").GetString());

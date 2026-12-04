@@ -1143,7 +1143,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.Equal(codes.Order(StringComparer.Ordinal), Texts.BundledPackCodes().Order(StringComparer.Ordinal));
         foreach (string code in codes)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             bool hasOne = PluralRules.Category(code, 1) == "one";

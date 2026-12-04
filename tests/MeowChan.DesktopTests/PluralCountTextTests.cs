@@ -378,7 +378,7 @@ public sealed class PluralCountTextTests : IDisposable
 
     private static Dictionary<string, string> Pack(string code)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);

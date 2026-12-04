@@ -476,9 +476,7 @@ internal static class MediaHashSearchChecks
     }
     private static readonly Lazy<IReadOnlyDictionary<string, string>> SpanishHashTemplates = new(() =>
     {
-        const string resource = "MeowChan.Desktop.Localization.Packs.es.json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException(Marker + "ASSERT_FAILED shipped ES pack missing");
+        using Stream stream = Texts.OpenBundledPack("es");
         using JsonDocument document = JsonDocument.Parse(stream);
         Require(document.RootElement.GetProperty("code").GetString() == "es", "Shipped ES pack code mismatch.");
         return document.RootElement.GetProperty("strings").EnumerateObject()

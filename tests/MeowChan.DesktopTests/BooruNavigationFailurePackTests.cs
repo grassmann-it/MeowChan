@@ -24,9 +24,7 @@ public sealed class BooruNavigationFailurePackTests
     [InlineData("zh-Hans", "无法在媒体中显示帖子 #{0}。请重试。")]
     public void EmbeddedNavigationFailureHasTranslatedCopyAndExactlyOneUnchangedPostPlaceholder(string code, string expected)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Required embedded pack missing: " + resource);
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(code, document.RootElement.GetProperty("code").GetString());
         JsonProperty entry = Assert.Single(document.RootElement.GetProperty("strings").EnumerateObject()

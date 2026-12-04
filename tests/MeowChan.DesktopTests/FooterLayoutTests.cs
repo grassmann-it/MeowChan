@@ -600,7 +600,7 @@ public sealed class FooterLayoutTests
         Assert.Equal(10, codes.Length);
         foreach (string code in codes)
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument pack = JsonDocument.Parse(stream);
             JsonElement strings = pack.RootElement.GetProperty("strings");
             foreach (var entry in FooterSettingsCatalog.Entries)

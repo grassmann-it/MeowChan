@@ -5,8 +5,9 @@ are available in the normal language chooser without profile-file installation.
 They have not received qualified human linguistic review. English and German
 remain supported built-ins. The saved language is not changed automatically.
 
-Every `Packs/<code>.json` is embedded by one wildcard in `MeowChan.csproj` and
-discovered by `Texts.BundledPackCodes()` from its resource name: **the file name is
+The build validates each `Packs/<code>.json` against the English catalog and embeds
+it as an individual gzip resource. The chooser reads an index of codes and names.
+The application opens a bundled catalog when it is selected. **The file name is
 the language code**, so adding a pack needs no code change. The file's `"code"` must
 be exactly that name in .NET's canonical spelling (`pt-BR`, not `pt-br` or `pt_BR`;
 `zh-Hans`, not `zh-CN`), and `"nativeName"` must be exactly the chooser name below

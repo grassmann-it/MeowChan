@@ -492,7 +492,7 @@ public sealed class TaglineTests : IDisposable
         HashSet<string> expected = BuiltInTaglineProvider.Ids.Select(BuiltInTaglineProvider.KeyFor).ToHashSet(StringComparer.Ordinal);
         foreach (string language in Texts.BundledPackCodes())
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + language + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(language);
             using JsonDocument document = JsonDocument.Parse(stream);
             HashSet<string> keys = document.RootElement.GetProperty("strings").EnumerateObject()
                 .Select(property => property.Name).Where(name => name.StartsWith("shell.tagline.quip.", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);

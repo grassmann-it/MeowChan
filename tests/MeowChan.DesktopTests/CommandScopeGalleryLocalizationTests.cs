@@ -211,9 +211,7 @@ public sealed class CommandScopeGalleryLocalizationTests : IDisposable
     {
         if (language is "en") return BuiltInCatalog.English;
         if (language is "de") return BuiltInCatalog.German;
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing embedded pack: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);

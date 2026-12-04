@@ -70,8 +70,7 @@ public sealed class SecondarySettingsLocalizationShortcutTests : IDisposable
     {
         if (language is "en" or "de")
             return (language == "en" ? BuiltInCatalog.English : BuiltInCatalog.German)[key];
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument pack = JsonDocument.Parse(stream);
         return pack.RootElement.GetProperty("strings").GetProperty(key).GetString()!;
     }

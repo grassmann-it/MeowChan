@@ -711,7 +711,7 @@ public sealed class MediaFilterQueryTests : IDisposable
             tip = (code == "en" ? BuiltInCatalog.English : BuiltInCatalog.German)[key];
         else
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument document = JsonDocument.Parse(stream);
             JsonProperty entry = Assert.Single(document.RootElement.GetProperty("strings").EnumerateObject(),

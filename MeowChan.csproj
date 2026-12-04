@@ -52,11 +52,8 @@
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
 
     <!-- Embedded data stays available through the assembly in normal, published and single-file builds. -->
-    <!-- Every bundled language pack: the file name is the language code (es, fr, ru, zh-Hans, pt-BR, cs, ja, ...);
-         Texts.BundledPackCodes discovers them from this resource name, so a new pack needs no entry here. -->
     <EmbeddedResource Include="Desktop/Distribution/SpdxLicenseIds.txt" LogicalName="MeowChan.Marketplace.SpdxLicenseIds.txt" />
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="MeowChan.CHANGELOG.md" />
-    <EmbeddedResource Include="Desktop/Localization/Packs/*.json" LogicalName="MeowChan.Desktop.Localization.Packs.%(Filename)%(Extension)" WithCulture="false" />
     <!-- Fixed presets are pure data and are also read before Avalonia has loaded the application styles. -->
     <EmbeddedResource Include="Desktop/WorkspaceStyles.axaml" LogicalName="MeowChan.WorkspaceStyles.axaml" />
     <!-- Keep production XAML explicit so every build always emits the
@@ -64,7 +61,7 @@
          archived build trees are intentionally not part of the app. -->
     <AvaloniaXaml Remove="**/*.axaml" />
     <AvaloniaXaml Include="App.axaml;Desktop/**/*.axaml" SubType="Designer" />
-    <AvaloniaResource Include="Assets/**" />
+    <AvaloniaResource Include="Assets/**" Exclude="Assets/branding/*-source.png" />
     <None Update="Assets/meowchan.png" CopyToPublishDirectory="PreserveNewest" />
     <None Update="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="docs/native-video-licenses.txt;docs/native-video-linux-sources.md;docs/native-video-sources.md;docs/native-video-source-manifest.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
@@ -73,7 +70,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="scripts/**/*.cs" />
+    <Compile Remove="scripts/**/*.cs;build/BundledLanguagePacks/**/*.cs" />
     <!-- Apphost acceptance shares private MainWindow partial state. Never ship it or its fixtures. -->
     <Compile Remove="Desktop/Apphost*.cs;Desktop/Shell/MainWindow.Apphost*Smoke.cs;Program.Development.cs"
              Condition="'$(Configuration)' != 'Debug'" />
@@ -99,6 +96,7 @@
       </Content>
     </ItemGroup>
   </Target>
+  <Import Project="build/BundledLanguagePacks.targets" />
   <Import Project="packaging/PluginDelivery.targets" />
   <Import Project="build/MeowChan.BuildOrigin.targets" />
 </Project>

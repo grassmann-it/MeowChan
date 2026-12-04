@@ -79,8 +79,7 @@ public sealed class MediaRatingsManagerLanguageRefreshTests : IDisposable
     [InlineData("ru")]
     public void PreviewHasEveryRatingKeyRatherThanSilentlyUsingEnglishFallback(string language)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.EndsWith("(Untested)", document.RootElement.GetProperty("nativeName").GetString());

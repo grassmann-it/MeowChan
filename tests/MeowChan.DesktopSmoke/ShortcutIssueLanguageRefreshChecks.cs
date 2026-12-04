@@ -574,8 +574,7 @@ internal static class ShortcutIssueLanguageRefreshChecks
         {
             Require(Texts.Languages.Any(info => info.Code == language), "Bundled language missing: " + language);
             if (language is "en" or "de") continue;
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + language + ".json")
-                ?? throw new InvalidOperationException("Compiled language resource missing: " + language);
+            using Stream stream = Texts.OpenBundledPack(language);
             using var document = JsonDocument.Parse(stream);
             JsonElement strings = document.RootElement.GetProperty("strings");
             result[language] = ShortcutIssueCatalog.Entries.ToDictionary(entry => entry.Key,

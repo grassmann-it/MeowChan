@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -27,44 +28,29 @@ public static class Texts
     {
         public CultureInfo Culture { get; } = CultureInfo.GetCultureInfo(Info.Code);
     }
-    private sealed record State(IReadOnlyDictionary<string, Catalog> Catalogs,
-        IReadOnlyList<LanguageInfo> Languages, IReadOnlyList<string> Warnings, string Language);
+    private sealed record State(IReadOnlyDictionary<string, Catalog> LocalCatalogs,
+        IReadOnlyList<LanguageInfo> Languages, IReadOnlyList<string> Warnings, Catalog Active);
 
-    // Fixed technical ceilings for any pack, bundled or user-supplied. They are not user settings: they keep a
-    // malformed or hostile file from costing unbounded memory and parse time at startup. The byte ceiling is the
-    // real memory guard; the key ceiling stops a file of countless tiny entries that stays under the byte ceiling.
-    // A bundled pack that exceeds either ceiling is rejected with a warning and disappears from the language
-    // picker. BundledLanguagePackTests checks that each bundled pack stays within 75 % of both ceilings.
+    // Bound the uncompressed input before parsing, and bound the number of entries even for small files.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
     internal const int MaximumPackKeys = 10000;
-    // Every Desktop/Localization/Packs/<code>.json is embedded under this prefix (MeowChan.csproj); the file name
-    // is the language code, so a new pack needs no code change here. The pack's own "code" must match its file name.
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
     private static readonly CultureInfo EnglishCulture = CultureInfo.GetCultureInfo("en");
     private static readonly object Gate = new object();
-    private static State _state = CreateBuiltIns();
+    private static readonly State BuiltIns = CreateBuiltIns();
+    private static readonly Lazy<LanguageInfo[]> Bundles = new(ReadBundleIndex);
+    private static State _state = BuiltIns;
 
     public static event EventHandler? Changed;
-    public static string Language => Volatile.Read(ref _state).Language;
-    public static CultureInfo Culture
-    {
-        get
-        {
-            State state = Volatile.Read(ref _state);
-            return state.Catalogs[state.Language].Culture;
-        }
-    }
+    public static string Language => Volatile.Read(ref _state).Active.Info.Code;
+    public static CultureInfo Culture => Volatile.Read(ref _state).Active.Culture;
     public static IReadOnlyList<LanguageInfo> Languages => Volatile.Read(ref _state).Languages;
     public static IReadOnlyList<string> Warnings => Volatile.Read(ref _state).Warnings;
 
-    /// <summary>Language codes of the embedded packs, taken from their resource names, in ordinal order.</summary>
-    internal static IReadOnlyList<string> BundledPackCodes() => typeof(Texts).Assembly.GetManifestResourceNames()
-        .Where(name => name.StartsWith(BundledPackResourcePrefix, StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))
-        .Select(name => name[BundledPackResourcePrefix.Length..^5])
-        .Order(StringComparer.Ordinal)
-        .ToArray();
+    /// <summary>Language codes of the embedded packs, in ordinal order.</summary>
+    internal static IReadOnlyList<string> BundledPackCodes() => Bundles.Value.Select(info => info.Code).ToArray();
 
-    /// <summary>Reloads built-ins, bundled previews and optional user JSON packs. A missing directory is normal.</summary>
+    /// <summary>Replaces the profile's user packs. Bundled translations are loaded when selected.</summary>
     public static void Initialize(string? directory = null) => InitializeCore(directory, includeBundles: true);
 
     // Isolates the original user-pack loader contract without changing normal startup defaults.
@@ -72,29 +58,13 @@ public static class Texts
 
     private static void InitializeCore(string? directory, bool includeBundles)
     {
-        State builtIns = CreateBuiltIns();
-        Dictionary<string, Catalog> catalogs = new Dictionary<string, Catalog>(builtIns.Catalogs, StringComparer.OrdinalIgnoreCase);
-        List<string> warnings = new List<string>();
+        Dictionary<string, Catalog> catalogs = new(BuiltIns.LocalCatalogs, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, LanguageInfo> languages = BuiltIns.Languages.ToDictionary(info => info.Code,
+            StringComparer.OrdinalIgnoreCase);
         if (includeBundles)
-        {
-            foreach (string code in BundledPackCodes())
-            {
-                string resource = BundledPackResourcePrefix + code + ".json";
-                try
-                {
-                    using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-                        ?? throw new InvalidDataException("Bundled language resource is missing.");
-                    Catalog catalog = ReadPack(stream, catalogs["en"].Strings);
-                    if (!string.Equals(catalog.Info.Code, code, StringComparison.OrdinalIgnoreCase)
-                        || !catalogs.TryAdd(catalog.Info.Code, catalog))
-                        throw new InvalidDataException("Unexpected bundled language code: " + catalog.Info.Code);
-                }
-                catch (Exception exception) when (IsPackError(exception))
-                {
-                    warnings.Add("Bundled " + code + ": " + exception.Message);
-                }
-            }
-        }
+            foreach (LanguageInfo info in Bundles.Value)
+                languages.Add(info.Code, info);
+        List<string> warnings = new();
         HashSet<string> userCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(directory))
         {
@@ -106,12 +76,13 @@ public static class Texts
                     {
                         try
                         {
-                            Catalog catalog = ReadPack(path, catalogs["en"].Strings);
+                            Catalog catalog = ReadPack(path, BuiltInCatalog.English);
                             // Only a fully validated user pack may replace a bundled preview. Never
                             // replace EN/DE or let a second user file silently win by filename order.
-                            if (builtIns.Catalogs.ContainsKey(catalog.Info.Code) || !userCodes.Add(catalog.Info.Code))
+                            if (BuiltIns.LocalCatalogs.ContainsKey(catalog.Info.Code) || !userCodes.Add(catalog.Info.Code))
                                 throw new InvalidDataException("Duplicate language code: " + catalog.Info.Code);
                             catalogs[catalog.Info.Code] = catalog;
+                            languages[catalog.Info.Code] = catalog.Info;
                         }
                         catch (Exception exception) when (IsPackError(exception))
                         {
@@ -128,13 +99,10 @@ public static class Texts
 
         lock (Gate)
         {
-            string previous = _state.Language;
-            string language = catalogs.TryGetValue(previous, out Catalog? selected) ? selected.Info.Code : "en";
-            if (!catalogs.ContainsKey(previous))
-                warnings.Add("Language '" + previous + "' is unavailable; using English.");
-            Volatile.Write(ref _state, new State(new ReadOnlyDictionary<string, Catalog>(catalogs),
-                Array.AsReadOnly(catalogs.Values.Select(catalog => catalog.Info).ToArray()),
-                Array.AsReadOnly(warnings.ToArray()), language));
+            State state = new(new ReadOnlyDictionary<string, Catalog>(catalogs),
+                Array.AsReadOnly(languages.Values.ToArray()), Array.AsReadOnly(warnings.ToArray()), BuiltIns.Active);
+            Catalog? currentBundle = _state.LocalCatalogs.ContainsKey(_state.Active.Info.Code) ? null : _state.Active;
+            Volatile.Write(ref _state, Select(state, _state.Active.Info.Code, currentBundle));
         }
         Changed?.Invoke(null, EventArgs.Empty);
     }
@@ -143,9 +111,12 @@ public static class Texts
     {
         State state = Volatile.Read(ref _state);
         for (CultureInfo current = culture; current.Name.Length != 0; current = current.Parent)
-            if (state.Catalogs.TryGetValue(current.Name, out Catalog? catalog)) return catalog.Info.Code;
+            if (FindLanguage(state, current.Name) is { } info) return info.Code;
         return "en";
     }
+
+    private static LanguageInfo? FindLanguage(State state, string code) =>
+        state.Active.Info.Codes.FirstOrDefault(info => string.Equals(info.Code, code, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Unavailable saved languages fall back to English without preventing startup.</summary>
     public static void SetLanguage(string code)
@@ -154,25 +125,36 @@ public static class Texts
         lock (Gate)
         {
             State state = _state;
-            string language;
-            IReadOnlyList<string> warnings = state.Warnings;
-            if (!string.IsNullOrWhiteSpace(code) && state.Catalogs.TryGetValue(code, out Catalog? catalog))
-            {
-                language = catalog.Info.Code;
-            }
-            else
-            {
-                language = "en";
-                string warning = "Language '" + code + "' is unavailable; using English.";
-                if (!warnings.Contains(warning, StringComparer.Ordinal))
-                    warnings = Array.AsReadOnly(warnings.Append(warning).ToArray());
-            }
-
-            changed = state.Language != language;
-            Volatile.Write(ref _state, state with { Language = language, Warnings = warnings });
+            if (string.Equals(state.Active.Info.Code, code, StringComparison.OrdinalIgnoreCase)) return;
+            State next = Select(state, code, currentBundle: null);
+            changed = !ReferenceEquals(state.Active, next.Active);
+            Volatile.Write(ref _state, next);
         }
         if (changed)
             Changed?.Invoke(null, EventArgs.Empty);
+    }
+
+    private static State Select(State state, string code, Catalog? currentBundle)
+    {
+        if (!string.IsNullOrWhiteSpace(code) && state.LocalCatalogs.TryGetValue(code, out Catalog? local))
+            return state with { Active = local };
+
+        string warning;
+        if (!string.IsNullOrWhiteSpace(code) && FindLanguage(state, code) is { } info)
+        {
+            try { return state with { Active = currentBundle?.Info == info ? currentBundle : ReadBundledCatalog(info) }; }
+            catch (Exception exception) when (IsPackError(exception))
+            {
+                warning = "Bundled " + code + ": " + exception.Message;
+            }
+        }
+        else warning = "Language '" + code + "' is unavailable; using English.";
+        return state with
+        {
+            Active = BuiltIns.Active,
+            Warnings = state.Warnings.Contains(warning, StringComparer.Ordinal)
+                ? state.Warnings : Array.AsReadOnly(state.Warnings.Append(warning).ToArray())
+        };
     }
 
     /// <summary>
@@ -182,16 +164,16 @@ public static class Texts
     internal static string? Own(string key)
     {
         State state = Volatile.Read(ref _state);
-        return state.Catalogs[state.Language].Strings.GetValueOrDefault(key);
+        return state.Active.Strings.GetValueOrDefault(key);
     }
 
     public static string T(string key, params object?[] arguments)
     {
         State state = Volatile.Read(ref _state);
-        Catalog current = state.Catalogs[state.Language];
+        Catalog current = state.Active;
         // The active language first; English only when it lacks the key.
         if (!current.Strings.TryGetValue(key, out string? value))
-            value = state.Catalogs["en"].Strings.GetValueOrDefault(key) ?? key;
+            value = BuiltInCatalog.English.GetValueOrDefault(key) ?? key;
         if (arguments.Length == 0)
             return value;
         try
@@ -201,7 +183,7 @@ public static class Texts
         catch (FormatException)
         {
             // A caller with mismatched arguments must not break the entire desktop.
-            return FormatEnglishFallback(state.Catalogs["en"].Strings.GetValueOrDefault(key) ?? key, arguments);
+            return FormatEnglishFallback(BuiltInCatalog.English.GetValueOrDefault(key) ?? key, arguments);
         }
     }
 
@@ -216,17 +198,17 @@ public static class Texts
     public static string Count(string key, long count, params object?[] arguments)
     {
         State state = Volatile.Read(ref _state);
-        IReadOnlyDictionary<string, string> english = state.Catalogs["en"].Strings;
-        IReadOnlyDictionary<string, string> current = state.Catalogs[state.Language].Strings;
+        IReadOnlyDictionary<string, string> english = BuiltInCatalog.English;
+        IReadOnlyDictionary<string, string> current = state.Active.Strings;
         // A language that lacks the base text shows the English text, so it also uses the English number rules.
         bool own = current.ContainsKey(key);
-        string language = own ? state.Language : "en";
+        string language = own ? state.Active.Info.Code : "en";
         IReadOnlyDictionary<string, string> source = own ? current : english;
         string category = PluralRules.Category(language, count);
         string fallback = english.GetValueOrDefault(PluralRules.Variant(key, PluralRules.Category("en", count))) ?? english.GetValueOrDefault(key) ?? key;
         string value = (category != PluralRules.Other ? source.GetValueOrDefault(PluralRules.Variant(key, category)) : null)
             ?? source.GetValueOrDefault(key) ?? fallback;
-        return FormatSafely(state.Catalogs[state.Language].Culture, value, fallback, arguments.Length == 0 ? new object?[] { count } : arguments);
+        return FormatSafely(state.Active.Culture, value, fallback, arguments.Length == 0 ? new object?[] { count } : arguments);
     }
 
     private static string FormatSafely(CultureInfo culture, string value, string fallback, object?[] arguments)
@@ -262,9 +244,9 @@ public static class Texts
     {
         if (string.IsNullOrEmpty(shown)) return Array.Empty<string>();
         State state = Volatile.Read(ref _state);
-        if (string.Equals(state.Language, "en", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
-        IReadOnlyDictionary<string, string> current = state.Catalogs[state.Language].Strings;
-        IReadOnlyDictionary<string, string> english = state.Catalogs["en"].Strings;
+        if (string.Equals(state.Active.Info.Code, "en", StringComparison.OrdinalIgnoreCase)) return Array.Empty<string>();
+        IReadOnlyDictionary<string, string> current = state.Active.Strings;
+        IReadOnlyDictionary<string, string> english = BuiltInCatalog.English;
         Dictionary<string, List<string>> reverse;
         lock (ReverseIndexes)
         {
@@ -287,9 +269,8 @@ public static class Texts
     /// <summary>Checks the complete built-in catalogs, including formatting contracts.</summary>
     public static IReadOnlyList<string> ValidateBuiltInCatalogs()
     {
-        State state = CreateBuiltIns();
-        IReadOnlyDictionary<string, string> english = state.Catalogs["en"].Strings;
-        IReadOnlyDictionary<string, string> german = state.Catalogs["de"].Strings;
+        IReadOnlyDictionary<string, string> english = BuiltInCatalog.English;
+        IReadOnlyDictionary<string, string> german = BuiltInCatalog.German;
         List<string> errors = new List<string>();
         foreach (KeyValuePair<string, string> entry in english)
         {
@@ -318,7 +299,79 @@ public static class Texts
             ["de"] = new Catalog(new LanguageInfo("de", "Deutsch"), BuiltInCatalog.German)
         };
         return new State(new ReadOnlyDictionary<string, Catalog>(catalogs),
-            Array.AsReadOnly(catalogs.Values.Select(catalog => catalog.Info).ToArray()), Array.Empty<string>(), "en");
+            Array.AsReadOnly(catalogs.Values.Select(catalog => catalog.Info).ToArray()), Array.Empty<string>(), catalogs["en"]);
+    }
+
+    private static LanguageInfo[] ReadBundleIndex()
+    {
+        using Stream index = BundledResource("index.json");
+        return JsonSerializer.Deserialize<LanguageInfo[]>(index)
+            ?? throw new InvalidDataException("Bundled language index is missing.");
+    }
+
+    private static Stream BundledResource(string name) =>
+        typeof(Texts).Assembly.GetManifestResourceStream(BundledPackResourcePrefix + name)
+            ?? throw new InvalidDataException("Bundled language resource is missing: " + name);
+
+    // Kept seekable so bundled and user packs use the same JSON parser and byte ceiling.
+    internal static Stream OpenBundledPack(string code)
+    {
+        using Stream resource = BundledResource(code + ".json.gz");
+        return DecompressPack(resource);
+    }
+
+    internal static Stream DecompressPack(Stream resource)
+    {
+        using GZipStream gzip = new(resource, CompressionMode.Decompress, leaveOpen: true);
+        MemoryStream unpacked = new();
+        try
+        {
+            byte[] buffer = new byte[16 * 1024];
+            int count;
+            while ((count = gzip.Read(buffer, 0, (int)Math.Min(buffer.Length, MaximumPackBytes + 1 - unpacked.Length))) != 0)
+            {
+                if (unpacked.Length + count > MaximumPackBytes)
+                    throw new InvalidDataException("Language pack exceeds 2 MiB.");
+                unpacked.Write(buffer, 0, count);
+            }
+            unpacked.Position = 0;
+            return unpacked;
+        }
+        catch
+        {
+            unpacked.Dispose();
+            throw;
+        }
+    }
+
+    private static Catalog ReadBundledCatalog(LanguageInfo info)
+    {
+        using Stream stream = OpenBundledPack(info.Code);
+        Catalog catalog = ReadPack(stream, BuiltInCatalog.English);
+        if (catalog.Info != info)
+            throw new InvalidDataException("Bundled language metadata does not match the catalog: " + info.Code);
+        return catalog;
+    }
+
+    // Invoked by the build task against the compiled desktop's resources and English catalog.
+    internal static string[] ValidateBundledPacks()
+    {
+        HashSet<string> codes = new(BuiltIns.LocalCatalogs.Keys, StringComparer.OrdinalIgnoreCase);
+        List<string> errors = new();
+        foreach (LanguageInfo info in Bundles.Value)
+        {
+            try
+            {
+                if (!codes.Add(info.Code))
+                    throw new InvalidDataException("Duplicate language code: " + info.Code);
+                ReadBundledCatalog(info);
+            }
+            catch (Exception exception) when (IsPackError(exception))
+            {
+                errors.Add("Bundled " + info.Code + ": " + exception.Message);
+            }
+        }
+        return errors.ToArray();
     }
 
     private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
