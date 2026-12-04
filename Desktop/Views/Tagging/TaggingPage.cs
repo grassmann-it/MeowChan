@@ -393,13 +393,22 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         else if (_retryLoad.IsEffectivelyEnabled) _retryLoad.Focus(); // still unreadable: the button the keyboard was on stays its place
     }
 
-    /// <summary>Shows the host's last committed queue when it differs from the shown one (another surface added or decided).</summary>
-    internal void Refresh()
+    /// <summary>Shows the host's last committed queue and, on return from the walk, any independently committed tags.</summary>
+    internal void Refresh(bool refreshTags = false)
     {
         int cursor = Queue.Cursor;
         if (_queueWork.Refresh()) Show(keepScroll: Queue.Cursor != cursor);
         else
         {
+            if (refreshTags)
+            {
+                MediaLibraryUserData? userData = ReadUserData?.Invoke();
+                if (!ReferenceEquals(userData?.TagSnapshot, _userData?.TagSnapshot))
+                {
+                    _userData = userData;
+                    Render(keepScroll: true);
+                }
+            }
             UpdateStampUndo();
             UpdateSuggestionButton(); // The display confidence threshold can change independently of the queue.
         }
@@ -462,7 +471,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         return () =>
         {
             if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
-            Refresh(); // apply queue decisions and retain the surviving selection by key
+            Refresh(refreshTags: true); // retain surviving selections by key after queue or tag changes
             Dispatcher.UIThread.Post(() =>
             {
                 if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
