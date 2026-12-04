@@ -76,6 +76,8 @@ internal static class MediaLibraryIndexCache
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         MaxDepth = 8,
+        // Streamed in large chunks both ways (the default is 16 KiB): a big index reads and writes with few calls into the streams.
+        DefaultBufferSize = StreamBufferBytes,
         Converters = { new ThreadConverter(reader), new EntryConverter(reader), new ManifestConverter(reader) }
     };
 
@@ -230,6 +232,11 @@ internal static class MediaLibraryIndexCache
         Directory.CreateDirectory(directory);
         try
         {
+            // Choose the format early: when even a lower bound of the plain JSON is above the budget, the plain attempt would only
+            // serialize up to the limit and then be repeated packed. The bound counts characters of values that are always written
+            // and fixed per-entry syntax, so it never exceeds the real size: it only ever skips a write that would have failed.
+            long lowerBound = PlainLowerBoundBytes(snapshot.Entries);
+            if (lowerBound > limit) throw new LimitExceededException(lowerBound, limit);
             return await WriteFileAsync(path, document, limit, token).ConfigureAwait(false);
         }
         catch (LimitExceededException error)
@@ -251,6 +258,26 @@ internal static class MediaLibraryIndexCache
         catch (ValueTooLongException) { return TooLarge(0, limit); }
     }
 
+    /// <summary>Fixed syntax every entry object has at least: braces, the Rev/First/Kind/Missing/Loose/Old members and their commas.</summary>
+    internal const int MinimumEntrySyntaxBytes = 80;
+
+    /// <summary>
+    /// A size the plain JSON of <paramref name="entries"/> is never below (a value's UTF-8 is at least one byte per UTF-16 unit, escapes only add).
+    /// </summary>
+    internal static long PlainLowerBoundBytes(IReadOnlyList<MediaLibraryEntry> entries)
+    {
+        long bytes = 0;
+        foreach (MediaLibraryEntry entry in entries)
+            bytes += MinimumEntrySyntaxBytes + entry.Thread.Source.Length + entry.Thread.Board.Length + (entry.Thread.Thread?.Length ?? 0)
+                + entry.ThreadTitle.Length + entry.Variant.Length + (entry.Directory?.Length ?? 0) + (entry.AssetId?.Length ?? 0)
+                + (entry.Sha256?.Length ?? 0) + (entry.Name?.Length ?? 0) + (entry.MediaId?.Length ?? 0) + (entry.PostId?.Length ?? 0)
+                + (entry.AttachmentRevisionKey?.Length ?? 0);
+        return bytes;
+    }
+
+    /// <summary>Buffer of the cache streams (and of the serializer): few, large reads and writes for a file of up to a gigabyte.</summary>
+    internal const int StreamBufferBytes = 256 * 1024;
+
     private static MediaLibraryIndexCacheWrite TooLarge(long bytes, long limit) =>
         new(MediaLibraryIndexCacheWriteStatus.TooLarge, bytes, limit, null);
 
@@ -262,7 +289,8 @@ internal static class MediaLibraryIndexCache
         try
         {
             long written;
-            await using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.None))
+            // Buffered below the limit counter: the counter sees every byte, the disk sees few large writes.
+            await using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, StreamBufferBytes, FileOptions.None))
             {
                 using LimitedWriteStream disk = new(file, limit);
                 if (packed != null)

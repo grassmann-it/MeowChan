@@ -8,30 +8,50 @@ using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
 
+/// <summary>A keyset page of the media index: the threads, the cursor of each, and their media folders (null: read them per thread).</summary>
+internal sealed record MediaIndexPage(IReadOnlyList<ArchiveThreadSummary> Items, IReadOnlyList<ArchiveThreadCursor> Cursors,
+    IReadOnlyList<string>[]? Directories);
+
 public sealed partial class ArchiveReader
 {
     internal const int MediaIndexPageSize = 200;
 
-    /// <summary>Reads a page and its historical media directories in the same catalog snapshot.</summary>
-    internal Task<(ArchiveThreadPage Page, IReadOnlyList<string>[]? Directories)> ReadMediaIndexPageAsync(int offset,
+    /// <summary>
+    /// Reads a keyset page of the thread list and its historical media directories in the same catalog snapshot: the threads after
+    /// <paramref name="after"/>, or with <paramref name="newerThan"/> only those captured after that order key (see
+    /// <see cref="ArchiveSql.ReadPageAfter"/>). <c>Cursors</c> holds the position of each item.
+    /// </summary>
+    internal Task<MediaIndexPage> ReadMediaIndexPageAsync(ArchiveThreadCursor? after, string? newerThan,
         CancellationToken cancellationToken)
     {
-        ArchiveValidation.ValidatePage(offset, MediaIndexPageSize);
+        if (after is { } cursor) ArchiveValidation.ValidateId(cursor.Id);
         return ReadAsync((connection, transaction) =>
         {
-            ArchiveThreadPage page = ArchiveSql.ReadPage(connection, transaction, offset, MediaIndexPageSize);
+            IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)> rows =
+                ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize);
+            ArchiveThreadSummary[] items = new ArchiveThreadSummary[rows.Count];
+            ArchiveThreadCursor[] cursors = new ArchiveThreadCursor[rows.Count];
+            for (int index = 0; index < rows.Count; index++) (items[index], cursors[index]) = rows[index];
             IReadOnlyList<string>[]? directories;
             try
             {
-                directories = ReadMediaIndexDirectories(connection, transaction, page.Items, cancellationToken);
+                directories = ReadMediaIndexDirectories(connection, transaction, items, cancellationToken);
             }
             catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException)
             {
                 // On a batch failure the caller can recover readable threads and report failures individually.
                 directories = null;
             }
-            return (page, directories);
+            return new MediaIndexPage(Array.AsReadOnly(items), Array.AsReadOnly(cursors), directories);
         }, cancellationToken);
+    }
+
+    /// <summary>A thread read for media projections only: posts without subject, author or HTML (see <see cref="ArchiveSql.ReadThreadSnapshot"/>).</summary>
+    internal Task<ArchivedThreadView?> ReadThreadMediaAsync(ResourceId id, CancellationToken cancellationToken = default)
+    {
+        ArchiveValidation.ValidateId(id);
+        return ReadAsync((connection, transaction) =>
+            ArchiveSql.ReadThreadSnapshot(connection, transaction, id, cancellationToken, includePostText: false), cancellationToken);
     }
 
     private static IReadOnlyList<string>[] ReadMediaIndexDirectories(SqliteConnection connection, SqliteTransaction transaction,

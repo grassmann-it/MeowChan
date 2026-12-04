@@ -76,28 +76,96 @@ internal sealed record FolderSourceDigest(Guid Item, long Length, long ModifiedT
 /// <summary>Counts of one folder source (active items, hashed ones, missing rows).</summary>
 internal sealed record FolderSourceCounts(Guid RootId, int Files, int Hashed, int Missing);
 
+/// <summary>
+/// The items of a catalog view in fixed-size segments (P-061). A view derived from another (a hash batch, W3-06) copies only the
+/// segments it changes and shares every other one, so keeping the view current while hashing 2 million files costs the changed
+/// segments per batch instead of a copy of every row.
+/// </summary>
+internal sealed class FolderSourceItemList : IReadOnlyList<FolderSourceItem>
+{
+    internal const int SegmentShift = 12;
+    internal const int SegmentSize = 1 << SegmentShift;
+    private readonly FolderSourceItem[][] _segments;
+
+    private FolderSourceItemList(FolderSourceItem[][] segments, int count) => (_segments, Count) = (segments, count);
+
+    internal static FolderSourceItemList Empty { get; } = new(Array.Empty<FolderSourceItem[]>(), 0);
+
+    internal static FolderSourceItemList From(IReadOnlyList<FolderSourceItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0) return Empty;
+        FolderSourceItem[][] segments = new FolderSourceItem[(items.Count + SegmentSize - 1) >> SegmentShift][];
+        for (int segment = 0; segment < segments.Length; segment++)
+        {
+            int offset = segment << SegmentShift;
+            FolderSourceItem[] part = new FolderSourceItem[Math.Min(SegmentSize, items.Count - offset)];
+            for (int index = 0; index < part.Length; index++) part[index] = items[offset + index];
+            segments[segment] = part;
+        }
+        return new(segments, items.Count);
+    }
+
+    public int Count { get; }
+
+    public FolderSourceItem this[int index] => (uint)index < (uint)Count ? _segments[index >> SegmentShift][index & (SegmentSize - 1)]
+        : throw new ArgumentOutOfRangeException(nameof(index));
+
+    /// <summary>This list with the given positions replaced; untouched segments are shared, a touched one is copied once.</summary>
+    internal FolderSourceItemList With(IEnumerable<(int Position, FolderSourceItem Item)> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        FolderSourceItem[][]? segments = null;
+        bool[]? copied = null;
+        foreach ((int position, FolderSourceItem item) in changes)
+        {
+            if ((uint)position >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(changes));
+            segments ??= (FolderSourceItem[][])_segments.Clone();
+            copied ??= new bool[segments.Length];
+            int segment = position >> SegmentShift;
+            if (!copied[segment]) { segments[segment] = (FolderSourceItem[])segments[segment].Clone(); copied[segment] = true; }
+            segments[segment][position & (SegmentSize - 1)] = item;
+        }
+        return segments == null ? this : new(segments, Count);
+    }
+
+    /// <summary>Whether this list and <paramref name="other"/> share the segment that holds <paramref name="position"/>.</summary>
+    internal bool SharesSegment(FolderSourceItemList other, int position) =>
+        (uint)position < (uint)Count && (uint)position < (uint)other.Count
+        && ReferenceEquals(_segments[position >> SegmentShift], other._segments[position >> SegmentShift]);
+
+    public IEnumerator<FolderSourceItem> GetEnumerator()
+    {
+        foreach (FolderSourceItem[] segment in _segments)
+            foreach (FolderSourceItem item in segment) yield return item;
+    }
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
 /// <summary>An immutable view of the whole shadow catalog.</summary>
 internal sealed class FolderSourceCatalogSnapshot
 {
     private readonly Dictionary<Guid, FolderSourceRoot> _roots;
     private readonly FolderSourceRoot[] _rootArray;
-    private readonly FolderSourceItem[] _itemArray;
+    private readonly FolderSourceItemList _items;
 
     internal FolderSourceCatalogSnapshot(long revision, string virtualRoot, IEnumerable<FolderSourceRoot> roots, IEnumerable<FolderSourceItem> items)
-        : this(revision, virtualRoot, roots.OrderBy(root => root.CreatedUtc).ThenBy(root => root.Id).ToArray(), items.ToArray(), null, null) { }
+        : this(revision, virtualRoot, roots.OrderBy(root => root.CreatedUtc).ThenBy(root => root.Id).ToArray(),
+            FolderSourceItemList.From(items as IReadOnlyList<FolderSourceItem> ?? items.ToArray()), null, null, null) { }
 
-    private FolderSourceCatalogSnapshot(long revision, string virtualRoot, FolderSourceRoot[] roots, FolderSourceItem[] items,
-        Dictionary<Guid, int>? positions, Dictionary<(Guid, string), FolderSourceItem[]>? versions)
+    private FolderSourceCatalogSnapshot(long revision, string virtualRoot, FolderSourceRoot[] roots, FolderSourceItemList items,
+        Dictionary<Guid, int>? positions, Dictionary<(Guid, string), FolderSourceItem[]>? versions, Dictionary<Guid, FolderSourceCounts>? counts)
     {
         Revision = revision;
         VirtualRoot = virtualRoot;
         _rootArray = roots;
-        _itemArray = items;
+        _items = items;
         Roots = Array.AsReadOnly(roots);
-        Items = Array.AsReadOnly(items);
         _roots = roots.ToDictionary(root => root.Id);
         _positions = positions;
         _versions = versions;
+        _counts = counts;
     }
 
     internal static FolderSourceCatalogSnapshot Empty(string virtualRoot) =>
@@ -107,7 +175,9 @@ internal sealed class FolderSourceCatalogSnapshot
     /// <summary>The folder below which the virtual item folders of this profile are named.</summary>
     internal string VirtualRoot { get; }
     internal IReadOnlyList<FolderSourceRoot> Roots { get; }
-    internal IReadOnlyList<FolderSourceItem> Items { get; }
+    internal IReadOnlyList<FolderSourceItem> Items => _items;
+    /// <summary>The same items as <see cref="Items"/>, in their shared segments (for projections that reuse unchanged rows).</summary>
+    internal FolderSourceItemList ItemList => _items;
     internal FolderSourceRoot? Root(Guid id) => _roots.GetValueOrDefault(id);
 
     private Dictionary<Guid, int>? _positions;
@@ -116,27 +186,69 @@ internal sealed class FolderSourceCatalogSnapshot
     internal FolderSourceItem? Item(Guid id)
     {
         Dictionary<Guid, int> positions = Volatile.Read(ref _positions) ?? BuildPositions();
-        return positions.TryGetValue(id, out int position) ? _itemArray[position] : null;
+        return positions.TryGetValue(id, out int position) ? _items[position] : null;
     }
 
     /// <summary>
     /// This view after the given digests were recorded (W3-06): the same rows in the same order, each named item now hashed, under
     /// <paramref name="revision"/>. The id lookup and the earlier-version lookup are shared (recording a digest changes neither the
-    /// order nor any missing row), so keeping the view current while hashing costs one array copy per committed batch instead of a
-    /// full read of the catalog.
+    /// order nor any missing row), and only the segments holding a newly hashed item are copied (P-061), so keeping the view
+    /// current while hashing costs the touched segments per committed batch instead of a full read or a full copy.
     /// </summary>
     internal FolderSourceCatalogSnapshot WithHashed(long revision, IReadOnlyCollection<(Guid Item, string Sha256)> hashed)
     {
         Dictionary<Guid, int> positions = Volatile.Read(ref _positions) ?? BuildPositions();
-        FolderSourceItem[] items = _itemArray;
-        if (hashed.Count > 0)
+        List<(int Position, FolderSourceItem Item)> changes = new(hashed.Count);
+        foreach ((Guid id, string sha) in hashed)
+            if (positions.TryGetValue(id, out int position) && _items[position].State == FolderSourceItemState.Seen)
+                changes.Add((position, _items[position] with { Sha256 = sha, State = FolderSourceItemState.Hashed }));
+        Dictionary<Guid, FolderSourceCounts>? counts = Volatile.Read(ref _counts);
+        if (counts != null && changes.Count > 0)
         {
-            items = (FolderSourceItem[])_itemArray.Clone();
-            foreach ((Guid id, string sha) in hashed)
-                if (positions.TryGetValue(id, out int position) && items[position].State == FolderSourceItemState.Seen)
-                    items[position] = items[position] with { Sha256 = sha, State = FolderSourceItemState.Hashed };
+            counts = new(counts);
+            foreach ((_, FolderSourceItem item) in changes)
+                if (counts.TryGetValue(item.RootId, out FolderSourceCounts? count)) counts[item.RootId] = count with { Hashed = count.Hashed + 1 };
         }
-        return new(revision, VirtualRoot, _rootArray, items, positions, Volatile.Read(ref _versions));
+        return new(revision, VirtualRoot, _rootArray, _items.With(changes), positions, Volatile.Read(ref _versions), counts);
+    }
+
+    /// <summary>
+    /// This view under <paramref name="revision"/> with <paramref name="root"/> added or replaced (a rename, a recorded scan, a new
+    /// folder without files). No item changes, so every lookup is shared and the kept view survives a write that touched no item.
+    /// </summary>
+    internal FolderSourceCatalogSnapshot WithRoot(long revision, FolderSourceRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        FolderSourceRoot[] roots = _rootArray.Where(candidate => candidate.Id != root.Id).Append(root)
+            .OrderBy(candidate => candidate.CreatedUtc).ThenBy(candidate => candidate.Id).ToArray();
+        Dictionary<Guid, FolderSourceCounts>? counts = Volatile.Read(ref _counts);
+        if (counts != null && !counts.ContainsKey(root.Id)) counts = new(counts) { [root.Id] = new(root.Id, 0, 0, 0) };
+        return new(revision, VirtualRoot, roots, _items, Volatile.Read(ref _positions), Volatile.Read(ref _versions), counts);
+    }
+
+    private Dictionary<Guid, FolderSourceCounts>? _counts;
+
+    /// <summary>Counts per root in root order, from this view (computed once per view, carried through hash batches and root patches).</summary>
+    internal IReadOnlyList<FolderSourceCounts> Counts()
+    {
+        Dictionary<Guid, FolderSourceCounts> counts = Volatile.Read(ref _counts) ?? BuildCounts();
+        return _rootArray.Select(root => counts.GetValueOrDefault(root.Id) ?? new(root.Id, 0, 0, 0)).ToArray();
+    }
+
+    private Dictionary<Guid, FolderSourceCounts> BuildCounts()
+    {
+        Dictionary<Guid, (int Files, int Hashed, int Missing)> tally = _rootArray.ToDictionary(root => root.Id, _ => (0, 0, 0));
+        foreach (FolderSourceItem item in _items)
+        {
+            if (!tally.TryGetValue(item.RootId, out (int Files, int Hashed, int Missing) count)) continue;
+            if (item.State == FolderSourceItemState.Missing) count.Missing++;
+            else count.Files++;
+            if (item.State == FolderSourceItemState.Hashed) count.Hashed++;
+            tally[item.RootId] = count;
+        }
+        Dictionary<Guid, FolderSourceCounts> counts = tally.ToDictionary(pair => pair.Key, pair => new FolderSourceCounts(pair.Key, pair.Value.Files, pair.Value.Hashed, pair.Value.Missing));
+        Volatile.Write(ref _counts, counts);
+        return counts;
     }
 
     private Dictionary<(Guid, string), FolderSourceItem[]>? _versions;
@@ -163,8 +275,8 @@ internal sealed class FolderSourceCatalogSnapshot
 
     private Dictionary<Guid, int> BuildPositions()
     {
-        Dictionary<Guid, int> positions = new(_itemArray.Length);
-        for (int index = 0; index < _itemArray.Length; index++) positions[_itemArray[index].Id] = index;
+        Dictionary<Guid, int> positions = new(_items.Count);
+        for (int index = 0; index < _items.Count; index++) positions[_items[index].Id] = index;
         Volatile.Write(ref _positions, positions);
         return positions;
     }
@@ -309,20 +421,31 @@ internal sealed class FolderSourceCatalog
         return found == null || root == null ? null : (found, root);
     }
 
-    /// <summary>Counts per root (active files, hashed ones, missing rows).</summary>
+    /// <summary>
+    /// Counts per root (active files, hashed ones, missing rows), in root order. Served from the kept view while the catalog's revision
+    /// is unchanged (one small query, P-061); otherwise one grouped pass over the items instead of three counting subqueries per root.
+    /// </summary>
     internal IReadOnlyList<FolderSourceCounts> Counts() => ReadFile(() =>
     {
         if (!File.Exists(_path)) return (IReadOnlyList<FolderSourceCounts>)Array.Empty<FolderSourceCounts>();
         using SqliteConnection connection = Open(SqliteOpenMode.ReadOnly);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         Validate(connection, transaction);
+        long revision = Revision(connection, transaction);
+        lock (_sync)
+            if (_cached is { } cached && cached.Revision == revision && revision > 0)
+            {
+                transaction.Commit();
+                return cached.Counts();
+            }
+        Interlocked.Increment(ref _countQueries);
         List<FolderSourceCounts> counts = new();
         using (SqliteCommand command = Command(connection, transaction, """
-            SELECT r.id,
-              (SELECT COUNT(*) FROM items i WHERE i.root_id = r.id AND i.state <> 2),
-              (SELECT COUNT(*) FROM items i WHERE i.root_id = r.id AND i.state = 1),
-              (SELECT COUNT(*) FROM items i WHERE i.root_id = r.id AND i.state = 2)
-            FROM roots r
+            SELECT r.id, COALESCE(c.files, 0), COALESCE(c.hashed, 0), COALESCE(c.missing, 0)
+            FROM roots r LEFT JOIN (
+              SELECT root_id, SUM(state <> 2) AS files, SUM(state = 1) AS hashed, SUM(state = 2) AS missing FROM items GROUP BY root_id
+            ) c ON c.root_id = r.id
+            ORDER BY r.created_utc, r.id
             """))
         using (SqliteDataReader reader = command.ExecuteReader())
             while (reader.Read())
@@ -330,6 +453,10 @@ internal sealed class FolderSourceCatalog
         transaction.Commit();
         return counts.AsReadOnly();
     });
+
+    private int _countQueries;
+    /// <summary>How often <see cref="Counts"/> counted in the file (not from the kept view).</summary>
+    internal int CountQueries => Volatile.Read(ref _countQueries);
 
     /// <summary>
     /// Up to <paramref name="count"/> unhashed items for the background pass, in catalog order after <paramref name="afterRow"/>,
@@ -379,7 +506,7 @@ internal sealed class FolderSourceCatalog
             insert.Parameters.AddWithValue("$sub", includeSubfolders ? 1 : 0);
             insert.ExecuteNonQuery();
             return added;
-        }, create: true, grows: true);
+        }, create: true, grows: true, patch: (added, kept, revision) => kept.WithRoot(revision, added));
     }
 
     internal FolderSourceRoot RenameRoot(Guid root, string name, CancellationToken token = default)
@@ -392,7 +519,7 @@ internal sealed class FolderSourceCatalog
             update.Parameters.AddWithValue("$id", FolderSourceIdentity.Format(root));
             if (update.ExecuteNonQuery() != 1) throw new FolderSourceException(FolderSourceError.UnknownRoot);
             return ReadRoots(connection, transaction).First(candidate => candidate.Id == root);
-        });
+        }, patch: (renamed, kept, revision) => kept.WithRoot(revision, renamed));
     }
 
     /// <summary>
@@ -470,7 +597,7 @@ internal sealed class FolderSourceCatalog
         });
         // Operations that change or drop rows run first, new rows last: a replaced file's old row is missing before its new row exists
         // (one active row per path), and a full catalog still records what is gone and what changed (W3-03).
-        List<Action<SqliteConnection, SqliteTransaction>> operations = new(), inserts = new();
+        List<ItemWrite> operations = new(), inserts = new();
         int added = 0, changed = 0, replaced = 0, revived = 0, gone = 0, unchanged = 0;
         bool limitReached = scan.LimitReached;
         int budget = Math.Max(0, MaxFiles - activeElsewhere);
@@ -490,16 +617,16 @@ internal sealed class FolderSourceCatalog
                     // No identity bound yet: the row simply describes the file as it is now.
                     changed++;
                     Guid id = current.Id;
-                    operations.Add((c, t) => UpdateMetadata(c, t, id, file));
+                    operations.Add(new(ItemWriteKind.UpdateMetadata, id, file, default));
                     continue;
                 }
                 // Hashed bytes changed: the old item stays as a missing target, the file is a new item.
                 replaced++;
                 Guid old = current.Id;
-                operations.Add((c, t) => SetState(c, t, old, FolderSourceItemState.Missing));
+                operations.Add(new(ItemWriteKind.SetState, old, null, FolderSourceItemState.Missing));
                 if (rows >= MaximumItems) { limitReached = true; continue; }
                 rows++;
-                inserts.Add((c, t) => Insert(c, t, Guid.NewGuid(), root, file, now));
+                inserts.Add(new(ItemWriteKind.Insert, Guid.NewGuid(), file, default));
                 continue;
             }
             if (missing.TryGetValue((file.RelativePath, file.Length, file.ModifiedTicks), out FolderSourceItem? back))
@@ -509,14 +636,14 @@ internal sealed class FolderSourceCatalog
                 revived++;
                 Guid id = back.Id;
                 FolderSourceItemState state = back.Sha256 == null ? FolderSourceItemState.Seen : FolderSourceItemState.Hashed;
-                operations.Add((c, t) => SetState(c, t, id, state));
+                operations.Add(new(ItemWriteKind.SetState, id, null, state));
                 continue;
             }
             if (kept >= budget || rows >= MaximumItems) { limitReached = true; continue; }
             kept++;
             rows++;
             added++;
-            inserts.Add((c, t) => Insert(c, t, Guid.NewGuid(), root, file, now));
+            inserts.Add(new(ItemWriteKind.Insert, Guid.NewGuid(), file, default));
         }
         if (scan.Complete)
             foreach (FolderSourceItem item in active.Values)
@@ -524,18 +651,19 @@ internal sealed class FolderSourceCatalog
                 if (seen.Contains(item.RelativePath) || scan.IsBelowUnreadable(item.RelativePath) || scan.UnlistedPaths.Contains(item.RelativePath)) continue;
                 gone++;
                 Guid id = item.Id;
-                operations.Add((c, t) => SetState(c, t, id, FolderSourceItemState.Missing));
+                operations.Add(new(ItemWriteKind.SetState, id, null, FolderSourceItemState.Missing));
             }
-        WriteBatches(operations, grows: false, token);
+        WriteBatches(operations, root, now, grows: false, token);
         // New rows stop at the size limit: what was written stays, the scan is recorded, and the caller learns the catalog is full.
         bool full = false;
-        try { WriteBatches(inserts, grows: true, token); }
+        try { WriteBatches(inserts, root, now, grows: true, token); }
         catch (FolderSourceException error) when (error.Error == FolderSourceError.CatalogFull) { full = true; limitReached = true; }
         FolderSourceScanStatus status = !scan.RootAvailable ? FolderSourceScanStatus.RootUnavailable
             : limitReached ? FolderSourceScanStatus.LimitReached
             : !scan.Complete ? FolderSourceScanStatus.Incomplete : FolderSourceScanStatus.Complete;
         FolderSourceScanResult result = new(status, scan.Files.Count, added, changed, replaced, revived, gone, unchanged, scan.UnreadableFolders, scan.SkippedLinks);
-        Write<object?>(token, (connection, transaction) =>
+        // Recording the run changes the root row only: the kept view is patched, so a scan that found nothing new costs no full read later.
+        Write(token, (connection, transaction) =>
         {
             using (SqliteCommand update = Command(connection, transaction, "UPDATE roots SET last_scan_utc = $at, last_scan_status = $status WHERE id = $id"))
             {
@@ -561,23 +689,83 @@ internal sealed class FolderSourceCatalog
                 "DELETE FROM scans WHERE root_id = $id AND id NOT IN (SELECT id FROM scans WHERE root_id = $id ORDER BY id DESC LIMIT 16)");
             trim.Parameters.AddWithValue("$id", root);
             trim.ExecuteNonQuery();
-            return null;
-        });
+            return ReadRoots(connection, transaction).FirstOrDefault(candidate => candidate.Id == rootId);
+        }, patch: (recorded, kept, revision) => recorded == null ? null : kept.WithRoot(revision, recorded));
         if (full) throw new FolderSourceException(FolderSourceError.CatalogFull);
         return result;
     }
 
-    private void WriteBatches(List<Action<SqliteConnection, SqliteTransaction>> operations, bool grows, CancellationToken token)
+    private enum ItemWriteKind { Insert, UpdateMetadata, SetState }
+
+    // One planned row change of a scan: data, not a closure, so a batch binds it to a prepared command.
+    private readonly record struct ItemWrite(ItemWriteKind Kind, Guid Id, FolderSourceScannedFile? File, FolderSourceItemState State);
+
+    private void WriteBatches(List<ItemWrite> operations, string root, long now, bool grows, CancellationToken token)
     {
         for (int offset = 0; offset < operations.Count; offset += WriteBatchSize)
         {
             token.ThrowIfCancellationRequested();
-            List<Action<SqliteConnection, SqliteTransaction>> batch = operations.GetRange(offset, Math.Min(WriteBatchSize, operations.Count - offset));
+            int start = offset, count = Math.Min(WriteBatchSize, operations.Count - offset);
             Write<object?>(token, (connection, transaction) =>
             {
-                foreach (Action<SqliteConnection, SqliteTransaction> operation in batch) operation(connection, transaction);
+                using ItemWriter writer = new(connection, transaction, root, now);
+                for (int index = start; index < start + count; index++) writer.Execute(operations[index]);
                 return null;
             }, grows: grows);
+        }
+    }
+
+    /// <summary>
+    /// The statements of a scan batch, each prepared once per transaction and executed per row with new values (P-061): a scan of
+    /// 100,000 files no longer parses and plans a command per row.
+    /// </summary>
+    private sealed class ItemWriter(SqliteConnection connection, SqliteTransaction transaction, string root, long now) : IDisposable
+    {
+        private SqliteCommand? _insert, _metadata, _state;
+
+        internal void Execute(ItemWrite write)
+        {
+            switch (write.Kind)
+            {
+                case ItemWriteKind.Insert:
+                    SqliteCommand insert = _insert ??= Prepare(
+                        "INSERT INTO items(id,root_id,rel_path,length,mtime_ticks,kind,state,first_seen_utc) VALUES($id,$root,$path,$len,$mtime,$kind,0,$now)",
+                        "$id", "$root", "$path", "$len", "$mtime", "$kind", "$now");
+                    Bind(insert, FolderSourceIdentity.Format(write.Id), root, write.File!.RelativePath, write.File.Length, write.File.ModifiedTicks,
+                        (int)write.File.Kind, now);
+                    break;
+                case ItemWriteKind.UpdateMetadata:
+                    SqliteCommand metadata = _metadata ??= Prepare(
+                        "UPDATE items SET length = $len, mtime_ticks = $mtime, kind = $kind WHERE id = $id AND state = 0",
+                        "$len", "$mtime", "$kind", "$id");
+                    Bind(metadata, write.File!.Length, write.File.ModifiedTicks, (int)write.File.Kind, FolderSourceIdentity.Format(write.Id));
+                    break;
+                default:
+                    SqliteCommand state = _state ??= Prepare("UPDATE items SET state = $state WHERE id = $id", "$state", "$id");
+                    Bind(state, (int)write.State, FolderSourceIdentity.Format(write.Id));
+                    break;
+            }
+        }
+
+        private SqliteCommand Prepare(string sql, params string[] names)
+        {
+            SqliteCommand command = Command(connection, transaction, sql);
+            foreach (string name in names) command.Parameters.Add(new SqliteParameter { ParameterName = name });
+            command.Prepare();
+            return command;
+        }
+
+        private static void Bind(SqliteCommand command, params object[] values)
+        {
+            for (int index = 0; index < values.Length; index++) command.Parameters[index].Value = values[index];
+            command.ExecuteNonQuery();
+        }
+
+        public void Dispose()
+        {
+            _insert?.Dispose();
+            _metadata?.Dispose();
+            _state?.Dispose();
         }
     }
 
@@ -639,7 +827,7 @@ internal sealed class FolderSourceCatalog
     /// <paramref name="patch"/> may carry the kept view to the new revision; without it the view is dropped.
     /// </summary>
     private T Write<T>(CancellationToken token, Func<SqliteConnection, SqliteTransaction, T> operation, bool create = false, bool grows = false,
-        Func<T, FolderSourceCatalogSnapshot, long, FolderSourceCatalogSnapshot>? patch = null, Action<SqliteConnection>? afterCommit = null)
+        Func<T, FolderSourceCatalogSnapshot, long, FolderSourceCatalogSnapshot?>? patch = null, Action<SqliteConnection>? afterCommit = null)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(token);
         lock (_io)
@@ -663,6 +851,7 @@ internal sealed class FolderSourceCatalog
                     revision = Revision(connection, transaction);
                     transaction.Commit();
                 }
+                // A patch may decline (null): the view is dropped and the next read is a full one.
                 lock (_sync)
                     _cached = patch != null && _cached is { Revision: > 0 } kept && kept.Revision == revision - 1 ? patch(result, kept, revision) : null;
                 afterCommit?.Invoke(connection);
@@ -782,39 +971,6 @@ internal sealed class FolderSourceCatalog
             throw new FolderSourceException(FolderSourceError.CatalogDamaged);
         return new FolderSourceItem(ParseId(reader.GetString(0)), ParseId(reader.GetString(1)), relative, length, reader.GetInt64(4),
             sha, kind, state, Utc(reader.GetInt64(8)));
-    }
-
-    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, Guid id, string root, FolderSourceScannedFile file, long now)
-    {
-        using SqliteCommand insert = Command(connection, transaction,
-            "INSERT INTO items(id,root_id,rel_path,length,mtime_ticks,kind,state,first_seen_utc) VALUES($id,$root,$path,$len,$mtime,$kind,0,$now)");
-        insert.Parameters.AddWithValue("$id", FolderSourceIdentity.Format(id));
-        insert.Parameters.AddWithValue("$root", root);
-        insert.Parameters.AddWithValue("$path", file.RelativePath);
-        insert.Parameters.AddWithValue("$len", file.Length);
-        insert.Parameters.AddWithValue("$mtime", file.ModifiedTicks);
-        insert.Parameters.AddWithValue("$kind", (int)file.Kind);
-        insert.Parameters.AddWithValue("$now", now);
-        insert.ExecuteNonQuery();
-    }
-
-    private static void UpdateMetadata(SqliteConnection connection, SqliteTransaction transaction, Guid id, FolderSourceScannedFile file)
-    {
-        using SqliteCommand update = Command(connection, transaction,
-            "UPDATE items SET length = $len, mtime_ticks = $mtime, kind = $kind WHERE id = $id AND state = 0");
-        update.Parameters.AddWithValue("$len", file.Length);
-        update.Parameters.AddWithValue("$mtime", file.ModifiedTicks);
-        update.Parameters.AddWithValue("$kind", (int)file.Kind);
-        update.Parameters.AddWithValue("$id", FolderSourceIdentity.Format(id));
-        update.ExecuteNonQuery();
-    }
-
-    private static void SetState(SqliteConnection connection, SqliteTransaction transaction, Guid id, FolderSourceItemState state)
-    {
-        using SqliteCommand update = Command(connection, transaction, "UPDATE items SET state = $state WHERE id = $id");
-        update.Parameters.AddWithValue("$state", (int)state);
-        update.Parameters.AddWithValue("$id", FolderSourceIdentity.Format(id));
-        update.ExecuteNonQuery();
     }
 
     private static int Scalar(SqliteConnection connection, SqliteTransaction transaction, string sql, string? root)
