@@ -66,7 +66,16 @@ internal sealed class BooruContentFilter
     internal BooruContentRuleLocation? FirstInvalidRule =>
         _global.Error ?? _sources.Values.Select(rules => rules.Error).FirstOrDefault(error => error is not null);
 
-    internal BooruContentDecision Evaluate(BooruPostClaim post) => EvaluateCore(post, bypassBlacklist: false);
+    internal BooruContentDecision Evaluate(BooruPostClaim post) => Check(post, this);
+
+    /// <summary>One decision for current evidence, shared by live results, saved media and original requests.</summary>
+    internal static BooruContentDecision Check(BooruPostClaim post, BooruContentFilter? filter, bool unconfirmed = false)
+    {
+        long revision = filter?.Revision ?? 0;
+        if (!post.Identity.IsValid) return new(revision, BooruContentReason.InvalidPostIdentity);
+        if (unconfirmed) return new(revision, BooruContentReason.InsufficientMetadata);
+        return filter?.EvaluateCore(post, bypassBlacklist: false) ?? new(revision, BooruContentReason.Allowed);
+    }
 
     /// <summary>The caller binds the exception to its current page and discards it when that page changes.</summary>
     internal BooruContentDecision EvaluateForPage(BooruPostClaim post, long blacklistExceptionRevision) =>

@@ -122,6 +122,7 @@ internal sealed class BooruOriginalQueue
     private readonly string _sourceId;
     private readonly string _instanceId;
     private readonly Func<bool>? _isEnabled;
+    private readonly Func<BooruContentFilter>? _contentFilter;
     private readonly Func<BooruPostClaim, bool>? _allowsContent;
     private readonly long _startupStamp = BooruObservationClock.Next();
     private readonly Dictionary<BooruMediaKey, long> _unavailableStamps = new();
@@ -175,11 +176,13 @@ internal sealed class BooruOriginalQueue
     internal BooruOriginalQueue(DownloadQueue queue, BooruCatalogStore catalog, Func<DownloadRootBinding?> getConfirmedRoot,
         HttpClient? mediaClient = null, IEnumerable<string>? allowedMediaHosts = null, TimeProvider? timeProvider = null,
         string sourceId = DanbooruPostReference.ProviderId, string instanceId = BooruPostKey.DefaultInstance,
-        Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null)
+        Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null,
+        Func<BooruContentFilter>? contentFilter = null)
         : this(queue, catalog, () => getConfirmedRoot() is { } root ? (root.Path, root.Volume) : null, mediaClient,
             allowedMediaHosts, timeProvider, sourceId, instanceId, isEnabled, allowsContent)
     {
         ArgumentNullException.ThrowIfNull(getConfirmedRoot);
+        _contentFilter = contentFilter;
     }
 
     private BooruOriginalQueue(DownloadQueue queue, BooruCatalogStore catalog, Func<(string Path, string? Volume)?> getOutputTarget,
@@ -345,7 +348,7 @@ internal sealed class BooruOriginalQueue
             BooruPostRecord? record = _catalog.TryGetPost(key);
             if (record is null && !withdraw && !_catalog.NeedsContentConfirmation(key))
                 return known is not null && (previous.Known is { } unstored
-                    ? ContentChanged(unstored, known) : _allowsContent?.Invoke(known) == false);
+                    ? ContentChanged(unstored, known) : !BooruContentFilter.Check(known, _contentFilter?.Invoke()).IsAllowed || _allowsContent?.Invoke(known) == false);
 
             attempted = known is null ? BooruPostClaimPresence.None
                 : record is null ? known.Fields : ChangedFields(record.Post, known);
@@ -643,7 +646,8 @@ internal sealed class BooruOriginalQueue
     private bool IsEnabled => _isEnabled?.Invoke() ?? true;
 
     internal bool AllowsContent(BooruPostClaim post) =>
-        !_catalog.IsContentUnconfirmed(post.Identity) && (_allowsContent?.Invoke(post) ?? true);
+        BooruContentFilter.Check(post, _contentFilter?.Invoke(), _catalog.IsContentUnconfirmed(post.Identity)).IsAllowed
+        && (_allowsContent?.Invoke(post) ?? true);
 
     internal bool Owns(BooruPostKey identity) => identity.SourceId == _sourceId && identity.InstanceId == _instanceId;
 

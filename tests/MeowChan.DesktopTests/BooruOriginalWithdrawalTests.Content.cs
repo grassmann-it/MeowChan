@@ -388,7 +388,7 @@ public sealed partial class BooruOriginalWithdrawalTests
         async Task AssertGalleryBlocked(Session session, MediaLibraryEntry saved)
         {
             var catalog = session.Catalog.Read();
-            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(content.Snapshot)!, () => catalog);
+            var boundary = new MediaContentBoundary(content.Snapshot.Filter, () => catalog);
             Assert.Empty(boundary.Apply([saved]).Entries);
             Assert.Null(await BooruMediaGallery.ResolveAsync(saved, catalog, MediaAssetReader.OpenAsync));
             Assert.Equal(BooruPreviewTreatment.Hide, new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog).For(key));

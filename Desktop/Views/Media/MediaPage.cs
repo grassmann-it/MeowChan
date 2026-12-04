@@ -571,7 +571,7 @@ public sealed partial class MediaPage : UserControl
             _audio, _untagged, _tiles, _grid.Selection.SelectedIndexes.ToArray(), _selectionStamp)
         {
             PageTerms = pageTerms,
-            ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || MediaContentBoundary.RatingFilter(_contentProfile) is not null),
+            ResolveAlbum = CaptureAlbumScope(snapshot?.Complete != true || _contentProfile?.Filter is not null),
             OrientationMatches = CaptureOrientationFilter(),
             SearchText = _nameFilter.Text,
             Queue = pageTerms?.NeedsQueue == true ? _queueKeys : null,

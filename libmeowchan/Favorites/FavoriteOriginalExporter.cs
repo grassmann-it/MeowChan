@@ -89,7 +89,7 @@ internal sealed class OriginalExportSidecarOptions
                 yield return tag.Name.Display;
         }
         if (SourceTags != null && BooruMediaIdentity.TryGetPostKey(item.Key.Thread, out var identity)
-            && SourceTags.TryGetPost(identity) is { } record && record.LocalAssetId == asset.AssetId
+            && SourceTags.VisiblePost(identity) is { } record && record.LocalAssetId == asset.AssetId
             && record.LocalPath == asset.Path && record.OriginalIdentity.StorageId == asset.MediaIdentifier)
         {
             foreach (BooruPostClaimTag tag in record.Post.Tags)

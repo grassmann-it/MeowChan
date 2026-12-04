@@ -33,9 +33,12 @@ public sealed partial class MediaPage
         _occurrences?.Close();
         // Findings describe the tile at opening time. Source tags are subject to the current local rules.
         BooruCatalogSnapshot? catalog = tile.Occurrences.Any(entry => entry.BooruPostId != null) ? SafeReadBooruCatalog() : null;
+        MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, () => catalog);
+        if (!tile.Occurrences.All(boundary.Allows)) return;
         MediaOccurrencesWindow window = new(tile, OccurrenceTags, entry => entry.PostId != null && ShowInThread != null,
             entry => OpenActions.Start(() => ShowOccurrenceInThreadAsync(entry), "media.occurrences.thread"), entry => ProviderFindings(catalog, entry),
-            FolderVersionNoticeOf, SourceTagsReader(tile));
+            FolderVersionNoticeOf, SourceTagsReader(tile), entry =>
+                new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, () => catalog).Allows(entry));
         _occurrences = window;
         window.Closed += (_, _) => { if (ReferenceEquals(_occurrences, window)) _occurrences = null; };
         if (_owner != null) window.Show(_owner); else window.Show();
@@ -128,8 +131,8 @@ public sealed partial class MediaPage
         try
         {
             BooruContentProfileSnapshot? profile = ReadContentProfile?.Invoke();
-            BooruContentFilter? filter = profile?.State == BooruContentProfileState.Ready ? profile.Filter : MediaContentBoundary.RatingFilter(profile);
-            return available.Where(pair => filter?.Evaluate(pair.Value).IsAllowed ?? true)
+            BooruContentFilter? filter = profile?.Filter;
+            return available.Where(pair => catalog.CheckContent(pair.Value, filter).IsAllowed)
                 .ToDictionary(pair => pair.Key, pair => pair.Value.Tags);
         }
         catch (Exception error) when (OccurrenceReadFailed(error)) { return new(); }

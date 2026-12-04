@@ -208,6 +208,19 @@ internal sealed class TagQueueSnapshot
     /// <summary>False when the file is of a newer version: it is shown as empty, kept as it is and never written.</summary>
     internal bool CanWrite => State == TagQueueLoadState.Ready;
 
+    internal TagQueueSnapshot Project(Func<TagQueueItem, bool> allows)
+    {
+        List<TagQueueItem> visible = new(Count);
+        int cursor = 0;
+        for (int i = 0; i < Count; i++)
+        {
+            if (!allows(Items[i])) continue;
+            visible.Add(Items[i]);
+            if (i < Cursor) cursor++;
+        }
+        return visible.Count == Count ? this : new(Revision, cursor, Stamp, visible.AsReadOnly(), State, Groups, Checklist);
+    }
+
     internal bool Contains(TagQueueKey key) => IndexOf(key) >= 0;
 
     internal int IndexOf(TagQueueKey key)

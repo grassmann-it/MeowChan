@@ -667,7 +667,7 @@ public sealed class LegacyTrashWindowTests
         {
             var settings = new BooruContentSettings(ceiling, string.Empty, []);
             var profile = new BooruContentProfileSnapshot(BooruContentProfileState.Ready, settings, new(1, settings));
-            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(profile)!, () => catalog);
+            var boundary = new MediaContentBoundary(profile.Filter, () => catalog);
             return Task.FromResult(LegacyTrashSelection.FilterByContentBoundary(entries, boundary));
         }
 

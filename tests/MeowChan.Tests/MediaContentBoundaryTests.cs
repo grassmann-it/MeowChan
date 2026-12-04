@@ -17,7 +17,7 @@ public sealed class MediaContentBoundaryTests
     {
         BooruPostClaim claim = new("danbooru", "123", BooruPostClaimPresence.Rating, Rating: (BooruPostClaimRating)rating, RawRating: raw);
         BooruContentProfileSnapshot profile = Profile(BooruPostClaimRating.Sensitive);
-        MediaContentBoundary boundary = new(MediaContentBoundary.RatingFilter(profile)!, () => Catalog(claim));
+        MediaContentBoundary boundary = new(profile.Filter, () => Catalog(claim));
 
         Assert.Equal((BooruContentReason)expected, profile.Filter.Evaluate(claim).Reason);
         Assert.Equal((BooruContentReason)expected, boundary.ReasonFor(claim.Identity));
@@ -36,9 +36,9 @@ public sealed class MediaContentBoundaryTests
             FolderItemId = Guid.NewGuid().ToString("N"), Sha256 = null
         };
         MediaLibraryEntry[] all = [blocked, unknown, chan, folder];
-        Assert.Null(MediaContentBoundary.RatingFilter(Profile(null)));
+        Assert.Equal(BooruContentReason.ChoiceRequired, Profile(null).Filter.Evaluate(explicitPost).Reason);
 
-        MediaContentBoundary boundary = new(MediaContentBoundary.RatingFilter(Profile(BooruPostClaimRating.General))!,
+        MediaContentBoundary boundary = new(Profile(BooruPostClaimRating.General).Filter,
             () => Catalog(explicitPost, unclassified));
         (IReadOnlyList<MediaLibraryEntry> visible, int hidden) = boundary.Apply(all);
         Assert.Equal(2, hidden);
@@ -51,10 +51,29 @@ public sealed class MediaContentBoundaryTests
         Assert.Contains(chan, window.Window);
         Assert.Contains(folder, window.Window);
 
-        MediaContentBoundary raised = new(MediaContentBoundary.RatingFilter(Profile(BooruPostClaimRating.Explicit))!,
+        MediaContentBoundary raised = new(Profile(BooruPostClaimRating.Explicit).Filter,
             () => Catalog(explicitPost, unclassified));
         Assert.Equal(new[] { blocked, chan, folder }, raised.Apply(all).Entries);
         Assert.Equal(BooruContentReason.UnknownRating, raised.ReasonFor(BooruPostKey.FromLegacy("danbooru", "999")));
+    }
+
+    [Theory]
+    [InlineData("cat", false)]
+    [InlineData("score:<5", false)]
+    [InlineData("dog", true)]
+    public void LibraryOccurrencesAndCatalogDetailsFollowTheFullProfile(string rule, bool visible)
+    {
+        BooruContentFilter filter = new(7, new(BooruPostClaimRating.General, rule, []));
+        BooruPostClaim claim = new("danbooru", "123", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags
+            | BooruPostClaimPresence.Score, Rating: BooruPostClaimRating.General, RawRating: "g", Score: 3)
+            { Tags = [new("cat", BooruPostClaimTagCategory.General)] };
+        BooruCatalogSnapshot catalog = Catalog(claim) with { PresentationFilter = filter };
+        var occurrence = Entry(BooruMediaIdentity.Thread("123"), "provider") with { BooruPostId = "123" };
+        Assert.Equal(visible, new MediaContentBoundary(filter, () => catalog).Apply([occurrence]).Entries.Count == 1);
+        Assert.Equal(visible, BooruMediaProjection.Find(catalog, claim.Identity) != null);
+        catalog = catalog with { ContentUnconfirmed = _ => true };
+        Assert.Empty(new MediaContentBoundary(filter, () => catalog).Apply([occurrence]).Entries);
+        Assert.Null(BooruMediaProjection.Find(catalog, claim.Identity));
     }
 
     private static BooruContentProfileSnapshot Profile(BooruPostClaimRating? ceiling)

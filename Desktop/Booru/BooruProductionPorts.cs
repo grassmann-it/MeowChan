@@ -72,7 +72,11 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         CancellationToken cancellationToken) =>
         PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
 
-    public BooruPostView? ResolveContent(BooruPostView post) => ResolveContent(post, stored: null);
+    public BooruPostView? ResolveContent(BooruPostView post)
+    {
+        try { return ResolveContent(post, _catalog.TryGetPost(post.Identity)?.Post); }
+        catch (Exception error) when (BooruCatalogPersistenceException.IsStoreWriteFailure(error)) { return null; }
+    }
 
     public Func<BooruPostView, BooruPostView?> ResolveSavedContent()
     {
@@ -289,6 +293,13 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             {
                 BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
                 if (posts is null && record is null) continue;
+                if (posts?.GetValueOrDefault(postId) is { } candidate
+                    ? ResolveContent(candidate, record?.Post) is null
+                    : record is not null && !_originals.AllowsContent(record.Post))
+                {
+                    states[postId] = new(BooruLocalState.ContentBlocked, null);
+                    continue;
+                }
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
                 if (record?.LocalPath is { } localPath && reserved.Contains(localPath))
@@ -304,9 +315,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     state = posts?.GetValueOrDefault(postId) is { } post
                         && post.ObservationStamp > stamp && CanPlanOriginal(post)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
-                if (state is BooruLocalState.NotLoaded or BooruLocalState.Loaded
-                    && posts?.GetValueOrDefault(postId) is { } candidate && ResolveContent(candidate, record?.Post) is null)
-                    state = BooruLocalState.ContentBlocked;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
                     && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
@@ -504,8 +512,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                         && BooruCatalogReadMapper.Status(watcher.State) != BooruWatcherStatus.Removed)
                     && snapshot.TryGetPost(post) is { } stored
                     && stored.Findings.Any(finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcherId)
-                    && filter?.Evaluate(stored.Post).IsAllowed != false
-                    && !catalog.IsContentUnconfirmed(post);
+                    && snapshot.CheckContent(stored.Post, filter).IsAllowed;
             }, operation.Token).ConfigureAwait(false);
             return allowed && operation.IsCurrent && Volatile.Read(ref _disposed) == 0
                 && ReferenceEquals(filter, _content?.Snapshot.Filter) && findingsRevision == FindingsRevision;

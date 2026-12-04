@@ -1156,7 +1156,7 @@ public partial class MainWindow : Window
     }
 
     private void OpenDirectory(string directory) => OpenDirectory(directory, null);
-    private async void OpenDirectory(string directory, Action<string>? localError)
+    private async void OpenDirectory(string directory, Action<string>? localError, Func<bool>? allowed = null)
     {
         // The folder may sit on a network share that does not answer: probe off the UI thread. If the probe times
         // out the folder is opened anyway, because the file manager runs out of process and reports its own failure.
@@ -1167,7 +1167,7 @@ public partial class MainWindow : Window
             Log.Warning(exception, "Could not check {Directory} before opening it", directory);
             probe = DirectoryProbeResult.Unknown;
         }
-        if (_isClosing) return;
+        if (_isClosing || allowed?.Invoke() == false) return;
         if (probe != DirectoryProbeResult.Missing) OpenTarget(directory, localError);
         else
         {

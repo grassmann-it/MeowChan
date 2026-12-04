@@ -325,7 +325,8 @@ public partial class ArchivePage
         Window? owner = TopLevel.GetTopLevel(origin ?? ArchiveReaderPane) as Window
             ?? TopLevel.GetTopLevel(this) as Window;
         if (owner == null) return;
-        FavoriteExportAsset[] assets = frozenAssets.DistinctBy(asset => asset.Key).ToArray();
+        FavoriteExportAsset[] assets = frozenAssets.DistinctBy(asset => asset.Key)
+            .Where(asset => AllowsSidecarExport?.Invoke(asset) != false).ToArray();
         // Modals plan MD3: the form step; the title stands in the title bar only.
         Window dialog = MeowChan.Desktop.Controls.DialogWindow.Create(Texts.T("export.dialog.title"), DialogSize.M, modal: true);
         // The same Export header as the thread dialog: files have one format, so both choices show as text.

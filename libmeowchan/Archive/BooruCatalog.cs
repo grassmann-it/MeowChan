@@ -258,6 +258,15 @@ internal sealed record BooruCatalogSnapshot(
     [JsonIgnore]
     internal Func<BooruPostKey, bool>? ContentUnconfirmed { get; init; }
 
+    [JsonIgnore]
+    internal BooruContentFilter? PresentationFilter { get; init; }
+
+    internal BooruContentDecision CheckContent(BooruPostClaim claim, BooruContentFilter? filter = null) =>
+        BooruContentFilter.Check(claim, filter ?? PresentationFilter, ContentUnconfirmed?.Invoke(claim.Identity) == true);
+
+    internal BooruPostRecord? VisiblePost(BooruPostKey identity) =>
+        TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
+
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;
     internal const int ScopedIdentitySchemaVersion = 2;
@@ -620,8 +629,7 @@ internal sealed class BooruCatalogStore
             foreach (BooruPostRecord post in _snapshot.Posts)
             {
                 if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
-                    || _snapshot.ContentUnconfirmed?.Invoke(post.Identity) == true
-                    || filter?.Evaluate(post.Post).IsAllowed == false) continue;
+                    || !_snapshot.CheckContent(post.Post, filter).IsAllowed) continue;
                 bool locallyLinked = post.LocalAssetId is { Length: > 0 };
                 seen.Clear();
                 foreach (BooruFinding finding in post.Findings)

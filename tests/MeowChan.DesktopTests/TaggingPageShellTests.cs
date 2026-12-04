@@ -11,6 +11,9 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
+using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -26,6 +29,61 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class TaggingPageShellTests
 {
+    [Fact]
+    public void LoweringTheCeilingRevokesQueuedFileHandoffsAndPreservesTheRow() => WithTaggingPage(false, async (window, session, _) =>
+    {
+        const string id = "741";
+        const string name = "saved-original.png";
+        var lease = session.ProfileLeaseForTests;
+        BooruContentProfileStore profiles = new(lease);
+        void SetCeiling(BooruPostClaimRating rating)
+        {
+            using var writer = lease.Admission.EnterOrdinaryWriter();
+            session.LocalMediaContent.Publish(profiles.SaveAdmitted(new(rating, "", []), profiles.Load().Revision, writer));
+        }
+        SetCeiling(BooruPostClaimRating.Explicit);
+        string directory = Path.Combine(session.ProfileDirectory, "danbooru", id);
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, name);
+        byte[] bytes = [1, 2, 3];
+        await File.WriteAllBytesAsync(path, bytes);
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new
+        {
+            Version = 1, Entries = new Dictionary<string, object> { [name] = new
+            {
+                MediaIdentifier = BooruMediaIdentity.MediaIdentifier(id), Variant = "original", SourceUrl = "https://offline.invalid/" + name,
+                FileName = name, OriginalFileName = name, Length = bytes.Length, Md5 = Convert.ToBase64String(MD5.HashData(bytes)),
+                Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()
+            }}
+        }));
+        BooruCatalogStore catalog = new(session.ProfileDirectory, lease);
+        catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+        var asset = Assert.Single((await session.OpenMediaManifestAsync(directory, default)).GetPage());
+        catalog.LinkLocalAsset("danbooru", id, asset.AssetId, path);
+        var indexed = await BooruMediaProjection.EntriesAsync(catalog.Read(), session.OpenMediaManifestAsync);
+        TagQueueItem queued = Assert.IsType<TagQueueItem>(TagQueueItem.From(Assert.Single(indexed.Entries), DateTimeOffset.UtcNow));
+        await session.EnqueueTagQueueAsync([queued]);
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        await page.ActivateAsync();
+        Assert.True(page.Queue.Contains(queued.Key));
+        List<string> handoffs = [];
+        window.OpenFileForTests = window.CopyTextForTests = value => { handoffs.Add(value); return Task.CompletedTask; };
+        await page.OpenExternal!(queued);
+        await page.CopyPath!(queued);
+        Assert.Equal(new[] { path, path }, handoffs);
+
+        SetCeiling(BooruPostClaimRating.General);
+        await page.OpenExternal!(queued);
+        await page.CopyPath!(queued);
+        await page.ShowInFolder!(queued);
+        await WaitAsync(window, () => !page.Queue.Contains(queued.Key), "the tightened tagging projection");
+        Assert.Equal(2, handoffs.Count);
+        Assert.True((await session.LoadTagQueueAsync()).Contains(queued.Key));
+        SetCeiling(BooruPostClaimRating.Explicit);
+        await WaitAsync(window, () => page.Queue.Contains(queued.Key), "the original tagging row");
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+    });
+
     [Fact]
     public void AQueuedArchiveOccurrenceCanBeRatedAndFavoritedAfterRecapture() => WithTaggingPage(true, async (window, session, key) =>
     {
