@@ -96,13 +96,27 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
 
     internal async Task DefineFreeTagWithDesktopHostAsync(string profile, string name)
     {
+        await using var host = CreateDesktopHost(profile);
+        Type hostType = host.GetType();
+        await (Task)Call(hostType, host, "StartAsync")!;
+        Assert.True(Get(host, "State")!.ToString() == "Ready", (string?)Get(host, "StartupError"));
+        await (Task)Call(hostType, host, "DefinePrivateTagAsync", name, CancellationToken.None)!;
+    }
+
+    internal async Task<string> ReadDesktopRecoveryErrorAsync(string profile)
+    {
+        await using var host = CreateDesktopHost(profile);
+        await (Task)Call(host.GetType(), host, "StartAsync")!;
+        Assert.Equal("RecoveryFailed", Get(host, "State")!.ToString());
+        return Assert.IsType<string>(Get(host, "StartupError"));
+    }
+
+    private IAsyncDisposable CreateDesktopHost(string profile)
+    {
         Type hostType = _desktop.GetType("MeowChan.Desktop.DesktopSessionHost", true)!;
         Type provider = _library.GetType("MeowChan.Interfaces.IImageBoard", true)!;
-        await using var host = (IAsyncDisposable)New(hostType, profile, Array.CreateInstance(provider, 0),
+        return (IAsyncDisposable)New(hostType, profile, Array.CreateInstance(provider, 0),
             null!, null!, null!, null!, null!, null!);
-        await (Task)Call(hostType, host, "StartAsync")!;
-        Assert.Equal("Ready", Get(host, "State")!.ToString());
-        await (Task)Call(hostType, host, "DefinePrivateTagAsync", name, CancellationToken.None)!;
     }
 
     internal async Task WriteTabsAsync(string profile, bool draft)

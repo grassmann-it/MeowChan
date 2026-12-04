@@ -169,6 +169,10 @@ Restored Booru tabs use the 1.2.0 tab format so pasted search-field text stays
 out of backups. To reopen your original Booru tabs in 1.1.3, use the original
 profile or a separate backup made with 1.1.3.
 
+A manual 1.2.0 backup can contain posts from several Booru sources. Its
+schema-2 catalog requires 1.2.0. Open that restored copy with 1.2.0 and use
+the **Before upgrade** backup when returning to 1.1.3.
+
 **Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
 eligible repairs and replacements for verified bundled plugins and activate them
 in the same start. The option applies to that process only. You can combine it

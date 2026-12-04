@@ -1631,7 +1631,11 @@ public sealed class BooruSearchTabPersistenceTests
     {
         using ProfileLease lease = ProfileLease.Acquire(directory);
         lease.Admission.CompleteStartup();
-        var store = new BooruSearchTabStore(lease);
+        await CheckVisibleLegacyPageAsync(new BooruSearchTabStore(lease), directory, editDeferredTab);
+    }
+
+    internal static async Task CheckVisibleLegacyPageAsync(BooruSearchTabStore store, string directory, bool editDeferredTab)
+    {
         var snapshot = Assert.IsType<BooruSearchTabState>(store.Read());
         var offline = new BooruUiHarness();
         using var model = new BooruWorkbenchModel(WithSource(offline));

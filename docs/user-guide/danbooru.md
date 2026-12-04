@@ -83,6 +83,12 @@ passenden Booru-Originals gemäß den aktuellen Inhaltsregeln anzeigen.
    Spätere Änderungen aus 1.2.0 bleiben in der getrennten Arbeitskopie unter
    `MeinProfil.1.2.0/profile`.
 
+Eine manuelle Sicherung aus 1.2.0 kann bereits Beiträge aus mehreren
+Booru-Quellen enthalten. Der Katalog verwendet dann Schema 2. Öffne diese
+Kopie mit 1.2.0. Für die Rückkehr zu 1.1.3 verwende die unter **Vor dem
+Upgrade** aufgeführte Sicherung. Wiederhergestellte Booru-Suchtabs im
+1.2.0-Format werden in 1.2.0 wieder sichtbar.
+
 ## Danbooru in der 1.1-Linie
 
 Die folgenden Abschnitte beschreiben die Danbooru-Funktionen in 1.1.
