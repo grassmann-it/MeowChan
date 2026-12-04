@@ -3768,6 +3768,7 @@
     "media.selection.contactSheet.limit": "Selecione até {0} itens para a folha de contatos.",
     "media.selection.contactSheet.names": "Incluir os nomes dos arquivos no PNG",
     "media.selection.contactSheet.choose": "Escolher destino…",
+    "media.selection.contactSheet.noSavePicker": "A caixa de diálogo para salvar arquivos não está disponível neste sistema.",
     "media.selection.contactSheet.save": "Salvar folha de contatos",
     "media.selection.contactSheet.preparing": "Preparando folha de contatos…",
     "media.selection.contactSheet.saved": "Folha de contatos salva.",

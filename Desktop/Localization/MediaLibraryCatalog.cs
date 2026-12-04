@@ -256,6 +256,7 @@ internal static class MediaLibraryCatalog
         ("media.selection.contactSheet.limit", "Select up to {0} tiles for a contact sheet.", "Wähle bis zu {0} Kacheln für einen Kontaktbogen aus."),
         ("media.selection.contactSheet.names", "Include file names in the PNG", "Dateinamen ins PNG übernehmen"),
         ("media.selection.contactSheet.choose", "Choose destination…", "Ziel wählen…"),
+        ("media.selection.contactSheet.noSavePicker", "A file save dialog is unavailable on this system.", "Auf diesem System steht kein Dialog zum Speichern von Dateien zur Verfügung."),
         ("media.selection.contactSheet.save", "Save contact sheet", "Kontaktbogen speichern"),
         ("media.selection.contactSheet.preparing", "Preparing contact sheet…", "Kontaktbogen wird vorbereitet…"),
         ("media.selection.contactSheet.saved", "Contact sheet saved.", "Kontaktbogen gespeichert."),

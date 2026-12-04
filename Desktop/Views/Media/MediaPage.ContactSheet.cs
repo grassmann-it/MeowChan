@@ -20,11 +20,17 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     private CancellationTokenSource? _contactSheetCancellation;
+    private Window? ContactSheetSaveOwner => TopLevel.GetTopLevel(this) is Window { StorageProvider.CanSave: true } owner ? owner : null;
 
     internal async Task ExportContactSheetAsync()
     {
-        if (!_selContactSheet.IsEnabled || TopLevel.GetTopLevel(this) is not Window owner || !owner.StorageProvider.CanSave)
+        if (!_selContactSheet.IsEnabled) return;
+        if (ContactSheetSaveOwner is not { } owner)
+        {
+            UpdateSelectionBar();
+            ShowSelectionNote(Texts.T("media.selection.contactSheet.noSavePicker"));
             return;
+        }
 
         MediaLibraryTile[] tiles = SelectedTiles.ToArray();
         if (tiles.Length is < 1 or > MediaContactSheet.MaximumTiles) return;

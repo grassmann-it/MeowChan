@@ -4044,6 +4044,7 @@
     "media.selection.contactSheet.limit": "Выберите до {0} плиток для контактного листа.",
     "media.selection.contactSheet.names": "Включить имена файлов в PNG",
     "media.selection.contactSheet.choose": "Выбрать место сохранения…",
+    "media.selection.contactSheet.noSavePicker": "В этой системе недоступен диалог сохранения файла.",
     "media.selection.contactSheet.save": "Сохранить контактный лист",
     "media.selection.contactSheet.preparing": "Подготовка контактного листа…",
     "media.selection.contactSheet.saved": "Контактный лист сохранён.",
