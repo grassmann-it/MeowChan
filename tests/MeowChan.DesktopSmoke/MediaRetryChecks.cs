@@ -15,12 +15,11 @@ internal static class MediaRetryChecks
     {
         await CheckAsync(window, MediaWorkStatus.Waiting, 503, long.MaxValue - 51);
         await CheckAsync(window, MediaWorkStatus.NeedsIntervention, 404, long.MaxValue - 50);
-        Console.WriteLine("SMOKE media retry: EN/DE Waiting and NeedsIntervention, separate commands and stale-watch protection passed.");
+        Console.WriteLine("SMOKE media retry: EN/DE errors, direct retry for Waiting and NeedsIntervention, and stale-watch protection passed.");
     }
 
     private static async Task CheckAsync(MainWindow window, MediaWorkStatus status, int httpStatus, long watchId)
     {
-        bool needsIntervention = status == MediaWorkStatus.NeedsIntervention;
         DesktopThreadEntry entry = SnapshotFixtures.Thread(watchId, "123", "Media pause fixture");
         string volume = DownloadVolumeIdentity.Read(entry.Snapshot.DownloadDirectory)
             ?? throw new InvalidOperationException("The private retry fixture has no identifiable download volume.");
@@ -51,7 +50,11 @@ internal static class MediaRetryChecks
                 // The fixture is intentionally not a provider watch: the host must return stale safely.
                 await synthetic.WaitForAppliedAsync();
                 Button retry = window.FindControl<Button>("InspectorMediaRetryButton")!;
-                await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible == needsIntervention && retry.IsEnabled);
+                await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible && retry.IsEnabled);
+                SelectableTextBlock error = window.FindControl<SelectableTextBlock>("InspectorError")!;
+                string cause = httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (!error.IsEffectivelyVisible || error.Text?.Contains(cause, StringComparison.Ordinal) != true)
+                    throw new InvalidOperationException("The media failure's HTTP status was missing next to Retry missing media.");
                 if (window.FindControl<Button>("InspectorCheckButton")!.IsEnabled)
                     throw new InvalidOperationException("A passive fixture unexpectedly enabled source checking.");
                 var enabledChanges = new List<bool>();
@@ -68,27 +71,14 @@ internal static class MediaRetryChecks
                         throw new InvalidOperationException("Progress-only projections toggled Retry missing media.");
                 }
                 finally { retry.PropertyChanged -= RecordChange; }
-                if (needsIntervention) SmokeActionClick.Execute(retry);
-                else
-                {
-                    Button more = window.FindControl<Button>("InspectorMoreActions")!;
-                    MenuItem menu = window.FindControl<MenuItem>("InspectorRetryMenu")!;
-                    more.BringIntoView();
-                    more.Flyout!.ShowAt(more);
-                    try
-                    {
-                        await Program.WaitUntilAsync(() => menu.IsEffectivelyVisible && menu.IsEffectivelyEnabled);
-                        SmokeActionClick.Execute(menu);
-                    }
-                    finally { more.Flyout.Hide(); }
-                }
+                SmokeActionClick.Execute(retry);
                 NotificationCard? notice = null;
                 await Program.WaitUntilAsync(() => retry.IsEnabled && (notice = window.GetVisualDescendants().OfType<NotificationCard>()
                     .FirstOrDefault(card => card.GetVisualDescendants().OfType<TextBlock>()
                         .Any(text => text.Text == Texts.T("work.retryNoneUnavailable")))) is not null);
                 notice!.Close();
                 await Program.WaitUntilAsync(() => !window.GetVisualDescendants().Contains(notice));
-                if (!row.Progress.Contains(httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal) || row.Completion != 0)
+                if (!row.Progress.Contains(cause, StringComparison.Ordinal) || row.Completion != 0)
                     throw new InvalidOperationException("Missing media was shown as successfully saved.");
             }
         }
