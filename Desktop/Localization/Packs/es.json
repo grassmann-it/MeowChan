@@ -823,6 +823,7 @@
     "plugins.changeReview.sources": "Fuentes y acceso a la red",
     "plugins.changeReview.filters": "Filtros y acceso a los datos",
     "plugins.changeReview.domains": "Hosts permitidos: {0}",
+    "plugins.changeReview.sharedSwitch": "{0} se activa y desactiva con el mismo interruptor que {1}.",
     "plugins.changeReview.addedSource": "Nueva fuente: {0} ({1}). Tras reiniciar seguirá desactivada hasta que la habilites en Fuentes. Esta reparación no autoriza el uso de cuentas ni el seguimiento.",
     "plugins.changeReview.addedSourceBooru": "Nueva fuente: {0} ({1}). Tras reiniciar seguirá desactivada. Abre {2}, selecciona «{0} · {3}» en el selector de fuentes y pulsa «{4}» en la pestaña. Esta reparación no autoriza el uso de cuentas ni el seguimiento.",
     "plugins.changeReview.account": "Cuenta: {0}. Operaciones admitidas (no autorizadas aquí): {1}.",

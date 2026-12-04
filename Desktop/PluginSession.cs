@@ -278,7 +278,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             PluginStartupDiagnostics.LogActivationProblem(_logger, activation);
         IReadOnlySet<string> repairIds = await ReadStartupRepairIdsAsync(activated.Revision, token).ConfigureAwait(false);
         var repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
-            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.SelectedCandidateId),
+            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.StartupCandidateId),
                 plugin.Problem)).ToArray();
         StartupRepairNotice? repairNotice = repairWarnings.Length == 0 ? null : new(
             string.Join("\n", repairWarnings.Select(warning => Texts.T("plugins.repair.startup", warning.Name))),

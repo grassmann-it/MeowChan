@@ -46,16 +46,18 @@ public sealed partial class PluginProfileStore
                 target.CandidateId == selected && target.Artifact!.ExecutionRevision != pin.ExecutionRevision &&
                 string.Equals(target.CandidatePath, prior.Provenance?.CandidatePath, StringComparison.Ordinal) &&
                 SamePinnedBundleDescription(basis.Description, target.Description!);
+            var legacyConfiguration = LegacySplitConfiguration(document, plugin, missing, target, proof, prior);
             // Existing local selections and proven delivered repair history keep their own paths.
             // The exception above is the one explicit current-build recovery offered for a
             // pinned bundled executable whose trust-relevant declaration and manifest path remain the same.
-            if ((!pinnedSameBundleRebuild && missing is { IsPresent: true }) ||
-                (!pinnedSameBundleRebuild && (document.Provenance.Any(p => p.CandidateId == selected) ||
-                    document.Bindings.Any(b => b.PluginId == plugin.PluginId)))) continue;
+            if (!pinnedSameBundleRebuild && legacyConfiguration is null && (missing is { IsPresent: true } ||
+                document.Provenance.Any(p => p.CandidateId == selected) ||
+                document.Bindings.Any(b => b.PluginId == plugin.PluginId))) continue;
             bool rights = !pinnedSameBundleRebuild &&
                 (document.Profile.Grants.Any(g => g.PluginId == plugin.PluginId && g.Access != FilterDataAccess.None)
                 || (basis?.Description.Sources.Concat(target?.Description?.Sources ?? []).Any(s =>
                     document.RestrictedSourceIds.Contains(s.SourceId, StringComparer.Ordinal)) ?? false));
+            PluginConfiguration? configuration = legacyConfiguration ?? basis?.Configuration;
             string? reason = plugin.Pinned is not null && !pinnedSameBundleRebuild ? "pinned" :
                 prior.Missing || basis is null || basis.CandidateId != selected ? "unproven-configuration" :
                 plugin.Pending is { } pending && (pending.CandidateId != basis.CandidateId || pending.ExecutionRevision != basis.ExecutionRevision)
@@ -63,15 +65,40 @@ public sealed partial class PluginProfileStore
                 present.Length > 1 || targets.Length > 1 ? "ambiguous" :
                 target is null ? "no-proven-target" :
                 rights ? "inherited-grants" :
-                !basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
+                legacyConfiguration is null && !basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
                     target.Description!.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)) ? "source-identity-changed" :
                 BundledCandidateMigration.HasOwnerConflict(document.Profile, plugin.PluginId, target.Description!) ? "source-owner-conflict" :
-                SdkValidation.ValidateConfiguration(target.Description!, basis.Configuration).Count != 0 ? "configuration-incompatible" : null;
+                configuration is null || SdkValidation.ValidateConfiguration(target.Description!, configuration).Count != 0 ? "configuration-incompatible" : null;
             rows.Add(new(plugin.PluginId, selected, target?.CandidateId, proof?.SlotId,
                 missing?.CandidatePath, target?.CandidatePath, basis?.ExecutionRevision, target?.Artifact?.ExecutionRevision,
-                basis is null ? null : Encoding.UTF8.GetString(SdkJson.Serialize(basis.Configuration)), reason));
+                configuration is null ? null : Encoding.UTF8.GetString(SdkJson.Serialize(configuration)), reason));
         }
         return new(document.Profile.Revision, rows);
+    }
+
+    // Before delivery proofs were stored, Endchan already shipped with a single source. Offer a NEW
+    // selection of the verified split for an established legacy build. The saved filename only narrows
+    // eligibility; the ordinary reselection checks still forbid transferring ownership, pins or rights.
+    private static PluginConfiguration? LegacySplitConfiguration(BundledProfileDocument document, PluginActivationSnapshot plugin,
+        PluginCandidateSnapshot? selected, PluginCandidateSnapshot? target, DeliveredCandidateProvenance? proof, PreReplacementBasis prior)
+    {
+        if (proof is null || prior.Provenance is not null || prior.Release is not { } basis || plugin.Pinned is not null ||
+            selected is null || plugin.LastGood?.CandidateId != selected.CandidateId || target?.Description is not { } description ||
+            selected.IsPresent && selected.CandidateId != target.CandidateId ||
+            !string.Equals(Path.GetFileName(selected.CandidatePath), Path.GetFileName(proof.CandidatePath), StringComparison.OrdinalIgnoreCase) ||
+            document.Bindings.Any(b => b.PluginId == plugin.PluginId) ||
+            document.Provenance.Any(p => p.CandidateId == selected.CandidateId && p != proof) ||
+            BundledFamilyExpansion.AddedSource(proof.SlotId, basis.Description, description) is not { } added ||
+            BundledFamilyExpansion.RequiredSiteOptIn(plugin.PluginId, added) is not null ||
+            BundledFamilyExpansion.HasPriorAuthority(document, added)) return null;
+
+        // Only the known added source needs an empty settings snapshot. The serialized preview must
+        // remain identical when confirmation rederives it after checking the new manifest and cache.
+        var sourceSettings = new Dictionary<string, SettingsSnapshot>(basis.Configuration.SourceSettings, StringComparer.Ordinal)
+        {
+            [added] = new(description.Sources.Single(source => source.SourceId == added).Settings.Version, [])
+        };
+        return basis.Configuration with { SourceSettings = sourceSettings };
     }
 
     // One operational-metadata rule for the explicit recovery here and the automatic pinned-release update (#130).

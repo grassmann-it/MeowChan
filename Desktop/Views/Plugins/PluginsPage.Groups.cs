@@ -29,7 +29,7 @@ public partial class PluginsPage
     private PluginCatalogEntry Representative(IEnumerable<PluginCatalogEntry> group)
     {
         var enabled = group.Where(Included).ToArray();
-        return enabled.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.SelectedCandidateId)
+        return enabled.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.StartupCandidateId)
             ?? enabled.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.Active?.CandidateId)
             ?? enabled[0];
     }
@@ -41,13 +41,10 @@ public partial class PluginsPage
     {
         var members = GroupMembers(entry);
         bool anyPresent = members.Any(member => member.Candidate?.IsPresent == true);
-        return members.Where(member => !(anyPresent && member.Candidate is { IsPresent: false } && !IsChosen(member)))
+        return members.Where(member => !(anyPresent && member.Candidate is { IsPresent: false } absent &&
+                member.Activation?.UsesCandidateFile(absent.CandidateId) != true))
             .Any(member => HasProblem(ListPresentation(member)) || member.Diagnostics.Count > 0);
     }
-
-    // The file selected for the next start or the one in use; its absence is a real problem.
-    private static bool IsChosen(PluginCatalogEntry member) => member.CandidateId is { } id
-        && (member.Activation?.SelectedCandidateId == id || member.Activation?.Active?.CandidateId == id);
 
     /// <summary>The "Files (n)" part of the detail: shown only when the plugin has several files; choosing one shows that file's details.</summary>
     private void RenderFileChoices(PluginCatalogEntry entry)

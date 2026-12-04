@@ -809,6 +809,7 @@
     "plugins.changeReview.sources": "来源与网络访问",
     "plugins.changeReview.filters": "过滤器与数据访问",
     "plugins.changeReview.domains": "允许的主机：{0}",
+    "plugins.changeReview.sharedSwitch": "{0} 使用 {1} 现有的启用开关。",
     "plugins.changeReview.addedSource": "新来源：{0}（{1}）。重启后仍保持停用，直到你在“来源”中启用它。此修复不会授权使用账户或监视功能。",
     "plugins.changeReview.addedSourceBooru": "新来源：{0}（{1}）。重启后仍保持停用。打开 {2}，在来源列表中选择“{0} · {3}”，然后在标签页中点击“{4}”。此修复不会授权使用账户或监视功能。",
     "plugins.changeReview.account": "账户：{0}。支持的操作（此处不授权）：{1}。",

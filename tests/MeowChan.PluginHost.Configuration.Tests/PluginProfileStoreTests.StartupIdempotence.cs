@@ -9,6 +9,56 @@ public sealed partial class PluginProfileStoreTests
     private static readonly string[] Restricted = ["restricted.source"];
 
     [Fact]
+    public async Task RepeatedBundleMovesRetireUnreferencedPathsAndKeepRollbackAndOwnership()
+    {
+        var store = Store();
+        var first = await Delivered("install-0", "0");
+        var state = await store.ApplyBundledStartupAsync([first.Candidate], [first.Proof], [], 0);
+        var previous = first;
+        for (int i = 1; i <= 10; i++)
+        {
+            var current = await Delivered($"install-{i}", $"build-{i}");
+            state = await store.ApplyBundledStartupAsync([current.Candidate], [current.Proof], [], state.Revision);
+            var plugin = Assert.Single(state.Plugins);
+            Assert.Equal(current.Candidate.CandidateId, plugin.Active!.CandidateId);
+            Assert.Equal(previous.Candidate.CandidateId, plugin.LastGood!.CandidateId);
+            Assert.Equal(2, plugin.Candidates.Count);
+            Assert.False(Assert.Single(plugin.Candidates, c => c.CandidateId == previous.Candidate.CandidateId).IsPresent);
+            previous = current;
+        }
+        var again = await Store().ApplyBundledStartupAsync([previous.Candidate], [previous.Proof], [], state.Revision);
+        Assert.Equal(state.Revision, again.Revision);
+
+        var foreign = first.Candidate with { PluginId = "other.plugin", Description = first.Candidate.Description! with { PluginId = "other.plugin" } };
+        await Assert.ThrowsAsync<ArgumentException>(() => store.ObserveCandidateAsync(foreign, state.Revision));
+        var pinned = await store.SelectRollbackAsync(first.Candidate.PluginId, state.Revision);
+        var restarted = await store.ApplyStartupAsync([foreign], pinned.Revision);
+        var retained = Assert.Single(restarted.Plugins);
+        Assert.Equal(pinned.Plugins[0].Pinned!.ExecutionRevision, retained.Active!.ExecutionRevision);
+        Assert.Contains("identity changed", Assert.Single(retained.Candidates, c => c.CandidateId == foreign.CandidateId).Problem);
+    }
+
+    [Fact]
+    public async Task RepeatedInPlaceBuildsKeepTheCurrentAndRollbackProofsWithinBoundedHistory()
+    {
+        var store = Store();
+        var state = await store.ReadAsync();
+        for (int i = 0; i < 12; i++)
+        {
+            var build = await Delivered("same-install", $"build-{i}");
+            state = await store.ApplyBundledStartupAsync([build.Candidate], [build.Proof], [], state.Revision);
+            Assert.Equal(build.Proof.ExecutionRevision, Assert.Single(state.Plugins).Active!.ExecutionRevision);
+        }
+        using var envelope = JsonDocument.Parse(File.ReadAllBytes(store.StorePath));
+        using var payload = JsonDocument.Parse(envelope.RootElement.GetProperty("payload").GetBytesFromBase64());
+        var proofs = payload.RootElement.GetProperty("provenance").EnumerateArray()
+            .Select(proof => proof.GetProperty("executionRevision").GetString()).ToArray();
+        Assert.Contains(state.Plugins[0].Active!.ExecutionRevision, proofs);
+        Assert.Contains(state.Plugins[0].LastGood!.ExecutionRevision, proofs);
+        Assert.InRange(proofs.Length, 2, 4);
+    }
+
+    [Fact]
     public async Task CleanStartupsOnUnchangedProfileKeepRevisionAndFileBytes()
     {
         PluginProfileStore store = Store();
