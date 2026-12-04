@@ -360,7 +360,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         {
             SqliteConnection connection = session.Connection;
             using SqliteTransaction transaction = connection.BeginTransaction();
-            ValidateOnce(connection, transaction, ref _validatedWriter);
+            ValidateOnce(session, transaction, ref _validatedWriter);
             result = operation(connection, transaction);
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
@@ -372,7 +372,8 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     // One writer and one reader per lease, reused across operations (P53-PERF-3); the schema is validated once per
     // connection the session opens, not on every read and write.
     private ProfileSqliteSession? _session;
-    private SqliteConnection? _validatedWriter, _validatedReader;
+    // Generations of the session connections already validated (0: none yet).
+    private long _validatedWriter, _validatedReader;
     private long _schemaValidations;
     private ProfileSqliteSession Session =>
         _session ??= _lease.GetDatabaseSession(DatabasePath, ArchiveSql.OpenConnection, SqliteOpenMode.ReadWrite);
@@ -384,12 +385,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     internal long SchemaValidations => Interlocked.Read(ref _schemaValidations);
 
     // Called while the session connection is held, so the remembered connection cannot change meanwhile.
-    private void ValidateOnce(SqliteConnection connection, SqliteTransaction? transaction, ref SqliteConnection? validated)
+    private void ValidateOnce(ProfileSqliteSession.SessionConnection session, SqliteTransaction? transaction, ref long validated)
     {
-        if (ReferenceEquals(connection, validated)) return;
-        ArchiveSql.ValidateSchema(connection, transaction);
+        if (session.Generation == validated) return;
+        ArchiveSql.ValidateSchema(session.Connection, transaction);
         Interlocked.Increment(ref _schemaValidations);
-        validated = connection;
+        validated = session.Generation;
     }
 
     private static async Task<T> CompleteOwnedWriteAsync<T>(ProfileAdmissionToken admission, Func<Task<T>> operation)
@@ -414,7 +415,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             using ProfileSqliteSession.SessionConnection session = Session.Read();
             SqliteConnection connection = session.Connection;
-            ValidateOnce(connection, null, ref _validatedReader);
+            ValidateOnce(session, null, ref _validatedReader);
             T result = operation(connection);
             cancellationToken.ThrowIfCancellationRequested();
             return result;

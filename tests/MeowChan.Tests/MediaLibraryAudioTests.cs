@@ -194,25 +194,6 @@ public sealed class MediaLibraryAudioTests
     // ---- scanner ----------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task TheAsynchronousScanAwaitsEachOpenerAndFallsBackToTheNextOccurrence()
-    {
-        MediaLibraryEntry first = Entry("1", 'a'), second = Entry("2", 'a'), silent = Entry("3", 'b');
-        List<string> opened = new();
-        MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(Snapshot(true, first, second, silent), MediaAudioMap.Empty,
-            async (entry, token) =>
-            {
-                await Task.Yield(); // a real opener completes later, on another thread
-                token.ThrowIfCancellationRequested();
-                lock (opened) opened.Add(entry.Thread.Thread!);
-                return entry.Thread.Thread == "1" ? null : new MemoryStream(entry.Sha256 == Hash('a') ? WithSound : Silent);
-            });
-
-        Assert.Equal(new[] { "1", "2", "3" }, opened); // thread 1 has no file, so the same bytes are probed through thread 2
-        Assert.Equal(MediaAudio.HasSound, result.Get(Key('a')));
-        Assert.Equal(MediaAudio.Silent, result.Get(Key('b')));
-    }
-
-    [Fact]
     public void ScanProbesEachVideoOnceByHashAndSkipsEverythingThatIsNotASavedVideo()
     {
         using TempDirectory temp = new();

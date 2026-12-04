@@ -27,6 +27,8 @@ internal sealed class ProfileSqliteSession
     private SqliteConnection? _reader;
     private bool _closed;
     private long _writerOpens, _readerOpens, _transientOpens, _quiesces;
+    // Numbers every native connection the session opens, so users can remember "validated" without keeping it alive.
+    private long _connectionGeneration, _writerGeneration, _readerGeneration;
 
     /// <param name="open">Opens one configured connection (busy timeout, foreign keys, functions); default: a plain one.</param>
     /// <param name="writerMode">ReadWrite for a database its owner created already; ReadWriteCreate by default.</param>
@@ -65,10 +67,16 @@ internal sealed class ProfileSqliteSession
             if (_closed)
             {
                 Interlocked.Increment(ref _transientOpens);
-                return new SessionConnection(this, OpenConnection(write ? _writerMode : SqliteOpenMode.ReadOnly), transient: true);
+                return new SessionConnection(this, OpenConnection(write ? _writerMode : SqliteOpenMode.ReadOnly), transient: true,
+                    ++_connectionGeneration);
             }
-            SqliteConnection connection = write ? (_writer ??= OpenWriter()) : (_reader ??= OpenReader());
-            return new SessionConnection(this, connection, transient: false);
+            if (write ? _writer == null : _reader == null)
+            {
+                if (write) { _writer = OpenWriter(); _writerGeneration = ++_connectionGeneration; }
+                else { _reader = OpenReader(); _readerGeneration = ++_connectionGeneration; }
+            }
+            return write ? new SessionConnection(this, _writer!, transient: false, _writerGeneration)
+                : new SessionConnection(this, _reader!, transient: false, _readerGeneration);
         }
         catch
         {
@@ -233,14 +241,18 @@ internal sealed class ProfileSqliteSession
         private readonly bool _transient;
         private bool _released;
 
-        internal SessionConnection(ProfileSqliteSession owner, SqliteConnection connection, bool transient)
+        internal SessionConnection(ProfileSqliteSession owner, SqliteConnection connection, bool transient, long generation)
         {
             _owner = owner;
             Connection = connection;
             _transient = transient;
+            Generation = generation;
         }
 
         internal SqliteConnection Connection { get; }
+
+        /// <summary>Differs for every native connection the session opened; equal while one is reused.</summary>
+        internal long Generation { get; }
 
         internal SqliteCommand CreateCommand() => Connection.CreateCommand();
 
