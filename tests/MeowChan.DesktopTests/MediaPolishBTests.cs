@@ -41,7 +41,7 @@ public sealed class MediaPolishBTests : IDisposable
 
         Texts.SetLanguage("de");
         Assert.Equal("Egal", Texts.T("media.filter.anySound"));
-        Assert.Equal("Alle Farbmarken", Texts.T("media.filter.anyLabel"));
+        Assert.Equal("Alle Farblabels", Texts.T("media.filter.anyLabel"));
     }
 
     [Theory]
