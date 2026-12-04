@@ -73,6 +73,19 @@ public sealed class CommandLabelLocalizationTests : IDisposable
     }
 
     [Fact]
+    public void CopySessionUrlsCommandSharesTheToolbarLabelWithoutItsCount()
+    {
+        foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
+        {
+            Texts.SetLanguage(language);
+            string label = CommandCatalog.Label("watch.copy-all-links");
+            string toolbarLabel = Texts.T("downloads.copySessionUrls", 37);
+            Assert.True(toolbarLabel == label + " (37)" || toolbarLabel == label + "(37)" || toolbarLabel == label + "（37）",
+                $"{language}: {label} / {toolbarLabel}");
+        }
+    }
+
+    [Fact]
     public void FullLabelsPreserveLegacyFallbacksExceptTheExplicitMergedSourcesTitles()
     {
         // Only new full-label entries belong to this migration. Existing feature

@@ -2972,7 +2972,7 @@
     "command.location.open-folder": "Abrir pasta",
     "command.location.open-source": "Abrir fonte no navegador",
     "command.selection.copy-links": "Copiar link(s)",
-    "command.watch.copy-all-links": "Copiar todas as URLs",
+    "command.watch.copy-all-links": "Copiar URLs da sessão",
     "command.watch.remove": "Parar de acompanhar",
     "command.archive.delete-permanently": "Excluir do arquivo…",
     "command.archive.previous-page": "Página de resultados anterior",
