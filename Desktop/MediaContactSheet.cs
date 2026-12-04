@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
+using MeowChan.Persistence;
+
+namespace MeowChan.Desktop;
+
+internal static class MediaContactSheet
+{
+    internal const int MaximumTiles = 100;
+    private const int Columns = 8, PreviewWidth = 160, PreviewHeight = 120, Gap = 8, CaptionHeight = 20;
+    private static readonly IBrush Background = new ImmutableSolidColorBrush(Color.FromRgb(24, 26, 30));
+    private static readonly IBrush TileBackground = new ImmutableSolidColorBrush(Color.FromRgb(46, 49, 56));
+    private static readonly IPen MissingMark = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(146, 151, 164)), 2);
+
+    internal static RenderTargetBitmap Render(IReadOnlyList<Bitmap?> previews, IReadOnlyList<string?>? names, CultureInfo culture)
+    {
+        if (previews.Count is < 1 or > MaximumTiles) throw new ArgumentOutOfRangeException(nameof(previews));
+        if (names != null && names.Count != previews.Count) throw new ArgumentException("Expected one name per tile.", nameof(names));
+        int columns = Math.Min(Columns, (int)Math.Ceiling(Math.Sqrt(previews.Count)));
+        int rows = (previews.Count + columns - 1) / columns;
+        int tileHeight = PreviewHeight + (names == null ? 0 : CaptionHeight);
+        PixelSize size = new(Gap + columns * (PreviewWidth + Gap), Gap + rows * (tileHeight + Gap));
+        RenderTargetBitmap surface = new(size, new Vector(96, 96));
+        try
+        {
+            using DrawingContext drawing = surface.CreateDrawingContext();
+            drawing.FillRectangle(Background, new Rect(0, 0, size.Width, size.Height));
+            for (int i = 0; i < previews.Count; i++)
+            {
+                double x = Gap + i % columns * (PreviewWidth + Gap);
+                double y = Gap + i / columns * (tileHeight + Gap);
+                drawing.FillRectangle(TileBackground, new Rect(x, y, PreviewWidth, tileHeight));
+                if (previews[i] is { } preview)
+                {
+                    PixelSize source = preview.PixelSize;
+                    double scale = Math.Min((double)PreviewWidth / source.Width, (double)PreviewHeight / source.Height);
+                    double width = source.Width * scale, height = source.Height * scale;
+                    drawing.DrawImage(preview, new Rect(x + (PreviewWidth - width) / 2, y + (PreviewHeight - height) / 2, width, height));
+                }
+                else
+                {
+                    Point center = new(x + PreviewWidth / 2, y + PreviewHeight / 2);
+                    drawing.DrawLine(MissingMark, center - new Vector(7, 0), center + new Vector(7, 0));
+                }
+
+                if (names?[i] is { Length: > 0 } name)
+                {
+                    Rect caption = new(x + 4, y + PreviewHeight, PreviewWidth - 8, CaptionHeight);
+                    using (drawing.PushClip(caption))
+                    {
+                        FormattedText text = new(name, culture, FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White)
+                        {
+                            MaxTextWidth = caption.Width,
+                            MaxLineCount = 1,
+                            Trimming = TextTrimming.CharacterEllipsis
+                        };
+                        drawing.DrawText(text, caption.Position);
+                    }
+                }
+            }
+            return surface;
+        }
+        catch
+        {
+            surface.Dispose();
+            throw;
+        }
+    }
+
+    internal static string? FileName(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        string leaf = name[(Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\')) + 1)..];
+        // Keep natural RTL letters while removing control and directional override characters from display labels.
+        var text = new System.Text.StringBuilder();
+        var elements = StringInfo.GetTextElementEnumerator(leaf);
+        while (elements.MoveNext() && text.Length < 256)
+        {
+            string element = elements.GetTextElement();
+            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(element, 0);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator) continue;
+            if (text.Length + element.Length > 256) break;
+            text.Append(element);
+        }
+        return text.Length == 0 ? null : text.ToString();
+    }
+
+    internal static bool TrySave(Bitmap bitmap, string destination, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.GetFullPath(destination);
+        string parent = Path.GetDirectoryName(path) ?? throw new IOException("Missing destination directory.");
+        if (Path.Exists(path)) return false;
+        ProfileDirectoryIdentity directory = ProfileDirectoryIdentity.Capture(parent);
+        string stage = Path.Combine(parent, ".meowchan-contact-sheet-" + Guid.NewGuid().ToString("N") + ".pending");
+        FileStreamOptions options = new()
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read | FileShare.Delete
+        };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using FileStream output = new(stage, options);
+        try
+        {
+            bitmap.Save(output, PngBitmapEncoderOptions.Default);
+            output.Flush(flushToDisk: true);
+            directory.EnsureMatches(parent);
+            if (RegularProfileFile.TryGetIdentity(output) is not { } identity || identity.Size == 0
+                || RegularProfileFile.TryGetIdentity(stage) != identity)
+                throw new IOException("The contact sheet staging file changed.");
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (OperatingSystem.IsWindows()) File.Move(stage, path, overwrite: false);
+                else
+                {
+                    using var pinned = directory.OpenMatchingDirectory(parent);
+                    token.ThrowIfCancellationRequested();
+                    DesktopSessionHost.PublishManagedImageNoOverwrite(pinned, Path.GetFileName(stage), Path.GetFileName(path));
+                }
+            }
+            catch (IOException) when (Path.Exists(path)) { return false; }
+            directory.EnsureMatches(parent);
+            if (RegularProfileFile.TryGetIdentity(path) != identity)
+                throw new IOException("The published contact sheet changed.");
+            return true;
+        }
+        finally
+        {
+            if (directory.Matches(parent) && RegularProfileFile.TryGetIdentity(output) is { } owned
+                && RegularProfileFile.TryGetIdentity(stage) == owned)
+            {
+                try { File.Delete(stage); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+        }
+    }
+}

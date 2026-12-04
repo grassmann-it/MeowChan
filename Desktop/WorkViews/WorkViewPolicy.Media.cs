@@ -85,5 +85,6 @@ public static partial class WorkViewPolicy
         new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
         new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
+        new("media.selection.contact-sheet", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 22),
     ];
 }

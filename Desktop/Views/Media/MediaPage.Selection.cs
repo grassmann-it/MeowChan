@@ -48,6 +48,7 @@ public sealed partial class MediaPage
     private readonly Button _selTag = new() { Name = "MediaSelectionTag" };
     private readonly Button _selGallery = new() { Name = "MediaSelectionGallery" };
     private readonly Button _selExport = new() { Name = "MediaSelectionExport" };
+    private readonly Button _selContactSheet = new() { Name = "MediaSelectionContactSheet" };
     private readonly Button _selClear = new() { Name = "MediaSelectionClear" };
     private readonly TextBlock _selectionNote = new() { Name = "MediaSelectionNote", TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false, Classes = { "muted" } };
     private MediaSelectionTagDialog? _selectionTag;
@@ -81,7 +82,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = FontWeight.SemiBold;
         BuildSelectionEnd();
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selCopyTable, _selMore })
+        foreach (Control control in new Control[] { _selQueue, _selTag, _selGallery, _selCompare, _selStamp, _selAddToAlbum, _selExport, _selContactSheet, _selCopyTable, _selMore })
         { control.VerticalAlignment = VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         _selectionContext = new MatchContextLine(_selectionReason, () => !_selectionReason.IsVisible);
         Avalonia.Controls.Grid.SetColumn(_selectionContext, 1);
@@ -95,6 +96,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
         CommandBindings.EnsureIconBeforeText(_selExport, CommandCatalog.Get("media.export-original").Icon);
+        CommandBindings.EnsureIconBeforeText(_selContactSheet, CommandCatalog.Get("media.export-original").Icon);
         CommandBindings.EnsureIconBeforeText(_selAddToAlbum, "plus");
         CommandBindings.EnsureIconBeforeText(_selCopyTable, "copy");
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
@@ -103,6 +105,7 @@ public sealed partial class MediaPage
         WireSelectionCompare();
         _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
+        _selContactSheet.Click += (_, _) => OpenActions.Start(ExportContactSheetAsync, "media.selection.contactSheet");
         _selClear.Click += (_, _) => ClearSelection();
         AddHandler(KeyDownEvent, OnPageEscape, Avalonia.Interactivity.RoutingStrategies.Bubble);
         return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
@@ -135,6 +138,8 @@ public sealed partial class MediaPage
         _selCopyTable.Content = Texts.T("media.selection.copyTable");
         AutomationProperties.SetName(_selCopyTable, (string)_selCopyTable.Content);
         _selExport.Content = Texts.T("media.selection.export");
+        _selContactSheet.Content = Texts.T("media.selection.contactSheet");
+        AutomationProperties.SetName(_selContactSheet, (string)_selContactSheet.Content);
         AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
         LocalizeSelectionCompare();
         ApplyClearLabel();
@@ -263,6 +268,9 @@ public sealed partial class MediaPage
         SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         UpdateSelectionCompare(count, ready, reason);
+        string? sheetReason = reason ?? (count > MediaContactSheet.MaximumTiles
+            ? Texts.T("media.selection.contactSheet.limit", MediaContactSheet.MaximumTiles) : null);
+        SetAction(_selContactSheet, ready && sheetReason == null, sheetReason, true, "media.selection.contactSheet.hint");
         string? copyReason = reason ?? (!MatchProjectionReady ? Texts.T("media.selection.reason.building") : null);
         SetAction(_selCopyTable, ready && copyReason == null, copyReason, true, "media.selection.copyTable");
         _selClear.IsEnabled = count > 0;

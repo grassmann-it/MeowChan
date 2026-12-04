@@ -108,6 +108,7 @@ public sealed partial class MediaPage
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
         WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
+        WorkViewElement.SetId(_selContactSheet, "media.selection.contact-sheet");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
         WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
@@ -228,6 +229,7 @@ public sealed partial class MediaPage
         // An available selection command may stay inline in any work view when the whole row fits.
         SetSelectionAvailability(_selTag, TagServices != null);
         SetSelectionAvailability(_selExport, ExportOriginals != null);
+        SetSelectionAvailability(_selContactSheet, true);
         SetSelectionAvailability(_selCopyTable, true);
         SetSelectionAvailability(_selQueue, AddToTagQueue != null);
         SetSelectionAvailability(_selGallery, OpenGallery != null);
