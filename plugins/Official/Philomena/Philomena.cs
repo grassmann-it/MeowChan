@@ -109,7 +109,10 @@ public sealed class PhilomenaPlugin : IBooruSourcePlugin
         if (result is HostHttpDeferred wait) return new BooruPostDeferred(id, wait.RetryAt, wait.ReasonCode, wait.HttpStatusCode);
         if (result is HostHttpFailure failure) return new BooruPostFailure(id, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
-        if (response.StatusCode == 404) return new BooruPostNotFound(id, 404);
+        if (response.StatusCode == 404)
+            return IsConfirmedImageAbsence(response)
+                ? new BooruPostNotFound(id, 404)
+                : new BooruPostFailure(id, new("http-404", "Derpibooru returned HTTP 404.", 404));
         if (response.StatusCode != 200) return new BooruPostFailure(id, Status(response.StatusCode));
         try
         {
@@ -130,6 +133,44 @@ public sealed class PhilomenaPlugin : IBooruSourcePlugin
 
     private static JsonDocument Parse(HostHttpResponse response) =>
         JsonDocument.Parse(response.Body, new JsonDocumentOptions { MaxDepth = 32 });
+
+    private static bool IsConfirmedImageAbsence(HostHttpResponse response)
+    {
+        if (!IsJson(response.Headers) || response.Body is not { Length: > 0 and <= SdkLimits.MaximumMetadataBytes })
+            return false;
+        try
+        {
+            using JsonDocument document = Parse(response);
+            JsonElement root = PhilomenaPost.UniqueObject(document.RootElement);
+            if (root.TryGetProperty("image", out _)) return false;
+            if (IsNotFoundText(root, "message") || IsNotFoundText(root, "error")) return true;
+            return root.TryGetProperty("errors", out JsonElement errors) && errors.ValueKind == JsonValueKind.Object
+                && IsNotFoundText(PhilomenaPost.UniqueObject(errors), "detail");
+        }
+        catch (JsonException) { return false; }
+
+        static bool IsNotFoundText(JsonElement container, string property)
+        {
+            if (!container.TryGetProperty(property, out JsonElement value) || value.ValueKind != JsonValueKind.String)
+                return false;
+            string? text = value.GetString()?.Trim().TrimEnd('.');
+            return string.Equals(text, "not found", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(text, "image not found", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static bool IsJson(IReadOnlyDictionary<string, string>? headers)
+    {
+        if (headers is null) return false;
+        foreach ((string key, string value) in headers)
+        {
+            if (!string.Equals(key, "Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
+            int semicolon = value.IndexOf(';');
+            string mediaType = (semicolon < 0 ? value : value[..semicolon]).Trim();
+            return string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
 
     private static FailureDetail InvalidRequest() => new("invalid-request", "The request is invalid for Derpibooru.");
     private static FailureDetail Malformed() => new("malformed", "Derpibooru returned invalid image metadata.");
