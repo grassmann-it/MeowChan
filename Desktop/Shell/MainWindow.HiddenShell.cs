@@ -41,7 +41,9 @@ public partial class MainWindow
         bool hidden = ShellHiddenNow;
         if (hidden == _shellHidden) return;
         _shellHidden = hidden;
-        if (hidden || _isClosing || !_sessionDirtyWhileHidden) return;
+        if (hidden || _isClosing) return;
+        ResumeDownloadsWatcherClock(); // P-090
+        if (!_sessionDirtyWhileHidden) return;
         // Exactly one reconciliation with whatever projection is newest by then.
         _sessionDirtyWhileHidden = false;
         _sessionRefresh.RequestImmediate();

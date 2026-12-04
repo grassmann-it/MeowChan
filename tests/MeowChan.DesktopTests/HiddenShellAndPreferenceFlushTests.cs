@@ -78,6 +78,53 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
         });
     }
 
+    // ---- P-090 · inactive UI services ----
+
+    [Fact]
+    public void BooruClockParksWhileItsPageIsHiddenAndCatchesUpOnReturn()
+    {
+        BooruComponentDispatcher.Run(async () =>
+        {
+            BooruUiHarness harness = new();
+            var model = new MeowChan.Desktop.Booru.BooruWorkbenchModel(harness.Services);
+            using var view = new MeowChan.Desktop.Booru.BooruWorkbenchView(model, ownsModel: true);
+            var host = new Avalonia.Controls.Panel { Children = { view } };
+            Window window = new() { Width = 1000, Height = 700, Content = host };
+            window.Show();
+            try
+            {
+                await view.ActivateAsync();
+                Assert.True(view.ClockRunning);
+                await BooruTestSupport.WaitAsync(() => view.ClockWorkTicks > 0, "a visible clock tick", 5000);
+
+                host.IsVisible = false; // another workspace page is shown
+                await BooruTestSupport.WaitAsync(() => !view.ClockRunning, "the hidden page parking its clock", 5000);
+                int parkedAt = view.ClockWorkTicks;
+                await Task.Delay(2500);
+                Assert.Equal(parkedAt, view.ClockWorkTicks);
+
+                host.IsVisible = true;
+                window.UpdateLayout();
+                await BooruTestSupport.WaitAsync(() => view.ClockRunning && view.ClockWorkTicks > parkedAt, "the clock resuming with one catch-up", 5000);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public void ClipboardOptInKeepsPollingInTheTrayWithoutRebuildingTheHiddenPanel()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        RunWithShell(async (_, main) =>
+        {
+            main.Hide();
+            int before = main.ClipboardHiddenRefreshes;
+            await BooruTestSupport.WaitAsync(() => main.ClipboardHiddenRefreshes > before, "a tray clipboard poll", 6000);
+            Assert.False(main.FindControl<Border>("ClipboardSuggestionPanel")!.IsVisible);
+            main.Show();
+        }, configure: config => config.MonitorClipboardUrls = true);
+    }
+
     // ---- P-093 · view preferences and statistics ----
 
     [Fact]

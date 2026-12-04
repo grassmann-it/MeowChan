@@ -117,7 +117,9 @@ public partial class PluginsPage : UserControl, IDisposable
             || !string.Equals(_services?.PluginDirectory, services.PluginDirectory, StringComparison.Ordinal);
         if (catalogChanged) ResetCatalog();
         _services = services;
-        StartCatalogWatchers();
+        // P-090: file watchers belong to a shown page; an inactive page parks them and reads afresh on return.
+        if (_statusTimer.IsEnabled) StartCatalogWatchers();
+        else { StopCatalogWatchers(); _catalogWatchersParked = true; }
         if (catalogChanged) InvalidateCatalog();
         ToolTip.SetTip(C<Button>("PluginsFolder"), services.PluginDirectory);
         C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
@@ -128,6 +130,13 @@ public partial class PluginsPage : UserControl, IDisposable
         if (_ended) return;
         _renderedGrantsKey = null;
         _statusTimer.Start();
+        if (_catalogWatchersParked && _services != null)
+        {
+            // Changes while the watchers were parked went unobserved: resume watching first, then read a fresh catalog.
+            _catalogWatchersParked = false;
+            StartCatalogWatchers();
+            Interlocked.Increment(ref _catalogInvalidation);
+        }
         if (_catalog == null || CatalogInvalidated) await EnsureCatalogAsync();
         else UpdateLiveStatus();
         if (_ended) return;
@@ -573,9 +582,15 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible = false;
         ScheduleCatalogRefresh();
     }
+    private bool _catalogWatchersParked;
+    /// <summary>Plugin inventory/profile watchers currently installed (diagnostics and tests).</summary>
+    internal int CatalogWatcherCount => _catalogWatchers.Count;
+
     internal void Deactivate()
     {
         _statusTimer.Stop(); _catalogRefreshTimer.Stop();
+        StopCatalogWatchers(); // P-090
+        _catalogWatchersParked = _services != null;
         CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
         CancelOperation();
         if (!_ended) RenderDetails();
