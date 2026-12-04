@@ -72,21 +72,34 @@ public sealed class ArchiveColumnFitTests : IDisposable
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
-    [InlineData("ja")]
+    [InlineData("es")]
+    [InlineData("fr")]
     [InlineData("ru")]
     [InlineData("zh-Hans")]
+    [InlineData("ja")]
     [InlineData("ko")]
-    public void DatePatternsAreTheLongestDateOfTheCulture(string language)
+    [InlineData("pt-BR")]
+    [InlineData("cs")]
+    [InlineData("it")]
+    [InlineData("pl")]
+    public void DatePatternsCoverAllTwelveMonthsAndBothHalvesOfTheDay(string language)
     {
         Texts.SetLanguage(language);
         string[] patterns = ColumnFit.DatePatterns(Texts.Culture);
-        Assert.Equal(2, patterns.Length);
-        Assert.Equal(TimestampText.Detail(new DateTime(2026, 12, 28, 23, 58, 0), Texts.Culture), patterns[0]);
+        Assert.Equal(24, patterns.Length);
         Assert.All(patterns, pattern => Assert.Contains("58", pattern));
-        // the real cells use the same TimestampText.Detail format of the culture, so the pattern is never shorter than a real value of the year
-        ArchiveThreadRow row = new(new ArchiveThreadSummary(new ResourceId("synthetic", "b", "1"), "", "", "",
-            ThreadSourceState.NotFound, true, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 3, 9, 8, 5, 0, TimeSpan.Zero), 1, 1));
-        Assert.True(row.LastCapture.Length <= patterns.Max(pattern => pattern.Length));
+        int longest = patterns.Max(pattern => pattern.Length);
+        for (int month = 1; month <= 12; month++)
+        {
+            Assert.Contains(TimestampText.Detail(new DateTime(2026, month, 28, 23, 58, 0), Texts.Culture), patterns);
+            Assert.Contains(TimestampText.Detail(new DateTime(2026, month, 28, 11, 58, 0), Texts.Culture), patterns);
+            // the real cells use the same TimestampText.Detail format of the culture, so the patterns cover every month of the year
+            ArchiveThreadRow row = new(new ArchiveThreadSummary(new ResourceId("synthetic", "b", "1"), "", "", "",
+                ThreadSourceState.NotFound, true, new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, month, 28, 18, 45, 0, TimeSpan.Zero), 1, 1));
+            Assert.True(row.LastCapture.Length <= longest,
+                $"{language} month {month}: '{row.LastCapture}' ({row.LastCapture.Length}) exceeded longest pattern ({longest})");
+        }
     }
 
     [Fact]
