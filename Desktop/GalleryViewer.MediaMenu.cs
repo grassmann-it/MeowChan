@@ -75,7 +75,7 @@ internal sealed partial class GalleryViewer
                 : CanRequestFavorite ? null : MediaMenuReasons.Unavailable,
             ExportWired = ExportOriginalRequested != null,
             QueueWired = QueueRequested != null,
-            QueueBlocked = TagQueueActions.BlockedReason(true, provider),
+            QueueBlocked = TagQueueActions.BlockedReason(entry),
             FolderWired = ShowInFolderRequested != null,
             CopyPathWired = CopyPathRequested != null,
             HasFileNames = !string.IsNullOrWhiteSpace(MediaFileActions.FileName(entry.Asset.OriginalFileName, entry.Asset.Path)),

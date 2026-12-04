@@ -36,8 +36,17 @@ internal static class GalleryFocusChecks
             // focus on the reveal control when the old target is removed.
             ShortcutService.Publish(originalBindings.Set("gallery.tools-toggle", new[] { ShortcutGesture.Parse("Ctrl+Shift+F9") }));
             Require(fit.Focus(NavigationMethod.Tab), "Could not focus a tool before collapse.");
-            fit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9,
-                KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = fit });
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+            {
+                using MediaNativeInput input = new(window);
+                const ulong f9 = 0xffc6;
+                await input.KeyAsync(f9, modified: true);
+            }
+            else
+            {
+                fit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F9,
+                    KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = fit });
+            }
             Require(toggle.IsChecked == true && !fit.IsEffectivelyVisible && !info.IsVisible,
                 "Custom gallery shortcut did not collapse tools and metadata.");
             Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), toggle), "Collapsed tool retained keyboard focus.");
@@ -69,9 +78,19 @@ internal static class GalleryFocusChecks
                     .Select(text => text.Text ?? string.Empty).ToArray();
                 Require(!reports.Any(report => visibleText.Any(text => text.Contains(report.Message, StringComparison.Ordinal))),
                     "Technical diagnostic text leaked into the gallery.");
-                Require(!viewer.GetGalleryVisualDescendants().OfType<Control>()
-                    .Any(control => control.Name == "GalleryFavoriteError" && control.IsEffectivelyVisible),
-                    "A favorite diagnostic exposed an inline error control.");
+                SelectableTextBlock favoriteError = Find<SelectableTextBlock>(viewer, "GalleryFavoriteError");
+                Require(!favoriteError.IsEffectivelyVisible && string.IsNullOrEmpty(favoriteError.Text),
+                    "A favorite diagnostic exposed an inline error control or left text in it.");
+                Require(string.IsNullOrEmpty(Find<TextBlock>(viewer, "GalleryWarnings").Text),
+                    "A source warning left inline text while the gallery tools were collapsed.");
+                // The hidden rating button may not have realized its content presenter.
+                TextBlock ratingStatus = (TextBlock)Find<Button>(viewer, "GalleryRatingStatusButton").Content!;
+                foreach (TextBlock status in new[] { ratingStatus, Find<TextBlock>(viewer, "GalleryStatus") })
+                {
+                    string text = status.Text ?? string.Empty;
+                    Require(!reports.Any(report => text.Contains(report.Message, StringComparison.Ordinal)),
+                        $"Technical diagnostic text leaked into {status.Name} while the gallery tools were collapsed.");
+                }
             }
             void CheckReport(string operation, string message, Action publish)
             {

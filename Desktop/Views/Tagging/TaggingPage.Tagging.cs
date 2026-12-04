@@ -20,8 +20,8 @@ namespace MeowChan;
 
 // Tagging from the tagging page (TG1): "Tag…" for one entry, "Tag together…" for several (the same quick tag popover and advanced
 // dialog as the media page's selection, one write per change, thread tags never involved) and "Apply tag stamp" to the selection. The
-// entries come from the queue (every queue entry carries its bytes, so no file is hashed here); a Danbooru medium has no own-tag
-// target and is left out of the write. The shell hands over the tag services; without them the commands are off.
+// entries come from the queue (every queue entry carries its byte identity, so no file is hashed here). A saved Booru original
+// uses its private local tag slot. The shell hands over the tag services; without them the commands are off.
 public sealed partial class TaggingPage
 {
     private QuickTagPopover? _tagPopover;
