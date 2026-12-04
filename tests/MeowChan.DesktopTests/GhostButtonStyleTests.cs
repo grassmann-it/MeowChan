@@ -55,15 +55,17 @@ public sealed class GhostButtonStyleTests
         Assert.Contains("if (ghost) button.Classes.Add(\"ghost\");", factory.ToString());
         var defaultGhost = Assert.Single(factory.ParameterList.Parameters, parameter => parameter.Identifier.ValueText == "ghost").Default;
         InvocationExpressionSyntax[] actions = source.Calls("WatcherButton").ToArray();
-        string? GhostFlag(string key) => Assert.Single(actions, action =>
-                action.ArgumentList.Arguments[1].Expression is LiteralExpressionSyntax literal && literal.Token.ValueText == key)
+        string? GhostFlag(string namePrefix) => Assert.Single(actions, action =>
+                action.ArgumentList.Arguments[0].Expression is BinaryExpressionSyntax { Left: IdentifierNameSyntax prefix }
+                && prefix.Identifier.ValueText == namePrefix)
             .ArgumentList.Arguments.SingleOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == "ghost")
             ?.Expression.ToString() ?? defaultGhost?.Value.ToString();
 
-        Assert.Equal("false", GhostFlag("booru.ui.watcher.checkNow"));
-        Assert.Equal("false", GhostFlag("downloads.watcher.openSearch"));
-        foreach (string key in new[] { "booru.ui.watcher.resume", "booru.ui.watcher.pause", "booru.ui.watcher.restart", "downloads.watcher.findings" })
-            Assert.Equal("true", GhostFlag(key));
+        Assert.Equal("false", GhostFlag("CheckPrefix"));
+        Assert.Equal("false", GhostFlag("WatcherSearchPrefix"));
+        Assert.Equal("false", GhostFlag("RemovePrefix"));
+        foreach (string prefix in new[] { "ResumePrefix", "PausePrefix", "RestartPrefix", "WatcherFindingsPrefix" })
+            Assert.Equal("true", GhostFlag(prefix));
     }
 
     [Fact]

@@ -85,7 +85,7 @@ public sealed class DialogMd3Tests
     public void ArchiveDeletionKeepsCancelBeforeTheDestructiveActionAndNeverClosesWhileDeleting()
     {
         string source = File.ReadAllText(Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs"));
-        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry }, status, statusAbove: true)", source);
+        Assert.Contains("DialogFooter.Build(delete, new Control[] { cancel, ratingRetry, tagRetry, galleryRetry }, status, statusAbove: true)", source);
         Assert.Contains("DialogEscape.Attach(dialog, isBusy: () => executing);", source);
         Assert.Contains("dialog.Closing += (_, e) => { if (executing) e.Cancel = true; };", source);
     }
