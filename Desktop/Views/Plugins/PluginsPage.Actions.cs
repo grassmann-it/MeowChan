@@ -366,8 +366,6 @@ public partial class PluginsPage
             if (view.Filters.Count > 0) Add("plugins.show-grants");
             Add("plugins.show-developer-tools");
         }
-        if (sources.Count > 0 && PluginActionUnavailableReason(CapturePluginActionInvocation("plugins.watches", target)) is { } watchesWhy)
-            reasons.Add(CommandCatalog.Label("plugins.watches") + ": " + watchesWhy);
         // Information and reasons are appended through the builder: Build makes the menu one ItemsSource, so menu.Items.Add afterwards would throw.
         if (_drafts.Values.Any(draft => draft.Dirty)) builder.Append(PluginMenuInformation(Texts.T("plugins.actionsDirtyHint")));
         builder.Append(PluginMenuReasons(reasons));

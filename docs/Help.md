@@ -175,8 +175,14 @@ the **Before upgrade** backup when returning to 1.1.3.
 
 **Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
 eligible repairs and replacements for verified bundled plugins and activate them
-in the same start. The option applies to that process only. You can combine it
-with `--profile "<folder>"` or use it with a positional folder.
+in the same start. For an eligible replacement of a pinned build, this
+permanently clears the rollback pin. For an eligible repair, it can
+re-authorize existing special permissions (such as saved media-integrity
+exceptions or filter data grants) for the new build. The switch itself applies
+only to that launch and is not stored as a setting, but the accepted plugin
+decisions are saved in the profile and continue to take effect on later starts.
+You can combine it with `--profile "<folder>"` or use it with a positional
+folder.
 
 An ordinary start, including `dotnet run` without a flag, keeps previously
 enabled official Booru sources available when MeowChan can verify both the
@@ -333,9 +339,14 @@ eine separate Sicherung aus 1.1.3.
 
 **Kommandozeile.** Starte MeowChan mit `--accept-bundled-plugins`, um verfügbare
 Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu
-übernehmen und sie beim selben Start zu aktivieren. Die Option gilt nur für
-diesen Prozess. Du kannst sie mit `--profile "<Ordner>"` oder einem direkt
-angegebenen Ordner kombinieren.
+übernehmen und sie beim selben Start zu aktivieren. Bei einer bestätigbaren
+Ersatzversion für einen angehefteten Build löst die Option den Rollback-Pin
+dauerhaft. Bei einer Reparatur kann sie vorhandene Sonderrechte (wie
+gespeicherte Medienintegritäts-Ausnahmen oder Filter-Datenfreigaben) für den
+neuen Build erneut freigeben. Der Schalter selbst gilt nur für diesen Start und
+wird nicht als Einstellung gespeichert, die gespeicherten Entscheidungen wirken
+aber beim nächsten Start weiter. Du kannst sie mit `--profile "<Ordner>"` oder
+einem direkt angegebenen Ordner kombinieren.
 
 Beim normalen Start, auch mit `dotnet run` ohne Flag, bleiben zuvor aktivierte
 offizielle Booru-Quellen verfügbar, wenn MeowChan den bisher gewählten Build und
