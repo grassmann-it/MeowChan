@@ -729,9 +729,8 @@ public sealed partial class TaggingPage
     private TagQueueKey? _pendingSelect;
 
     /// <summary>
-    /// Selects the row of <paramref name="key"/>, brings it into view and puts the keyboard on it (QW6: the way back from the gallery
-    /// marks the medium shown last). A filter that hides the row is set back to "All entries"; before the queue is loaded the request
-    /// waits for it. False when the page has ended.
+    /// Marks the return row when it is visible. The current filters and any surviving selection stay in place when the target is hidden.
+    /// Before the queue is loaded the request waits for it. False when the page has ended.
     /// </summary>
     internal bool SelectKey(TagQueueKey key)
     {
@@ -746,13 +745,11 @@ public sealed partial class TaggingPage
     {
         if (_pendingSelect is not { } key || _queueWork.Ended || !_queueWork.Loaded) return;
         _pendingSelect = null;
-        if (!_queueWork.Queue.Contains(key)) return; // removed meanwhile: nothing to mark
-        if (_rows.All(row => row.Key != key) && Filter != TaggingQueueFilter.All) Filter = TaggingQueueFilter.All; // re-renders the rows
         SelectOnly(key, focus: false);
         // The list is laid out after this turn (the page may just have become the shown one): scroll and focus then.
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (!_queueWork.Ended && IsEffectivelyVisible) SelectOnly(key, focus: true);
+            if (!_queueWork.Ended && IsEffectivelyVisible) FocusContent(key);
         }, Avalonia.Threading.DispatcherPriority.Input);
     }
 

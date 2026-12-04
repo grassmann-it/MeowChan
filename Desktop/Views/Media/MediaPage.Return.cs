@@ -96,6 +96,31 @@ public sealed partial class MediaPage
         return await FocusExactEntryAsync(match, missingText, run).ConfigureAwait(true) == ExactEntryFocusResult.Focused;
     }
 
+    /// <summary>Selects and focuses the exact entry after the activation's results have been presented.</summary>
+    internal async Task SelectExactEntryAsync(Func<MediaLibraryEntry, bool> match, string missingText, Func<bool> stillRequested)
+    {
+        object run = new();
+        _returnRun = run;
+        Func<bool> interaction = CaptureBooruHandoffInteraction();
+        bool Current() => ReferenceEquals(_returnRun, run) && stillRequested() && interaction();
+        await BuildTask;
+        if (!Current()) return;
+        await WaitForPresentAsync(run);
+        if (!Current()) return;
+        Func<bool> presentationCurrent = CaptureNavigationContext(run, awaitingPresent: false);
+        ExactEntryFocusResult result = await FocusExactEntryAsync(match, missingText, run, Current);
+        if (!Current() || !presentationCurrent()) return;
+        if (result == ExactEntryFocusResult.Failed)
+            ShowSelectionNote(missingText);
+        else if (result == ExactEntryFocusResult.Focused
+            && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is ListBoxItem { DataContext: MediaLibraryTileRow row } item
+            && ReferenceEquals(_grid.ContainerFromIndex(row.Index), item) && match(row.Entry))
+        {
+            _grid.SelectedIndex = row.Index;
+            ShowSelectionNote(null);
+        }
+    }
+
     // Captures both requested and applied presentation generations: PresentCount alone cannot detect a
     // pending replacement, and PresentTask alone cannot distinguish two synchronous presentations.
     // No profile identifier is needed: the page lifetime, snapshot/index and build task pin this page's data.

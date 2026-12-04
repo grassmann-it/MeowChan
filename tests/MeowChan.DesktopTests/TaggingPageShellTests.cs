@@ -8,9 +8,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -61,32 +63,190 @@ public sealed class TaggingPageShellTests
     });
 
     [Theory]
-    [InlineData(1440)]
-    [InlineData(760)]
-    public void StartingTheFocusWalkFromTheQueueReturnsToTheStartButtonAndKeepsSelection(int width) =>
-        WithTaggingPage(false, async (window, _, _) =>
+    [InlineData(1440, false, false)]
+    [InlineData(760, true, false)]
+    [InlineData(1440, false, true)]
+    [InlineData(760, true, true)]
+    public void StartingTheFocusWalkFromTheQueueReturnsToTheStartButtonAndKeepsSelection(int width, bool escape, bool stillLoading) =>
+        WithTaggingPage(false, async (window, session, _) =>
         {
             BooruReviewTestPlatform.Resize(window, width);
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             ListBox list = page.ShownList;
-            list.SelectedIndex = 0;
+            list.SelectedIndex = 1;
             TaggingQueueRow selected = Assert.IsType<TaggingQueueRow>(list.SelectedItem);
             Button start = Find<Button>(window, "TaggingStart");
             Assert.True(start.Focus());
             Press(window, PhysicalKey.Space);
 
             ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
-            await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true }, "the focus queue walk");
+            await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true, IsKeyboardFocusWithin: true }, "the focused queue walk");
             GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
             Assert.True(viewer.ShownChromePlan.DecisionRow);
             Assert.False(viewer.ShownChromePlan.Info);
+            if (!escape)
+            {
+                ToggleButton favorite = Assert.Single(viewer.GetVisualDescendants().OfType<ToggleButton>(),
+                    button => button.Name == "GalleryFavoriteIndicator");
+                await WaitAsync(window, () => favorite.IsEffectivelyVisible && favorite.IsEffectivelyEnabled && favorite.Focusable,
+                    "the favorite control beside Back to Tagging");
+                Assert.True(favorite.Focus());
+            }
 
-            Button close = Find<Button>(viewer, "GalleryClose");
-            Assert.True(close.Focus());
-            Press(window, PhysicalKey.Enter);
+            if (stillLoading)
+            {
+                SemaphoreSlim gate = SessionCommandGate(session);
+                await gate.WaitAsync();
+                Task reload;
+                try
+                {
+                    reload = page.ActivateAsync();
+                    Assert.True(page.IsBusy);
+                    Assert.False(start.IsEffectivelyEnabled);
+                    CloseWalk();
+                    await WaitAsync(window, () => !host.IsVisible, "the gallery closed while the queue is loading");
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Assert.NotSame(list, window.FocusManager!.GetFocusedElement());
+                }
+                finally { gate.Release(); }
+                await reload;
+            }
+            else CloseWalk();
             await WaitAsync(window, () => !host.IsVisible && start.IsFocused, "keyboard focus on the original start button");
+            Assert.Equal(1, page.SelectedCount);
             Assert.Equal(selected.Key, Assert.IsType<TaggingQueueRow>(list.SelectedItem).Key);
-        });
+
+            void CloseWalk()
+            {
+                if (escape) CloseQueueWithEscape(window, viewer);
+                else
+                {
+                    Button close = Find<Button>(viewer, "GalleryClose");
+                    Press(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+                    Assert.True(close.IsFocused, "Shift+Tab from Favorite must reach Back to Tagging.");
+                    Press(window, PhysicalKey.Enter);
+                }
+            }
+        }, includeSecondImage: true);
+
+    [Fact]
+    public void ContinuingAtAQueueRowReturnsSelectionAndFocusToThatRow() => WithTaggingPage(false, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        ListBox list = page.ShownList;
+        TagQueueKey continuedAt = page.Rows[1].Key;
+        list.SelectedIndex = 1;
+        window.UpdateLayout();
+        Assert.True(list.ContainerFromIndex(1)!.Focus());
+        Press(window, PhysicalKey.Enter);
+
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true, IsKeyboardFocusWithin: true }, "the walk opened from the selected row");
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+        Assert.Equal(continuedAt, viewer.Tagging!.Items[0].Key);
+        CloseQueueWithEscape(window, viewer);
+
+        await WaitAsync(window, () => !host.IsVisible && list.ContainerFromIndex(1) is { IsFocused: true }, "focus returned to the selected row");
+        Assert.Equal(continuedAt, Assert.IsType<TaggingQueueRow>(Assert.Single(list.Selection.SelectedItems)).Key);
+    }, includeSecondImage: true);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void QueueCommandReturnSelectsOnlyVisibleEntries(bool palette, bool hidden)
+        => WithTaggingPage(false, async (window, _, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            TagQueueKey lastShown = page.Rows[0].Key;
+            page.Filter = hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All;
+            TaggingQueueRow previous = page.Rows[^1];
+            page.ShownList.SelectedItem = previous;
+            window.UpdateLayout();
+            Assert.True(page.ShownList.ContainerFromItem(previous)!.Focus());
+
+            if (palette)
+            {
+                RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                Press(window, PhysicalKey.K, primary);
+                await WaitAsync(window, () => window.OwnedWindows.Any(child => child.IsVisible), "the command palette");
+                Window dialog = Assert.Single(window.OwnedWindows, child => child.IsVisible);
+                dialog.PlatformImpl!.Activated?.Invoke();
+                TextBox search = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
+                Assert.True(search.Focus());
+                dialog.KeyTextInput(CommandCatalog.Label("media.queue.open"));
+                ListBox results = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), control => control.Name == "CommandPaletteResults");
+                await WaitAsync(dialog, () => results.SelectedItem is CommandPaletteDialog.Entry { Id: "media.queue.open" }, "the queue command selected in the palette");
+                dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                await WaitAsync(window, () => !dialog.IsVisible, "the palette closing on Enter");
+                window.PlatformImpl!.Activated?.Invoke();
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            }
+            else Press(window, PhysicalKey.Q, RawInputModifiers.Alt);
+
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true, IsKeyboardFocusWithin: true }, "the queue command's gallery");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            Assert.Equal(lastShown, viewer.Tagging!.Items[0].Key);
+            CloseQueueWithEscape(window, viewer);
+
+            TagQueueKey expected = hidden ? previous.Key : lastShown;
+            await WaitAsync(window, () => !host.IsVisible && window.FocusManager!.GetFocusedElement() is ListBoxItem
+                { DataContext: TaggingQueueRow row } && row.Key == expected, "the visible return row focused");
+            Assert.Equal(expected, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
+            Assert.Equal(hidden ? TaggingQueueFilter.Done : TaggingQueueFilter.All, page.Filter);
+            Press(window, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Equal(page.Rows.Select(row => row.Key), page.ShownList.Selection.SelectedItems.Cast<TaggingQueueRow>().Select(row => row.Key));
+        }, extraDecidedState: TagQueueState.Done);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ShowInMediaSelectsTheExactTileOrExplainsThatTheCurrentFilterHidesIt(bool hidden)
+        => WithTaggingPage(false, async (window, _, _) =>
+        {
+            ContextGestures.Click(window.FindControl<Button>("MediaNavigationButton")!);
+            Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
+            MediaPage media = Assert.IsType<MediaPage>(window.MediaPageForTests);
+            await media.BuildTask;
+            Assert.Equal(2, media.ShownEntries.Count);
+            TextBox search = Assert.Single(media.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "MediaNameFilter");
+            string? prior = media.ShownEntries.Single(entry => entry.Name != "second.png").Name;
+            Assert.NotNull(prior);
+            if (hidden)
+            {
+                Assert.True(search.Focus());
+                window.KeyTextInput(prior);
+                await WaitAsync(window, () => media.ShownEntries.Count == 1, "the Media filter hiding the target");
+            }
+            media.Grid.SelectedIndex = media.ShownEntries.ToList().FindIndex(entry => entry.Name == prior);
+            Assert.Equal(prior, Assert.IsType<MediaLibraryTileRow>(media.Grid.SelectedItem).Entry.Name);
+
+            Assert.True(window.ShowTaggingPage());
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            TaggingQueueRow target = page.Rows.Single(row => row.Item.Name == "second.png");
+            page.ShownList.SelectedItem = target;
+            window.UpdateLayout();
+            Assert.True(page.ShownList.ContainerFromItem(target)!.Focus());
+            Press(window, PhysicalKey.M, RawInputModifiers.Alt);
+
+            TextBlock note = Assert.Single(media.GetVisualDescendants().OfType<TextBlock>(), control => control.Name == "MediaSelectionNote");
+            if (hidden)
+            {
+                await WaitAsync(window, () => note.IsEffectivelyVisible && note.Text == Texts.T("tagging.page.showInMedia.missing"), "a visible explanation for the hidden target");
+                Assert.Equal(prior, search.Text);
+                Assert.Equal(prior, Assert.Single(media.ShownEntries).Name);
+            }
+            else
+            {
+                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Entry.Name == target.Item.Name,
+                    "the target selected in Media");
+                Assert.Single(media.Grid.Selection.SelectedItems);
+                Assert.Same(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex), window.FocusManager!.GetFocusedElement());
+                Assert.False(note.IsEffectivelyVisible);
+            }
+        }, secondImage: Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAABMAAAANCAIAAADE7sJwAAAAFklEQVR4nGMwdgklDzGM6hzVOQR1AgDPR8TVSHrz+wAAAABJRU5ErkJggg=="));
 
     [Theory]
     [InlineData(false)]
@@ -225,8 +385,7 @@ public sealed class TaggingPageShellTests
             page.Filter = TaggingQueueFilter.All;
             Assert.True(page.CanRowCommand(TaggingCommands.ContinueHere));
 
-            var commandGate = (SemaphoreSlim)typeof(DesktopSessionHost)
-                .GetField("_commands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+            SemaphoreSlim commandGate = SessionCommandGate(session);
             await commandGate.WaitAsync();
             Task opening;
             try
@@ -352,7 +511,7 @@ public sealed class TaggingPageShellTests
 
     private static void WithTaggingPage(bool panelEnabled, Func<MainWindow, DesktopSessionHost, FavoriteAssetKey, Task> test,
         Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault,
-        bool includeSecondImage = false, TagQueueState? extraDecidedState = null) =>
+        bool includeSecondImage = false, TagQueueState? extraDecidedState = null, byte[]? secondImage = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -367,6 +526,7 @@ public sealed class TaggingPageShellTests
                 {
                     DownloadPath = Path.Combine(profile.Path, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
                     WorkspaceMode = "Advanced", Language = "en", TaggingPageView = "List", TaggingPagePanel = panelEnabled,
+                    ShortcutBindings = new ShortcutBindingsSection().Set("media.queue.open", [ShortcutGesture.Parse("Alt+Q")]),
                     MediaSidebarFacts = false, MediaSidebarAutoHide = false, MediaPanelMinimumPageWidth = minimumPageWidth
                 }.SaveConfig(profile.Path);
                 await RateAndTagWindowFixture.SeedAsync(profile.Path, capture);
@@ -374,8 +534,8 @@ public sealed class TaggingPageShellTests
                     TagQueueItem.From(Assert.Single(GallerySelection.Build(capture, [media.Snapshot]).Entries), DateTimeOffset.UnixEpoch));
                 await RateAndTagWindowFixture.SeedAsync(profile.Path, capture);
                 List<TagQueueItem> queued = [item];
-                using var second = includeSecondImage
-                    ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+                using var second = includeSecondImage || secondImage != null
+                    ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, image: secondImage,
                         fileName: "second.png", resource: capture.Summary.Id with { Thread = "41" })
                     : null;
                 using var decided = extraDecidedState != null
@@ -427,4 +587,16 @@ public sealed class TaggingPageShellTests
         window.KeyPressQwerty(key, modifiers);
         window.KeyReleaseQwerty(key, modifiers);
     }
+
+    private static void CloseQueueWithEscape(Window window, GalleryViewer viewer)
+    {
+        Assert.True(viewer.IsTagPanelOpen);
+        Press(window, PhysicalKey.Escape);
+        Assert.False(viewer.IsTagPanelOpen);
+        Assert.True(viewer.IsTaggingMode);
+        Press(window, PhysicalKey.Escape);
+    }
+
+    private static SemaphoreSlim SessionCommandGate(DesktopSessionHost session) => (SemaphoreSlim)typeof(DesktopSessionHost)
+        .GetField("_commands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
 }

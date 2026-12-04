@@ -78,6 +78,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private bool _localizing, _refreshPosted;
     private bool _keyboardStartFocus;
     private string? _startContext;
+    private Action? _pendingStartReturn;
 
     internal TaggingPage(DesktopSessionHost host)
     {
@@ -464,24 +465,41 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
     {
+        _pendingStartReturn = null;
         ListBox list = ActiveList;
         Vector? offset = QueueOffset;
-        Control? origin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        Control? origin = focus?.GetFocusedElement() as Control;
         TagQueueKey? focusedKey = FocusedResultKey();
+        bool Current() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible;
+
+        void RestoreStart(IInputElement? waitingFocus)
+        {
+            if (!Current() || (focus?.GetFocusedElement() is { } current && !ReferenceEquals(current, waitingFocus))) return;
+            if (_start.Focus()) return;
+            // Loading or a queue command can keep Start disabled across the close. Resume after UpdateActions.
+            if (IsBusy) _pendingStartReturn = () => RestoreStart(waitingFocus);
+            else FocusContent();
+        }
+
         return () =>
         {
-            if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
+            if (!Current()) return;
             Refresh(refreshTags: true); // retain surviving selections by key after queue or tag changes
             Dispatcher.UIThread.Post(() =>
             {
-                if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
+                if (!Current()) return;
                 if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
                 if (focusedKey is { } key && _rows.FirstOrDefault(row => row.Key == key) is { } result
                     && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
+                if (ReferenceEquals(origin, _start))
+                {
+                    RestoreStart(focus?.GetFocusedElement());
+                    return;
+                }
                 if (focusedKey == null && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                     && origin.FindAncestorOfType<TaggingPage>() == this && origin.Focus()) return;
-                if (ActiveList.IsEffectivelyVisible && ActiveList.Focus()) return;
-                FocusOnOpen();
+                FocusContent(focusedKey);
             }, DispatcherPriority.Background);
         };
     }
@@ -612,6 +630,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         RefreshCommandStates();
         RefreshPanelActions();
         UpdateStampUndo();
+        if (!IsBusy && _pendingStartReturn is { } restore)
+        {
+            _pendingStartReturn = null;
+            Dispatcher.UIThread.Post(restore, DispatcherPriority.Input);
+        }
     }
 
     private void UpdateStart()
@@ -721,6 +744,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         if (_queueWork.Ended) return;
         CloseStamp();
+        _pendingStartReturn = null;
         _queueWork.End();
         if (_suggestionAvailability != null) _suggestionAvailability.Changed -= OnSuggestionAvailabilityChanged;
         DetachBooruPreviewPolicy();

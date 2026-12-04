@@ -35,28 +35,6 @@ public sealed class TaggingPageLinksTests : IDisposable
         Assert.Contains("GalleryReturnTarget.Tagging => Texts.T(\"command.gallery.close.tagging\")", viewer);
     }
 
-    [Fact]
-    public void TaggingGalleryCloseRestoresTheFocusWalkOrMarksTheLastShownRow()
-    {
-        string gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
-        Assert.Contains("WorkspacePage.Tagging => GalleryReturnTarget.Tagging", gallery);
-        Assert.Contains("TagQueueKey? lastTagged = EndGalleryTagging(persist: true);", gallery);
-        Assert.Matches(@"if \(restoreOrigin && closingTarget == GalleryReturnTarget\.Tagging\)\s*\{\s*"
-            + @"if \(focusWalkReturn != null\) focusWalkReturn\(\);\s*else ReturnToTaggingPage\(lastTagged\);\s*\}", gallery);
-        string queue = Source("Desktop/Shell/MainWindow.TagQueue.cs");
-        Assert.Contains("private TagQueueKey? EndGalleryTagging(bool persist)", queue);
-        Assert.Contains("if (_selectedPage != WorkspacePage.Tagging && !ShowTaggingPage()) return;", queue);
-        Assert.Contains("if (lastShown is { } key) _taggingPage.SelectKey(key);", queue);
-        // Started elsewhere (the Media page, the ⋯ menu of another page), the way back is what it was: no case of its own.
-        Assert.Contains("WorkspacePage.Media => GalleryReturnTarget.Media,", gallery);
-        string page = Source("Desktop/Views/Tagging/TaggingPage.Commands.cs");
-        Assert.Contains("internal bool SelectKey(TagQueueKey key)", page);
-        Assert.Contains("Filter = TaggingQueueFilter.All; // re-renders the rows", page); // a filter that hides the row never hides the way back
-        Assert.Contains("ActiveList.SelectedItem = row;", page);
-        Assert.Contains("ActiveList.ScrollIntoView(row);", page);
-        Assert.Contains("ApplyPendingSelect();", Source("Desktop/Views/Tagging/TaggingPage.cs")); // a page still loading selects when it has the queue
-    }
-
     // ---- T1: the page links into the gallery --------------------------------------------------------------------------------
 
     private static TagQueueItem Item(int n, TagQueueState state = TagQueueState.Open, string? name = null) =>

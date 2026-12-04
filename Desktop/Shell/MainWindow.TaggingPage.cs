@@ -244,13 +244,12 @@ public partial class MainWindow
         await ShowThreadPostInLargeReaderAsync(item.Thread, item.PostId, request);
     }
 
-    // The media page with the entry's tile selected; a filter that hides it is cleared by the page's own exact-focus rule or says so.
+    // Select the tile in the current Media view, or show a note if that view does not contain it.
     private async Task ShowTaggingEntryInMediaAsync(TagQueueItem item)
     {
         if (_isClosing || !NavigateWorkspace(WorkspacePage.Media) || _mediaPage is not { } page) return;
-        await page.ActivateAsync();
-        await page.FocusExactEntryAsync(entry => TagQueueItem.From(entry, DateTimeOffset.UtcNow)?.Key == item.Key,
-            Texts.T("tagging.page.showInMedia.missing"));
+        await page.SelectExactEntryAsync(entry => TagQueueItem.From(entry, DateTimeOffset.UtcNow)?.Key == item.Key,
+            Texts.T("tagging.page.showInMedia.missing"), CaptureMediaPageMenuGuard());
     }
 
     private async Task ShowTaggingEntryInFolderAsync(TagQueueItem item)

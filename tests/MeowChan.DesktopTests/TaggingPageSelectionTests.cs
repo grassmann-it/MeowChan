@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -319,6 +320,39 @@ public sealed class TaggingPageSelectionTests
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == automationId);
 
     private static void WithPage(Action<TaggingPage, Window> check) => WithPage((page, window, _) => check(page, window));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void GridArrowsFollowQueueOrderAcrossRows(int columns) => WithPage((page, window, _) =>
+    {
+        page.RestoreViewMode(TaggingViewMode.Grid);
+        ListBox grid = page.ShownList;
+        window.UpdateLayout();
+        MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+        grid.Width = (columns + .5) * panel.ColumnWidth;
+        window.UpdateLayout();
+        Assert.Equal(columns, panel.Columns);
+        grid.SelectedIndex = 0;
+        Assert.True(grid.ContainerFromIndex(0)!.Focus());
+
+        Press(PhysicalKey.ArrowLeft, 0);
+        for (int i = 1; i < grid.ItemCount; i++) Press(PhysicalKey.ArrowRight, i);
+        Press(PhysicalKey.ArrowRight, grid.ItemCount - 1);
+        for (int i = grid.ItemCount - 2; i >= 0; i--) Press(PhysicalKey.ArrowLeft, i);
+        Press(PhysicalKey.ArrowDown, columns);
+        Press(PhysicalKey.ArrowUp, 0);
+
+        void Press(PhysicalKey key, int index)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Same(page.Rows[index], Assert.Single(grid.Selection.SelectedItems));
+            Assert.Same(grid.ContainerFromIndex(index), window.FocusManager!.GetFocusedElement());
+        }
+    }, itemCount: 5);
 
     internal static void WithPage(Action<TaggingPage, Window, DesktopSessionHost> check, int itemCount = 3, int width = 1100) =>
         BooruComponentDispatcher.Run(() =>

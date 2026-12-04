@@ -109,7 +109,8 @@ public sealed partial class TaggingPage
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
             ColumnWidth = _tileAppearance.CellWidth,
-            ItemHeight = _tileAppearance.CellHeight
+            ItemHeight = _tileAppearance.CellHeight,
+            NavigateAcrossRowEdges = true
         });
         _grid.ItemTemplate = new FuncDataTemplate<TaggingQueueRow>((_, _) => new TaggingQueueTileView(_thumbnails, TagCountOf, _tileAppearance, DecisionOf));
         _grid.InvalidateMeasure();
