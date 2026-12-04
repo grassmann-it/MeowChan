@@ -661,19 +661,8 @@ public partial class MainWindow
             // next shown button belongs to another group, and behind the last shown one (before More and Settings). With the default layout
             // this is today's footer; with a layout of the person's own it follows the order they chose, so no two separators meet.
             int[] groups = destinations.Select(destination => MainPageOrder.Group(destination.Id)).ToArray();
-            bool[] SeparatorFlags(bool[] visible)
-            {
-                bool[] flags = new bool[visible.Length];
-                int previous = -1;
-                for (int index = 0; index < visible.Length; index++)
-                {
-                    if (!visible[index]) continue;
-                    if (previous >= 0) flags[previous] = groups[previous] != groups[index];
-                    previous = index;
-                }
-                if (previous >= 0) flags[previous] = true;
-                return flags;
-            }
+            string[] destinationIds = destinations.Select(destination => destination.Id).ToArray();
+            bool[] SeparatorFlags(bool[] visible) => MainPageOrder.FooterSeparatorFlags(destinationIds, visible);
             double separatorWidth = separatorAfter["navigation.status"].Width + separatorAfter["navigation.status"].Margin.Left + separatorAfter["navigation.status"].Margin.Right;
             double width = ClientSize.Width > 0 ? ClientSize.Width : Width;
             Grid layoutGrid = (Grid)panel.Parent!;

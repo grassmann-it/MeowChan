@@ -64,7 +64,7 @@ internal static class DownloadsFeedbackChecks
         menu.ShowAt(anchor);
         MenuItem recheck = menu.Items.OfType<MenuItem>().Single(item =>
             AutomationProperties.GetAutomationId(item) == "DownloadsRecheckSettings");
-        Require(recheck.IsEnabled && recheck.Header as string == Texts.T("settings.recheckLabel") + "…",
+        Require(recheck.IsEnabled && recheck.Header as string == Texts.T("settings.recheckLabel"),
             "The Downloads menu lacks the enabled, localized recheck settings entry.");
         SmokeActionClick.Execute(recheck);
         menu.Hide();

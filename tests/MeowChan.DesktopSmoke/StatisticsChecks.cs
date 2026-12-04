@@ -140,7 +140,7 @@ internal static class StatisticsChecks
         string text = AutomationProperties.GetName(Speed(window))!;
         Require(ToolTip.GetTip(Speed(window)) as string == text, scenario + ": the tooltip differs from the accessible name.");
         Require(DiskRowShown(window) == disk, scenario + ": the disk value is " + (disk ? "missing" : "shown") + ".");
-        // The header matrix has no Network/Disk titles or glyphs: solid words are Down/Read, dashed words Up/Write.
+        // Both layouts name the directions: solid series are Down/Read, dashed series Up/Write.
         string netDown = TextOf(window, "TransferDownMark"), netUp = TextOf(window, "TransferUpMark");
         string diskWrite = TextOf(window, "TransferWriteMark"), diskRead = TextOf(window, "TransferReadMark");
         Require(HeaderWordIs(window, "TransferDownMark", "stats.header.down") && HeaderWordIs(window, "TransferUpMark", "stats.header.up")
@@ -347,6 +347,10 @@ internal static class StatisticsChecks
                 Require(Near(value.FontSize, metaSize) && value.FontWeight == FontWeight.Normal
                     && value.TextAlignment == TextAlignment.Right && value.Bounds.Width >= 56,
                     scenario + ": the rate lost its meta size, regular weight or minimum shared width: " + rate);
+                string rateText = value.Text ?? string.Empty;
+                string unit = rateText[(rateText.LastIndexOf(' ') + 1)..];
+                Require(unit is "B/s" or "KiB/s" or "MiB/s" or "GiB/s" or "TiB/s" or "PiB/s" or "EiB/s" or "ZiB/s" or "YiB/s",
+                    $"{scenario}: {rate} has an invalid binary rate unit in '{rateText}'.");
             }
             if (layout.TwoLineLabels)
                 Require(Near(b.Top - a.Bottom, 0) && Near(a.Right, b.Right) && Near(wordA.Left, wordB.Left),

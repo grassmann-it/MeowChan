@@ -110,10 +110,11 @@ public partial class MainWindow
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
         _lastAdmissionItem.Icon = CommandBindings.Icon("navigation.reading-history");
         AutomationProperties.SetAutomationId(_lastAdmissionItem, "DownloadsLastAdmissionResults");
+        ToolTip.SetShowOnDisabled(_lastAdmissionItem, true);
         _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
         _downloadStorageItem.Icon = CommandBindings.NamedIcon("hard-drive");
         AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
-        _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel") + "…";
+        _downloadRecheckSettingsItem.Header = Texts.T("settings.recheckLabel");
         _downloadRecheckSettingsItem.Icon = CommandBindings.Icon("rules.edit-scope");
         AutomationProperties.SetAutomationId(_downloadRecheckSettingsItem, "DownloadsRecheckSettings");
         LocalizeAdmissionFlyout();
@@ -169,6 +170,10 @@ public partial class MainWindow
         _archiveThreadOnceItem.IsEnabled = _collectDownloadLinksItem.IsEnabled = CanUseDownloadsIntakeAction;
         _importVideoLinkItem.IsEnabled = CanOpenManualImport;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
+        string? lastResultsHint = _admissionPending ? Texts.T("admission.status.busy")
+            : _lastAdmissionItem.IsEnabled ? null : Texts.T("downloads.noSessionResults");
+        ToolTip.SetTip(_lastAdmissionItem, lastResultsHint);
+        AutomationProperties.SetHelpText(_lastAdmissionItem, lastResultsHint);
         _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
         _downloadRecheckSettingsItem.IsEnabled = _downloadStorageItem.IsEnabled;
     }

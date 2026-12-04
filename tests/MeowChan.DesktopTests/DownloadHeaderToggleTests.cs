@@ -24,6 +24,26 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(800)]
+    [InlineData(1414)]
+    public void TheDownloadsDividerSpansTheTabsAndTheirActions(double width) => RunWithGrid(fixture =>
+    {
+        fixture.Window.Width = width;
+        fixture.Layout();
+        Border panel = fixture.Find<Border>("DownloadsPanel");
+        Border header = fixture.Find<Border>("DownloadsListHeader");
+        TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
+        Assert.Equal(1d, header.BorderThickness.Bottom);
+        Assert.NotNull(header.BorderBrush);
+        Assert.True(header.Bounds.Width > tabs.Bounds.Width);
+        Assert.InRange(Math.Abs(header.Bounds.Width - panel.Bounds.Width), 0, 2);
+        Border tabDivider = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(),
+            border => border.Name == "PART_BorderSeparator");
+        Assert.False(tabDivider.IsVisible);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void SearchClickShortcutAndEscapeFoldOnlyTheEditor() => RunWithGrid(async fixture =>
     {
@@ -86,6 +106,21 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     public void DownloadsAdmissionEscapeClosesFlyoutThenStatusThenClearsDraft() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
+        Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
+        menu.ShowAt(menuButton);
+        MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
+        Assert.False(lastResults.IsEnabled);
+        Assert.True(ToolTip.GetShowOnDisabled(lastResults));
+        Assert.Equal(Texts.T("downloads.noSessionResults"), ToolTip.GetTip(lastResults));
+        Assert.Equal(ToolTip.GetTip(lastResults), AutomationProperties.GetHelpText(lastResults));
+        MenuItem archiveOnce = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsArchiveThreadOnce");
+        Assert.Equal(Texts.T("downloads.archiveOnce.menu"), archiveOnce.Header);
+        Assert.DoesNotContain("…", Assert.IsType<string>(archiveOnce.Header));
+        menu.Hide();
+
         TextBox url = ById<TextBox>(window, "UrlInput");
         const string draft = "https://admission.invalid/a/thread/123";
         url.Text = draft;
@@ -140,12 +175,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(string.IsNullOrEmpty(url.Text));
         Assert.True(field.IsEffectivelyVisible);
 
-        Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
-        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
         menu.ShowAt(menuButton);
-        MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
-            AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
         Assert.True(lastResults.IsEnabled);
+        Assert.Null(ToolTip.GetTip(lastResults));
         lastResults.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.Hide();
         fixture.Layout();
@@ -693,6 +725,23 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var arrow = fixture.Find<ToggleButton>("ContinueReadingHistoryButton");
         var book = fixture.Find<Button>("ContinueReadingButton");
         var history = window.ReadingHistoryList!;
+        foreach (var (control, command) in new (Control, string?)[]
+        {
+            (book, "navigation.continue-reading"),
+            (arrow, null),
+            (fixture.Find<Button>("PauseButton"), "session.pause"),
+            (fixture.Find<Button>("FullscreenButton"), "window.fullscreen"),
+            (fixture.Find<Button>("ThemeToggleButton"), null),
+            (fixture.Find<MenuItem>("WorkspaceMenuItem"), "navigation.app-menu")
+        })
+        {
+            string name = Assert.IsType<string>(AutomationProperties.GetName(control));
+            Assert.False(string.IsNullOrWhiteSpace(name));
+            string tip = Assert.IsType<string>(ToolTip.GetTip(control));
+            Assert.StartsWith(name, tip);
+            if (command != null && CommandCatalog.ShortcutTooltipDisplay(command) is { } keys)
+                Assert.Contains(keys, tip);
+        }
         Assert.True(arrow.Focusable);
         Click(fixture, arrow);
         Assert.True(history.IsOpen && arrow.IsChecked == true);
