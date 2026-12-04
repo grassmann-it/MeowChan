@@ -16,7 +16,7 @@ using Serilog;
 /// </summary>
 public class BandwidthLimiter
 {
-    // Task.Delay's default timer supports at most this interval. Longer debts are
+    // The system timer supports at most this interval. Longer debts are
     // paid in several waits rather than overflowing a duration or timer argument.
     private static readonly TimeSpan MaximumDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1L);
     // A carried debt may correspond to at most this much transfer time at the current
@@ -173,17 +173,12 @@ public class BandwidthLimiter
                     changed = _budgetChanged.Task;
                 }
 
-                using CancellationTokenSource waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                Task elapsed = Task.Delay(delay, _timeProvider, waitCancellation.Token);
-                Task completed = await Task.WhenAny(elapsed, changed).ConfigureAwait(false);
-                // Cancel the obsolete timer on a settings change, so repeated
-                // updates cannot leave an increasing number of scheduled waits.
-                await waitCancellation.CancelAsync().ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (ReferenceEquals(completed, elapsed))
-                {
-                    await elapsed.ConfigureAwait(false);
-                }
+                // Preserve the clock's requested precision. The timer belongs to this wait
+                // and is disposed if the rate changes or the caller cancels.
+                TaskCompletionSource elapsed = CreateCompletionSource();
+                using ITimer timer = _timeProvider.CreateTimer(static state => ((TaskCompletionSource)state!).TrySetResult(),
+                    elapsed, delay, Timeout.InfiniteTimeSpan);
+                await Task.WhenAny(elapsed.Task, changed).WaitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -232,10 +227,11 @@ public class BandwidthLimiter
             return MaximumDelay;
         }
 
-        long ticks = (long)decimal.Ceiling(seconds * TimeSpan.TicksPerSecond);
-        // System timers have millisecond granularity. A sub-millisecond debt must
-        // not turn into a zero-duration Task.Delay and a busy loop.
-        return TimeSpan.FromTicks(Math.Max(TimeSpan.TicksPerMillisecond, ticks));
+        // Round up at the system timer's granularity so it pays the whole debt
+        // without scheduling a second timer for a fractional millisecond.
+        return ReferenceEquals(_timeProvider, TimeProvider.System)
+            ? TimeSpan.FromMilliseconds((long)decimal.Ceiling(seconds * 1000))
+            : TimeSpan.FromTicks((long)decimal.Ceiling(seconds * TimeSpan.TicksPerSecond));
     }
 
     private static TaskCompletionSource CreateCompletionSource()

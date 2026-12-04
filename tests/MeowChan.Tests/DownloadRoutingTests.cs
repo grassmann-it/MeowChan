@@ -54,18 +54,10 @@ public sealed partial class DownloadRoutingTests
 
         TaskCompletionSource prepared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (capture) registry.BeforeChanMediaAdmission = token =>
+        registry.BeforeChanMediaAdmission = token =>
         {
             prepared.TrySetResult();
             return release.Task.WaitAsync(token);
-        };
-        // Without a catalog, the older item can finish journaling while the new
-        // item's first journal write is still pending.
-        else queue.BeforeFinalAdmission = item =>
-        {
-            if (item.MediaIdentifier != "777") return Task.CompletedTask;
-            prepared.TrySetResult();
-            return release.Task;
         };
         transport.SetSnapshot([777, 778], archived);
         Task check = thread.checkThreadAsync(queue);
@@ -348,7 +340,6 @@ public sealed partial class DownloadRoutingTests
         restarted = true;
         clock.Advance(accepted.DueAt!.Value - clock.GetUtcNow());
         transport.SetSnapshot([777, 778]);
-        TimeSpan bodyBudget = TimeSpan.FromMilliseconds(1);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
             WorkStateStore work = new(profile.Path, lease);
@@ -361,9 +352,6 @@ public sealed partial class DownloadRoutingTests
             queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
             await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
             await registry.StartAsync(lease);
-            // Both successful bodies use the same manual clock for bandwidth accounting.
-            await clock.WaitForTimerAtAsync(clock.GetElapsedTime(0) + bodyBudget);
-            clock.Advance(bodyBudget);
             await TestWait.UntilAsync(() => queue.TargetWaitStates.Any(entry => entry.Path == ThreadDirectory(a))
                 && work.LoadMedia(Url, 1).Any(media => media.MediaIdentifier == "778" && media.Status == MediaWorkStatus.Succeeded));
             Assert.Equal("target-unavailable", Assert.Single(queue.TargetWaitStates).Reason);
@@ -374,8 +362,6 @@ public sealed partial class DownloadRoutingTests
 
             Volatile.Write(ref replaced, 0);
             await queue.CheckTargetsAsync();
-            await clock.WaitForTimerAtAsync(clock.GetElapsedTime(0) + bodyBudget);
-            clock.Advance(bodyBudget);
             await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).All(media => media.Status == MediaWorkStatus.Succeeded));
             Assert.Equal(2, transport.Requests["777"]);
             Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 777)));

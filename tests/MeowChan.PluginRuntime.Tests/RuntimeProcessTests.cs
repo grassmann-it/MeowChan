@@ -33,6 +33,12 @@ public sealed class RuntimeProcessTests
         string path = typeof(FixturePlugin).Assembly.Location;
         return new("compile1", "build1", path, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), "sdk1", "compiler1", resources ?? [], root);
     }
+    private static PluginArtifact ArtifactWithChild()
+    {
+        string child = BuiltTestBinaries.AssemblyOf(Path.Combine("tests", "MeowChan.PluginRuntime.Fixture"));
+        string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(child)));
+        return Artifact([new("fixture-child", Path.GetFileName(child), hash)], Path.GetDirectoryName(child));
+    }
     private static PluginWorkerLaunch Launch(string workspace, string? fault = null)
     {
         string worker = BuiltTestBinaries.WorkerAssembly();
@@ -318,7 +324,8 @@ public sealed class RuntimeProcessTests
             MaximumTemporaryBytes = 512 * 1024,
             WorkspaceByteQuota = 256 * 1024
         });
-        await using (IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services()))
+        await using (IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path),
+            childProcess ? ArtifactWithChild() : Artifact(), Configuration, new Services()))
         {
             int workerPid = worker.Snapshot.ProcessId!.Value;
             string smallId = childProcess ? "spawn-temp-65536-gate1" : "temp-idle-worker-65536-gate1";
@@ -402,7 +409,7 @@ public sealed class RuntimeProcessTests
     public async Task OwnChildTreeIsCleanedEvenWhenWorkerParentCrashes(bool crash)
     {
         using Workspace workspace = new(); await using PluginWorkerManager manager = new();
-        IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), ArtifactWithChild(), Configuration, new Services());
         int child = int.Parse(Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("spawn"), Operation)).Snapshot.Posts.Single().Text!);
         if (crash) await Assert.ThrowsAsync<PluginWorkerException>(() => worker.ReadThreadAsync(Thread("crash"), Operation));
         await worker.DisposeAsync();

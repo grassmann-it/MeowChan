@@ -93,12 +93,24 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.Fchan", "pl
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "MeowChan.Plugin.SevenChan", "plugins/Examples/SevenChan/MeowChan.Plugin.SevenChan.csproj", "{512AA9C2-E586-460C-8F42-CBDA5BA006E8}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PluginReauthorizationProbe", "tests/PluginReauthorizationProbe/PluginReauthorizationProbe.csproj", "{BD8359C0-351A-4176-BE6F-6440A25288CB}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "PluginReauthorizationFixture", "tests/PluginReauthorizationFixture/PluginReauthorizationFixture.csproj", "{1C334686-A0AA-43E7-A175-26A697144A81}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
 		Release|Any CPU = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BD8359C0-351A-4176-BE6F-6440A25288CB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1C334686-A0AA-43E7-A175-26A697144A81}.Release|Any CPU.Build.0 = Release|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D698CEDC-C94D-55BB-A730-048B0684BC0C}.Release|Any CPU.ActiveCfg = Release|Any CPU

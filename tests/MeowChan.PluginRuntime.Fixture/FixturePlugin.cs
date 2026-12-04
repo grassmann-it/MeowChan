@@ -73,13 +73,12 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
             return Snapshot(request, "scheduled");
         }
         if (TryParseTemporaryDirective(request.Thread.ThreadId, "spawn-temp-", out int childBytes, out string? childGate) && childGate != null)
-            return Snapshot(request, StartIdleChild(childBytes, childGate).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return Snapshot(request, StartChild(context, "child-temp", childBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), childGate)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture));
         switch (request.Thread.ThreadId)
         {
             case "spawn":
-                System.Diagnostics.ProcessStartInfo child = new(Environment.ProcessPath!) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                child.ArgumentList.Add(typeof(FixturePlugin).Assembly.Location); child.ArgumentList.Add("child");
-                return Snapshot(request, System.Diagnostics.Process.Start(child)!.Id.ToString());
+                return Snapshot(request, StartChild(context, "child").ToString(System.Globalization.CultureInfo.InvariantCulture));
             case "memory": GC.KeepAlive(new byte[1024 * 1024 * 1024]); break;
             case "crash": Environment.Exit(71); break;
             case "hang": await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None); break;
@@ -202,7 +201,7 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
             await File.WriteAllBytesAsync(Path.Combine(dir, Guid.NewGuid().ToString("N") + ".bin"), new byte[bytes]).ConfigureAwait(false);
         });
     }
-    private static int StartIdleChild(int bytes, string gateName)
+    private static int StartChild(PluginCallContext context, params string[] arguments)
     {
         System.Diagnostics.ProcessStartInfo child = new(Environment.ProcessPath!)
         {
@@ -212,10 +211,9 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
             RedirectStandardError = true,
             WorkingDirectory = Environment.CurrentDirectory
         };
-        child.ArgumentList.Add(typeof(FixturePlugin).Assembly.Location);
-        child.ArgumentList.Add("child-temp");
-        child.ArgumentList.Add(bytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        child.ArgumentList.Add(gateName);
+        child.ArgumentList.Add(context.Resources.ResolvePath("fixture-child")
+            ?? throw new InvalidOperationException("The worker child fixture was not supplied."));
+        foreach (string argument in arguments) child.ArgumentList.Add(argument);
         using System.Diagnostics.Process process = System.Diagnostics.Process.Start(child)!;
         return process.Id;
     }

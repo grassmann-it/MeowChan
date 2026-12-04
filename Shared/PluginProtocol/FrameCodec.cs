@@ -167,8 +167,9 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     public void Advance(int count)
     {
         if (count < 0 || _buffer is null || count > _buffer.Length - _written) throw new InvalidOperationException("Invalid frame advance.");
+        // A failed flush leaves the writer's pending bytes available for disposal to flush again.
+        if (count > LimitBytes - _written) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
         _written += count;
-        if (_written > LimitBytes) throw new FrameLimitException("The protocol frame exceeds 16 MiB.");
     }
 
     public Memory<byte> GetMemory(int sizeHint = 0)

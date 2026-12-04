@@ -491,8 +491,6 @@ public sealed class DownloadWorkerTests
             Assert.False(nextRequested.Task.IsCompleted);
             clock.Advance(TimeSpan.FromSeconds(1));
             await nextRequested.Task.WaitAsync(TestWait.Timeout);
-            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(1) + TimeSpan.FromMilliseconds(1));
-            clock.Advance(TimeSpan.FromMilliseconds(1));
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
 
             Assert.True(stalled.WasDisposed);

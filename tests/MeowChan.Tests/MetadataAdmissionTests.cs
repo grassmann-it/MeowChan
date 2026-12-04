@@ -24,7 +24,7 @@ public sealed class MetadataAdmissionTests(ITestOutputHelper output)
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
         var registered = (IEnumerable)typeof(MetadataAdmission).GetField("_waiting", fields)!.GetValue(admission)!;
         Task[] signals = registered.Cast<object>().Select(waiter =>
-            ((TaskCompletionSource<IDisposable>)waiter.GetType().GetProperty("Admitted")!.GetValue(waiter)!).Task).ToArray();
+            ((TaskCompletionSource)waiter.GetType().GetProperty("Admitted")!.GetValue(waiter)!).Task).ToArray();
         Assert.Equal(30, signals.Length);
         Assert.All(signals, signal => Assert.False(signal.IsCompleted));
 
