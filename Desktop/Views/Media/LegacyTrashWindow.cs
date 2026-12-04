@@ -138,7 +138,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             if (entry.Phase == LegacyTrashPhase.Parked)
             {
                 _details.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
-                _details.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
+                _details.Children.Add(Value("legacyTrash.parkedAt", TimestampText.Detail(entry.DeletedAt)));
             }
             else
                 RenderRecoveryDetails(entry);
@@ -197,7 +197,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             _details.Children.Add(Line(text: Texts.T("legacyTrash.returnUnavailable")));
 
         var technical = new StackPanel { Spacing = 8 };
-        technical.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
+        technical.Children.Add(Value("legacyTrash.parkedAt", TimestampText.Detail(entry.DeletedAt)));
         if (hasConflictLocation)
             technical.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
         technical.Children.Add(Value("legacyTrash.stagePath", Path.Combine(entry.Snapshot.Root, entry.StageName, "payload"),

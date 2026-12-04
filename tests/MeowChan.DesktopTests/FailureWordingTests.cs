@@ -52,7 +52,7 @@ public sealed class FailureWordingTests : IDisposable
         DesktopThreadEntry entry = new(42, Snapshot(failure), "fixture", "b");
         string headline = DiagnosticFailurePresentation.Headline(failure, DiagnosticOperation.Thread);
         Assert.StartsWith(Texts.T("failure.short.notFound"), headline);
-        Assert.Contains(Texts.T("failure.short.retryAt", Retry.ToLocalTime().ToString("g", Texts.Culture)), headline);
+        Assert.Contains(Texts.T("failure.short.retryAt", TimestampText.Detail(Retry)), headline);
 
         // Downloads row (status column and compact status).
         using ThreadRow row = new(entry);

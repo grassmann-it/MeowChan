@@ -57,7 +57,7 @@ internal static class BooruText
     }
 
     internal static string Time(DateTimeOffset value) =>
-        value.ToLocalTime().ToString("g", Texts.Culture);
+        TimestampText.Detail(value);
 
     internal static string Time(DateTimeOffset? value, string fallbackKey) =>
         value is { } time ? Time(time) : Texts.T(fallbackKey);

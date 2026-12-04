@@ -161,7 +161,7 @@ internal static class DiagnosticFailurePresentation
 
     private static string Redact(string text) => DesktopLog.RedactText(text);
 
-    private static string FormatTime(DateTimeOffset value) => value.ToLocalTime().ToString("g", Texts.Culture);
+    private static string FormatTime(DateTimeOffset value) => TimestampText.Detail(value);
 
     private static string RetryAt(DateTimeOffset value) =>
         Texts.T("diagnostics.observed.retryAt", FormatTime(value));

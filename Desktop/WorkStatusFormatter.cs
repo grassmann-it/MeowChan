@@ -69,12 +69,12 @@ public static class WorkStatusFormatter
         }
         if (work.NextDueAt is DateTimeOffset due)
         {
-            string retry = Texts.T("work.nextDue", due.ToLocalTime().ToString("g", Texts.Culture));
+            string retry = Texts.T("work.nextDue", TimestampText.Detail(due));
             details.Add(retry); context.Add(retry);
         }
         if (work.Deadline is DateTimeOffset deadline)
         {
-            string limit = Texts.T("work.deadline", deadline.ToLocalTime().ToString("g", Texts.Culture));
+            string limit = Texts.T("work.deadline", TimestampText.Detail(deadline));
             details.Add(limit); context.Add(limit);
         }
         if (work.CapturePending && !work.ArchiveOnce)
@@ -99,7 +99,7 @@ public static class WorkStatusFormatter
             }
             if (item.DueAt is DateTimeOffset mediaDue)
             {
-                string retry = Texts.T("work.nextDue", mediaDue.ToLocalTime().ToString("g", Texts.Culture));
+                string retry = Texts.T("work.nextDue", TimestampText.Detail(mediaDue));
                 details.Add(retry); context.Add(retry);
             }
         }

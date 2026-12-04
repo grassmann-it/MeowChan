@@ -126,7 +126,7 @@ namespace MeowChan
 
             foreach (ProfileSnapshotEntry entry in status.Entries)
             {
-                string date = entry.CreatedUtc.ToLocalTime().ToString("g", Texts.Culture);
+                string date = TimestampText.Detail(entry.CreatedUtc);
                 string size = FormatProfileBackupSize(entry.Bytes);
                 string description = entry.BeforeUpgrade
                     ? Texts.T("profile.backup.beforeUpgrade", date, size)

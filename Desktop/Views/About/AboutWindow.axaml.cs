@@ -301,7 +301,7 @@ public partial class AboutWindow : Window
         UpdateStatusText.IsVisible = !string.IsNullOrEmpty(UpdateStatusText.Text);
         UpdateStatusText.Classes.Set("workspace-error", view.ManualResult?.Status == UpdateCheckStatus.Failed);
         LastUpdateCheckText.Text = view.LastCheckedUtc is { } checkedAt
-            ? Texts.T("updates.lastChecked", checkedAt.ToLocalTime().ToString("g", Texts.Culture)) : string.Empty;
+            ? Texts.T("updates.lastChecked", TimestampText.Detail(checkedAt)) : string.Empty;
         UpdateActions.IsVisible = view.Update != null && !view.EnvironmentDisabled;
         AvailableUpdateText.IsVisible = UpdateActions.IsVisible;
         AvailableUpdateText.Text = view.Update is { } available ? Texts.T("updates.available", available.Version) : string.Empty;

@@ -81,8 +81,8 @@ public sealed class WorkStatusPresentationTests
         ThreadWorkSnapshot work = Work(WorkIntent.Watching, MediaWorkStatus.Waiting);
         WorkStatusPresentation runout = WorkStatusFormatter.Format(work);
         Assert.Equal(Texts.T("work.runout"), runout.Status);
-        Assert.Contains(Texts.T("work.nextDue", End.AddMinutes(15).ToLocalTime().ToString("g", Texts.Culture)), runout.Details);
-        Assert.Contains(Texts.T("work.deadline", End.AddHours(12).ToLocalTime().ToString("g", Texts.Culture)), runout.Details);
+        Assert.Contains(Texts.T("work.nextDue", TimestampText.Detail(End.AddMinutes(15))), runout.Details);
+        Assert.Contains(Texts.T("work.deadline", TimestampText.Detail(End.AddHours(12))), runout.Details);
         Assert.Equal(Texts.T("work.intervention"), WorkStatusFormatter.Format(work with { CapturePending = true }).Status);
         Assert.Equal(Texts.T("work.stopped"), WorkStatusFormatter.Format(work with { Intent = WorkIntent.Suppressed }).Status);
         Assert.False(WorkStatusFormatter.Format(work with { Intent = WorkIntent.Suppressed }).CanRetry);
@@ -103,8 +103,8 @@ public sealed class WorkStatusPresentationTests
         Assert.Equal(before.Details, paused.Details);
         Assert.Equal(before.ContextDetails, paused.ContextDetails);
         Assert.Equal(before.IssueDetails, paused.IssueDetails);
-        string due = Texts.T("work.nextDue", End.AddMinutes(15).ToLocalTime().ToString("g", Texts.Culture));
-        string deadline = Texts.T("work.deadline", End.AddHours(12).ToLocalTime().ToString("g", Texts.Culture));
+        string due = Texts.T("work.nextDue", TimestampText.Detail(End.AddMinutes(15)));
+        string deadline = Texts.T("work.deadline", TimestampText.Detail(End.AddHours(12)));
         Assert.Contains(due, before.ContextDetails);
         Assert.Contains(deadline, before.ContextDetails);
         Assert.DoesNotContain(due, before.IssueDetails);

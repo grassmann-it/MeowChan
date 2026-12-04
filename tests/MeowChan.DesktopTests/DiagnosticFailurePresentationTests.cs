@@ -329,7 +329,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         DiagnosticEntry standalone = Assert.Single(entries, entry => entry.Key == "thread:42:media:media-id");
         Assert.Contains(Texts.T("diagnostics.observed.http429"), work.Details);
         Assert.Contains(Texts.T("diagnostics.observed.retryAt",
-            ReportedRetry.ToLocalTime().ToString("g", Texts.Culture)), work.Details);
+            TimestampText.Detail(ReportedRetry)), work.Details);
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.wait"), work.Details);
         // No media identity/due matching is invented across the two separate projections.
         Assert.EndsWith(DiagnosticFailurePresentation.Next("diagnostics.observed.retry", Texts.T("check.action")), standalone.Details);
@@ -365,7 +365,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         DesktopThreadEntry thread = Thread(reported);
         DesktopSessionView view = View(thread);
         DiagnosticEntry entry = Assert.Single(DiagnosticsSnapshot.From(view).Entries);
-        string retryLine = Texts.T("diagnostics.observed.retryAt", ReportedRetry.ToLocalTime().ToString("g", Texts.Culture));
+        string retryLine = Texts.T("diagnostics.observed.retryAt", TimestampText.Detail(ReportedRetry));
         Assert.Contains(retryLine, entry.Details);
         Assert.StartsWith(Texts.T("diagnostics.observed.watchUrl") + ": " + WatchUrl + Environment.NewLine, entry.Details);
         Assert.DoesNotContain(UnobservedEndpoint, entry.Details);
@@ -547,7 +547,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Contains(catalog["diagnostics.observed.http403"], refreshed.Details);
         Assert.Contains(string.Format(Texts.Culture, catalog["diagnostics.observed.code"], "source-refused"), refreshed.Details);
         Assert.Contains(string.Format(Texts.Culture, catalog["diagnostics.observed.retryAt"],
-            ReportedRetry.ToLocalTime().ToString("g", Texts.Culture)), refreshed.Details);
+            TimestampText.Detail(ReportedRetry)), refreshed.Details);
         Assert.EndsWith(catalog["diagnostics.observed.next"] + ": "
             + string.Format(Texts.Culture, catalog["diagnostics.observed.checkSourceRetry"], catalog["check.action"]), refreshed.Details);
         Assert.Contains(catalog["failure.short.refused"], refreshed.Details);

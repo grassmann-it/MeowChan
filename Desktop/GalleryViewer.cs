@@ -1756,7 +1756,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         return new(info, actions);
     }
 
-    private static void AddFileFacts(Panel panel, GalleryEntry entry)
+    internal static void AddFileFacts(Panel panel, GalleryEntry entry)
     {
         MediaFactGrid facts = new("GalleryPostFacts");
         var post = entry.Post;
@@ -1764,7 +1764,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             + (post != null ? " · #" + post.PostId : string.Empty);
         facts.Add(Texts.T("media.fact.location"), location, "GalleryPostWhere");
         facts.Add(Texts.T("media.fact.author"), ArchivePresentation.PlainText(post?.Author));
-        facts.Add(Texts.T("media.fact.posted"), post?.PostedAt?.ToString("g", Texts.Culture));
+        facts.Add(Texts.T("media.fact.posted"), TimestampText.Detail(post?.PostedAt));
         facts.Add(Texts.T("media.fact.file"), entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName, "GalleryPostFile", fileName: true);
         facts.Add(Texts.T("media.fact.saved"), MediaProvenanceText.FactSize(entry.Asset.Length), "GalleryPostFileSize");
         var binding = entry.AttachmentResolution?.Binding;
