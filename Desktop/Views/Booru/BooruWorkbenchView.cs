@@ -1238,23 +1238,28 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private async Task CopyLinkAsync(string url, BooruResultTarget? target = null, bool includeUrlInConfirmation = true)
+    private Task CopyLinkAsync(string url, BooruResultTarget? target = null, bool includeUrlInConfirmation = true) =>
+        CopyBooruTextAsync(url, target,
+            includeUrlInConfirmation ? ("booru.ui.link.copied", url, false) : ("booru.media.copied", string.Empty, false),
+            "booru.ui.link.copyFailed");
+
+    private async Task CopyBooruTextAsync(string text, BooruResultTarget? target,
+        (string Key, string Argument, bool Problem) confirmation, string failureKey)
     {
         if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
         ResultLinkScope? scope = CaptureResultLink(target);
         try
         {
-            if (_model.Services.Links.Copy is { } copy) await copy(url);
-            else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(url);
+            if (_model.Services.Links.Copy is { } copy) await copy(text);
+            else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
             else throw new InvalidOperationException("The clipboard is unavailable.");
-            SetLinkNote(includeUrlInConfirmation ? ("booru.ui.link.copied", url, false) : ("booru.media.copied", string.Empty, false),
-                revision, scope);
+            SetLinkNote(confirmation, revision, scope);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Log.Warning(exception, "Could not copy a Danbooru post link");
-            SetLinkNote(("booru.ui.link.copyFailed", string.Empty, true), revision, scope);
+            Log.Warning("Could not copy Booru text ({FailureType})", exception.GetType().Name);
+            SetLinkNote((failureKey, string.Empty, true), revision, scope);
         }
     }
 

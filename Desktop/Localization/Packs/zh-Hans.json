@@ -4220,6 +4220,8 @@
     "booru.ui.original.integrity": "下载原图需要 Derpibooru 提供文件大小和 MD5。",
     "booru.ui.attribution.artist": "作者：{0}",
     "booru.ui.attribution.source": "原始来源",
+    "booru.ui.attribution.copy": "复制图片署名信息",
+    "booru.ui.attribution.copied": "已复制图片署名信息。",
     "booru.ui.original.Withdrawn": "帖子已在 {0} 上删除或封禁；没有原图",
     "booru.ui.tags.label": "来源标签",
     "booru.ui.tags.none": "来源未提供标签",

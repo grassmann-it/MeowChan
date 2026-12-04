@@ -4438,6 +4438,8 @@
     "booru.ui.original.integrity": "Для загрузки оригинала нужны размер файла и MD5 от Derpibooru.",
     "booru.ui.attribution.artist": "Автор: {0}",
     "booru.ui.attribution.source": "Исходный источник",
+    "booru.ui.attribution.copy": "Копировать сведения об авторстве изображения",
+    "booru.ui.attribution.copied": "Сведения об авторстве изображения скопированы.",
     "booru.ui.original.Withdrawn": "Публикация удалена или заблокирована на {0}; оригинала нет",
     "booru.ui.tags.label": "Теги источника",
     "booru.ui.tags.none": "Источник не предоставил теги",

@@ -4061,6 +4061,8 @@
     "booru.ui.original.integrity": "Originál vyžaduje velikost souboru a MD5 od Derpibooru.",
     "booru.ui.attribution.artist": "Autor: {0}",
     "booru.ui.attribution.source": "Původní zdroj",
+    "booru.ui.attribution.copy": "Zkopírovat údaje o autorství obrázku",
+    "booru.ui.attribution.copied": "Údaje o autorství obrázku byly zkopírovány.",
     "booru.ui.original.Withdrawn": "Příspěvek byl na {0} smazán nebo zakázán; bez originálu",
     "booru.ui.tags.label": "Tagy zdroje",
     "booru.ui.tags.none": "Zdroj neposkytl žádné tagy",

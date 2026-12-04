@@ -114,6 +114,8 @@ internal static class BooruUiCatalog
         ("booru.ui.original.integrity", "The original requires a file size and MD5 from Derpibooru.", "Für das Original sind Dateigröße und MD5 von Derpibooru erforderlich."),
         ("booru.ui.attribution.artist", "Artist: {0}", "Künstler: {0}"),
         ("booru.ui.attribution.source", "Original source", "Originalquelle"),
+        ("booru.ui.attribution.copy", "Copy image attribution", "Bildnachweis kopieren"),
+        ("booru.ui.attribution.copied", "Image attribution copied.", "Bildnachweis kopiert."),
         ("booru.ui.original.Withdrawn", "Post deleted or banned at {0}; no original", "Post bei {0} gelöscht oder gesperrt; kein Original"),
         ("booru.ui.tags.label", "Tags from the source", "Tags der Quelle"),
         ("booru.ui.tags.none", "The source supplied no tags", "Die Quelle hat keine Tags geliefert"),

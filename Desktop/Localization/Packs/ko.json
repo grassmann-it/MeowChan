@@ -4220,6 +4220,8 @@
     "booru.ui.original.integrity": "원본을 받으려면 Derpibooru가 제공한 파일 크기와 MD5가 필요합니다.",
     "booru.ui.attribution.artist": "작가: {0}",
     "booru.ui.attribution.source": "원본 출처",
+    "booru.ui.attribution.copy": "이미지 출처 정보 복사",
+    "booru.ui.attribution.copied": "이미지 출처 정보를 복사했습니다.",
     "booru.ui.original.Withdrawn": "{0}에서 게시물이 삭제 또는 차단됨, 원본 없음",
     "booru.ui.tags.label": "소스 태그",
     "booru.ui.tags.none": "소스에서 태그를 제공하지 않았습니다",

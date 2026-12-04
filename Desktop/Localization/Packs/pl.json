@@ -4061,6 +4061,8 @@
     "booru.ui.original.integrity": "Pobranie oryginału wymaga rozmiaru pliku i sumy MD5 z Derpibooru.",
     "booru.ui.attribution.artist": "Autor: {0}",
     "booru.ui.attribution.source": "Oryginalne źródło",
+    "booru.ui.attribution.copy": "Kopiuj informacje o autorstwie obrazu",
+    "booru.ui.attribution.copied": "Skopiowano informacje o autorstwie obrazu.",
     "booru.ui.original.Withdrawn": "Post usunięty lub zablokowany na {0}; brak oryginału",
     "booru.ui.tags.label": "Tagi źródła",
     "booru.ui.tags.none": "Źródło nie udostępniło tagów",

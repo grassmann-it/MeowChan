@@ -16,6 +16,7 @@ internal sealed partial class BooruWorkbenchView
     internal const string MenuShowInMedia = "booru.menu.show-in-media";
     internal const string MenuOpenPost = "booru.menu.open-post";
     internal const string MenuCopyLink = "booru.menu.copy-link";
+    internal const string MenuCopyAttribution = "booru.menu.copy-attribution";
     internal const string MenuCheck = "booru.menu.check";
     internal const string MenuPause = "booru.menu.pause";
     internal const string MenuResume = "booru.menu.resume";
@@ -56,7 +57,12 @@ internal sealed partial class BooruWorkbenchView
         menu.Section();
         foreach (ResultCommand link in commands.Where(command => command.Action is ResultAction.Open or ResultAction.Copy))
             AddResultItem(menu, result, link, link.Action == ResultAction.Open ? MenuOpenPost : MenuCopyLink);
-        MediaSourceMenu.AddTo(menu.Section(), result.SourceMenuData(row.Post), () => result.IsCurrent() && current?.Invoke() != false,
+        bool IsTargetCurrent() => result.IsCurrent() && current?.Invoke() != false;
+        if (result.AttributionText(row) is not null)
+            menu.Item(MenuCopyAttribution, Texts.T("booru.ui.attribution.copy"),
+                () => { if (IsTargetCurrent()) result.CopyAttribution(); },
+                availableWhen: IsTargetCurrent, icon: CommandCatalog.Get("post.copy-link").Icon);
+        MediaSourceMenu.AddTo(menu.Section(), result.SourceMenuData(row.Post), IsTargetCurrent,
             result.CopyTagTextAsync, result.OpenImageSearchAsync);
         return menu;
     }

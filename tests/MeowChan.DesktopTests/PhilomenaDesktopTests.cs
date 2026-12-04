@@ -296,6 +296,10 @@ public sealed class PhilomenaDesktopTests
             Assert.Equal(Texts.T("booru.ui.attribution.source"), source.Content);
             source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(credit.SourceUrl, opened);
+            BooruPost post = Post("pony").Post;
+            const string postLink = "https://derpibooru.org/images/42";
+            Assert.Null(BooruAttribution.Citation(BooruPostView.From(post with { IsDeleted = true }), postLink));
+            Assert.Null(BooruAttribution.Citation(BooruPostView.From(post with { IsBanned = true }), postLink));
             credit.Present(null);
             Assert.False(credit.IsVisible);
             Assert.Null(credit.SourceUrl);
@@ -303,6 +307,70 @@ public sealed class PhilomenaDesktopTests
         finally { Texts.SetLanguage(previous); }
         await Task.CompletedTask;
     });
+
+    [Theory]
+    [InlineData(false, true, "https://example.com/art/42", true)]
+    [InlineData(true, false, "https://example.com/art/42", true)]
+    [InlineData(true, true, "https://127.0.0.1/art/42", false)]
+    [InlineData(false, false, null, false)]
+    public void ResultMenuCopiesOnlyCurrentImageAttribution(bool grid, bool artist, string? source, bool sourceIsPublic) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage("en");
+            BooruPost fixture = Post("pony").Post;
+            BooruPostView post = BooruPostView.From(fixture with
+            {
+                Tags = artist ? fixture.Tags : [new("pony", BooruTagCategory.Unknown)],
+                SourceClaim = source
+            });
+            FakeBooruSearchPort api = new() { ProviderId = Source.SourceId, ProviderName = Source.Name };
+            api.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, number, true, post)));
+            BooruUiHarness harness = new();
+            BooruWorkbenchServices services = new(api, harness.Queue, harness.Watchers, harness.Previews, harness.Clock, harness.Links.Actions)
+                { Source = Source, SupportsWatchers = false };
+            using BooruPage page = new(services);
+            Window window = new() { Content = page, Width = 900, Height = 650 };
+            try
+            {
+                window.Show();
+                window.Activate();
+                page.View.RestoreResultView(grid ? BooruResultView.Grid : BooruResultView.List, MediaTileSize.Large);
+                await BooruTestSupport.SearchAsync(page.View.Model.Search, "pony");
+                await BooruTestSupport.SettleAsync(page.View.Model.Search);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Border hit = Assert.Single(page.GetVisualDescendants().OfType<Border>(), card => card.Name == "BooruResult:42");
+                ContextMenu menu = BooruResultActionsTests.OpenContext(window, hit);
+
+                if (!artist && !sourceIsPublic)
+                {
+                    Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuCopyAttribution));
+                    Assert.True(BooruResultActionsTests.Item(menu, BooruWorkbenchView.MenuCopyLink).IsEnabled);
+                    return;
+                }
+
+                MenuItem copy = BooruResultActionsTests.Item(menu, BooruWorkbenchView.MenuCopyAttribution);
+                Assert.Equal("Copy image attribution", copy.Header);
+                BooruResultActionsTests.Click(copy);
+                List<string> expected = [];
+                if (artist) expected.Add("Artist: fixture artist");
+                if (sourceIsPublic) expected.Add($"Source stated by the provider: {source}");
+                expected.Add("Derpibooru post #42");
+                expected.Add("https://derpibooru.org/images/42");
+                Assert.Equal(string.Join(Environment.NewLine, expected), Assert.Single(harness.Links.Copied));
+                Assert.Single(api.Searches);
+                Assert.Empty(api.PostReads);
+                Assert.Empty(harness.Links.Opened);
+
+                await BooruTestSupport.SearchAsync(page.View.Model.Search, "rainbow_dash");
+                Assert.False(copy.Command!.CanExecute(copy.CommandParameter));
+                copy.Command.Execute(copy.CommandParameter);
+                Assert.Single(harness.Links.Copied);
+            }
+            finally { window.Close(); }
+        });
 
     private static string LongSearchQuery(bool unicode)
     {
