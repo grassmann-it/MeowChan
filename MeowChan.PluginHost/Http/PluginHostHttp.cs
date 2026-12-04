@@ -597,15 +597,18 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
     /// <summary>Creates a transport with visible response bytes and no invisible redirects/retries.</summary>
     public static HttpClient CreateTransport()
     {
-        HttpClientHandler? handler = new()
+        // P-074: the same socket handler HttpClientHandler wraps, configured identically (no redirects, cookies,
+        // credentials or decoding; system proxy), plus a bounded pool age for DNS changes and connection telemetry.
+        SocketsHttpHandler socket = new()
         {
             AllowAutoRedirect = false,
             UseCookies = false,
-            UseDefaultCredentials = false,
             Credentials = null,
             // Keep wire bytes observable. The metadata path bounds its own decoding.
-            AutomaticDecompression = DecompressionMethods.None
+            AutomaticDecompression = DecompressionMethods.None,
+            PooledConnectionLifetime = MeowChan.Http.ProviderHttpClientFactory.PooledConnectionLifetime
         };
+        HttpMessageHandler? handler = MeowChan.Http.ConnectionTelemetry.Shared.Instrument(socket);
         MeteringHandler? metering = null;
         try
         {

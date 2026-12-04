@@ -43,18 +43,25 @@ public static class ProviderHttpClientFactory
         return client;
     }
 
+    /// <summary>
+    /// Upper age of a pooled connection, so a long session observes DNS changes. Shared by the provider and plugin
+    /// transports; idle connections keep the runtime default. Pool/HTTP2 changes wait for P-074 telemetry.
+    /// </summary>
+    internal static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(10);
+
     private static HttpClient CreateTransport() => CreateTransport(TransferMeter.Shared);
 
     /// <summary>Creates the default transport with caller-owned lifetime and isolated counter storage.</summary>
-    internal static HttpClient CreateTransport(SourceRegistry registry)
+    internal static HttpClient CreateTransport(SourceRegistry registry, ConnectionTelemetry? telemetry = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         SocketsHttpHandler handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+            PooledConnectionLifetime = PooledConnectionLifetime
         };
-        return new HttpClient(new MeteringHandler(handler, registry)) { Timeout = Timeout.InfiniteTimeSpan };
+        HttpMessageHandler counted = (telemetry ?? ConnectionTelemetry.Shared).Instrument(handler);
+        return new HttpClient(new MeteringHandler(counted, registry)) { Timeout = Timeout.InfiniteTimeSpan };
     }
 }
