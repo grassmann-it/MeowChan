@@ -55,8 +55,10 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
             byte[] source = await CompilerWire.ReadBoundedAsync(originalPath, _options.MaximumSourceBytes, cancellationToken).ConfigureAwait(false);
             sourceFingerprint = CompilerWire.Hash(source);
             if (source.Length == 0) return Failure(PluginBuildStatus.SourceError, "MCEMPTY", "The source file is empty.", originalPath, sourceFingerprint);
+            // P-078: a cached build never starts the compiler, so it needs the manifest and SDK only. Every compiler and
+            // reference file is hashed right before the compiler runs (below); its manifest must be the same.
             ToolchainManifest toolchain;
-            try { toolchain = (await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken).ConfigureAwait(false)).Manifest; }
+            try { toolchain = (await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken, scope: ToolchainScope.Sdk).ConfigureAwait(false)).Manifest; }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
             { return Failure(PluginBuildStatus.ReferenceError, "MCREF", exception.Message, originalPath, sourceFingerprint); }
             string toolchainFingerprint = CompilerWire.ToolchainHash(toolchain);
@@ -92,6 +94,16 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
             Directory.CreateDirectory(stage);
             if (code is null)
             {
+                try
+                {
+                    ToolchainManifest full;
+                    using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("plugin.build.toolchain-full"))
+                        full = (await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken).ConfigureAwait(false)).Manifest;
+                    if (CompilerWire.ToolchainHash(full) != toolchainFingerprint)
+                        throw new InvalidDataException("The compiler toolchain changed while the build was prepared.");
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+                { return Failure(PluginBuildStatus.ReferenceError, "MCREF", exception.Message, originalPath, sourceFingerprint, compilationFingerprint); }
                 string buildStage = Path.Combine(stage, "code");
                 Directory.CreateDirectory(buildStage);
                 CompilerRequest request = new(source, originalPath, compilationFingerprint, toolchainFingerprint, Path.Combine(buildStage, "plugin.dll"));
