@@ -19,7 +19,9 @@ internal sealed class TileHoverPreview
     internal const int DelayMilliseconds = 400;
     private const double MaximumEdge = 480;
     private const double Gap = 8;
-    private const double FrameInset = 5;
+    private const double FramePadding = 4;
+    private const double FrameBorderThickness = 1;
+    private const double FrameInset = FramePadding + FrameBorderThickness;
 
     private DispatcherTimer? _delay;
     private Canvas? _canvas;
@@ -143,7 +145,7 @@ internal sealed class TileHoverPreview
             _image = new Image { Stretch = Stretch.Uniform };
             _frame = new Border
             {
-                Padding = new Thickness(FrameInset - 1), BorderThickness = new Thickness(1), Child = _image,
+                Padding = new Thickness(FramePadding), BorderThickness = new Thickness(FrameBorderThickness), Child = _image,
                 [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Card"),
                 [!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge"),
                 [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")

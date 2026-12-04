@@ -96,11 +96,11 @@ internal sealed partial class GalleryVideoPlayer
             TextWrapping = TextWrapping.Wrap,
             IsVisible = addPosition == null
         };
-        StackPanel addForm = new() { Spacing = 6, IsVisible = addPosition.HasValue, Children = { name, add } };
-        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 0, 16, 12) };
+        StackPanel addForm = new() { Spacing = 8, IsVisible = addPosition.HasValue, Children = { name, add } };
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0, 16, 12) };
         body.Children.Add(list);
         body.Children.Add(empty);
-        StackPanel editor = new() { Spacing = 6, Children = { addForm, pause } };
+        StackPanel editor = new() { Spacing = 8, Children = { addForm, pause } };
         Grid.SetRow(editor, 1);
         body.Children.Add(editor);
         DialogWindow.Frame(dialog, DialogFrame.Build(null, body, DialogFooter.Build(jump, new Control[] { close, remove, undo }),

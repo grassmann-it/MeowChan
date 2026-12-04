@@ -155,7 +155,7 @@ internal sealed class InspectorRecentPostList : ListBox
         private readonly TextBlock _excerpt = new() { TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Image _thumbnail = new()
         {
-            Width = ThumbnailSize, Height = ThumbnailSize, Margin = new Thickness(0, 0, 6, 0),
+            Width = ThumbnailSize, Height = ThumbnailSize, Margin = new Thickness(0, 0, 8, 0),
             Stretch = Stretch.UniformToFill, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, IsVisible = false
         };
         private readonly Control _expand = CommandBindings.NamedIcon("chevron-right", 14);

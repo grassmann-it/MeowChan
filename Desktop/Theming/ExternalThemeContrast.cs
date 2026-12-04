@@ -31,8 +31,7 @@ internal static class ExternalThemeContrast
                 Improve(surface, preview.Palette.Colors[surface], background);
         }
 
-        string foregroundHex = basePalette.Theme == ThemeTokenTheme.Dark ? "#FFFFFF" : "#000000";
-        Color foregroundLimit = ThemeCustomization.ParseHex(foregroundHex);
+        Color foregroundLimit = basePalette.Theme == ThemeTokenTheme.Dark ? ThemeCustomization.White : ThemeCustomization.Black;
         foreach (string foreground in ImportedForegrounds)
         {
             IReadOnlyList<ThemeContrastIssue> issues = ThemeCustomization.ForRole(preview.Contrast, file.BaseTheme,

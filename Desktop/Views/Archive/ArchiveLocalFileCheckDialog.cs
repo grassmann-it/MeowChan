@@ -25,7 +25,7 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
     private readonly TextBlock _scopeLabel = Label("ArchiveLocalFilesScope");
     private readonly TextBlock _status = Label("ArchiveLocalFilesStatus");
     private readonly ProgressBar _progress = new() { Name = "ArchiveLocalFilesProgress", IsIndeterminate = true };
-    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = 6, Margin = new Thickness(16, 0, 16, 12) };
+    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = 8, Margin = new Thickness(16, 0, 16, 12) };
     private readonly TextBlock _range = Label("ArchiveLocalFilesRange");
     private readonly ScrollViewer _issueScroll = new()
     {

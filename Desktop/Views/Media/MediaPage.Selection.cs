@@ -34,7 +34,7 @@ public sealed partial class MediaPage
     // The row trades secondary actions for overflow as the center narrows. A trailing fixed group holds the selection status and Clear.
     private readonly ReservedTextBlock _selectionText = new()
     {
-        Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(10, 0), IsHitTestVisible = false,
+        Name = "MediaSelectionStatus", Classes = { "tnum" }, Padding = new Thickness(8, 0), IsHitTestVisible = false,
         TextWrapping = TextWrapping.NoWrap, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly TextBlock _selectionReason = new() { Name = "MediaSelectionReason", Classes = { "muted" }, IsVisible = false, TextWrapping = Avalonia.Media.TextWrapping.NoWrap,
@@ -118,7 +118,7 @@ public sealed partial class MediaPage
         _selClear.Classes.Add("bar-flat");
         Border divider = new()
         {
-            Margin = new Thickness(0, 6), IsHitTestVisible = false,
+            Margin = new Thickness(0, 8), IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.ControlBorder")
         };
         // The frame is drawn over both parts, so it leaves the 32 DIP button height and hit area intact.

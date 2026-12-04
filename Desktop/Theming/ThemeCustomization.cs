@@ -169,14 +169,16 @@ internal static class ThemeCustomization
         }
     }
 
+    internal static Color White { get; } = Color.FromArgb(255, 255, 255, 255);
+    internal static Color Black { get; } = Color.FromArgb(255, 0, 0, 0);
+
     /// <summary>Black or white, whichever has the higher minimum WCAG contrast against all backgrounds (ties: white).</summary>
     internal static Color OnColor(IEnumerable<Color> backgrounds)
     {
         ArgumentNullException.ThrowIfNull(backgrounds);
-        Color white = Color.FromArgb(255, 255, 255, 255), black = Color.FromArgb(255, 0, 0, 0);
         string[] hexes = backgrounds.Select(color => ThemePalette.Hex(Color.FromArgb(255, color.R, color.G, color.B))).ToArray();
         double Worst(Color candidate) => hexes.Length == 0 ? 0 : hexes.Min(hex => ContrastRules.Contrast(ThemePalette.Hex(candidate), hex));
-        return Worst(black) > Worst(white) ? black : white;
+        return Worst(Black) > Worst(White) ? Black : White;
     }
 
     /// <summary>A normalized hex colour (<see cref="ThemeColorOverrides.TryNormalizeHex"/>) as a colour; anything else throws.</summary>

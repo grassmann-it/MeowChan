@@ -31,7 +31,7 @@ public sealed partial class MediaPage
     private long _queryHintRevision;
     private readonly ComboBox _queryPersonChoice = new() { Name = "MediaQueryPersonChoice", MaxDropDownHeight = 250 };
     private readonly Button _queryPersonApply = new() { Name = "MediaQueryPersonApply", IsEnabled = false };
-    private readonly Grid _queryPersonPicker = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 6, IsVisible = false,
+    private readonly Grid _queryPersonPicker = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, IsVisible = false,
         HorizontalAlignment = HorizontalAlignment.Left, MaxWidth = 480 };
     private sealed record QueryPersonChoice(Guid Id, string Label)
     {

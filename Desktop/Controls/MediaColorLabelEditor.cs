@@ -51,7 +51,7 @@ internal sealed class MediaColorLabelEditor : Button
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
+            Spacing = 8,
             Children = { _swatch, _caption, CommandBindings.IconFromKey("chevron-down", 12) }
         };
         Flyout = _menu;

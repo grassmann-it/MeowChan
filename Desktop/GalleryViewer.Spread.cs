@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using MeowChan.Desktop.Commands;
@@ -32,7 +33,8 @@ internal sealed partial class GalleryViewer
     private readonly LayoutTransformControl _spreadNeighborSlot = new();
     private readonly TextBlock _spreadMissing = new()
     {
-        Name = "GallerySpreadMissing", Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
+        Name = "GallerySpreadMissing", TextWrapping = TextWrapping.Wrap,
+        [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Media.PlaceholderText"),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
     private readonly RadioButton _spreadSingle = new();

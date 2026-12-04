@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
+using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
@@ -15,9 +16,13 @@ internal static class MediaContactSheet
 {
     internal const int MaximumTiles = 100;
     private const int Columns = 8, PreviewWidth = 160, PreviewHeight = 120, Gap = 8, CaptionHeight = 20;
-    private static readonly IBrush Background = new ImmutableSolidColorBrush(Color.FromRgb(24, 26, 30));
-    private static readonly IBrush TileBackground = new ImmutableSolidColorBrush(Color.FromRgb(46, 49, 56));
-    private static readonly IPen MissingMark = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(146, 151, 164)), 2);
+    private static readonly IReadOnlyDictionary<string, string> Palette = ThemePresetColors.FixedColors("Workspace.ContactSheetColors");
+    private static readonly IBrush Background = Brush("Background");
+    private static readonly IBrush TileBackground = Brush("TileBackground");
+    private static readonly IPen MissingMark = new ImmutablePen(Brush("MissingMark"), 2);
+    private static readonly IBrush Caption = Brush("Caption");
+
+    private static ImmutableSolidColorBrush Brush(string key) => new ImmutableSolidColorBrush(ThemeCustomization.ParseHex(Palette[key]));
 
     internal static RenderTargetBitmap Render(IReadOnlyList<Bitmap?> previews, IReadOnlyList<string?>? names, CultureInfo culture)
     {
@@ -55,7 +60,7 @@ internal static class MediaContactSheet
                     Rect caption = new(x + 4, y + PreviewHeight, PreviewWidth - 8, CaptionHeight);
                     using (drawing.PushClip(caption))
                     {
-                        FormattedText text = new(name, culture, FlowDirection.LeftToRight, Typeface.Default, 12, Brushes.White)
+                        FormattedText text = new(name, culture, FlowDirection.LeftToRight, Typeface.Default, 12, Caption)
                         {
                             MaxTextWidth = caption.Width,
                             MaxLineCount = 1,
