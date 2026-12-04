@@ -77,6 +77,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
 
     [Theory]
     [InlineData("missing")]
+    [InlineData("missingExpired")]
     [InlineData("replaced")]
     [InlineData("equalBytesNewIdentity")]
     [InlineData("expired")]
@@ -106,8 +107,8 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
         Assert.Equal(1, f.HttpRequests);
 
-        if (change == "missing") File.Delete(path);
-        else if (change == "expired") clock.Advance(TimeSpan.FromHours(24));
+        if (change is "expired" or "missingExpired") clock.Advance(TimeSpan.FromHours(72));
+        if (change is "missing" or "missingExpired") File.Delete(path);
         else if (change == "manifestRevision")
             await File.AppendAllTextAsync(Path.Combine(Path.GetDirectoryName(path)!, ".meowchan-manifest.json"), "\n");
         else if (change == "destinationPending")
@@ -118,7 +119,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
             thread.MarkMediaPending(before.MediaIdentifier, path);
             Assert.True(thread.IsMediaDownloaded(before.MediaIdentifier));
         }
-        else
+        else if (change != "expired")
         {
             string replacement = path + ".replacement";
             await File.WriteAllBytesAsync(replacement, change == "replaced" ? [3, 2, 1] : [1, 2, 3]);
@@ -126,6 +127,11 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
             File.Move(replacement, path, overwrite: true);
         }
         clock.Advance(TimeSpan.FromTicks(1));
+        if (change == "missingExpired")
+        {
+            // Hold the background rate gate closed. Repair should still run at the current clock time.
+            typeof(DownloadQueue).GetField("_lastCompletedMediaVerification", Hidden)!.SetValue(queue, clock.GetTimestamp());
+        }
         object? beforeReceipt = Property(before, "VerificationReceipt");
         Assert.NotNull(beforeReceipt);
 
@@ -141,7 +147,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
-        Assert.Equal(change is "missing" or "replaced" ? 2 : 1, f.HttpRequests);
+        Assert.Equal(change is "missing" or "missingExpired" or "replaced" ? 2 : 1, f.HttpRequests);
         if (change == "replaced")
             Assert.Equal(new byte[] { 3, 2, 1 }, await File.ReadAllBytesAsync(
                 Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"))));
@@ -174,7 +180,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         Assert.NotNull(Property(before, "VerificationReceipt"));
         await original.StopAsync().WaitAsync(Deadline);
 
-        clock.Advance(TimeSpan.FromHours(23));
+        clock.Advance(TimeSpan.FromHours(71));
         WorkStateStore reopened = new(f.Lease.ProfileDirectory, f.Lease);
         using IDisposable run = BeginDiagnostics("restarted-receipt");
         Registry successor = f.NewRegistry(session: session, workStore: reopened, clock: clock);

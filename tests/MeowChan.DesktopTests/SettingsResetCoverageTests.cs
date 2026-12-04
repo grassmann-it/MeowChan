@@ -84,6 +84,70 @@ public sealed class SettingsResetCoverageTests : IDisposable
         });
     }
 
+    [Fact]
+    public void MediaVerificationInputsValidateSaveDiscardAndResetTheDownloadDraft()
+    {
+        using TempDirectory profile = new();
+        new Config
+        {
+            WorkspaceMode = "Advanced", DownloadPath = profile.Path,
+            CompletedMediaVerificationHours = 120, CompletedMediaVerificationsPerMinute = 30
+        }.SaveConfig(profile.Path);
+        Config config = Config.LoadConfig(profile.Path);
+        WithEditors(config, (editor, _) =>
+        {
+            editor.IsAvailable = true;
+            NumericUpDown hours = ById<NumericUpDown>(editor, "CompletedMediaVerificationHoursInput");
+            NumericUpDown rate = ById<NumericUpDown>(editor, "CompletedMediaVerificationsPerMinuteInput");
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            Assert.Equal((1m, (decimal?)120m, 720m), (hours.Minimum, hours.Value, hours.Maximum));
+            Assert.Equal((1m, (decimal?)30m, 600m), (rate.Minimum, rate.Value, rate.Maximum));
+            Assert.Equal(editor.CompletedMediaVerificationHoursHint, Assert.IsType<TextBlock>(ToolTip.GetTip(hours)).Text);
+            Assert.Equal(editor.CompletedMediaVerificationsPerMinuteHint, Assert.IsType<TextBlock>(ToolTip.GetTip(rate)).Text);
+
+            hours.Text = "721";
+            rate.Text = "0";
+            Save();
+            Assert.True(editor.HasError);
+            Assert.True(editor.FindControl<TextBlock>("CompletedMediaVerificationHoursInputError")!.IsVisible);
+            Assert.True(editor.FindControl<TextBlock>("CompletedMediaVerificationsPerMinuteInputError")!.IsVisible);
+            AssertStored(120, 30);
+
+            editor.CancelChanges();
+            Assert.Equal(120m, hours.Value);
+            Assert.Equal(30m, rate.Value);
+            hours.Value = 24;
+            rate.Value = 125;
+            Assert.Equal(24m, editor.CompletedMediaVerificationHours);
+            Assert.Equal(125m, editor.CompletedMediaVerificationsPerMinute);
+            Save();
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            AssertStored(24, 125);
+
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Downloads);
+            editor.DownloadPath = profile.Path;
+            Assert.Equal(72m, hours.Value);
+            Assert.Equal(60m, rate.Value);
+            AssertStored(24, 125);
+            Save();
+            Assert.False(editor.HasError, editor.ErrorMessage);
+            AssertStored(72, 60);
+
+            void Save()
+            {
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                BooruComponentDispatcher.Wait(WaitForSaveAsync(editor));
+            }
+        });
+
+        void AssertStored(int expectedHours, int expectedRate)
+        {
+            Config stored = Config.LoadConfig(profile.Path);
+            Assert.Equal(expectedHours, stored.CompletedMediaVerificationHours);
+            Assert.Equal(expectedRate, stored.CompletedMediaVerificationsPerMinute);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
