@@ -89,7 +89,7 @@ public partial class MainWindow
         {
             _readingResumeOptIn = _config.RememberReadingPosition;
             InvalidateReadingResumeState();
-            if (!_readingResumeOptIn)
+            if (_readingResumeOptIn == false)
             {
                 ++_readingHistorySnapshotRevision;
                 _readingHistorySnapshot = Array.Empty<LocalReadingHistoryEntry>();
