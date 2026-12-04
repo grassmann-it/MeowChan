@@ -5,6 +5,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopSmoke;
 

@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
