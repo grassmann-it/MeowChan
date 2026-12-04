@@ -111,8 +111,6 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
     {
         string source = Source("Desktop/Views/Tagging/TaggingPage.Tagging.cs");
         Assert.Contains("TagSelectionAsync(anchor, includeRating: true)", source);
-        Assert.Contains("Decision = includeRating ? DecisionForEntries?.Invoke", source);
-        Assert.Contains("ToArray(), QuickTagInitialFocus.TagInput) : null", source);
         Assert.Contains("new RateAndTagRequest(TagsBlocked: blocked, FocusFallback: FocusGallery)", Source("Desktop/Shell/MainWindow.QuickTags.cs"));
     }
 

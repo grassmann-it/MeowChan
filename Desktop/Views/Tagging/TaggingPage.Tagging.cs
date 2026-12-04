@@ -96,6 +96,7 @@ public sealed partial class TaggingPage
         UpdateActions();
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         QuickTagPopover? shown = null;
+        QuickTagPopoverDecision? decision = null;
         bool released = false;
         // The busy flag ends with the popover (R or Ctrl+Shift+T right after Esc opens it again), not with this method's continuation.
         void Release()
@@ -108,6 +109,9 @@ public sealed partial class TaggingPage
         }
         try
         {
+            // R offers rating on top of the focused tag field.
+            if (includeRating)
+                decision = DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput);
             QuickTagPopoverOptions openOptions = options with
             {
                 ReadSourceTags = ReadBooruCatalog,
@@ -116,8 +120,7 @@ public sealed partial class TaggingPage
                 RestoreFocus = true,
                 FocusFallback = () => FocusListNow(focusAfterClose ?? lead.Key),
                 Name = "TaggingTagPopover",
-                // R: the stars of the selected entries on top; the tag field takes focus (a Danbooru medium can be rated though it takes no own tags).
-                Decision = includeRating ? DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput) : null
+                Decision = decision
             };
             using QuickTagSession quick = options.NewSession(QuickTagTarget.For(session));
             QuickTagPopover popover = QuickTagPopover.Open(host, quick, label, openOptions);
@@ -129,8 +132,8 @@ public sealed partial class TaggingPage
         finally
         {
             Release();
-            // The new tags show in the counts at once; a popover opened again in the meantime keeps its anchor until it closed.
-            if (!_queueWork.Ended && session.Changed)
+            // Refresh the visible tags and ratings after the popover and any replacement have closed.
+            if (!_queueWork.Ended && (session.Changed || decision?.HasChanged?.Invoke() == true))
             {
                 if (QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_queueWork.Ended) Show(); });
                 else Show();
