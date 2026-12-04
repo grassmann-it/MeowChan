@@ -9,22 +9,28 @@ internal static class ThumbnailViewport
 {
     internal static void Track(Control tile, Action<bool> setVisible)
     {
-        Window? window = null;
         Rect? viewport = null;
-        bool attached = false;
-        void Update() => setVisible(attached && tile.IsEffectivelyVisible && window is not { IsVisible: false }
-            && window is not { WindowState: WindowState.Minimized }
+        bool windowVisible = false;
+        void Update() => setVisible(windowVisible && tile.IsEffectivelyVisible
             && viewport is { } area && new Rect(tile.Bounds.Size).Intersects(area));
+
+        tile.EffectiveViewportChanged += (_, e) => { viewport = e.EffectiveViewport; Update(); };
+        tile.DetachedFromVisualTree += (_, _) => viewport = null;
+        TrackWindow(tile, visible => { windowVisible = visible; Update(); });
+    }
+
+    internal static void TrackWindow(Control tile, Action<bool> setVisible)
+    {
+        Window? window = null;
+        void Update() => setVisible(window is not { IsVisible: false } && window is not { WindowState: WindowState.Minimized });
 
         void WindowChanged(object? sender, AvaloniaPropertyChangedEventArgs change)
         {
             if (change.Property == Visual.IsVisibleProperty || change.Property == Window.WindowStateProperty) Update();
         }
 
-        tile.EffectiveViewportChanged += (_, e) => { viewport = e.EffectiveViewport; Update(); };
         tile.AttachedToVisualTree += (_, _) =>
         {
-            attached = true;
             window = TopLevel.GetTopLevel(tile) as Window;
             if (window != null) window.PropertyChanged += WindowChanged;
             Update();
@@ -33,9 +39,7 @@ internal static class ThumbnailViewport
         {
             if (window != null) window.PropertyChanged -= WindowChanged;
             window = null;
-            viewport = null;
-            attached = false;
-            Update();
+            setVisible(false);
         };
     }
 }

@@ -162,7 +162,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private void RefreshVisibility()
     {
         bool visible = _visibilityAncestors.Count > 0 && IsEffectivelyVisible
-            && VisualRoot is not Window { WindowState: WindowState.Minimized }
+            && TopLevel.GetTopLevel(this) is not Window { WindowState: WindowState.Minimized }
             && new Rect(Bounds.Size).Intersects(_viewport);
         if (_visible == visible) return;
         _visible = visible;
