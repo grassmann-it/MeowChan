@@ -17,7 +17,7 @@ internal static class ArchiveCleanupPosixStage
         if (journal.StageName is not { } name) return null;
         ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(directory);
         using SafeFileHandle parent = identity.OpenMatchingDirectory(directory);
-        if (identity.RelocationToken != journal.DirectoryIdentity)
+        if (!journal.MatchesDirectory(identity, directory))
             throw new InvalidDataException("The media directory changed since cleanup began.");
         using SafeFileHandle? stage = LegacyMediaPosixFile.TryOpenPrivateChild(parent, name);
         if (stage == null) return null;

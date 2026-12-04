@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 using MeowChan.Storage;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
@@ -48,7 +49,7 @@ internal static class ArchiveCleanupExecutionFiles
                 directoryIdentity = ProfileDirectoryIdentity.Capture(evidence.Directory).RelocationToken;
                 if (evidence.Journal is { } journal)
                 {
-                    if (journal.DirectoryIdentity != directoryIdentity)
+                    if (!journal.MatchesDirectory(ProfileDirectoryIdentity.Capture(evidence.Directory), evidence.Directory))
                         throw new InvalidDataException("The media directory changed since cleanup began.");
                     files.AddRange(journal.Files.Where(file => evidence.IsPresent(file.Path)));
                 }
@@ -151,7 +152,8 @@ internal static class ArchiveCleanupExecutionFiles
                     ?? throw new InvalidDataException("The cleanup journal requires a verified media manifest.");
                 journal = new(1, journalBinding, ProfileDirectoryIdentity.Capture(profile).RelocationToken,
                     directory.DirectoryIdentity!, directory.Files.OrderBy(file => file.Manifest).ToArray(), 0, manifest.ManifestVersion,
-                    directory.Evidence.Assets.ToArray(), manifest.AttachmentBindings, manifest.Supersedes.ToArray());
+                    directory.Evidence.Assets.ToArray(), manifest.AttachmentBindings, manifest.Supersedes.ToArray())
+                { DirectoryVolume = DownloadVolumeIdentity.Read(directory.Evidence.Directory, requireExistingDirectory: true) };
             }
             string? stagedFile = StagedFile(directory.Evidence);
             List<ArchiveCleanupFile> remaining = directory.Files.OrderBy(file => file.Manifest).ToList();
@@ -378,7 +380,10 @@ internal static class ArchiveCleanupExecutionFiles
         string path = directory.Evidence.Directory;
         EnsureSafeDirectory(path, profile);
         ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(path);
-        if (identity.RelocationToken != directory.DirectoryIdentity)
+        bool matches = directory.Evidence.Journal is { } journal
+            ? journal.MatchesDirectory(identity, path)
+            : identity.RelocationToken == directory.DirectoryIdentity;
+        if (!matches)
             throw new InvalidDataException("The owned media directory changed after confirmation.");
         return identity;
     }

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Downloader;
 using MeowChan.Storage;
 
 namespace MeowChan.Persistence;
@@ -33,6 +34,9 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
     private string DirectoryPath => Path.GetDirectoryName(Manifest.Path)!;
     internal ArchiveCleanupFile PendingFile => Files[Started - 1];
     internal const string StageEntryName = "entry";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DirectoryVolume { get; init; }
 
     // Older journals have no stage. A retry of an old step adds one before moving its original.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -89,9 +93,17 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
         return journal;
     }
 
+    internal bool MatchesDirectory(ProfileDirectoryIdentity current, string directory, string? observedVolume = null)
+    {
+        bool confirmedVolume = DirectoryVolume != null
+            && (observedVolume ?? DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true)) == DirectoryVolume;
+        return current.MatchesRelocationToken(DirectoryIdentity, confirmedVolume);
+    }
+
     internal HashSet<string> CheckProgress(string directory, IReadOnlySet<string> entries, bool staged)
     {
-        if (DirectoryIdentity != ProfileDirectoryIdentity.Capture(directory).RelocationToken)
+        ProfileDirectoryIdentity current = ProfileDirectoryIdentity.Capture(directory);
+        if (!MatchesDirectory(current, directory))
             throw new InvalidDataException("The media directory changed since cleanup began.");
 
         HashSet<string> removed = new(Paths);
@@ -186,7 +198,7 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
     {
         string directory = DirectoryPath;
         return Started == Files.Length && !ownedDirectories.Contains(directory)
-            && ProfileDirectoryIdentity.TryCapture(directory)?.RelocationToken == DirectoryIdentity
+            && ProfileDirectoryIdentity.TryCapture(directory) is { } current && MatchesDirectory(current, directory)
             && (StageName == null || !Directory.EnumerateFileSystemEntries(directory).Any(entry => Path.GetFileName(entry) == StageName))
             && Files.All(file => RegularProfileFile.TryGetIdentity(file.Path) != file.Identity);
     }

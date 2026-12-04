@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -272,6 +274,22 @@ public sealed class ArchiveCleanupAcceptanceHostTests
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(stage));
             Assert.Equal(expected, await File.ReadAllBytesAsync(Assert.Single(Directory.EnumerateFiles(stage))));
         }
+
+        string journalPath = Assert.Single(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+        JsonObject persisted = JsonNode.Parse(await File.ReadAllTextAsync(journalPath))!.AsObject();
+        string volume = persisted["DirectoryVolume"]!.GetValue<string>();
+        Assert.Equal(DownloadVolumeIdentity.Read(media, requireExistingDirectory: true), volume);
+        var interruptedJournal = ArchiveCleanupJournal.Read(fixture.Profile, media,
+            persisted["Binding"]!.GetValue<string>())!;
+        ProfileDirectoryIdentity currentIdentity = ProfileDirectoryIdentity.Capture(media);
+
+        string recordedIdentity = persisted["DirectoryIdentity"]!.GetValue<string>();
+        string changedDeviceIdentity = (recordedIdentity[0] == '0' ? '1' : '0') + recordedIdentity[1..];
+        var rebootedJournal = interruptedJournal with { DirectoryIdentity = changedDeviceIdentity };
+        Assert.True(rebootedJournal.MatchesDirectory(currentIdentity, media, volume));
+        Assert.False(rebootedJournal.MatchesDirectory(currentIdentity, media, "foreign-volume"));
+        persisted["DirectoryIdentity"] = changedDeviceIdentity;
+        await File.WriteAllTextAsync(journalPath, persisted.ToJsonString());
 
         await using DesktopSessionHost restarted = await fixture.StartAsync();
         var retry = await restarted.PrepareArchiveCleanupExecutionAsync(await restarted.PrepareArchiveCleanupAsync([]), [id]);
