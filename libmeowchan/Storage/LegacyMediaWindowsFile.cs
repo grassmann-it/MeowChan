@@ -174,12 +174,12 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             throw new IOException("The former trash name is occupied after purge.");
     }
 
-    internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity)
+    internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity, bool forDeletion = false)
     {
         SafeFileHandle? directory = null;
         try
         {
-            directory = OpenDirectory(path, 0, expectedToken: null, captureIdentity: true);
+            directory = OpenDirectory(path, forDeletion ? Delete : 0, expectedToken: null, captureIdentity: true);
             if (ProfileDirectoryIdentity.Capture(directory).RelocationToken != expectedIdentity)
                 throw new InvalidDataException("The verified relocation directory changed.");
             SafeFileHandle verified = directory;
@@ -194,6 +194,18 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     {
         if (ReadVersion(file).LinkCount != 1)
             throw new InvalidDataException("The selected file is shared by multiple filesystem links.");
+        DeleteByHandle(file);
+    }
+
+    internal static void DeleteEmptyRelocationDirectory(SafeFileHandle directory)
+    {
+        RequireDirectory(directory);
+        // The native disposition rejects nonempty directories and addresses the opened object.
+        DeleteByHandle(directory);
+    }
+
+    private static void DeleteByHandle(SafeFileHandle file)
+    {
         uint flags = PosixDelete;
         if (!SetDisposition(file, FileDispositionInfoEx, ref flags, sizeof(uint)))
             throw NativeError("The verified file could not be deleted.", Marshal.GetLastPInvokeError());

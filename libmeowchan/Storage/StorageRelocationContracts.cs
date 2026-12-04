@@ -9,7 +9,7 @@ internal enum StorageRelocationIssueCode
 {
     UnsafePath, DeviceChanged, InsufficientSpace, PendingTransfer, MissingMedia, SharedDirectory,
     UnmanagedEntries, ProfileOwned, ExternalFolder, Collision, UnresolvedReference, ProtectedSource, StoppedByUser, IoFailure,
-    UnownedSource, LegacyTrashReservation, InventoryChanged
+    UnownedSource, LegacyTrashReservation, InventoryChanged, UnpublishedCopyRetained
 }
 
 internal sealed record StorageRelocationRequest(string DestinationRoot, StorageRelocationScope Scope,

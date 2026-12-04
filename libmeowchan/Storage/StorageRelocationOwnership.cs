@@ -73,12 +73,11 @@ internal sealed class StorageRelocationOwnership(ProfileLease lease)
         WriteNew(Path.Combine(stage.Part(root), ReceiptName), TargetReceipt(journal, stage));
     }
 
-    internal static void RemoveUnpublishedReceipt(RelocationJournal journal, RelocationStage stage, string directory)
+    internal static RelocationFile? UnpublishedReceipt(RelocationJournal journal, RelocationStage stage)
     {
-        if (stage.PublishedOwnership is null) return;
-        string path = Path.Combine(directory, ReceiptName);
-        ProfileSnapshot.CheckProfileEntry(path);
-        if (RegularProfileFile.ReadBoundedText(path, 512) == TargetReceipt(journal, stage)) File.Delete(path);
+        if (stage.PublishedOwnership is null) return null;
+        byte[] receipt = Encoding.UTF8.GetBytes(TargetReceipt(journal, stage));
+        return new(ReceiptName, receipt.Length, Convert.ToHexString(SHA256.HashData(receipt)));
     }
 
     private static string TargetReceipt(RelocationJournal journal, RelocationStage stage) =>

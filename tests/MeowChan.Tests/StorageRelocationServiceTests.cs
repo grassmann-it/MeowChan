@@ -644,6 +644,47 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task EndingUnswitchedStageKeepsReplacementAndReportsItsPath()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        using CancellationTokenSource cancellation = new();
+        f.Service.BeforePublishForTests = _ => cancellation.Cancel();
+        StorageRelocationStatus paused = await f.Service.StartAsync(f.Select(First), cancellation.Token);
+        Assert.Equal(StorageRelocationState.Paused, paused.State);
+        string stage = Assert.Single(Directory.GetDirectories(f.Target));
+        string stagedFile = Path.Combine(stage, Path.GetFileName(source));
+        Assert.Equal(Bytes, File.ReadAllBytes(stagedFile));
+
+        byte[] replacement = [9, 8, 7, 6];
+        string incoming = Path.Combine(temp.Path, "incoming");
+        string displaced = Path.Combine(temp.Path, "displaced");
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllBytes(incoming, replacement);
+            f.Service.BeforeAbandonVerifiedFileForTests = path =>
+            {
+                if (path != stagedFile) return;
+                File.Move(path, displaced);
+                File.Move(incoming, path);
+            };
+        }
+        else File.WriteAllBytes(stagedFile, replacement);
+
+        StorageRelocationStatus ended = await f.Service.EndAsync();
+        Assert.Equal(StorageRelocationState.Completed, ended.State);
+        Assert.Equal(0, ended.SwitchedBytes);
+        Assert.Contains(ended.Findings, issue => issue.Code == StorageRelocationIssueCode.UnpublishedCopyRetained
+            && issue.Path == (OperatingSystem.IsWindows() ? stagedFile : stage));
+        Assert.Equal(replacement, File.ReadAllBytes(stagedFile));
+        if (OperatingSystem.IsWindows()) Assert.Equal(Bytes, File.ReadAllBytes(displaced));
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+    }
+
+    [Fact]
     public async Task RestartFinishesDurableSwitchAndNeverImplicitlyReleases()
     {
         using TempDirectory temp = new();
