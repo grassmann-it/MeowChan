@@ -13,7 +13,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly IPluginHostServices _services;
     private readonly PluginWorkerOptions _options;
     private readonly AsyncAdmission _serial;
-    private readonly SemaphoreSlim _connectionGate = new(1, 1);
+    // Calls already pass through bounded admission. Cleanup also needs to enter after cancellation.
+    private readonly AsyncAdmission _connectionGate = new(1, int.MaxValue);
     private readonly CancellationTokenSource _lifetime;
     private readonly Queue<DateTimeOffset> _restarts = new();
     private WorkerConnection? _connection;
@@ -56,7 +57,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     }
     private async Task<WorkerConnection> EnsureConnectionAsync(CancellationToken token)
     {
-        await _connectionGate.WaitAsync(token).ConfigureAwait(false);
+        using IDisposable connectionLease = await _connectionGate.EnterAsync(token).ConfigureAwait(false);
         try
         {
             if (_connection is { IsAlive: true }) return _connection;
@@ -88,7 +89,6 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             return _connection;
         }
         catch { if (_state != "intervention-required") _state = "unavailable"; throw; }
-        finally { _connectionGate.Release(); }
     }
 
     public async Task RetryAsync(CancellationToken cancellationToken = default)
@@ -96,13 +96,11 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         ObjectDisposedException.ThrowIf(_disposed, this);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         using IDisposable serial = await _serial.EnterAsync(linked.Token).ConfigureAwait(false);
-        await _connectionGate.WaitAsync(linked.Token).ConfigureAwait(false);
-        try
+        using (await _connectionGate.EnterAsync(linked.Token).ConfigureAwait(false))
         {
             if (_connection != null) { await _connection.DisposeAsync().ConfigureAwait(false); _connection = null; }
             _restarts.Clear(); _hadFailure = false;
         }
-        finally { _connectionGate.Release(); }
         await InitializeAsync(linked.Token).ConfigureAwait(false);
     }
 
@@ -196,8 +194,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         {
             // A failed evaluation must not leave its process/copies occupying the shared
             // staging budget after the caller observes failure and starts another candidate.
-            await _connectionGate.WaitAsync().ConfigureAwait(false);
-            try
+            using (await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false))
             {
                 if (_connection is { IsAlive: false })
                 {
@@ -207,7 +204,6 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                     _connection = null;
                 }
             }
-            finally { _connectionGate.Release(); }
             throw;
         }
         finally
@@ -220,16 +216,13 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     }
     internal async Task<bool> EvictIfIdleAsync(TimeSpan idle)
     {
-        if (_disposed || Volatile.Read(ref _busy) != 0 || DateTimeOffset.UtcNow - LastUsed < idle || !await _connectionGate.WaitAsync(0).ConfigureAwait(false)) return false;
-        try
-        {
-            if (Volatile.Read(ref _busy) != 0 || _connection == null) return false;
-            _lastSnapshot = _connection.Snapshot;
-            _hadFailure |= !_connection.IsAlive;
-            await _connection.DisposeAsync().ConfigureAwait(false); _connection = null; _state = "idle";
-            return true;
-        }
-        finally { _connectionGate.Release(); }
+        if (_disposed || Volatile.Read(ref _busy) != 0 || DateTimeOffset.UtcNow - LastUsed < idle) return false;
+        using IDisposable? connectionLease = _connectionGate.TryEnter();
+        if (connectionLease == null || Volatile.Read(ref _busy) != 0 || _connection == null) return false;
+        _lastSnapshot = _connection.Snapshot;
+        _hadFailure |= !_connection.IsAlive;
+        await _connection.DisposeAsync().ConfigureAwait(false); _connection = null; _state = "idle";
+        return true;
     }
     public ValueTask DisposeAsync()
     {
@@ -239,8 +232,17 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     {
         _disposed = true;
         await _lifetime.CancelAsync().ConfigureAwait(false);
-        await _connectionGate.WaitAsync().ConfigureAwait(false);
-        try { if (_connection != null) { _lastSnapshot = _connection.Snapshot; await _connection.DisposeAsync().ConfigureAwait(false); _connection = null; } _state = "stopped"; }
-        finally { _connectionGate.Release(); _manager.Remove(this); _lifetime.Dispose(); }
+        try
+        {
+            using IDisposable connectionLease = await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+            if (_connection != null)
+            {
+                _lastSnapshot = _connection.Snapshot;
+                await _connection.DisposeAsync().ConfigureAwait(false);
+                _connection = null;
+            }
+            _state = "stopped";
+        }
+        finally { _manager.Remove(this); _lifetime.Dispose(); }
     }
 }

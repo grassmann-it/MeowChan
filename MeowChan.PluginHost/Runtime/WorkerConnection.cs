@@ -39,6 +39,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private bool _temporaryWatcherDirty;
     private bool _temporaryMonitorCompleted;
     private int _watcherFallbackPolling;
+    private readonly object _workspaceWatcherGate = new();
     private FileSystemWatcher? _workspaceWatcher;
     private readonly string _workingDirectory;
     private long _observedTemporaryBytes;
@@ -493,15 +494,18 @@ internal sealed class WorkerConnection : IAsyncDisposable
 
     private void DisposeWorkspaceWatcher()
     {
-        FileSystemWatcher? watcher = Interlocked.Exchange(ref _workspaceWatcher, null);
-        if (watcher == null) return;
-        try { watcher.EnableRaisingEvents = false; } catch (Exception) { }
-        watcher.Created -= OnWorkspaceChanged;
-        watcher.Changed -= OnWorkspaceChanged;
-        watcher.Deleted -= OnWorkspaceChanged;
-        watcher.Renamed -= OnWorkspaceRenamed;
-        watcher.Error -= OnWorkspaceWatcherError;
-        watcher.Dispose();
+        lock (_workspaceWatcherGate)
+        {
+            if (_workspaceWatcher == null) return;
+            try { _workspaceWatcher.EnableRaisingEvents = false; } catch (Exception) { }
+            _workspaceWatcher.Created -= OnWorkspaceChanged;
+            _workspaceWatcher.Changed -= OnWorkspaceChanged;
+            _workspaceWatcher.Deleted -= OnWorkspaceChanged;
+            _workspaceWatcher.Renamed -= OnWorkspaceRenamed;
+            _workspaceWatcher.Error -= OnWorkspaceWatcherError;
+            try { _workspaceWatcher.Dispose(); }
+            finally { _workspaceWatcher = null; }
+        }
     }
 
     private void OnWorkspaceChanged(object sender, FileSystemEventArgs e) => RequestWatcherTemporaryScan();
