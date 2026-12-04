@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -148,6 +149,20 @@ internal sealed record BooruPostClaim(
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     public IReadOnlyList<BooruPostClaimTag> Tags { get; init; } = Tags ?? Array.Empty<BooruPostClaimTag>();
     public IReadOnlyList<BooruPostClaimMedia> Media { get; init; } = Media ?? Array.Empty<BooruPostClaimMedia>();
+
+    internal BooruPostClaim WithContent(BooruPostClaim source, BooruPostClaimPresence fields)
+    {
+        fields &= BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags | BooruPostClaimPresence.Score;
+        if (fields == 0) return this;
+        BooruPostClaim target = this;
+        if (fields.HasFlag(BooruPostClaimPresence.Rating))
+            target = target with { Rating = source.Rating, RawRating = source.RawRating };
+        if (fields.HasFlag(BooruPostClaimPresence.Tags))
+            target = target with { Tags = source.Tags };
+        if (fields.HasFlag(BooruPostClaimPresence.Score))
+            target = target with { Score = source.Score };
+        return target with { Fields = target.Fields | fields };
+    }
 }
 
 /// <summary>
@@ -268,7 +283,8 @@ internal sealed record BooruCatalogSnapshot(
     internal long ContentRevision { get; init; }
 
     internal BooruContentDecision CheckContent(BooruPostClaim claim, BooruContentFilter? filter = null) =>
-        BooruContentFilter.Check(claim, filter ?? PresentationFilter, ContentUnconfirmed?.Invoke(claim.Identity) == true);
+        BooruContentFilter.Check(claim, filter ?? PresentationFilter, ContentUnconfirmed?.Invoke(claim.Identity) == true,
+            inProgress: SourceStore?.ObservationsInProgress(claim.Identity));
 
     internal BooruPostRecord? VisiblePost(BooruPostKey identity) =>
         TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
@@ -372,7 +388,7 @@ internal sealed class BooruCatalogStore
     {
         internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
-        internal ConcurrentDictionary<BooruPostKey, int> ObservingPage { get; } = new();
+        internal ConcurrentDictionary<BooruPostKey, ImmutableList<BooruPostClaim>> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
@@ -434,21 +450,22 @@ internal sealed class BooruCatalogStore
         {
             _changes = changes;
             _posts = posts;
-            foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, 1, static (_, count) => count + 1);
+            foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList.Create(post), (_, prior) => prior.Add(post));
         }
 
         public void Dispose()
         {
             foreach (var post in _posts)
             {
-                if (_changes.ObservingPage.AddOrUpdate(post.Identity, 0, static (_, count) => count - 1) == 0)
-                    _changes.ObservingPage.TryRemove(new KeyValuePair<BooruPostKey, int>(post.Identity, 0));
+                var remaining = _changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList<BooruPostClaim>.Empty, (_, prior) => prior.Remove(post));
+                if (remaining.IsEmpty)
+                    _changes.ObservingPage.TryRemove(new KeyValuePair<BooruPostKey, ImmutableList<BooruPostClaim>>(post.Identity, remaining));
             }
         }
     }
 
-    internal bool IsContentUnconfirmed(BooruPostKey key) =>
-        _changes.ObservingPage.GetValueOrDefault(key) > 0 || NeedsContentConfirmation(key);
+    internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
+        _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
 
     internal IDisposable BeginContentRequest()
     {
@@ -617,6 +634,8 @@ internal sealed class BooruCatalogStore
         BooruCatalogSnapshot snapshot, BooruContentFilter? filter)
     {
         // The presentation fence is shared by report overlays and replaced when the local rating revision changes.
+        if (snapshot.SourceStore is { } store && !store._changes.ObservingPage.IsEmpty)
+            return new WatcherFindingCache(snapshot).For(filter ?? snapshot.PresentationFilter);
         object cacheKey = (object?)snapshot.ContentUnconfirmed ?? snapshot.Posts;
         return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot with { PresentationFilter = null })).For(filter ?? snapshot.PresentationFilter);
     }

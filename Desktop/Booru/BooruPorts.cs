@@ -68,6 +68,7 @@ internal interface IBooruSearchPort
                 || post.Identity.InstanceId != InstanceId || !post.Identity.IsValid))
             return BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, "page_binding");
 
+        using var pageEvidence = queue.HoldObservedPage(value.Posts);
         BooruCallResult<BooruResultPage>? failure = null;
         foreach (var post in value.Posts)
         {
@@ -120,6 +121,7 @@ internal sealed record BooruLoadResult(BooruLoadStatus Status, string? Code = nu
 internal interface IBooruQueuePort
 {
     IDisposable? BeginContentRequest() => null;
+    IDisposable? HoldObservedPage(IReadOnlyList<BooruPostView> posts) => null;
 
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken);
 

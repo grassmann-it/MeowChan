@@ -31,7 +31,7 @@ internal sealed class MediaContentBoundary(BooruContentFilter? filter, Func<Boor
         if (catalog is null && _catalog is not null) return BooruContentReason.ProfileUnavailable;
         BooruPostClaim claim = catalog?.TryGetPost(identity)?.Post
             ?? new BooruPostClaim(identity.SourceId, identity.PostId, BooruPostClaimPresence.None, InstanceId: identity.InstanceId);
-        return BooruContentFilter.Check(claim, filter, catalog?.ContentUnconfirmed?.Invoke(identity) == true).Reason;
+        return (catalog?.CheckContent(claim, filter) ?? BooruContentFilter.Check(claim, filter)).Reason;
     }
 
     internal bool Allows(MediaLibraryEntry entry) => entry.BooruPostId is null ? Allows(entry.Thread)
