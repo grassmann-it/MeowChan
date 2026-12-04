@@ -369,10 +369,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     public ValueTask DisposeAsync()
         => new ValueTask(Task.Run(() => _lease.RunExclusive(() => { _disposed = true; return true; })));
 
-    private static void Register(SqliteConnection connection, SqliteTransaction transaction,
+    private void Register(SqliteConnection connection, SqliteTransaction transaction,
         ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, CancellationToken token, bool observedContent = false)
     {
         string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
+        ArchiveCleanupJournal.RemoveBeforeRegistration(_lease.ProfileDirectory, CanonicalDeletionDirectory(mediaDirectory),
+            () => ReadCleanupOwnedDirectories(connection, transaction, token));
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
             INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision,search_text)
             VALUES($source,$board,$thread,$url,$title,$directory,$state,$capture,$first,0,$search)

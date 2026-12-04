@@ -11,6 +11,37 @@ namespace MeowChan.Archive;
 
 public sealed partial class ArchiveCatalog
 {
+    internal Task RetireCompletedCleanupJournalsAsync(ProfileAdmissionToken admission, CancellationToken token)
+        => WriteAdmittedAsync(admission, (connection, transaction) =>
+        {
+            ArchiveCleanupJournal.RemoveCompletedWithoutOwner(_lease.ProfileDirectory, ReadCleanupOwnedDirectories(connection, transaction, token), token);
+            return true;
+        }, token);
+
+    internal static IReadOnlySet<string> ReadCleanupOwnedDirectories(string profile, CancellationToken token)
+    {
+        using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadOnly);
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        ArchiveSql.ValidateSchema(connection, transaction);
+        return ReadCleanupOwnedDirectories(connection, transaction, token);
+    }
+
+    private static HashSet<string> ReadCleanupOwnedDirectories(SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+            SELECT directory FROM archive_media_directories
+            UNION SELECT media_directory FROM archive_threads
+            """);
+        using SqliteDataReader rows = command.ExecuteReader();
+        HashSet<string> paths = new(ProfileSnapshot.PathComparer);
+        while (rows.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            paths.Add(CanonicalDeletionDirectory(rows.GetString(0)));
+        }
+        return paths;
+    }
+
     // Only the cleanup host calls this while holding its resource/target reservation.
     // Recheck summary, historical paths and every other owner in the deletion transaction.
     internal Task<bool> DeleteCleanupThreadAsync(ArchiveDeletedThread expected, CancellationToken token = default)

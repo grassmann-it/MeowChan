@@ -24,10 +24,11 @@ internal sealed partial class DesktopSessionHost
         IReadOnlyCollection<ResourceId>? openThreadIds = null, CancellationToken token = default)
     {
         ResourceId[] frozen = (openThreadIds ?? Array.Empty<ResourceId>()).ToArray();
-        return RunInteractiveAsync(nameof(PrepareArchiveCleanupAsync), "profile", () => PrepareArchiveCleanupAdmittedCoreAsync(frozen, token));
+        return RunInteractiveWithAdmissionAsync(nameof(PrepareArchiveCleanupAsync), "profile",
+            admission => PrepareArchiveCleanupAdmittedCoreAsync(admission, frozen, token));
     }
 
-    private async Task<ArchiveCleanupPreview> PrepareArchiveCleanupAdmittedCoreAsync(
+    private async Task<ArchiveCleanupPreview> PrepareArchiveCleanupAdmittedCoreAsync(ProfileAdmissionToken admission,
         IReadOnlyCollection<ResourceId>? openThreadIds = null, CancellationToken token = default)
     {
         ResourceId[] frozen = OrderedCleanupIds(openThreadIds ?? Array.Empty<ResourceId>());
@@ -35,7 +36,7 @@ internal sealed partial class DesktopSessionHost
         try
         {
             EnsureReady();
-            return await Task.Run(() => CollectArchiveCleanupPreviewCoreAsync(frozen, token), token).ConfigureAwait(false);
+            return await Task.Run(() => CollectArchiveCleanupPreviewCoreAsync(frozen, token, retireJournalsUnder: admission), token).ConfigureAwait(false);
         }
         finally { _commands.Release(); }
     }
@@ -62,14 +63,20 @@ internal sealed partial class DesktopSessionHost
 
     // Execution owns _commands and its reservation when calling this method. Never reacquire either.
     private async Task<ArchiveCleanupPreview> CollectArchiveCleanupPreviewCoreAsync(
-        IReadOnlyCollection<ResourceId> openThreadIds, CancellationToken token, ArchiveCleanupPreviewRow? scope = null)
+        IReadOnlyCollection<ResourceId> openThreadIds, CancellationToken token, ArchiveCleanupPreviewRow? scope = null,
+        ProfileAdmissionToken? retireJournalsUnder = null)
     {
         List<string> errors = new();
         ResourceId[] open = OrderedCleanupIds(openThreadIds);
         ArchiveCleanupGuards before = await ReadArchiveCleanupGuardTokensAsync(open, token).ConfigureAwait(false);
         errors.AddRange(before.Errors);
         IReadOnlyList<ArchiveDeletedThread> catalog;
-        try { catalog = await ReadCleanupCatalogAsync(token).ConfigureAwait(false); }
+        try
+        {
+            if (retireJournalsUnder != null && ArchiveCleanupJournal.HasJournals(ProfileDirectory))
+                await _content.Catalog.RetireCompletedCleanupJournalsAsync(retireJournalsUnder, token).ConfigureAwait(false);
+            catalog = await ReadCleanupCatalogAsync(token).ConfigureAwait(false);
+        }
         catch (Exception error) when (CleanupEvidenceError(error))
         {
             errors.Add("Archive catalog: " + error.Message);
@@ -78,12 +85,16 @@ internal sealed partial class DesktopSessionHost
                 Array.AsReadOnly(errors.ToArray()));
         }
         Dictionary<string, HashSet<ResourceId>> owners = new(ArchiveCleanupMediaInventory.Paths);
+        Dictionary<ResourceId, string> journalBindings = new();
         foreach (ArchiveDeletedThread thread in catalog)
+        {
+            journalBindings.Add(thread.Summary.Id, ArchiveCleanupJournal.Bind(thread.Summary, thread.MediaDirectories));
             foreach (string directory in thread.MediaDirectories)
             {
                 if (!owners.TryGetValue(directory, out var set)) owners[directory] = set = new();
                 set.Add(thread.Summary.Id);
             }
+        }
         IReadOnlyList<ArchiveDeletedThread> selectedCatalog = catalog;
         IEnumerable<string> mediaDirectories = owners.Keys;
         if (scope != null)
@@ -115,7 +126,10 @@ internal sealed partial class DesktopSessionHost
             foreach (string directory in mediaDirectories.OrderBy(path => path, ArchiveCleanupMediaInventory.Paths))
             {
                 token.ThrowIfCancellationRequested();
-                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory, token, reservations).ConfigureAwait(false);
+                var directoryOwners = owners[directory];
+                string? binding = directoryOwners.Count == 1 ? journalBindings[directoryOwners.Single()] : null;
+                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory,
+                    reservations, binding, token, ArchiveCleanupAssetHashedForTests).ConfigureAwait(false);
                 ArchiveCleanupMediaVerified?.Invoke(directory, result[directory].VerifiedBytes);
             }
             return result;
@@ -185,7 +199,7 @@ internal sealed partial class DesktopSessionHost
             foreach (ArchiveDeletedThread owner in catalog)
                 foreach (string directory in owner.MediaDirectories)
                 {
-                    if (!inventory.TryGetValue(directory, out var evidence) || evidence.Error != null) continue;
+                    if (!inventory.TryGetValue(directory, out var evidence) || evidence.Error != null || evidence.Journal != null) continue;
                     foreach (MediaAssetReference asset in evidence.Assets)
                         if (AlbumKey(asset) is { } key && albumMembers.Contains(key))
                             result.TryAdd(key, new(key, owner.Summary.Id, directory, asset.Path, evidence.Fingerprint));

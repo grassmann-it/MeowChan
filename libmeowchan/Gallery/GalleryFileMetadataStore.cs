@@ -170,17 +170,18 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         });
     }
 
-    // Called under the profile write lease after the relocation service has verified the staged files.
-    internal void SwitchStorageDirectory(string source, string destination, IReadOnlySet<ResourceId> threads,
+    // Both preparation and publication run under the profile write lease. Detect
+    // conflicts before the relocation begins switching references.
+    internal Action? PrepareStorageDirectorySwitch(string source, string destination, IReadOnlySet<ResourceId> threads,
         IReadOnlyList<RelocationFile> verifiedFiles)
     {
-        if (threads.Count == 0 || !File.Exists(_path)) return;
+        if (threads.Count == 0 || !File.Exists(_path)) return null;
         List<FileMetadata> entries;
         try { entries = Read(); }
         catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
         {
             // Keep the user's malformed metadata intact. It does not own the original files.
-            return;
+            return null;
         }
 
         Dictionary<string, RelocationFile> files = verifiedFiles.ToDictionary(file => file.Name, ProfileSnapshot.PathComparer);
@@ -196,24 +197,43 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             FileKey relocated = key with { Directory = destination };
             if (relocated.ComparisonKey == key.ComparisonKey) continue;
 
-            entries.Remove(entry);
-            if (!existing.ContainsKey(relocated.ComparisonKey))
+            FileMetadata moved = entry with { File = relocated };
+            if (existing.TryGetValue(relocated.ComparisonKey, out FileMetadata? target))
             {
-                FileMetadata moved = entry with { File = relocated };
-                entries.Add(moved);
-                existing.Add(relocated.ComparisonKey, moved);
+                if (entry.Rotation != 0 && target.Rotation != 0 && entry.Rotation != target.Rotation)
+                    throw new InvalidDataException("The same original has conflicting gallery rotations at the source and destination.");
+                Dictionary<Guid, GalleryVideoMark> marks = target.Marks.ToDictionary(mark => mark.Id);
+                foreach (GalleryVideoMark mark in entry.Marks)
+                    if (!marks.TryAdd(mark.Id, mark) && marks[mark.Id] != mark)
+                        throw new InvalidDataException("The same original has conflicting video marks at the source and destination.");
+                if (marks.Count > MaximumMarksPerFile)
+                    throw new InvalidDataException("The combined video marks for the original exceed the gallery limit.");
+                moved = target with
+                {
+                    Rotation = target.Rotation != 0 ? target.Rotation : entry.Rotation,
+                    Marks = marks.Values.OrderBy(mark => mark.PositionMs).ToArray()
+                };
+                entries.Remove(target);
             }
+            entries.Remove(entry);
+            entries.Add(moved);
+            existing[relocated.ComparisonKey] = moved;
             changed = true;
         }
-        if (changed) Write(entries, CancellationToken.None);
+        if (!changed) return null;
+        byte[] bytes = Serialize(entries);
+        return () => AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, CancellationToken.None);
     }
 
-    private void Write(List<FileMetadata> entries, CancellationToken token)
+    private void Write(List<FileMetadata> entries, CancellationToken token) =>
+        AtomicJsonFile.ReplaceUnderLease(_path, Serialize(entries), lease.EnsureDirectoryIdentity, token);
+
+    private static byte[] Serialize(List<FileMetadata> entries)
     {
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
         if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
             throw new InvalidDataException("The gallery metadata store is full.");
-        AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
+        return bytes;
     }
 
     private List<FileMetadata> Read()
