@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Persistence;
 using MeowChan.Desktop.Localization;
 
@@ -26,7 +27,7 @@ public partial class ArchivePage
     private bool HasSelectedExportInspection => IsCollectionExport ? SelectedCollectionExport?.Inspection != null : SelectedExport?.Inspection != null;
     private sealed record PreviousCollectionExport(string Destination, DateTimeOffset Date, ArchiveCollectionExportInspection? Inspection)
     {
-        public override string ToString() => Date.ToLocalTime().ToString("g", Texts.Culture) + " · " + Destination +
+        public override string ToString() => TimestampText.Detail(Date) + " · " + Destination +
             (Inspection == null ? " · " + Texts.T("export.missing") : string.Empty);
     }
 

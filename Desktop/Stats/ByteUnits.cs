@@ -11,9 +11,8 @@ namespace MeowChan.Desktop.Stats;
 /// </summary>
 internal static class ByteUnits
 {
-    private static readonly string[] Units = { "B", "KiB", "MiB", "GiB", "TiB" };
-
-    internal static string Size(long bytes, CultureInfo? culture = null) => Format(Math.Max(bytes, 0), culture);
+    internal static string Size(long bytes, CultureInfo? culture = null) =>
+        SizeText.FormatScaled(bytes, fixedMebibytes: true, culture);
 
     private static readonly string[] RateUnits = { "B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB", "ZiB", "YiB" };
 
@@ -39,18 +38,5 @@ internal static class ByteUnits
             value /= 1024;
         }
         return ">999 " + RateUnits[^1] + "/s";
-    }
-
-    private static string Format(double value, CultureInfo? culture)
-    {
-        if (!double.IsFinite(value) || value < 0) value = 0;
-        for (int unit = 0; ; unit++)
-        {
-            int decimals = unit < 2 ? 0 : 1;
-            double rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
-            if (rounded < 1024 || unit == Units.Length - 1)
-                return rounded.ToString(decimals == 0 ? "0" : "0.0", culture ?? Texts.Culture) + " " + Units[unit];
-            value /= 1024;
-        }
     }
 }

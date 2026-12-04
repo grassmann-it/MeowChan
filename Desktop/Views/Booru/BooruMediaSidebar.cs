@@ -216,7 +216,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         AddFact(Texts.T("booru.media.provider.score", string.Empty).TrimEnd(), score, scoreName, "BooruMediaScore");
         facts.Add(Texts.T("booru.ui.post.field.favorites"), favorites);
         facts.Add(Texts.T("media.fact.dimensions"), dimensions);
-        facts.Add(Texts.T("booru.ui.post.field.created"), post.CreatedAt?.ToLocalTime().ToString("g", Texts.Culture));
+        facts.Add(Texts.T("booru.ui.post.field.created"), TimestampText.Detail(post.CreatedAt));
         facts.Add(Texts.T("media.fact.saved"), saved ? Texts.T("booru.ui.result.localYes")
             : BooruText.LocalLoad(row) ?? Texts.T("booru.ui.result.localNo"));
         facts.Add(Texts.T("booru.media.variants.heading"), _picture == BooruGalleryPicture.None

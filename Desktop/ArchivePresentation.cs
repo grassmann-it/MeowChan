@@ -56,7 +56,7 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
         _ when Work.CapturePending => "archive.columns.workAttention",
         _ => "archive.columns.workWatching"
     });
-    public string LastCapture => Summary.LastCapturedAt?.ToLocalTime().ToString("g", Texts.Culture) ?? Texts.T("gallery.unknown");
+    public string LastCapture => TimestampText.Detail(Summary.LastCapturedAt) ?? Texts.T("gallery.unknown");
     public string GalleryLabel => Texts.T("gallery.open");
     public string ReadLabel => Texts.T("gallery.read");
     public string ExportLabel => Texts.T("gallery.export");
