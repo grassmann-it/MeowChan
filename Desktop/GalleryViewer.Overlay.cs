@@ -506,7 +506,8 @@ internal sealed partial class GalleryViewer
             ? brush.Color : light ? Color.FromRgb(239, 236, 230) : Color.FromRgb(27, 30, 34);
         var background = new SolidColorBrush(Color.FromArgb(light ? (byte)238 : (byte)232, tone.R, tone.G, tone.B));
         SetOverlayBackground(_chrome, OverlayControlsEffective, background);
-        SetOverlayBackground(_infoOverlay, OverlayControlsEffective, background);
+        // V2: docked, the info line stands on the dock without a plate of its own; over the picture it keeps the translucent plate.
+        _infoOverlay.Background = InfoLineBackground(OverlayControlsEffective, background);
         SetOverlayBackground(_contextPanel, ContextOverPicture, background);
         if (_video?.TransportControl is Border transport)
         {
@@ -517,6 +518,8 @@ internal sealed partial class GalleryViewer
         }
         // Deliberately never set parent Opacity: text and controls remain fully opaque.
     }
+
+    internal static IBrush InfoLineBackground(bool overlay, IBrush overlayBackground) => overlay ? overlayBackground : Brushes.Transparent;
 
     private static void SetOverlayBackground(Border border, bool overlay, IBrush background)
     {

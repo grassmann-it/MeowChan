@@ -118,8 +118,11 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     // (GalleryDockTransportHost, GL2), tools] [info line]. The floating footer (_overlayFooter) has the same order: [filmstrip]
     // [GalleryOverlayTransportHost] [_chrome] [info]. The Windows transparency fallback keeps the video bar under the picture.
     private readonly StackPanel _dockStack = new() { Name = "GalleryDock", Classes = { "gallery-footer-tips" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+    // V2 (polish plan 04.12.2026): the info line is no second bar under the toolbar: no frame of its own and, docked, no surface of its own
+    // (ApplyOverlayBackgrounds keeps the translucent plate only over the picture, where the text needs it). Its texts are muted meta text.
     private readonly Border _infoOverlay = new() { Name = "GalleryOverlayInfo", Classes = { "workspace-media-caption" },
-        Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch }; // GL5b: one 20 dip line (it grows with a safety line)
+        Margin = new Thickness(8, 0, 8, 8), Padding = new Thickness(8, 2), HorizontalAlignment = HorizontalAlignment.Stretch,
+        BorderThickness = new Thickness(0), Background = Brushes.Transparent }; // GL5b: one 20 dip line (it grows with a safety line)
     private readonly Border _statusPlate = new() { Classes = { "workspace-media-caption" },
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         MaxWidth = 650, IsHitTestVisible = false, IsVisible = false };
