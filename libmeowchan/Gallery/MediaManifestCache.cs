@@ -192,8 +192,16 @@ internal sealed class MediaManifestCache
         {
             // A slot replaced or dropped meanwhile no longer counts.
             if (!_slots.TryGetValue(slot.Node.Value, out Slot? current) || !ReferenceEquals(current, slot)) return;
-            slot.Bytes = read.Snapshot.EstimatedBytes;
-            _keptBytes += slot.Bytes;
+            long bytes = read.Snapshot.EstimatedBytes;
+            if (bytes > _budget.MaximumBytes)
+            {
+                // The caller still receives the completed read, but it cannot displace the whole cache.
+                ForgetLocked(slot);
+                _evictions++;
+                return;
+            }
+            slot.Bytes = bytes;
+            _keptBytes += bytes;
             EnforceBudgetLocked(slot);
         }
     }

@@ -26,7 +26,7 @@ public sealed class MediaManifestCacheBudgetTests
     }
 
     [Fact]
-    public async Task TheMemoryBudgetKeepsOnlyWhatFitsButAlwaysTheViewJustUsed()
+    public async Task TheMemoryBudgetKeepsTheMostRecentViewsThatFit()
     {
         Dictionary<string, int> opens = new(StringComparer.Ordinal);
         long one = Snapshot("x").EstimatedBytes;
@@ -39,10 +39,18 @@ public sealed class MediaManifestCacheBudgetTests
         Assert.Equal(1, opens["d"]);
         await cache.OpenAsync("a");
         Assert.Equal(2, opens["a"]);
+    }
 
+    [Fact]
+    public async Task AViewTooLargeForTheBudgetIsReturnedButNeverRetained()
+    {
+        Dictionary<string, int> opens = new(StringComparer.Ordinal);
         MediaManifestCache tiny = new(Opener(opens), budget: new MediaManifestBudget(100, 1));
-        await tiny.OpenAsync("e");
-        Assert.Equal(1, tiny.KeptForTests.Views);
+        Assert.NotNull(await tiny.OpenAsync("e"));
+        Assert.Equal(0, tiny.KeptForTests.Views);
+        Assert.Equal(0, tiny.KeptForTests.Bytes);
+        Assert.NotNull(await tiny.OpenAsync("e"));
+        Assert.Equal(2, opens["e"]);
     }
 
     [Fact]
