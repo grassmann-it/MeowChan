@@ -589,6 +589,7 @@ public partial class ArchivePage : UserControl
                 _ => "archive.sourceActive"
             });
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
+        ValidateReaderReference();
         ArchiveReaderStatus.Text = status + ReaderViewStatus(projection);
         CancelInlineReplies();
         SwitchReplyCountSnapshot();
@@ -1296,6 +1297,7 @@ public partial class ArchivePage : UserControl
         _readerChangesBaseline = null;
         _preparedReaderUpdate = null;
         ClearReplyDrafts();
+        ClearReaderReference();
         _pageKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();
         _sidebarKeyContext = null;

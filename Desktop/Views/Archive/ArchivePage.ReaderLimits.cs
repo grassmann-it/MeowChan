@@ -77,6 +77,7 @@ public partial class ArchivePage
             DismissReaderThreadInfo();
             _readerSpoilerMode = next;
             ArchivePosts.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
+            ReaderReferenceBody.SetValue(ReaderBodyTextBlock.SpoilerModeProperty, _readerSpoilerMode);
             RefreshThreadFindVisibility();
         }
     }
