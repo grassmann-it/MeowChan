@@ -1855,6 +1855,34 @@ is in bytes per second after the displayed MiB/s conversion; it is not a promise
 that a remote source can supply that speed. More concurrent requests do not bypass
 source admission, server cooldowns, disk work or media verification.
 
+**Recheck of saved files.** Once a saved original has been verified in full,
+MeowChan keeps a verification receipt with its file stamp (size, modification
+time, file identity and drive). While the receipt is fresh and the stamp still
+matches, a recheck of the thread does not read the file again. Under **Settings →
+Downloads**, **Recheck saved files after (hours)** sets how long a receipt counts
+(default **72**, allowed **1** to **720**). **Background rechecks (files per
+minute)** limits how many files with an expired receipt are verified per minute
+(default **60**, allowed **1** to **600**); this only happens while no download is
+running or waiting. A file that is missing or changed is queued for repair as soon
+as MeowChan notices it. An outside edit that keeps size, time and identity can
+stay unnoticed until the receipt expires; **Check local files…** always runs a
+full check. Both numbers are part of the draft until you choose **Save**.
+
+**Prüfung gespeicherter Dateien.** Hat MeowChan ein gespeichertes Original
+vollständig geprüft, merkt es sich eine Prüfquittung mit dem Datei-Stempel (Größe,
+Änderungszeit, Dateikennung und Laufwerk). Solange die Quittung gültig ist und der
+Stempel passt, liest eine Nachprüfung des Threads die Datei nicht erneut. Unter
+**Einstellungen → Downloads** legt **Gespeicherte Dateien erneut prüfen nach
+(Stunden)** fest, wie lange eine Quittung gilt (Standard **72**, erlaubt **1** bis
+**720**). **Nachprüfung im Hintergrund (Dateien pro Minute)** begrenzt, wie viele
+Dateien mit abgelaufener Quittung pro Minute geprüft werden (Standard **60**,
+erlaubt **1** bis **600**); das geschieht nur, solange kein Download läuft oder
+wartet. Eine fehlende oder geänderte Datei wird zur Reparatur eingeplant, sobald
+MeowChan sie bemerkt. Eine Änderung von außen, die Größe, Zeit und Kennung
+unverändert lässt, kann bis zum Ablauf der Quittung unbemerkt bleiben; **Lokale
+Dateien prüfen…** führt immer eine vollständige Prüfung durch. Beide Zahlen
+gehören bis zum **Speichern** zum Entwurf.
+
 Settings → **Media transfer resource limit** configures the safety cap
 (**1–256**, default **32**). Save to apply it immediately. Effective parallelism
 is the smaller of **Parallel downloads** and this cap; raise both to allow more
@@ -3915,7 +3943,9 @@ A board check covers that source’s archived threads and their registered media
 locations. The report separates missing, damaged and unverifiable originals.
 When the recorded drive cannot be reached at its saved location, the report
 counts that location under **Unavailable media locations**. Paths reserved by
-the recycle bin have their own count. Checking reads the files without queuing a download.
+the recycle bin have their own count. Checking reads the files without queuing a
+download. It always verifies the files in full, whatever the age of their
+verification receipt (see [Download scheduling](#download-scheduling)).
 
 Wähle im **Archiv** einen Thread und im Kontextmenü **Lokale Dateien prüfen…**
 oder öffne im Reader das Menü **Thread**. Unter **Downloads** bietet das
@@ -3925,7 +3955,9 @@ Medienorte geprüft. Der Bericht unterscheidet fehlende, beschädigte und nicht
 prüfbare Originale. Ist das gespeicherte Laufwerk am registrierten Ort
 nicht erreichbar, zählt der Bericht diesen Ort unter **Nicht verfügbare
 Medienorte**. **Durch Papierkorb reserviert** hat einen eigenen Zähler.
-Die Prüfung liest die Dateien, ohne Downloads einzureihen.
+Die Prüfung liest die Dateien, ohne Downloads einzureihen. Sie prüft immer
+vollständig, unabhängig vom Alter der Prüfquittung (siehe [Download
+scheduling](#download-scheduling)).
 
 **New in 1.1.0:** Download rows reuse known locally saved thread
 titles on restart without waiting for the source website. When a thread truly
