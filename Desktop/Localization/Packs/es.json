@@ -6734,6 +6734,7 @@
     "downloadStorage.releasePrivateConfirm": "No he compartido estas carpetas privadas ni he creado copias manuales del perfil sin sus archivos que aún dependan de ellas.",
     "downloadStorage.finding.UnownedSource": "No se ha establecido el uso exclusivo. Los archivos antiguos permanecen en su sitio.",
     "downloadStorage.finding.LegacyTrashReservation": "La papelera reserva un nombre en «{0}». Para transferir esta carpeta, restaura allí los originales que sigan apartados y vuelve a abrir la vista previa.",
+    "downloadStorage.finding.LegacyTrashReservationHidden": "Una reserva de la papelera bloquea parte de la transferencia. Las reglas de contenido actuales pueden ocultar el original afectado.",
     "downloadStorage.threads": "Selecciona los hilos a transferir",
     "downloadStorage.noThreads": "La vista previa no encontró hilos activos ni vigilados elegibles.",
     "downloadStorage.threadSize": "{0} · Archivos: {1:N0} · {2}",

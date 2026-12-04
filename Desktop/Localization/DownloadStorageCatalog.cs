@@ -81,6 +81,7 @@ internal static class DownloadStorageCatalog
         ("downloadStorage.finding.ProtectedSource", "Old files remain protected", "Alte Dateien bleiben geschützt"),
         ("downloadStorage.finding.UnownedSource", "No exclusive assignment. The old files stay in place.", "Keine exklusive Zuordnung. Die alten Dateien bleiben an ihrem Ort."),
         ("downloadStorage.finding.LegacyTrashReservation", "The recycle bin reserves a name in “{0}”. To transfer this folder, restore any parked original there, then preview again.", "Der Papierkorb reserviert einen Namen in „{0}“. Stelle ein dort geparktes Original wieder her und prüfe dann die Vorschau erneut, um diesen Ordner zu übernehmen."),
+        ("downloadStorage.finding.LegacyTrashReservationHidden", "A recycle bin reservation blocks part of the transfer. The current content rules can hide the affected original.", "Eine Reservierung im Papierkorb blockiert einen Teil der Übernahme. Die aktuellen Inhaltsregeln können das betroffene Original ausblenden."),
         ("downloadStorage.finding.StoppedByUser", "Remaining transfer stopped", "Restliche Übernahme beendet"),
         ("downloadStorage.finding.blocking", "Transfer blocked: {0}", "Übernahme blockiert: {0}"),
         ("downloadStorage.finding.other", "Inventory finding", "Bestandsbefund"),

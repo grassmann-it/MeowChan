@@ -6740,6 +6740,7 @@
     "downloadStorage.releasePrivateConfirm": "Não compartilhei essas pastas privadas nem criei cópias manuais apenas do perfil que ainda dependam delas.",
     "downloadStorage.finding.UnownedSource": "O uso exclusivo não foi comprovado. Os arquivos antigos permanecem onde estão.",
     "downloadStorage.finding.LegacyTrashReservation": "A lixeira reserva um nome em “{0}”. Para transferir essa pasta, restaure os originais que ainda estão na lixeira e abra a prévia novamente.",
+    "downloadStorage.finding.LegacyTrashReservationHidden": "Uma reserva da lixeira bloqueia parte da transferência. As regras de conteúdo atuais podem ocultar o original afetado.",
     "downloadStorage.threads": "Selecione os tópicos a transferir",
     "downloadStorage.noThreads": "A prévia não encontrou tópicos ativos ou monitorados elegíveis.",
     "downloadStorage.threadSize": "{0} · Arquivos: {1:N0} · {2}",

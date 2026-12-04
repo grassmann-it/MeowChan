@@ -6799,6 +6799,7 @@
     "downloadStorage.releasePrivateConfirm": "Tyto soukromé složky jsem nesdílel(a) a ručně jsem nevytvořil(a) kopie samotného profilu, které je stále potřebují.",
     "downloadStorage.finding.UnownedSource": "Výhradní použití nebylo prokázáno. Původní soubory zůstávají na místě.",
     "downloadStorage.finding.LegacyTrashReservation": "Koš rezervuje název ve složce „{0}“. Chcete-li složku přenést, obnovte v koši její odložený originál a poté znovu otevřete náhled.",
+    "downloadStorage.finding.LegacyTrashReservationHidden": "Rezervace v koši blokuje část přenosu. Aktuální pravidla obsahu mohou dotčený originál skrývat.",
     "downloadStorage.threads": "Vyberte vlákna k přenosu",
     "downloadStorage.noThreads": "Náhled nenašel žádná vhodná aktivní ani sledovaná vlákna.",
     "downloadStorage.threadSize": "{0} · Soubory: {1:N0} · {2}",
