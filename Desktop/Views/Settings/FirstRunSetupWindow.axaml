@@ -87,7 +87,7 @@
                                                 Classes="subtle" HorizontalAlignment="Left" Click="OnSetupSourcesSettingsClick" />
                                     </StackPanel>
                                 </Border>
-                                <StackPanel x:Name="SetupSourcesGroups" Spacing="{StaticResource Workspace.Space.8}">
+                                <UniformGrid x:Name="SetupSourcesGroups" Rows="1" ColumnSpacing="{StaticResource Workspace.Space.12}">
                                     <StackPanel x:Name="SetupChanSourcesGroup" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                         <TextBlock x:Name="SetupChanSourcesLabel" Classes="workspace-field-label" />
                                         <WrapPanel x:Name="SetupChanSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
@@ -96,7 +96,7 @@
                                         <TextBlock x:Name="SetupBooruSourcesLabel" Classes="workspace-field-label" />
                                         <WrapPanel x:Name="SetupBooruSourcesList" ItemSpacing="{StaticResource Workspace.Space.12}" LineSpacing="{StaticResource Workspace.Space.4}" />
                                     </StackPanel>
-                                </StackPanel>
+                                </UniformGrid>
                             </StackPanel>
                         </Border>
                     </StackPanel>
