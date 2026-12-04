@@ -156,9 +156,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     [InlineData(true)]
     [InlineData(false)]
     public void TheFocusModeAlsoHidesTheTitleAndSubtitleKeepsTheCountsInTheFocusRowAndTellsTheShell(bool showSubtitle) =>
-        RateAndTagWindowFixture.RunMediaPage((window, page) =>
+        RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
     {
-        page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle }, save: false);
+        page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle, StatusLine = true }, save: false);
         HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
         TextBlock title = Assert.Single(titleBar.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
         TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
@@ -167,6 +167,12 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Control tools = InMedia<Control>(page, "MediaHeaderTools"), status = InMedia<Control>(page, "MediaHeaderStatus");
         Control selection = InMedia<Control>(page, "MediaSelectionRow");
         var selected = Assert.Single(page.SelectedTiles);
+        page.Grid.SelectedIndex = -1;
+        window.UpdateLayout();
+        const string expectedCounts = "1 medium in 1 thread";
+        Assert.True(status.IsEffectivelyVisible && counts.IsEffectivelyVisible && counts.Bounds.Width > 0);
+        Assert.StartsWith(expectedCounts, counts.Text!);
+        page.Grid.SelectedIndex = 0;
         var changes = new List<bool>();
         page.FocusModeChanged += on =>
         {
@@ -178,12 +184,16 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         Assert.True(managed.Focus(NavigationMethod.Tab));
 
         page.SetFocusMode(true);
-        Dispatcher.UIThread.RunJobs();
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            return page.Grid.ContainerFromIndex(0) is Control tile
+                && ReferenceEquals(tile, window.FocusManager?.GetFocusedElement());
+        }, "focus to move from the hidden header to the selected media tile");
         AssertPage(focused: true);
-        Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
-        Assert.Same(tile, window.FocusManager!.GetFocusedElement());
-        Assert.NotEmpty(counts.Text!);
-        Assert.Equal(MediaFocusMode.Line(counts.Text), focusText.Text);
+        Assert.True(focusText.IsEffectivelyVisible && focusText.Bounds.Width > 0 && focusText.Bounds.Height > 0);
+        Assert.StartsWith("Focus · " + expectedCounts, focusText.Text!);
+        Assert.Equal("Focus · " + counts.Text, focusText.Text);
         Assert.Equal(counts.Text, ToolTip.GetTip(focusText));
         Assert.False(managed.Focus(NavigationMethod.Tab));
 
@@ -191,7 +201,10 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         AssertPage(focused: false);
         Assert.True(managed.Focus(NavigationMethod.Tab));
         Assert.Equal(new[] { true, false }, changes);
-        return Task.CompletedTask;
+        page.Grid.SelectedIndex = -1;
+        window.UpdateLayout();
+        Assert.True(status.IsEffectivelyVisible && counts.IsEffectivelyVisible && counts.Bounds.Width > 0);
+        Assert.StartsWith(expectedCounts, counts.Text!);
 
         void AssertPage(bool focused)
         {
@@ -200,7 +213,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Equal(showSubtitle && !focused, subtitle.IsEffectivelyVisible);
             Assert.Equal(!focused, managed.IsEffectivelyVisible);
             Assert.Equal(!focused, tools.IsEffectivelyVisible);
-            Assert.Equal(!focused, status.IsEffectivelyVisible);
+            // Selection actions replace the status line until the selection is cleared.
+            Assert.False(counts.IsEffectivelyVisible);
+            if (focused) Assert.False(status.IsEffectivelyVisible);
             Assert.Equal(focused, page.FocusRow.IsEffectivelyVisible);
             Assert.True(page.Grid.IsEffectivelyVisible && selection.IsEffectivelyVisible);
             Assert.Equal(selected, Assert.Single(page.SelectedTiles));

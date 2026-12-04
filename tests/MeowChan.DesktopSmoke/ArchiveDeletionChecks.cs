@@ -18,7 +18,8 @@ internal static class ArchiveDeletionChecks
         await Task.Delay(120);
         await Program.WaitUntilAsync(() => !window.ArchivePage.IsBusy);
         ArchiveThreadRow[] rows = table.ItemsSource.Cast<ArchiveThreadRow>().ToArray();
-        Require(rows.Length == 2, "Permanent deletion needs its two isolated fixture threads.");
+        Require(rows.Select(row => row.Summary.Id.Thread).Order(StringComparer.Ordinal).SequenceEqual(new[] { "1050", "1051" }),
+            "The permanent-deletion batch must come from the two archive-only fixture threads.");
         ResourceId groupedThread = rows[0].Summary.Id;
         ReaderGroup group = new(Guid.NewGuid(), "Deletion fixture", [groupedThread]);
         ReaderGroupsSnapshot groups = (await window.SessionHost.LoadReaderGroupsAsync()).Snapshot!;
@@ -42,7 +43,14 @@ internal static class ArchiveDeletionChecks
         }
         string[] owned = directories.SelectMany(path => new[] { Path.Combine(path, "reader.png"), Path.Combine(path, ".meowchan-manifest.json") }).ToArray();
         string preview = CountPhrases.ArchiveDeletionSummary(rows.Length, owned.Length, owned.Sum(path => new FileInfo(path).Length));
-        const string effects = "Active watches for these threads will stop. The archive entries, their own files, media favorites and tag assignments will be deleted. Watched boards will not add these threads again. Thread favorite marks, reader group memberships, exports and unrelated files are kept.";
+        ArchivePermanentDeletionPlan plan = await window.SessionHost.PrepareArchiveDeletionAsync(rows.Select(row => row.Summary.Id).ToArray());
+        Require(plan.Catalog.Threads.Count == 2 && !plan.Files.HasBlockers && plan.Catalog.SharedMediaDirectories.Count == 0,
+            "The isolated archive deletion plan is blocked. " + string.Join(" | ", plan.Files.Directories.Select(item => $"{item.Directory}: {item.Blocker}"))
+                + " Shared: " + string.Join(" | ", plan.Catalog.SharedMediaDirectories));
+        Require(plan.Files.OwnedFileCount == owned.Length
+            && plan.Files.Directories.Select(item => item.Directory).ToHashSet().SetEquals(directories),
+            "The deletion plan did not identify precisely the owned fixture files and directories.");
+        const string effects = "Active watches for these threads will stop. The archive entries, their own files, media favorites, star ratings, color labels and tag assignments will be deleted. Watched boards will not add these threads again. Thread favorite marks, reader group memberships, exports and unrelated files are kept.";
         foreach (Key key in new[] { Key.Escape, Key.Enter })
         {
             Open();
@@ -52,11 +60,13 @@ internal static class ArchiveDeletionChecks
             Button cancel = Find<Button>(question, "archive.delete.cancel");
             Button confirm = Find<Button>(question, "archive.delete.confirm");
             Require(Equals(cancel.Content, "Cancel"), "Confirmation cancel label is not localized.");
-            Require(Equals(confirm.Content, "Delete archive entries and files") && confirm.IsEnabled,
-                "The enabled confirmation does not name the entries and files.");
+            Require(Equals(confirm.Content, "Delete archive entries and files") && confirm.IsEffectivelyVisible && confirm.Bounds.Width > 0,
+                $"The visible confirmation does not name the entries and files. Label: {confirm.Content}.");
+            Require(confirm.IsEffectivelyEnabled, "The dialog disabled permanent deletion for a verified archive-only batch.");
             Require(cancel.TranslatePoint(default, confirm) is { X: < 0 }, "Cancel is not left of the destructive action.");
-            Require(Find<TextBlock>(question, "archive.delete.summary").Text == preview,
-                "Confirmation omitted the preview's counts or size.");
+            TextBlock summary = Find<TextBlock>(question, "archive.delete.summary");
+            Require(summary.IsEffectivelyVisible && summary.Bounds.Width > 0 && summary.Text == preview,
+                $"Confirmation omitted the visible preview's counts or size. Expected '{preview}', saw '{summary.Text}'.");
             string details = Find<TextBox>(question, "archive.delete.details").Text!;
             Require(details.Contains("Retained: unrelated.txt", StringComparison.Ordinal) &&
                 details.Split(Environment.NewLine).Contains(effects, StringComparer.Ordinal) &&

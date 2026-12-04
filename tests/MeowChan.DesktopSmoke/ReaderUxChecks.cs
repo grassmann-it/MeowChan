@@ -70,8 +70,12 @@ internal static class ReaderUxChecks
                 await File.WriteAllTextAsync(Path.Combine(threadMedia, "unrelated.txt"), "keep me");
             }
             posts = await StrictMediaFixture.BindAsync(threadMedia, id, posts);
+            // The selection smoke re-registers 1000–1004 as watches. Keep those
+            // archive directories out of the final page's permanent-deletion batch.
+            DateTimeOffset captured = deletionFixture && thread is 1050 or 1051
+                ? DateTimeOffset.UnixEpoch.AddDays(thread) : DateTimeOffset.UtcNow;
             await catalog.CaptureAsync(new CapturedThreadSnapshot(id, "https://boards.4chan.org/g/thread/" + thread,
-                "Reader UX " + thread, ThreadSourceState.Archived, DateTimeOffset.UtcNow, threadMedia, posts));
+                "Reader UX " + thread, ThreadSourceState.Archived, captured, threadMedia, posts));
         }
         if (!deletionFixture) await ReaderStabilityChecks.SeedAsync(catalog, media);
         if (!deletionFixture) await ReaderPostWidthChecks.SeedAsync(catalog, media);
