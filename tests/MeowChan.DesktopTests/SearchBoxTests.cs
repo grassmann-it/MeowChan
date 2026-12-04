@@ -287,10 +287,10 @@ public sealed class SearchBoxTests : IDisposable
     [Fact]
     public void MediaSearchFollowsARebindingAndYieldsToSavedMediaCommands()
     {
-        var section = new ShortcutBindingsSection().Set("input.focus-media-search", new[] { ShortcutGesture.Parse("Primary+K") });
+        var section = new ShortcutBindingsSection().Set("input.focus-media-search", new[] { ShortcutGesture.Parse("Primary+Shift+K") });
         var bindings = EffectiveShortcutBindings.Build(section, ShortcutPlatform.Linux);
         Assert.Empty(bindings.Issues);
-        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
+        Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift }, "input.focus-media-search"));
         Assert.False(bindings.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control }, "input.focus-media-search"));
 
         // A saved binding of another Media command on the same gesture wins: the new default yields instead of
