@@ -222,32 +222,66 @@ public sealed class ToolbarVisualIconAuditTests
             Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(media.FocusButton)));
             Assert.False(string.IsNullOrWhiteSpace(ToolTip.GetTip(media.FocusButton) as string));
 
+            string[] layoutChoices =
+            [
+                MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId,
+                MediaLayoutMenu.PanelSideRightId, MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId,
+                MediaLayoutMenu.SizeLargeId, MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId
+            ];
             bool wasShown = media.PageLayout.TagList;
             media.LayoutFlyout.ShowAt(media.LayoutButton);
             Settle(window);
+            MenuIconAudit.Verify("media-layout", media.LayoutMenuRows.Children, layoutChoices.Select(id =>
+                new MenuIconAudit.Exception("media-layout", id, "Media layout choice.")).ToArray());
             Button wideTagList = Assert.IsAssignableFrom<Button>(media.LayoutMenuRows.ButtonOf(MediaLayoutMenu.TagListId));
             wideTagList.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(!wasShown, media.PageLayout.TagList);
             media.LayoutFlyout.Hide();
 
             BooruReviewTestPlatform.Resize(window, 760);
-            Button more = Bar<Button>(media, "MediaMore");
-            var flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
-            flyout.ShowAt(more);
             Settle(window);
-            MenuItem[] rows = flyout.Items.OfType<MenuItem>().ToArray();
-            MenuIconAudit.Verify("media-more", rows, new[]
+            Button more = Bar<Button>(media, "MediaMore");
+            Button refreshButton = Bar<Button>(media, "MediaRefresh");
+            var flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+
+            MenuItem[] OpenAndAuditMore()
             {
-                MediaLayoutMenu.SideLeftId, MediaLayoutMenu.SideRightId, MediaLayoutMenu.PanelSideLeftId,
-                MediaLayoutMenu.PanelSideRightId, MediaLayoutMenu.SizeSmallId, MediaLayoutMenu.SizeMediumId,
-                MediaLayoutMenu.SizeLargeId, MediaLayoutMenu.PresetStandardId, MediaLayoutMenu.PresetBooruId, MediaLayoutMenu.PresetGridSidebarId
-            }.Select(id => new MenuIconAudit.Exception("media-more", "MediaLayoutSubmenu/" + id, "Media layout choice.")).ToArray());
-            MenuItem layout = Assert.Single(rows, row => row.Name == "MediaLayoutSubmenu");
-            Assert.Equal(MenuIcons.KeyOf(layoutIcon), MenuIcons.KeyOf(layout));
-            var refresh = Assert.Single(rows, row => Equals(row.Tag, "media.toolbar.refresh"));
-            Assert.Equal("refresh-cw", MenuIcons.KeyOf(refresh));
-            MenuItem focus = Assert.Single(rows, row => CommandBindings.ActionId(row) == "media.focus-mode");
-            Assert.Equal(MenuIcons.KeyOf(focusIcon), MenuIcons.KeyOf(focus));
+                Assert.True(more.IsEffectivelyVisible);
+                flyout.ShowAt(more);
+                Settle(window);
+                MenuItem[] rows = flyout.Items.OfType<MenuItem>().Where(row => row.IsVisible).ToArray();
+                var layouts = rows.Where(row => row.Name == "MediaLayoutSubmenu").ToArray();
+                Assert.Equal(media.LayoutButton.IsEffectivelyVisible ? 0 : 1, layouts.Length);
+                var exceptions = layouts.Length == 0 ? Array.Empty<MenuIconAudit.Exception>() : layoutChoices.Select(id =>
+                    new MenuIconAudit.Exception("media-more", "MediaLayoutSubmenu/" + id, "Media layout choice.")).ToArray();
+                MenuIconAudit.Verify("media-more", rows, exceptions);
+                if (layouts.Length == 1) Assert.Equal(MenuIcons.KeyOf(layoutIcon), MenuIcons.KeyOf(layouts[0]));
+                else Assert.True(HasRenderedIcon(media.LayoutButton));
+
+                void CheckAction(Button direct, Func<MenuItem, bool> matches, string key)
+                {
+                    MenuItem[] entries = rows.Where(matches).ToArray();
+                    Assert.Equal(direct.IsEffectivelyVisible ? 0 : 1, entries.Length);
+                    if (entries.Length == 1) Assert.Equal(key, MenuIcons.KeyOf(entries[0]));
+                    else Assert.True(HasRenderedIcon(direct));
+                }
+                CheckAction(refreshButton, row => Equals(row.Tag, "media.toolbar.refresh"), "refresh-cw");
+                CheckAction(media.FocusButton, row => CommandBindings.ActionId(row) == "media.focus-mode", CommandCatalog.Get("media.focus-mode").Icon);
+                return rows;
+            }
+
+            Assert.Equal("refresh-cw", IconButtons.KeyOf(refreshButton));
+            OpenAndAuditMore();
+            flyout.Hide();
+            // The measured row can still fit individual tools at 760 DIP. Exercise the fully overflowed strip too.
+            BooruReviewTestPlatform.Resize(window, 1600);
+            media.ToolbarRow.MaxWidth = 560;
+            window.UpdateLayout();
+            Settle(window);
+            Assert.Equal(560, media.ToolbarRow.Bounds.Width);
+            Assert.False(media.FocusButton.IsEffectivelyVisible);
+            Assert.False(refreshButton.IsEffectivelyVisible);
+            MenuItem layout = Assert.Single(OpenAndAuditMore(), row => row.Name == "MediaLayoutSubmenu");
             MenuItem tagList = Assert.Single(layout.Items.OfType<MenuItem>(), row => Equals(row.Tag, MediaLayoutMenu.TagListId));
             tagList.Command!.Execute(null);
             Assert.Equal(wasShown, media.PageLayout.TagList);
