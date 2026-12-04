@@ -26,6 +26,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
     private SourceCheckDeferredException? _deferredHistory;
     private Exception? _retryFailure;
     private TimeProvider _clock = TimeProvider.System;
+    // P-098 shadow pilot (off by default): the last fully applied read's key and result.
+    private UnchangedBodyPilot.Baseline? _pilotBaseline;
     private PluginSourceImageBoard Source => (PluginSourceImageBoard)Board.ImageBoard;
     public override IBoard Board { get; } = board;
     public override string ThreadId { get; } = threadId;
@@ -99,12 +101,16 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         });
         var operation = new PluginOperationContext(Url, WatchGeneration);
         history.Bind(operation);
+        bool pilot = UnchangedBodyPilot.IsEnabled(Source.Name);
+        if (pilot) history.ExpectBodyEvidence();
+        (string Execution, string Configuration) revision = default;
         ThreadReadResult result;
         SourceValidators? sentValidators = null;
         using (IDisposable admission = await queue.AcquireMetadataAsync(Source.Name, queue.GetThreadPriority(this), token).ConfigureAwait(false))
             result = await Source.InvokeAsync(async (worker, cancellation) =>
             {
                 var identity = worker.Identity;
+                revision = (identity.ExecutionRevision, identity.ConfigurationRevision);
                 var (saved, hasSnapshot) = await GetWatchValidatorsAsync(
                     System.Text.Json.JsonSerializer.Serialize(new[] { identity.ExecutionRevision, identity.ConfigurationRevision }),
                     cancellation).ConfigureAwait(false);
@@ -117,7 +123,20 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         switch (result)
         {
             case PluginSdk.ThreadSnapshot observed:
+                if (!pilot)
+                {
+                    await ApplyAsync(observed.Snapshot, queue, token, contentScope).ConfigureAwait(false);
+                    return;
+                }
+                // The shadow pilot never skips work: the read is applied in full, then the prediction is checked.
+                UnchangedBodyEvidence? evidence = history.CompletedBodyEvidence();
+                string? key = UnchangedBodyPilot.Key(Source.Name, Url, revision.Execution, revision.Configuration,
+                    WatchGeneration, DownloadDirectory, evidence);
+                UnchangedBodyPilot.Baseline? previous = _pilotBaseline;
+                _pilotBaseline = null; // Only a completed apply may become the base.
                 await ApplyAsync(observed.Snapshot, queue, token, contentScope).ConfigureAwait(false);
+                _pilotBaseline = UnchangedBodyPilot.Observe(Source.Name, previous, key,
+                    UnchangedBodyPilot.ResultDigest(observed.Snapshot), evidence?.Length ?? 0);
                 return;
             case ThreadUnchanged unchanged:
                 _retryAt = null;
@@ -130,6 +149,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
                 return;
             case ThreadNotFound:
+                _pilotBaseline = null;
                 await ObserveSourceEndWithCancellationAsync(ThreadSourceState.NotFound, null, token).ConfigureAwait(false);
                 await CaptureSourceStateAsync(ThreadSourceState.NotFound, token, contentScope).ConfigureAwait(false);
                 await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);

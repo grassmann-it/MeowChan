@@ -179,6 +179,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 issues = SdkValidation.ValidateHttpResult(request, result, source);
                 if (issues.Count != 0) return Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
                 observation?.RecordCatalogResponse(request, uri, status, bytes, validators, cancellationToken);
+                observation?.RecordBodyEvidence(request, uri, status, headers, bytes);
                 return result;
             }
             return Failure("http-redirect", "Redirect limit exceeded.");
@@ -380,6 +381,19 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         private CatalogReceipt? _completedCatalog;
         private CatalogRequest? _catalogRequest;
         private int _catalogRequestCount;
+        // P-098 shadow pilot: digest of the single metadata 200 of this source result (only when expected).
+        private bool _bodyEvidenceExpected;
+        private int _bodyRequestCount;
+        private Sources.UnchangedBodyEvidence? _completedBody;
+
+        internal void ExpectBodyEvidence() => _bodyEvidenceExpected = true;
+
+        /// <summary>The body digest of the operation's only request, if it was one completed 200 GET; otherwise null.</summary>
+        internal Sources.UnchangedBodyEvidence? CompletedBodyEvidence()
+        {
+            lock (_progressLock)
+                return _disposed == 0 && _activeRequests == 0 && _bodyRequestCount == 1 ? _completedBody : null;
+        }
         private sealed record CatalogRequest(string Source, Uri Endpoint, SourceValidators? Validators, TimeProvider Clock);
         internal sealed record CatalogReceipt(ObservedCatalogPages? Pages, DateTimeOffset ObservedAtUtc,
             SourceValidators Validators, bool Unchanged);
@@ -439,6 +453,8 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 _completedFailure = null;
                 _completedCatalog = null;
                 _catalogRequestCount = 0;
+                _completedBody = null;
+                _bodyRequestCount = 0;
                 ++_requestSequence; // A prior catalog page cannot lend its echo to this result.
             }
         }
@@ -450,7 +466,9 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 if (_disposed != 0) return null;
                 _completedFailure = null;
                 _completedCatalog = null;
+                _completedBody = null;
                 if (_catalogRequest != null) _catalogRequestCount++;
+                if (_bodyEvidenceExpected) _bodyRequestCount++;
                 return new RequestObservation(this, ++_requestSequence, _activeRequests++ == 0);
             }
         }
@@ -494,7 +512,15 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         {
             private FailureReceipt? _failure;
             private CatalogReceipt? _catalog;
+            private Sources.UnchangedBodyEvidence? _body;
             private bool _disposed;
+
+            internal void RecordBodyEvidence(HostHttpRequest request, Uri actual, int status,
+                IReadOnlyDictionary<string, string> headers, byte[] bytes)
+            {
+                if (!exclusive || !owner._bodyEvidenceExpected || request.Method != HostHttpMethod.Get || status != 200) return;
+                _body = Sources.UnchangedBodyEvidence.From(actual, status, headers, bytes);
+            }
 
             internal void RecordCatalogResponse(HostHttpRequest request, Uri actual, int status, byte[] bytes,
                 SourceValidators validators, CancellationToken token)
@@ -533,6 +559,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     {
                         owner._completedFailure = _failure;
                         owner._completedCatalog = _catalog;
+                        owner._completedBody = _body;
                     }
                 }
             }
