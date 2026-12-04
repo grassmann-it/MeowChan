@@ -4091,6 +4091,7 @@
     "booru.deferred.unknown": "请求已推迟到 {0:g}。",
     "booru.watcher.state.Active": "活动",
     "booru.watcher.state.Paused": "已暂停",
+    "booru.watcher.time.future": "{0}后",
     "booru.watcher.state.Checking": "检查中",
     "booru.watcher.state.Cooldown": "因提供方限制而等待",
     "booru.watcher.state.Error": "错误",

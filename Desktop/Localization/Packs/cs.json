@@ -4300,6 +4300,7 @@
     "booru.deferred.unknown": "Požadavek je odložen do {0:g}.",
     "booru.watcher.state.Active": "Aktivní",
     "booru.watcher.state.Paused": "Pozastaveno",
+    "booru.watcher.time.future": "za {0}",
     "booru.watcher.state.Checking": "Kontroluje se",
     "booru.watcher.state.Cooldown": "Čeká po limitu poskytovatele",
     "booru.watcher.state.Error": "Chyba",

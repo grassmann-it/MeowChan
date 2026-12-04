@@ -4291,6 +4291,7 @@
     "booru.deferred.unknown": "La solicitud se aplaza hasta {0:g}.",
     "booru.watcher.state.Active": "Activo",
     "booru.watcher.state.Paused": "En pausa",
+    "booru.watcher.time.future": "dentro de {0}",
     "booru.watcher.state.Checking": "Comprobando",
     "booru.watcher.state.Cooldown": "Esperando tras un límite del proveedor",
     "booru.watcher.state.Error": "Error",

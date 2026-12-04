@@ -4091,6 +4091,7 @@
     "booru.deferred.unknown": "リクエストは {0:g} まで延期されています。",
     "booru.watcher.state.Active": "アクティブ",
     "booru.watcher.state.Paused": "一時停止",
+    "booru.watcher.time.future": "{0}後",
     "booru.watcher.state.Checking": "確認中",
     "booru.watcher.state.Cooldown": "プロバイダー制限後の待機中",
     "booru.watcher.state.Error": "エラー",

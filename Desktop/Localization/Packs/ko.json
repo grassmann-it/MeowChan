@@ -4091,6 +4091,7 @@
     "booru.deferred.unknown": "요청이 {0:g}까지 연기되었습니다.",
     "booru.watcher.state.Active": "활성",
     "booru.watcher.state.Paused": "일시 중지됨",
+    "booru.watcher.time.future": "{0} 후",
     "booru.watcher.state.Checking": "확인 중",
     "booru.watcher.state.Cooldown": "제공자 제한 후 대기 중",
     "booru.watcher.state.Error": "오류",

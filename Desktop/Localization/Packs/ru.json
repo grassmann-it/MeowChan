@@ -4311,6 +4311,7 @@
     "booru.deferred.unknown": "Запрос отложен до {0:g}.",
     "booru.watcher.state.Active": "Активен",
     "booru.watcher.state.Paused": "Приостановлен",
+    "booru.watcher.time.future": "через {0}",
     "booru.watcher.state.Checking": "Проверяется",
     "booru.watcher.state.Cooldown": "Ожидание после ограничения поставщика",
     "booru.watcher.state.Error": "Ошибка",

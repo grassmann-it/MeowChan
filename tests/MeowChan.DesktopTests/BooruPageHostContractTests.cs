@@ -7,7 +7,9 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -146,6 +148,26 @@ public sealed class BooruPageHostContractTests
             return page.View.Body.GetLogicalDescendants().OfType<TextBlock>()
                 .Where(control => control.Name == BooruWorkbenchView.RemoveNoteName).ToArray();
         }
+    });
+
+    [Fact]
+    public void TheWatcherScheduleShowsRelativeChecksAndExactTimesInItsTooltip() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        BooruWatcherView watcher = BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock);
+        harness.Watchers.Seed(watcher);
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+        string lastCheck = Texts.T("booru.ui.watcher.lastCheck", Texts.T("reader.date.ago", Texts.T("reader.date.unit.min", 20)));
+        string nextCheck = Texts.T("booru.ui.watcher.nextCheck", Texts.T("booru.watcher.time.future", Texts.T("reader.date.unit.min", 40)));
+        TextBlock schedule = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<TextBlock>(),
+            block => block.Text?.StartsWith(lastCheck, StringComparison.Ordinal) == true);
+        Assert.Equal(lastCheck + " · " + nextCheck, schedule.Text);
+        Assert.Equal(Texts.T("booru.ui.watcher.lastCheck", DisplayTime.Exact(watcher.LastCheckedAt!.Value)) + " · "
+            + Texts.T("booru.ui.watcher.nextCheck", DisplayTime.Exact(watcher.NextCheckAt!.Value)), ToolTip.GetTip(schedule));
     });
 
     [Fact]

@@ -1499,17 +1499,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         head.Children.Add(chip);
         panel.Children.Add(head);
 
-        string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
-            : BooruText.Time(watcher.NextCheckAt, "booru.ui.watcher.notScheduled");
-        string schedule = watcher.PauseUntilUtc is { } pauseUntil
-            ? Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil))
-            : Texts.T("booru.ui.watcher.nextCheck", next);
-        panel.Children.Add(new TextBlock
+        DateTimeOffset now = _model.Services.Clock.GetUtcNow();
+        TextBlock schedule = new()
         {
-            Text = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"))
-                + " · " + schedule,
-            Classes = { "workspace-meta" }
-        });
+            Text = WatcherSchedule(watcher, value => WatcherListTime(value, now), value => DisplayTime.Compact(value, now)),
+            TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" }
+        };
+        if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), WatcherSchedule(watcher, DisplayTime.Exact, DisplayTime.Exact));
+        panel.Children.Add(schedule);
         BooruWatcherCheckReportExpander checkReport = new()
         {
             Name = "BooruWatcherCheckReport:" + watcher.WatcherId, IsExpanded = checkReportExpanded
@@ -1551,7 +1549,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (watcher.BudgetLimited)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.budget"), Classes = { "workspace-help" } });
         if (cooling is { } until)
-            panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.cooldown", BooruText.Time(until)), Classes = { "workspace-warning" } });
+        {
+            TextBlock cooldown = new()
+            {
+                Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, now)),
+                TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" }
+            };
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(cooldown), Texts.T("booru.ui.watcher.cooldown", DisplayTime.Exact(until)));
+            panel.Children.Add(cooldown);
+        }
         if (model.SourceWithheld)
             panel.Children.Add(new TextBlock { Text = BooruText.WatcherBlock(BooruWatcherBlock.SourceWithheld, null),
                 TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" } });
@@ -1671,6 +1677,33 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             else ReportUnavailable();
         });
         return card;
+    }
+
+    private static string WatcherSchedule(BooruWatcherView watcher, Func<DateTimeOffset, string> formatCheck,
+        Func<DateTimeOffset, string> formatUntil)
+    {
+        string last = watcher.LastCheckedAt is { } checkedAt ? formatCheck(checkedAt) : Texts.T("booru.ui.watcher.never");
+        string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
+            : watcher.NextCheckAt is { } nextAt ? formatCheck(nextAt) : Texts.T("booru.ui.watcher.notScheduled");
+        string schedule = watcher.PauseUntilUtc is { } pausedUntil
+            ? Texts.T("downloads.watcher.pausedUntil", formatUntil(pausedUntil))
+            : Texts.T("booru.ui.watcher.nextCheck", next);
+        return Texts.T("booru.ui.watcher.lastCheck", last) + " · " + schedule;
+    }
+
+    private static string WatcherListTime(DateTimeOffset value, DateTimeOffset now)
+    {
+        TimeSpan remaining = value - now;
+        if (remaining.Duration() >= TimeSpan.FromDays(1))
+        {
+            DateTimeOffset local = value.ToLocalTime();
+            string pattern = local.Year == now.ToLocalTime().Year
+                ? DisplayTime.MonthDayPattern(Texts.Culture) : DisplayTime.DatePattern(Texts.Culture);
+            return local.ToString(pattern, Texts.Culture);
+        }
+        if (remaining <= TimeSpan.Zero) return DisplayTime.List(value, now);
+        (long amount, string unitKey) = ReaderDateText.DurationParts(remaining);
+        return Texts.T("booru.watcher.time.future", Texts.T(unitKey, Math.Max(1L, amount)));
     }
 
     private static Button WatcherButton(string name, string labelKey, string nameKey, string query, BooruWatcherBlock block,

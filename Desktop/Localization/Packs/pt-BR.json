@@ -4272,6 +4272,7 @@
     "booru.deferred.unknown": "A requisição foi adiada até {0:g}.",
     "booru.watcher.state.Active": "Ativo",
     "booru.watcher.state.Paused": "Pausado",
+    "booru.watcher.time.future": "em {0}",
     "booru.watcher.state.Checking": "Verificando",
     "booru.watcher.state.Cooldown": "Aguardando após um limite do provedor",
     "booru.watcher.state.Error": "Erro",

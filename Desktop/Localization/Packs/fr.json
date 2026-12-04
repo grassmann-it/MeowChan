@@ -4291,6 +4291,7 @@
     "booru.deferred.unknown": "La requête est reportée jusqu’à {0:g}.",
     "booru.watcher.state.Active": "Actif",
     "booru.watcher.state.Paused": "En pause",
+    "booru.watcher.time.future": "dans {0}",
     "booru.watcher.state.Checking": "Vérification en cours",
     "booru.watcher.state.Cooldown": "En attente après une limite du fournisseur",
     "booru.watcher.state.Error": "Erreur",

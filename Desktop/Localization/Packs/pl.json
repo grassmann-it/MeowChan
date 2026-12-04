@@ -4300,6 +4300,7 @@
     "booru.deferred.unknown": "Żądanie zostało odłożone do {0:g}.",
     "booru.watcher.state.Active": "Aktywna",
     "booru.watcher.state.Paused": "Wstrzymana",
+    "booru.watcher.time.future": "za {0}",
     "booru.watcher.state.Checking": "Sprawdzanie",
     "booru.watcher.state.Cooldown": "Oczekiwanie po limicie dostawcy",
     "booru.watcher.state.Error": "Błąd",
