@@ -221,6 +221,62 @@ public sealed partial class BooruIntentAndPreviewRevisionTests
         Assert.Equal(3, handler.Requests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccessRevocationRetiresEverySharedWaiterAndInvalidatesWarmHits(bool sample)
+    {
+        using HeldPreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0");
+        using CancellationTokenSource deadline = new(Deadline);
+        Uri url = new("https://cdn.example.test/revoked.png");
+        Task<byte[]?> Load() => sample
+            ? previews.LoadSampleAsync(url, 1024, 1024, deadline.Token)
+            : previews.LoadAsync(url, deadline.Token);
+
+        Task<byte[]?> first = Load();
+        Task<byte[]?> second = Load();
+        Assert.Equal(1, handler.Requests);
+        previews.InvalidateAccess();
+        handler.Release.TrySetResult();
+        Assert.All(await Task.WhenAll(first, second).WaitAsync(deadline.Token), bytes => Assert.Null(bytes));
+
+        Assert.Equal(Png, await Load());
+        Assert.Equal(Png, await Load());
+        Assert.Equal(2, handler.Requests);
+        previews.InvalidateAccess();
+        Assert.Equal(0, previews.CachedPreviewBytes);
+        Assert.Equal(0, previews.CachedSampleBytes);
+        Assert.Equal(Png, await Load());
+        Assert.Equal(3, handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RevocationAfterFlightCompletionStillDropsTheResult(bool sample)
+    {
+        using ImmediatePreviews handler = new();
+        using HttpClient transport = new(handler);
+        Action? revoke = null;
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0")
+        {
+            BeforeFlightDelivery = () => Interlocked.Exchange(ref revoke, null)?.Invoke()
+        };
+        revoke = previews.InvalidateAccess;
+        using CancellationTokenSource deadline = new(Deadline);
+        Uri url = new("https://cdn.example.test/completed.png");
+        Task<byte[]?> Load() => sample
+            ? previews.LoadSampleAsync(url, 1024, 1024, deadline.Token)
+            : previews.LoadAsync(url, deadline.Token);
+
+        Assert.Null(await Load());
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(Png, await Load());
+        Assert.Equal(2, handler.Requests);
+    }
+
     [Fact]
     public async Task ASampleTakesTheNextFreeSlotAheadOfQueuedThumbnails()
     {
