@@ -331,10 +331,14 @@ internal static class DownloadsInspectorChecks
             Require(Math.Abs(dockWidth - initialDockWidth) > 1, "The dock width did not change before opening the overlay.");
             await WorkViewCaptures.ResizeAsync(window, 960, 710);
             if (!inspector.IsVisible) SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
-            await Program.WaitUntilAsync(() => inspector.IsVisible && !tiles.IsEffectivelyVisible);
-            Require(!splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
-                && workspace.ColumnDefinitions[2].ActualWidth == 0 && Math.Abs(inspector.Bounds.Width - 320) < 1,
-                "Compact inspector did not overlay the list at its own width.");
+            await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && !tiles.IsEffectivelyVisible
+                && !splitter.IsEffectivelyVisible && Grid.GetColumn(inspector) == 0
+                && Grid.GetColumnSpan(inspector) == 3 && workspace.ColumnDefinitions[2].ActualWidth == 0
+                && Math.Abs(inspector.Bounds.Width - 320) < 1,
+                () => $"compact inspector: window={window.ClientSize}, visible={inspector.IsEffectivelyVisible}, "
+                    + $"tiles={tiles.IsEffectivelyVisible}, splitter={splitter.IsEffectivelyVisible}, "
+                    + $"column={Grid.GetColumn(inspector)}, span={Grid.GetColumnSpan(inspector)}, "
+                    + $"dockWidth={workspace.ColumnDefinitions[2].ActualWidth}, inspector={inspector.Bounds}");
             Program.CaptureWindow(window, "smoke-downloads-inspector-compact.png");
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);

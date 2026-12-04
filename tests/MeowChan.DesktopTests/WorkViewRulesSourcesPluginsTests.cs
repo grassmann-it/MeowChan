@@ -155,7 +155,7 @@ public sealed class WorkViewRulesSourcesPluginsTests
             Button more = new();
             WorkViewMoreSurface.Configure(more, barebones.Length);
             Assert.True(more.IsVisible);
-            Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(more)));
+            Assert.Equal(Texts.Count("workview.moreCount", barebones.Length), AutomationProperties.GetName(more));
             // K01: the one drawn icon in the icon-only square button, with the localized tooltip.
             Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.More, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(more.Content));
             Assert.Contains(MeowChan.Desktop.Controls.WorkspaceIcons.SquareClass, more.Classes);
@@ -177,7 +177,7 @@ public sealed class WorkViewRulesSourcesPluginsTests
         Assert.Contains("MakeSquare(more, WorkspaceIcons.More", ReadSource("Desktop/WorkViews/WorkViewMoreSurface.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("CommandBindings.Icon(\"plugins.actions\")", ReadSource("Desktop/WorkViews/WorkViewMoreSurface.cs"), StringComparison.Ordinal);
         Assert.Contains("WorkViewMoreSurface.Apply(", ReadSource("Desktop/Views/Media/MediaPage.WorkView.cs"), StringComparison.Ordinal);
-        Assert.Contains("WorkViewMoreSurface.Apply(", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
+        Assert.Contains("WorkViewMoreSurface.Configure(MoreButton, MoreCount)", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("WorkspaceIcons.MakeSquare(", ReadSource("Desktop/Views/Media/MediaPage.WorkView.cs"), StringComparison.Ordinal);
         Assert.DoesNotContain("WorkspaceIcons.MakeSquare(", ReadSource("Desktop/Views/Diagnostics/DiagnosticsPage.WorkView.cs"), StringComparison.Ordinal);
         // A24: the application menu's automation name is the app-menu command's label, not "Settings".
