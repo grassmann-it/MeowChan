@@ -118,6 +118,8 @@ public sealed class GallerySelectionTests
         GalleryThreadResult result = GallerySelection.Build(thread, [secondRoot, firstRoot]);
 
         Assert.Equal(count, result.Entries.Count);
+        Assert.Equal(1, result.LegacyIndexBuilds);
+        Assert.Equal(count, result.LegacyCandidatesExamined);
         Assert.Empty(result.Warnings);
         for (int index = 0; index < count; index++)
         {
