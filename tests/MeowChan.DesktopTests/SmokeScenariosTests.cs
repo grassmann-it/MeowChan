@@ -147,7 +147,7 @@ public sealed class SmokeScenariosTests
     // Replaces the former Program.cs source guards for reader find and the local search modes.
     [Theory]
     [InlineData("reader-find", "MEOWCHAN_READER_FIND_ONLY", "mainWindow => ReaderThreadFindChecks.RunAsync(mainWindow)",
-        "reader find: actual offline404 native controls, whole-thread hits and managed routed keys; no OS keyboard or Windows/macOS acceptance")]
+        "reader find: actual offline404 native controls, whole-thread hits, list toggle via private XTest Space or accessible Toggle, and managed routed Find keys")]
     [InlineData("filename-search", "MEOWCHAN_FILENAME_SEARCH_ONLY", "mainWindow => FilenameSearchChecks.RunAsync(mainWindow)",
         "filename search standalone dialog:")]
     [InlineData("media-hash-search", "MEOWCHAN_MEDIA_HASH_SEARCH_ONLY", "mainWindow => MediaHashSearchChecks.RunAsync(mainWindow)",
