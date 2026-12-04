@@ -687,6 +687,23 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var arrow = fixture.Find<ToggleButton>("ContinueReadingHistoryButton");
         var book = fixture.Find<Button>("ContinueReadingButton");
         var history = window.ReadingHistoryList!;
+        foreach (var (control, command) in new (Control, string?)[]
+        {
+            (book, "navigation.continue-reading"),
+            (arrow, null),
+            (fixture.Find<Button>("PauseButton"), "session.pause"),
+            (fixture.Find<Button>("FullscreenButton"), "window.fullscreen"),
+            (fixture.Find<Button>("ThemeToggleButton"), null),
+            (fixture.Find<MenuItem>("WorkspaceMenuItem"), "navigation.app-menu")
+        })
+        {
+            string name = Assert.IsType<string>(AutomationProperties.GetName(control));
+            Assert.False(string.IsNullOrWhiteSpace(name));
+            string tip = Assert.IsType<string>(ToolTip.GetTip(control));
+            Assert.StartsWith(name, tip);
+            if (command != null && CommandCatalog.ShortcutTooltipDisplay(command) is { } keys)
+                Assert.Contains(keys, tip);
+        }
         Assert.True(arrow.Focusable);
         Click(fixture, arrow);
         Assert.True(history.IsOpen && arrow.IsChecked == true);

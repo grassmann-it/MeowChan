@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 
 namespace MeowChan;
 
@@ -20,6 +21,7 @@ public partial class MainWindow
     {
         if (_headerMenuArranged) return;
         _headerMenuArranged = true;
+        CommandBindings.BindExisting(WorkspaceMenuItem, "navigation.app-menu");
         Dictionary<string, Control?> known = new()
         {
             ["resume"] = _resumeReadingMenu, ["history"] = _readingHistoryMenu, ["postBookmarks"] = _postBookmarksMenu,
