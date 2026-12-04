@@ -19,7 +19,8 @@ public sealed class CommandLabelLocalizationTests : IDisposable
     public void RemovalLabelsAndConsequencesArePresentInEveryLanguage()
     {
         string[] keys = ["command.watch.remove", "watch.removed", "command.archive.delete-permanently",
-            "archive.delete.confirm", "archive.delete.effects", "folderSource.row.remove", "folderSource.remove.ask",
+            "archive.delete.confirm", "archive.delete.effects", "archive.delete.colorLabels",
+            "folderSource.row.remove", "folderSource.remove.ask",
             "folderSource.remove.confirm", "tags.manage.confirmDelete", "tagging.page.group.delete",
             "tagging.page.clear.ask", "tagging.page.clear.yes"];
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
@@ -31,6 +32,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
                 Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), $"{language}: missing {key}");
             Assert.Contains("Test folder", Texts.T("folderSource.remove.ask", "Test folder"));
             Assert.Contains("42", Texts.T("tagging.page.clear.ask", 42));
+            Assert.Contains("42", Texts.T("archive.delete.colorLabels", 42));
         }
     }
 

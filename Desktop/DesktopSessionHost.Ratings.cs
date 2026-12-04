@@ -115,13 +115,13 @@ internal sealed partial class DesktopSessionHost
         }
         finally { _commands.Release(); }
     }
-    private int ValidateMediaRatingsForDeletion(IReadOnlyCollection<ResourceId> ids)
+    private (int Ratings, int Labels) ReadMediaAnnotationsForDeletion(IReadOnlyCollection<ResourceId> ids)
     {
         lock (_ratingsSync)
         {
             LoadMediaRatingsIfNeeded();
             // Revalidate on disk before destructive work, even when the UI already has a cache.
-            return _ratingsStore!.List().Count(entry => ids.Contains(entry.Key.Thread));
+            return _ratingsStore!.CountForThreads(ids);
         }
     }
 

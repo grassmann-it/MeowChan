@@ -90,6 +90,7 @@ public partial class MainWindow
                 thread.Summary.Id.Source + " /" + thread.Summary.Id.Board + "/ " + thread.Summary.Id.Thread + " · " + thread.Summary.Title).ToList();
             details.Add("");
             details.Add(Texts.Count("archive.delete.ratings", plan.RatingCount));
+            details.Add(Texts.T("archive.delete.colorLabels", plan.ColorLabelCount));
             details.Add(Texts.T("archive.delete.effects"));
             details.Add(Texts.T("bookmarks.retained"));
             foreach (ArchiveDirectoryPlan directory in plan.Files.Directories)
