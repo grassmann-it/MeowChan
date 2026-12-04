@@ -26,6 +26,9 @@ internal sealed record DownloadStorageActions(
     Func<CancellationToken, Task> Resume,
     Func<CancellationToken, Task> Pause,
     Func<Guid, CancellationToken, Task>? Release,
-    Func<CancellationToken, Task>? End = null);
+    Func<CancellationToken, Task>? End = null)
+{
+    internal Func<Action, Action>? SubscribeToContentChanges { get; init; }
+}
 
 internal sealed class DownloadStoragePreviewChangedException : Exception { }

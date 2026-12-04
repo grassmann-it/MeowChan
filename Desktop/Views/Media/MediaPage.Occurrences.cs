@@ -30,15 +30,16 @@ public sealed partial class MediaPage
     {
         ArgumentNullException.ThrowIfNull(tile);
         if (_lifetime.IsCancellationRequested) return;
-        _occurrences?.Close();
-        // Findings describe the tile at opening time. Source tags are subject to the current local rules.
-        BooruCatalogSnapshot? catalog = tile.Occurrences.Any(entry => entry.BooruPostId != null) ? SafeReadBooruCatalog() : null;
+        // A tile can still be on screen while the grid rebuilds after a boundary change.
+        BooruCatalogSnapshot? catalog = tile.Entry.BooruPostId != null || tile.Occurrences.Any(entry => entry.BooruPostId != null)
+            ? SafeReadBooruCatalog() : null;
         MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, () => catalog);
-        if (!tile.Occurrences.All(boundary.Allows)) return;
+        if (!boundary.Allows(tile.Entry) || !tile.Occurrences.All(boundary.Allows)) return;
+        _occurrences?.Close();
         MediaOccurrencesWindow window = new(tile, OccurrenceTags, entry => entry.PostId != null && ShowInThread != null,
             entry => OpenActions.Start(() => ShowOccurrenceInThreadAsync(entry), "media.occurrences.thread"), entry => ProviderFindings(catalog, entry),
             FolderVersionNoticeOf, SourceTagsReader(tile), entry =>
-                new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, () => catalog).Allows(entry));
+                new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, SafeReadBooruCatalog).Allows(entry));
         _occurrences = window;
         window.Closed += (_, _) => { if (ReferenceEquals(_occurrences, window)) _occurrences = null; };
         if (_owner != null) window.Show(_owner); else window.Show();

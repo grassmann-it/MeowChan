@@ -34,7 +34,7 @@ internal static class BooruUiCatalog
         ("booru.ui.query.sent", "Submitted query: {0}", "Gesendete Abfrage: {0}"),
         ("booru.ui.query.draft", "Draft: {0}", "Entwurf: {0}"),
         ("booru.ui.query.draftEmpty", "empty search field", "leeres Suchfeld"),
-        ("booru.ui.query.hint", "Tag limit: {0}. You can add one optional rating: term. MeowChan separates terms with single spaces.", "Tag-Limit: {0}. Du kannst einen optionalen rating:-Term hinzufügen. MeowChan trennt Suchbegriffe durch einzelne Leerzeichen."),
+        ("booru.ui.query.hint.tagLimit", "Tag limit: {0}. You can add one optional rating: term. MeowChan separates terms with single spaces.", "Tag-Limit: {0}. Du kannst einen optionalen rating:-Term hinzufügen. MeowChan trennt Suchbegriffe durch einzelne Leerzeichen."),
         ("booru.ui.query.hint.philomena", "Tag limit: {0}. For example, enter rainbow_dash -comic rating:safe.", "Tag-Limit: {0}. Gib zum Beispiel rainbow_dash -comic rating:safe ein."),
         ("booru.ui.post.sent", "Requested post #{0}", "Angefragter Post #{0}"),
         ("booru.ui.page.info", "Page {0} of {1} · Results per page: {2}", "Seite {0} von {1} · Treffer pro Seite: {2}"),
@@ -47,8 +47,8 @@ internal static class BooruUiCatalog
         ("booru.ui.loadFilter.all", "All results", "Alle Treffer"),
         ("booru.ui.loadFilter.toLoad", "To download", "Noch zu laden"),
         ("booru.ui.loadFilter.saved", "Saved", "Gespeichert"),
-        ("booru.ui.loadFilter.count", "{0} of {1} results shown · “{2}” hides {3}.", "{0} von {1} Treffern sichtbar · „{2}“ blendet {3} aus."),
-        ("booru.ui.loadFilter.empty", "No results on this page match the “{0}” filter.", "Auf dieser Seite passt kein Treffer zum Filter „{0}“."),
+        ("booru.ui.loadFilter.summary", "{0} of {1} results shown · “{2}” hides {3}.", "{0} von {1} Treffern sichtbar · „{2}“ blendet {3} aus."),
+        ("booru.ui.loadFilter.noMatches", "No results on this page match the “{0}” filter.", "Auf dieser Seite passt kein Treffer zum Filter „{0}“."),
         ("booru.ui.loadFilter.unknown", "Local state unknown", "Lokaler Zustand unbekannt"),
         ("booru.ui.page.limit", "Search limits (pages: {0}, results per page: {1}). Refine the tags, or create a watcher to follow new posts.", "Suchlimits (Seiten: {0}, Treffer pro Seite: {1}). Grenze die Tags ein oder lege eine Suchbeobachtung an, um neue Posts zu verfolgen."),
 
@@ -100,7 +100,7 @@ internal static class BooruUiCatalog
         ("booru.ui.repair.notOpened", "The review did not open. Open Plugins and choose “{0}” there.", "Die Prüfung wurde nicht geöffnet. Plugins öffnen und dort „{0}“ wählen."),
 
         ("booru.ui.post.title", "Post #{0}", "Post #{0}"),
-        ("booru.ui.post.rating", "{1} rating: {0}", "{1}-Einstufung: {0}"),
+        ("booru.ui.post.providerRating", "{1} rating: {0}", "{1}-Einstufung: {0}"),
         ("booru.ui.post.score", "{1} score: {0}", "{1}-Score: {0}"),
         ("booru.ui.post.favorites", "{0} favorites at {1}", "{0} Favoriten bei {1}"),
         ("booru.ui.post.created", "Posted {0}", "Eingestellt {0}"),

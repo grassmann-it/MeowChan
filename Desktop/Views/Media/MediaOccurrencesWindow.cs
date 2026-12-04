@@ -47,7 +47,7 @@ internal sealed class MediaOccurrencesWindow : Window
     {
         _readSourceTags = readSourceTags;
         _allowsEntry = allowsEntry;
-        HasProviderEntries = tile.Occurrences.Any(entry => entry.BooruPostId != null);
+        HasProviderEntries = tile.Entry.BooruPostId != null || tile.Occurrences.Any(entry => entry.BooruPostId != null);
         Name = "MediaOccurrences";
         // Modals plan MD1: modeless (minimize and taskbar stay), the list step, fitted to the screen.
         DialogWindow.Configure(this, DialogSize.M, modal: false);

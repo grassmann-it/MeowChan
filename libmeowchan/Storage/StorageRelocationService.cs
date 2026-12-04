@@ -89,7 +89,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                         plan.Waiting, plan.Booru.Length != 0, OperatingSystem.IsWindows() && plan.Ownership != null && !plan.Shared)).ToArray()),
                     Array.AsReadOnly(inventory.Roots),
                     bytes, available, reserve, Array.AsReadOnly(findings))
-                    { TargetIdentity = identity, SourceFingerprint = inventory.SourceFingerprint };
+                {
+                    TargetIdentity = identity, SourceFingerprint = inventory.SourceFingerprint,
+                    BooruDirectories = inventory.BooruDirectories, BooruPosts = inventory.Selection.Booru
+                };
             }
             catch (Exception error) when (ExpectedFailure(error))
             {
@@ -933,6 +936,15 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     stage.CatalogRecoveryIssue + " The affected catalog references and source files were kept in place.")))
             .Distinct().ToArray();
         return new(journal.Id, journal.Request, journal.State, switched + (journal.Current is { Copied: true } stage ? stage.Bytes : 0),
-            switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(findings), canRelease);
+            switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(findings), canRelease)
+        {
+            BooruPosts = journal.Selection.Booru,
+            BooruDirectories = (journal.Current is { } current ? journal.Completed.Append(current) : journal.Completed)
+                .SelectMany(stage => stage.Booru.SelectMany(post => new StorageRelocationBooruDirectory[]
+                {
+                    new(stage.Source, post), new(stage.Part(journal.Request.DestinationRoot), post),
+                    new(stage.Target(journal.Request.DestinationRoot), post)
+                })).ToArray()
+        };
     }
 }

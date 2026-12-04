@@ -377,11 +377,10 @@ public static class Texts
     private static Catalog ReadPack(string path, IReadOnlyDictionary<string, string> english)
     {
         using FileStream stream = File.OpenRead(path);
-        return ReadPack(stream, english);
+        return ReadPack(stream, english, allowHistoricalFormats: true);
     }
 
-    // Both embedded and user packs use exactly the same schema, size and formatting checks.
-    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english)
+    private static Catalog ReadPack(Stream stream, IReadOnlyDictionary<string, string> english, bool allowHistoricalFormats = false)
     {
         if (stream.Length > MaximumPackBytes)
             throw new InvalidDataException("Language pack exceeds 2 MiB.");
@@ -412,6 +411,7 @@ public static class Texts
 
         HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
         Dictionary<string, string> accepted = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool hasHistoricalTranslation = false;
         foreach (JsonProperty entry in strings.EnumerateObject())
         {
             if (!keys.Add(entry.Name))
@@ -425,15 +425,49 @@ public static class Texts
                 throw new InvalidDataException("Empty or excessively long translation: " + entry.Name);
             if (!english.TryGetValue(entry.Name, out string? fallback)
                 && !(PluralRules.BaseKey(entry.Name) is { } baseKey && english.TryGetValue(baseKey, out fallback)))
-                continue; // A newer catalog may contain keys that this version does not use.
-            if (!Placeholders(fallback).SetEquals(Placeholders(translation)))
+            {
+                if (allowHistoricalFormats && IsRetiredBooruKey(entry.Name))
+                {
+                    _ = Placeholders(translation);
+                    hasHistoricalTranslation = true;
+                }
+                continue;
+            }
+            HashSet<string> placeholders = Placeholders(translation);
+            if (!placeholders.SetEquals(Placeholders(fallback)))
+            {
+                if (allowHistoricalFormats && HasV113PlaceholderContract(entry.Name, placeholders))
+                {
+                    hasHistoricalTranslation = true;
+                    continue;
+                }
                 throw new InvalidDataException("Different placeholders or formats: " + entry.Name);
+            }
             accepted.Add(entry.Name, translation);
         }
-        if (accepted.Count == 0)
+        if (accepted.Count == 0 && !hasHistoricalTranslation)
             throw new InvalidDataException("Language pack has no known translations.");
         return new Catalog(new LanguageInfo(code, nativeName.Trim()), new ReadOnlyDictionary<string, string>(accepted));
     }
+
+    private static bool IsRetiredBooruKey(string key) => key is "booru.ui.query.hint" or "booru.ui.post.rating"
+        or "booru.ui.loadFilter.count" or "booru.ui.loadFilter.empty";
+
+    // These keys changed format before the upgrade audit. An exact older format falls back per key so the rest
+    // of the user pack still loads. Shipped packs and all other mismatches must pass the current contract.
+    private static bool HasV113PlaceholderContract(string key, HashSet<string> placeholders) => key switch
+    {
+        "booru.ui.repair.releasesPin" or "booru.ui.repair.confirmed" or "booru.ui.repair.nothing" or "booru.ui.repair.openPlugin"
+            or "booru.ui.original.NotOffered" or "booru.ui.original.Restricted" or "booru.ui.original.Withdrawn"
+            or "booru.ui.load.NoOriginal" or "booru.ui.load.Restricted" or "booru.ui.watchers.intro"
+            or "booru.ui.watchers.resetCooldown" or "booru.ui.watchers.resetCooldownHint" => placeholders.Count == 0,
+        "work.retryFailed" or "booru.ui.status.rateLimited" or "booru.ui.status.cooldown" or "booru.ui.status.pluginMismatch"
+            or "booru.ui.repair.blocked" or "booru.ui.post.score" or "booru.ui.post.favorites" or "booru.ui.post.favorites.one"
+            or "booru.ui.post.openTip" or "booru.media.detail.title" => placeholders.SetEquals(["{0}"]),
+        "booru.ui.add.post" => placeholders.SetEquals(["{0}", "{1}"]),
+        "booru.ui.watchers.catalogSize" => placeholders.SetEquals(["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"]),
+        _ => false
+    };
 
     private static string ReadString(IReadOnlyDictionary<string, JsonElement> metadata, string key)
     {

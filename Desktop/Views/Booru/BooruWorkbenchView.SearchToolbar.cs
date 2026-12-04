@@ -286,7 +286,7 @@ internal sealed partial class BooruWorkbenchView
 
     private string QueryHint(BooruSearchView view)
     {
-        string key = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.query.hint.philomena" : "booru.ui.query.hint";
+        string key = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.query.hint.philomena" : "booru.ui.query.hint.tagLimit";
         string hint = Texts.T(key, BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
         return _model.Search.IsAIBooruGeneralOnly(view)
             ? hint + " " + Texts.T("booru.ui.query.aibooruGeneralOnly", Texts.T("booru.content.general")) : hint;
