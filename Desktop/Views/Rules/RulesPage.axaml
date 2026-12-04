@@ -233,7 +233,10 @@
                         <Border Classes="settings-divider" IsVisible="{Binding HasSizeLimit}">
                             <Grid Classes="rule-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Form.Gap}">
                                 <StackPanel Classes="rule-label">
-                                    <TextBlock Text="{Binding MegabytesLabel}" Classes="workspace-field-label" />
+                                    <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
+                                        <TextBlock Text="{Binding MegabytesLabel}" Classes="workspace-field-label" />
+                                        <controls:HelpButton x:Name="RuleMegabytesHelpButton" />
+                                    </controls:LabelHelpPanel>
                                     <TextBlock Text="{Binding MegabytesHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Classes="workspace-field">

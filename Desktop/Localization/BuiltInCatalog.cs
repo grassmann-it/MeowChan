@@ -315,7 +315,7 @@ internal static class BuiltInCatalog
         ("settings.interface", "Interface", "Oberfläche"),
         ("settings.downloadPath", "Download path", "Downloadpfad"),
         ("settings.pathHint", "Path changes apply to newly added threads and boards.", "Pfadänderungen gelten für neu hinzugefügte Threads und Boards."),
-        ("settings.browse", "Browse", "Durchsuchen"),
+        ("settings.browse", "Browse…", "Durchsuchen…"),
         ("settings.recheckSeconds", "Recheck timer (seconds)", "Prüfintervall (Sekunden)"),
         ("settings.adaptiveRecheckEnabled", "Adaptive thread checks", "Adaptive Thread-Prüfung"),
         ("settings.adaptiveRecheckHint", "Checks threads sooner after new posts and waits longer during inactivity or after errors.", "Prüft Threads nach neuen Beiträgen früher und wartet bei Inaktivität oder Fehlern länger."),

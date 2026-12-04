@@ -42,14 +42,16 @@ internal sealed class MediaAlbumsDialog : Window
             Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable")))
     };
     private readonly TextBlock _status = Label(null);
+    private readonly WorkspaceEmptyState _albumsEmpty = WorkspaceEmptyState.Create("MediaAlbumsEmpty", Texts.T("media.albums.empty"),
+        sentenceName: "MediaAlbumsEmptyText");
     private readonly TextBlock _prompt = Label(null);
     private readonly TextBlock _memberStatus = Label(null);
     private readonly TextBox _name = new() { MaxLength = 240 };
     private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
     private readonly Button _create = IconButtons.WithText(Action("Create", "media.albums.create"), "plus");
     private readonly Button _add = IconButtons.WithText(Action("Add", "media.albums.addSelection"), "plus-circle");
-    private readonly Button _rename = IconButtons.WithText(Action("Rename", "media.collections.rename"), "edit-2");
-    private readonly Button _delete = IconButtons.WithText(Action("Delete", "media.collections.delete"), "x-circle");
+    private readonly Button _albumMore = new() { Name = "MediaAlbumsMore" };
+    private readonly ContextMenuHost _albumRowMenu;
     private readonly Button _up = IconButtons.WithText(Action("Up", "command.tagging.move-up"), "arrow-up");
     private readonly Button _down = IconButtons.WithText(Action("Down", "command.tagging.move-down"), "arrow-down");
     private readonly Button _remove = IconButtons.WithText(Action("Remove", "media.albums.remove"), "minus");
@@ -87,11 +89,16 @@ internal sealed class MediaAlbumsDialog : Window
         Identify(_name, "Name", Texts.T("media.albums.name"));
         _name.Watermark = Texts.T("media.albums.name");
         _open.Classes.Add("primary");
+        WorkspaceIcons.MakeSquare(_albumMore, WorkspaceIcons.More, Texts.T("workview.more"), Texts.T("workview.more"));
+        AutomationProperties.SetAutomationId(_albumMore, _albumMore.Name);
+        PopupToggle.Prepare(_albumMore);
+        ToolTip.SetShowOnDisabled(_albumMore, true);
+        ToolTip.SetShowOnDisabled(_add, true);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open], status: _status), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -99,8 +106,8 @@ internal sealed class MediaAlbumsDialog : Window
             return true;
         }, isBusy: () => _busy);
         _create.Click += (_, _) => BeginEdit(Edit.Create);
-        _rename.Click += (_, _) => BeginEdit(Edit.Rename);
-        _delete.Click += (_, _) => BeginEdit(Edit.Delete);
+        _albumMore.Click += (_, _) => OpenAlbumMenu();
+        _albumRowMenu = ListRowActions.AttachMenu(_albums, ComposeAlbumMenu);
         _cancel.Click += (_, _) => EndEdit();
         _close.Click += (_, _) => Close();
         _open.Click += (_, _) => OpenGallery();
@@ -126,6 +133,7 @@ internal sealed class MediaAlbumsDialog : Window
         {
             _closed = true;
             _resolution?.Cancel();
+            _albumRowMenu.Dispose();
         };
         SetStatus(Texts.T("savedSearch.working"));
         RefreshActions();
@@ -144,26 +152,30 @@ internal sealed class MediaAlbumsDialog : Window
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
         Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
-        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _rename, _delete));
+        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _albumMore), empty: _albumsEmpty);
         Grid memberPane = Pane("media.albums.members", _members, Actions(_up, _down, _remove), _memberStatus);
         lists.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
         lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
-        body.Children.Add(_status);
-        Grid.SetRow(lists, 1);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
         body.Children.Add(lists);
-        Grid.SetRow(_editor, 2);
+        Grid.SetRow(_editor, 1);
         body.Children.Add(_editor);
         return body;
     }
 
-    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null)
+    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
     {
         Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
         pane.Children.Add(Label(Texts.T(key)));
         Grid.SetRow(list, 1);
         pane.Children.Add(list);
+        if (empty is not null)
+        {
+            empty.IsVisible = false;
+            Grid.SetRow(empty, 1);
+            pane.Children.Add(empty);
+        }
         Grid.SetRow(actions, 3);
         pane.Children.Add(actions);
         if (status is not null)
@@ -176,9 +188,33 @@ internal sealed class MediaAlbumsDialog : Window
 
     private static WrapPanel Actions(params Button[] buttons)
     {
-        WrapPanel panel = new() { ItemSpacing = 8, LineSpacing = 4 };
+        WrapPanel panel = new() { Classes = { "workspace-tool-group" } };
         foreach (Button button in buttons) panel.Children.Add(button);
         return panel;
+    }
+
+    private bool CanManageSelectedAlbum => !_closed && !_busy && !_lifetime.IsCancellationRequested
+        && _snapshot is not null && _edit == Edit.None && SelectedAlbum is not null;
+
+    internal ContextMenuBuilder? ComposeAlbumMenu()
+    {
+        if (!CanManageSelectedAlbum) return null;
+        return new ContextMenuBuilder()
+            .Named(Texts.T("media.albums.list"))
+            .Item("media.albums.rename", Texts.T("media.collections.rename"), () => BeginEdit(Edit.Rename),
+                available: CanManageSelectedAlbum, icon: "edit-2")
+            .Section()
+            .Item("media.albums.delete", Texts.T("media.collections.delete"), () => BeginEdit(Edit.Delete),
+                available: CanManageSelectedAlbum, icon: "x-circle", dangerous: true);
+    }
+
+    private void OpenAlbumMenu()
+    {
+        if (PopupToggle.ConsumeActivation(_albumMore)) return;
+        if (ComposeAlbumMenu()?.Build() is not { } menu) return;
+        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
+        PopupToggle.Track(_albumMore, menu);
+        menu.Open(_albumMore);
     }
 
     private static TextBlock Label(string? text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
@@ -209,7 +245,7 @@ internal sealed class MediaAlbumsDialog : Window
         {
             MediaAlbumSnapshot snapshot = await _store.ReadAsync(_lifetime);
             if (_closed) return;
-            SetStatus(snapshot.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+            SetStatus(null);
             await ShowSnapshotAsync(snapshot, null);
         }
         catch (Exception error) when (IsAlbumError(error))
@@ -352,7 +388,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         _edit = Edit.None;
         _editAlbum = null;
-        SetStatus(_snapshot?.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+        SetStatus(null);
         RefreshActions();
         FocusAlbums();
     }
@@ -453,6 +489,9 @@ internal sealed class MediaAlbumsDialog : Window
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
         bool album = ready && browsing && SelectedAlbum is not null;
         bool member = album && _resolution is null && SelectedMember is not null;
+        bool empty = _snapshot is not null && _snapshot.Albums.Count == 0;
+        _albumsEmpty.IsVisible = empty;
+        _albums.IsVisible = !empty;
         _albums.IsEnabled = ready && browsing;
         _members.IsEnabled = album && _resolution is null;
         _editor.IsVisible = !browsing;
@@ -461,7 +500,18 @@ internal sealed class MediaAlbumsDialog : Window
         _create.IsEnabled = ready && browsing;
         _add.IsVisible = _selection.Count > 0;
         _add.IsEnabled = album && _resolution is null && _appendMembers.Count > 0;
-        _rename.IsEnabled = _delete.IsEnabled = album;
+        string? addReason = !_add.IsVisible || _add.IsEnabled ? null
+            : SelectedAlbum is null ? Texts.T("media.albums.addNoAlbum")
+            : _resolution is not null ? Texts.T("savedSearch.working")
+            : _appendMembers.Count == 0 ? Texts.T("media.albums.addAlreadyInAlbum")
+            : null;
+        ToolTip.SetTip(_add, addReason);
+        AutomationProperties.SetHelpText(_add, addReason);
+        _albumMore.IsEnabled = album;
+        // The "select an album" reason only when none is selected; while one is being edited or loaded "More" keeps its name.
+        string moreTip = !album && SelectedAlbum is null ? Texts.T("media.albums.addNoAlbum") : Texts.T("workview.more");
+        ToolTip.SetTip(_albumMore, moreTip);
+        AutomationProperties.SetHelpText(_albumMore, moreTip);
         _up.IsEnabled = member && _members.SelectedIndex > 0;
         _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
         _remove.IsEnabled = member;

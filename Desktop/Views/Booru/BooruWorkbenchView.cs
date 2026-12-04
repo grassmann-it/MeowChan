@@ -1567,10 +1567,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
         {
-            Text = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"))
-                + (schedule is null ? string.Empty : " · " + schedule),
-            Classes = { "workspace-meta" }
-        });
             // The exact times also for keyboard and screen reader: the line itself is no focus stop.
             string exact = WatcherSchedule(watcher, showNext, DisplayTime.Exact, DisplayTime.Exact);
             ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), exact);

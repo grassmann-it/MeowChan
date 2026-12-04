@@ -252,6 +252,10 @@ namespace MeowChan
             CommandBindings.EnsureIconBeforeText(ProfileFolderOpenButton, CommandCatalog.Get("location.open-folder").Icon);
             CommandBindings.EnsureIconBeforeText(CancelDestinationCheckButton, "x");
             WorkspaceModeHelpButton.Source = HelpSources.WorkViews;
+            FooterLayoutHelpButton.Source = () => new HelpContent(
+                Texts.T("settings.footer.title"),
+                [Texts.T("settings.footer.shortcutsHelp"), Texts.T("settings.footer.booruHint")],
+                []);
             _config = config;
             ShortcutsEditor.Load(config.ShortcutBindings);
             ShortcutsEditor.Host = this;
@@ -1098,10 +1102,25 @@ namespace MeowChan
         private void ApplyCommandIcons()
         {
             MeowChan.Desktop.WorkViews.WorkViewMoreSurface.Apply(SettingsMoreButton, SettingsMoreLabel);
+            string moreTip = CommandBindings.Tooltip(MoreActionsCommandId);
+            ToolTip.SetTip(SettingsMoreButton, moreTip);
+            Avalonia.Automation.AutomationProperties.SetHelpText(SettingsMoreButton, moreTip);
             CommandBindings.ApplyLabeled(BrowseButton, "settings.browse-folder", BrowseLabel, describe: null, wrapLabel: true);
             CommandBindings.ApplyLabeled(AboutSettingsButton, "navigation.about", AboutLabel);
-            CommandBindings.ApplyLabeled(CancelSettingsButton, "settings.discard", CancelLabel, describe: null, wrapLabel: true);
-            CommandBindings.ApplyLabeled(SaveSettingsButton, "settings.save", SaveLabel, describe: null, wrapLabel: true);
+            ApplyFooterButton(CancelSettingsButton, "settings.discard", CancelLabel);
+            ApplyFooterButton(SaveSettingsButton, "settings.save", SaveLabel);
+        }
+
+        private static void ApplyFooterButton(Button button, string commandId, string visibleLabel)
+        {
+            void Refresh()
+            {
+                CommandBindings.ApplyLabeled(button, commandId, visibleLabel, describe: null, wrapLabel: true);
+                // Rule 2.11 / E2: a labelled footer button gets no tooltip that only repeats its label; keep it only when a shortcut adds information.
+                if (CommandCatalog.ShortcutTooltipDisplay(commandId) is null) ToolTip.SetTip(button, null);
+            }
+            Refresh();
+            CommandBindings.ObservePresentation(button, Refresh);
         }
 
         private void RefreshChoiceLabels()

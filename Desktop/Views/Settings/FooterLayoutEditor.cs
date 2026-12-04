@@ -162,6 +162,7 @@ internal sealed class FooterLayoutEditor : UserControl
             AutomationProperties.SetName(check, label + ": " + Texts.T("settings.footer.show"));
             AutomationProperties.SetHelpText(check, hint);
             ToolTip.SetTip(check, hint);
+            if (pinned) ToolTip.SetShowOnDisabled(check, true);
             string captured = id;
             check.IsCheckedChanged += (_, _) =>
             {

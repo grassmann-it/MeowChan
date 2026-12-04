@@ -50,9 +50,12 @@
                               RowDefinitions="Auto,Auto,Auto" RowSpacing="{StaticResource Workspace.Space.4}">
                             <TextBlock x:Name="SetupBandwidthLabel" Classes="workspace-field-label" />
                             <TextBlock x:Name="SetupParallelLabel" Grid.Column="1" Classes="workspace-field-label" />
-                            <TextBox x:Name="SetupBandwidthInput" Grid.Row="1" TextChanged="OnDraftChanged"
-                                     AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
-                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" TextChanged="OnDraftChanged"
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.8}" HorizontalAlignment="Left">
+                                <TextBox x:Name="SetupBandwidthInput" Width="120" TextAlignment="Right" TextChanged="OnDraftChanged"
+                                         AutomationProperties.LabeledBy="{Binding ElementName=SetupBandwidthLabel}" />
+                                <TextBlock x:Name="SetupBandwidthUnit" Text="MiB/s" Classes="muted" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBox x:Name="SetupParallelInput" Grid.Row="1" Grid.Column="1" Width="120" HorizontalAlignment="Left" TextAlignment="Right" TextChanged="OnDraftChanged"
                                      AutomationProperties.LabeledBy="{Binding ElementName=SetupParallelLabel}" />
                             <TextBlock x:Name="SetupBandwidthHint" Grid.Row="2" Classes="workspace-help" />
                             <TextBlock x:Name="SetupEffectiveParallelLimit" Grid.Row="2" Grid.Column="1" Classes="workspace-help"

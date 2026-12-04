@@ -114,7 +114,9 @@ public sealed class DialogMd3Tests
         foreach (string literal in new[] { " Width=\"", " Height=\"", "MinWidth=\"", "MinHeight=\"", "WindowStartupLocation=", "ShowInTaskbar=" })
             Assert.DoesNotContain(literal, markup.Split("<Window.Styles>")[0].Split("<!--")[0]);
         string code = File.ReadAllText(Source(path + ".cs"));
-        Assert.Contains("DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false") + ");", code);
+        string configurePrefix = "DialogWindow.Configure(this, " + step + ", modal: " + (modal ? "true" : "false");
+        Assert.True(code.Contains(configurePrefix + ");", StringComparison.Ordinal) || code.Contains(configurePrefix + ", maximize: ", StringComparison.Ordinal),
+            path + ".cs does not configure the expected DialogWindow step.");
         Assert.Contains("DialogEscape.Attach(this", code);
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Feedback;
@@ -30,7 +31,17 @@ public partial class DiagnosticsPage
         grid.Columns[0].Header = Texts.T("feedback.time");
         grid.Columns[1].Header = Texts.T("diagnostics.category");
         grid.Columns[2].Header = Texts.T("diagnostics.message");
-        this.FindControl<Expander>("SessionFeedbackSection")!.Header = DiagnosticGroupHeading(Texts.T("feedback.title"), entries.Length);
+        Expander section = this.FindControl<Expander>("SessionFeedbackSection")!;
+        section.Header = DiagnosticGroupHeading(Texts.T("feedback.title"), entries.Length);
+        // "Clear" empties the list and the section leaves with the focused button: hand focus to the diagnostics list (or "Check now").
+        bool focusLeaves = entries.Length == 0 && section.IsVisible && section.IsKeyboardFocusWithin;
+        section.IsVisible = entries.Length > 0;
+        if (focusLeaves)
+        {
+            Control diagnostics = this.FindControl<Control>("DiagnosticsGrid")!;
+            if (!(diagnostics.IsEffectivelyVisible && diagnostics.Focus(NavigationMethod.Tab)))
+                this.FindControl<Button>("RetryDiagnosticButton")!.Focus(NavigationMethod.Tab);
+        }
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.Text = Texts.T("feedback.empty");
         this.FindControl<TextBlock>("SessionFeedbackEmpty")!.IsVisible = entries.Length == 0;
         this.FindControl<Button>("ClearSessionFeedbackButton")!.IsEnabled = entries.Length != 0;

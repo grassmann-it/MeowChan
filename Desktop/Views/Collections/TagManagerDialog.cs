@@ -29,6 +29,8 @@ internal sealed class TagManagerDialog : Window
 {
     private readonly TagManagerSession _session;
     private readonly TextBlock _intro = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly WorkspaceEmptyState _empty = WorkspaceEmptyState.Create("TagManagerEmpty", string.Empty, sentenceName: "TagManagerEmptyText");
+    private readonly StackPanel _populated = new() { Name = "TagManagerPopulated", Spacing = 8 };
     private readonly ListBox _list = new() { Name = "TagManagerList", SelectionMode = SelectionMode.Multiple };
     private readonly TextBlock _selectHint = new() { Name = "TagManagerSelectHint", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly ComboBox _sort = TagSortChoice.Create("TagManagerSort", TagListSort.Uses);
@@ -76,6 +78,7 @@ internal sealed class TagManagerDialog : Window
     private bool _closed;
 
     internal TagManagerSession Session => _session;
+    internal WorkspaceEmptyState EmptyState => _empty;
     internal ListBox List => _list;
     /// <summary>Most used first (the default) or A–Z.</summary>
     internal ComboBox SortChoice => _sort;
@@ -122,7 +125,7 @@ internal sealed class TagManagerDialog : Window
         });
         var edit = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         edit.Children.Add(_name); edit.Children.Add(_rename); Grid.SetColumn(_rename, 1);
-        var confirmActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var confirmActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         confirmActions.Children.Add(_keep); confirmActions.Children.Add(_confirmDelete);
         _confirm.Children.Add(_confirmText); _confirm.Children.Add(confirmActions);
         // Two targets can share a long prefix: the opened list wraps each name in full, the closed field shortens it at the dialog's
@@ -130,9 +133,9 @@ internal sealed class TagManagerDialog : Window
         _mergeTarget.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock { Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap });
         _mergeTarget.SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock { Text = row?.Name ?? string.Empty });
         AutomationProperties.SetLabeledBy(_mergeTargetName, _mergeTargetLabel);
-        var mergeTargetRow = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var mergeTargetRow = new WrapPanel { Classes = { "workspace-tool-group" } };
         mergeTargetRow.Children.Add(_mergeTargetLabel); mergeTargetRow.Children.Add(_mergeTarget);
-        var mergeActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        var mergeActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         mergeActions.Children.Add(_mergeCancel); mergeActions.Children.Add(_mergeConfirm);
         _mergePanel.Children.Add(mergeTargetRow); _mergePanel.Children.Add(_mergeTargetName); _mergePanel.Children.Add(_mergePreview);
         _mergePanel.Children.Add(_mergeNote); _mergePanel.Children.Add(mergeActions);
@@ -150,18 +153,21 @@ internal sealed class TagManagerDialog : Window
         });
         _duplicateMerge.HorizontalAlignment = HorizontalAlignment.Left;
         _duplicates.Children.Add(_duplicateTitle); _duplicates.Children.Add(_duplicateList); _duplicates.Children.Add(_duplicateMerge);
-        // UX103 P7 frame: intro on top, failures in the local strip, list and editing in the scrolling
+        // UX103 P7 frame: intro on top, failures in the local strip, list and editing (or centered empty state) in the scrolling
         // body, outcome status and Close in the fixed footer.
         _list.MinHeight = 120; _list.MaxHeight = 280;
         var body = new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 16, 8) };
+        _empty.IsVisible = false;
+        body.Children.Add(_empty);
         _sort.HorizontalAlignment = HorizontalAlignment.Right;
-        body.Children.Add(_sort);
-        var actions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        _populated.Children.Add(_sort);
+        var actions = new WrapPanel { Classes = { "workspace-tool-group" } };
         actions.Children.Add(_delete); actions.Children.Add(_merge); actions.Children.Add(_undoMerge);
-        body.Children.Add(_list); body.Children.Add(_selectHint); body.Children.Add(edit); body.Children.Add(actions);
-        body.Children.Add(_confirm); body.Children.Add(_mergePanel);
-        body.Children.Add(_aliases); body.Children.Add(_duplicates);
-        var orphanActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        _populated.Children.Add(_list); _populated.Children.Add(_selectHint); _populated.Children.Add(edit); _populated.Children.Add(actions);
+        _populated.Children.Add(_confirm); _populated.Children.Add(_mergePanel);
+        _populated.Children.Add(_aliases); _populated.Children.Add(_duplicates);
+        body.Children.Add(_populated);
+        var orphanActions = new WrapPanel { Classes = { "workspace-tool-group" } };
         orphanActions.Children.Add(_orphanCheck); orphanActions.Children.Add(_orphanRemove);
         _orphans.Children.Add(_orphanText); _orphans.Children.Add(orphanActions);
         body.Children.Add(_orphans);
@@ -209,7 +215,11 @@ internal sealed class TagManagerDialog : Window
 
     private void OnSortChanged(object? sender, SelectionChangedEventArgs e) { if (!_refreshing) Refresh(); }
 
-    private void OnOpened(object? sender, EventArgs e) { _list.Focus(); }
+    private void OnOpened(object? sender, EventArgs e)
+    {
+        if (_populated.IsVisible) _list.Focus();
+        else _close.Focus();
+    }
     private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
 
@@ -477,10 +487,18 @@ internal sealed class TagManagerDialog : Window
         _orphanRemove.IsVisible = inspection is { Orphans.Count: > 0 };
         _orphanRemove.IsEnabled = ready && !_session.Inspecting && _confirming == null;
 
+        bool empty = _session.Snapshot != null && _session.Rows.Count == 0;
+        _empty.Show(Texts.T("tags.none"));
+        // Deleting the last tag hides the list with the focused control: hand focus to Close instead of losing it.
+        bool focusLeaves = empty && _populated.IsVisible && _populated.IsKeyboardFocusWithin;
+        _empty.IsVisible = empty;
+        _populated.IsVisible = !empty;
+        if (focusLeaves) _close.Focus(NavigationMethod.Tab);
+
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
             : _session.MessageKey == "tags.merge.done" ? Texts.T("tags.merge.done", _session.LastMergeTarget ?? string.Empty)
             : _session.MessageKey != null ? Texts.T(_session.MessageKey)
-            : _session.Rows.Count == 0 ? Texts.T("tags.none") : string.Empty;
+            : string.Empty;
         // Status keeps the outcome text for its readers; failures are shown in the local error strip.
         bool error = _session.Snapshot == null || _session.MessageKey != null && _session.MessageIsError;
         _error.Text = error ? _status.Text : string.Empty;

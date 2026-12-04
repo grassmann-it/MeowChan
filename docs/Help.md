@@ -2088,7 +2088,7 @@ helle oder dunkle Basis.
 
 ### Resetting and exporting settings
 
-**English:** Use **Reset** beside one of the seven editable section headings
+**English:** Use **Reset section…** beside one of the seven editable section headings
 (Interface, Reading & media, Downloads, Storage and limits, Updates,
 Notifications, Session and window), or **Reset all editable settings** in the
 page’s **⋯ (More settings actions)** menu. Confirm
@@ -2109,7 +2109,7 @@ it. This is not an archive, plugin, credential or whole-profile backup, and ther
 is no settings-import UI yet. Canceling the picker leaves the draft alone; an
 export error is shown on the settings page without saving the draft.
 
-**Deutsch:** Nutze **Zurücksetzen** neben einer der sieben bearbeitbaren
+**Deutsch:** Nutze **Abschnitt zurücksetzen…** neben einer der sieben bearbeitbaren
 Abschnittsüberschriften (Oberfläche, Lesen & Medien, Downloads, Speicher und Grenzen,
 Updates, Benachrichtigungen, Sitzung und Fenster) oder **Alle bearbeitbaren
 Einstellungen zurücksetzen** im **⋯-Menü (Weitere Einstellungsaktionen)** oben. Bestätige mit **Entwurf zurücksetzen** oder wähle **Abbrechen**.

@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 
 namespace MeowChan;
@@ -222,8 +223,11 @@ public partial class DiagnosticsPage
             AutomationProperties.SetHelpText(button, scopeHelp);
         }
         RefreshDiagnosticOverview(Selected != null);
-        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible =
-            selection.Length > 1 || selection is [{ Media: true }];
+        bool showSelection = selection.Length > 1 || selection is [{ Media: true }];
+        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible = showSelection;
+        // S2: show one batch-retry action at a time (selection when active, otherwise filtered).
+        WorkViewGate.Apply(this.FindControl<Button>("RetryDiagnosticFilteredButton")!, _workView, !showSelection);
+        RefreshMoreButton();
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
         summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible

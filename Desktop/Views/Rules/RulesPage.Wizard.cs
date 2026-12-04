@@ -182,11 +182,14 @@ public partial class RulesPage
         })
         {
             bool current = open && step == value;
+            bool completed = open && _wizard.HasScope && value < step;
             bool attention = value == RuleWizardStep.Review && _wizard.HasScope && PreviewNeedsAttention;
             // The mark is a word, not a colour: a review step with an invalid field or a changed saved rule says so on the chip.
             chip.Content = Texts.T("rules.wizard.stepChip", (int)value, StepTitle(value))
                 + (attention ? " · " + Texts.T("rules.wizard.needsAttention") : string.Empty);
+            // R4: distinguish current (accent border), completed (filled neutral chip) and upcoming (outlined chip-available); never warning colour.
             chip.Classes.Set("chip-selected", current);
+            chip.Classes.Set("chip-available", !current && !completed);
             chip.IsEnabled = IsEditable && _wizard.CanGoTo(value);
             string name = Texts.T("rules.wizard.stepOf", (int)value, RuleWizardState.StepCount, StepTitle(value))
                 + (current ? " · " + Texts.T("rules.wizard.currentStep") : string.Empty)
@@ -207,7 +210,8 @@ public partial class RulesPage
         ApplyIconLabel(RuleWizardCloseButton, "arrow-left", Texts.T("rules.wizard.toOverview")); // the way back stands at the far left of the header (HeaderBar back slot)
         CommandBindings.EnsureIconBeforeText(RuleGoToInvalidFieldButton, "crosshair"); // Its label is bound (GoToFieldLabel); only the icon is added.
         AutomationProperties.SetName(RuleWizardCloseButton, Texts.T("rules.wizard.closeName"));
-        ToolTip.SetTip(RuleWizardCloseButton, Texts.T("rules.wizard.closeName") + " · Esc");
+        ToolTip.SetTip(RuleWizardCloseButton, Texts.T("rules.wizard.closeName") + " · "
+            + ShortcutGesture.Parse("Escape").Display(EffectiveShortcutBindings.CurrentPlatform));
     }
 
     /// <summary>An action without a command of its own: catalog icon before the translated label, the label as accessible name.</summary>

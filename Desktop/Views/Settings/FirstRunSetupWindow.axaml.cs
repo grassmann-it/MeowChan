@@ -45,7 +45,7 @@ internal partial class FirstRunSetupWindow : Window
     {
         InitializeComponent();
         WindowChrome.Apply(this);
-        // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
+        // Modals plan MD3 & rule 2.12 (F4): modal dialog on the L step, fixed task without maximize button.
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
@@ -173,7 +173,7 @@ internal partial class FirstRunSetupWindow : Window
         if (SetupPathError.IsVisible && _pathErrorKey != null) SetupPathError.Text = Texts.T(_pathErrorKey);
         if (SetupError.IsVisible && _errorKey != null) SetupError.Text = Texts.T(_errorKey);
         AutomationProperties.SetName(SetupFolderInput, SetupFolderLabel.Text);
-        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text);
+        AutomationProperties.SetName(SetupBandwidthInput, SetupBandwidthLabel.Text + " (MiB/s)");
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
         AutomationProperties.SetHelpText(SetupBandwidthInput, SetupBandwidthHint.Text + " " + Texts.T("setup.positiveLimits"));

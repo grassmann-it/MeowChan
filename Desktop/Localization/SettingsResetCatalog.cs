@@ -5,7 +5,7 @@ internal static class SettingsResetCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("settings.reset", "Reset", "Zurücksetzen"),
+        ("settings.reset", "Reset section…", "Abschnitt zurücksetzen…"),
         ("settings.reset.all", "Reset all editable settings", "Alle bearbeitbaren Einstellungen zurücksetzen"),
         ("settings.reset.section", "Reset {0}", "{0} zurücksetzen"),
         ("settings.reset.question", "Reset {0} to its defaults? Only the unsaved draft changes; Save is still required.", "{0} auf die Standardwerte zurücksetzen? Nur der ungespeicherte Entwurf ändert sich; Speichern ist weiterhin nötig."),

@@ -74,13 +74,17 @@ public partial class DiagnosticsPage
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("DiagnosticPlatformSection")!, _workView, viewChanged);
         WorkViewPresenter.ApplyExpander(this.FindControl<Expander>("SessionFeedbackSection")!, _workView, viewChanged);
         // Free buttons: the gate hides what the view moved, the More menu lists it.
-        foreach (Button button in ReducibleActions) WorkViewGate.Apply(button, _workView);
+        bool selectionRetryVisible = this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible;
+        foreach (Button button in ReducibleActions)
+            WorkViewGate.Apply(button, _workView, button.Name != "RetryDiagnosticFilteredButton" || !selectionRetryVisible);
         RefreshMoreButton();
         RefreshWorkViewTexts();
     }
 
+    // Only what the menu would list: an action its state hides (S2 hides "Retry filtered" while the selection retry shows) leaves no entry,
+    // so "More" must not stay visible for it and open nothing.
     private int MoreCount => ReducibleActions.Count(button => WorkViewElement.GetId(button) is { } id
-        && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow);
+        && WorkViewPolicy.Resolve(id, _workView) == Presence.Overflow && WorkViewElement.GetStateVisible(button));
 
     private void RefreshMoreButton() => WorkViewMoreSurface.Configure(MoreButton, MoreCount);
 
