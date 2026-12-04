@@ -139,83 +139,123 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     internal Task<ArchiveExportSnapshot?> ReadExportAsync(ResourceId id, CancellationToken cancellationToken, bool includeMedia = true)
     {
         ArchiveValidation.ValidateId(id);
-        return ReadAsync<ArchiveExportSnapshot?>((connection, transaction) =>
-        {
-            ArchivedThreadView? view = ArchiveSql.ReadThreadSnapshot(connection, transaction, id, cancellationToken);
-            return view == null ? null : ReadExportSnapshots(connection, transaction, [view], includeMedia, cancellationToken)[0];
-        }, cancellationToken);
+        return ReadSingleExportAsync(id, includeMedia, cancellationToken);
+    }
+
+    private async Task<ArchiveExportSnapshot?> ReadSingleExportAsync(ResourceId id, bool includeMedia, CancellationToken token)
+    {
+        ArchiveExportSnapshot[] snapshots = await ReadExportsAsync((connection, transaction) =>
+            ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token) is { } view
+                ? new[] { view } : Array.Empty<ArchivedThreadView>(),
+            includeMedia, token).ConfigureAwait(false);
+        return snapshots.Length == 0 ? null : snapshots[0];
     }
 
     internal Task<ArchiveExportSnapshot[]> ReadCollectionExportAsync(IReadOnlyList<ResourceId> members, bool includeMedia,
-        CancellationToken token) => ReadAsync((connection, transaction) =>
-    {
-        ArchivedThreadView[] views = members.Select(id => ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token)
-            ?? throw new KeyNotFoundException("A selected thread is not in the local archive.")).ToArray();
-        return ReadExportSnapshots(connection, transaction, views, includeMedia, token);
-    }, token);
+        CancellationToken token) => ReadExportsAsync((connection, transaction) => members
+            .Select(id => ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token)
+                ?? throw new KeyNotFoundException("A selected thread is not in the local archive.")).ToArray(),
+            includeMedia, token);
 
-    private static ArchiveExportSnapshot[] ReadExportSnapshots(SqliteConnection connection, SqliteTransaction transaction,
-        ArchivedThreadView[] views, bool includeMedia, CancellationToken token)
+    // The catalog rows and the directory pins are read in one transaction; the manifests of the pinned directories are
+    // then awaited after it (P53-PERF-3), so no thread blocks on a manifest while the read snapshot is open. The caller
+    // owns the pinned handles and closes them when the proofs are done, also on failure and cancellation.
+    private Task<ArchiveExportSnapshot[]> ReadExportsAsync(Func<SqliteConnection, SqliteTransaction, ArchivedThreadView[]> readViews,
+        bool includeMedia, CancellationToken token) => AdmitRead(async () =>
+    {
+        using ExportDirectoryPins pins = new();
+        ExportCandidate[] candidates = await Task.Run(() => ReadSnapshot(DatabasePath, (connection, transaction) =>
+            ReadExportCandidates(connection, transaction, readViews(connection, transaction), includeMedia, pins, token), token), token)
+            .ConfigureAwait(false);
+        ArchiveExportSnapshot[] snapshots = new ArchiveExportSnapshot[candidates.Length];
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            ExportCandidate candidate = candidates[i];
+            var exclusive = new Dictionary<string, ArchiveExportManifestProof>(StringComparer.Ordinal);
+            foreach (ExportDirectoryCheck check in candidate.Checks)
+            {
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(check.Directory, check.Handle, token)
+                        .ConfigureAwait(false);
+                    if (manifest.Status == MediaManifestStatus.Available && manifest.Generation == check.Generation)
+                        exclusive.TryAdd(check.Directory, new(check.Identity, check.Generation));
+                }
+                catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
+            }
+            snapshots[i] = new ArchiveExportSnapshot(candidate.View, candidate.Decisions, exclusive);
+        }
+        return snapshots;
+    });
+
+    private sealed record ExportCandidate(ArchivedThreadView View, IReadOnlyList<CandidateDecision> Decisions,
+        IReadOnlyList<ExportDirectoryCheck> Checks);
+
+    private sealed record ExportDirectoryCheck(string Directory, SafeFileHandle Handle, ProfileDirectoryIdentity Identity,
+        string Generation);
+
+    // Directory handles pinned for an export's manifest proofs; disposing closes every one.
+    private sealed class ExportDirectoryPins : IDisposable
+    {
+        internal Dictionary<string, (SafeFileHandle Handle, ProfileDirectoryIdentity Identity)> Candidates { get; } =
+            new(StringComparer.Ordinal);
+
+        public void Dispose()
+        {
+            foreach (var candidate in Candidates.Values) candidate.Handle.Dispose();
+            Candidates.Clear();
+        }
+    }
+
+    private static ExportCandidate[] ReadExportCandidates(SqliteConnection connection, SqliteTransaction transaction,
+        ArchivedThreadView[] views, bool includeMedia, ExportDirectoryPins pins, CancellationToken token)
     {
         var registrations = new Dictionary<ResourceId, Dictionary<string, ArchiveExportMediaRegistration>>();
         if (includeMedia && views.Any(NeedsExclusiveFallback) && ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction))
             foreach (ArchivedThreadView view in views.Where(NeedsExclusiveFallback))
                 registrations.Add(view.Summary.Id, ArchiveSql.ReadExportMediaRegistrations(connection, transaction, view.Summary.Id, token));
 
-        var candidates = new Dictionary<string, (SafeFileHandle Handle, ProfileDirectoryIdentity Identity)>(StringComparer.Ordinal);
-        try
+        var candidates = pins.Candidates;
+        foreach (string directory in registrations.Values.SelectMany(paths => paths.Keys).Distinct(StringComparer.Ordinal))
         {
-            foreach (string directory in registrations.Values.SelectMany(paths => paths.Keys).Distinct(StringComparer.Ordinal))
+            token.ThrowIfCancellationRequested();
+            SafeFileHandle? handle = null;
+            try
             {
-                token.ThrowIfCancellationRequested();
-                SafeFileHandle? handle = null;
-                try
-                {
-                    string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-                    if (VirtualMediaManifests.OwnsDirectory(path)) continue;
-#pragma warning disable CA2000 // Ownership passes to candidates on success. Both failure paths dispose their handles.
-                    handle = ProfileDirectoryIdentity.OpenDirectory(path);
+                string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                if (VirtualMediaManifests.OwnsDirectory(path)) continue;
+#pragma warning disable CA2000 // Ownership passes to the pins on success. Both failure paths dispose their handles.
+                handle = ProfileDirectoryIdentity.OpenDirectory(path);
 #pragma warning restore CA2000
-                    candidates.Add(directory, (handle, ProfileDirectoryIdentity.Capture(handle)));
-                    handle = null; // Ownership passes to candidates.
-                }
-                catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
-                finally { handle?.Dispose(); }
+                candidates.Add(directory, (handle, ProfileDirectoryIdentity.Capture(handle)));
+                handle = null; // Ownership passes to the pins.
             }
+            catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
+            finally { handle?.Dispose(); }
+        }
 
-            // Pin selected directories before comparing registrations. In particular, a key observed in
-            // the ownership scan cannot be recycled into the directory used to read the manifest.
-            ExportDirectoryOwners? owners = candidates.Count == 0 ? null : ReadExportDirectoryOwners(connection, transaction, token);
-            return views.Select(view =>
-            {
-                token.ThrowIfCancellationRequested();
-                ResourceId id = view.Summary.Id;
-                var exclusive = new Dictionary<string, ArchiveExportManifestProof>(StringComparer.Ordinal);
-                if (owners != null && registrations.TryGetValue(id, out var registered))
-                    foreach (string directory in view.MediaDirectories)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (!registered.TryGetValue(directory, out ArchiveExportMediaRegistration? registration)
-                            || !candidates.TryGetValue(directory, out var candidate)
-                            || candidate.Identity.RelocationToken != registration.DirectoryIdentity
-                            || !owners.IsExclusive(directory, candidate.Identity, id)) continue;
-                        try
-                        {
-                            // The archive read runs on a worker; no directory handle escapes this read transaction.
-                            MediaAssetSnapshot manifest = MediaAssetReader.OpenInDirectoryAsync(directory, candidate.Handle, token)
-                                .GetAwaiter().GetResult();
-                            if (manifest.Status == MediaManifestStatus.Available && manifest.Generation == registration.ManifestGeneration)
-                                exclusive.Add(directory, new(candidate.Identity, registration.ManifestGeneration));
-                        }
-                        catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
-                    }
-                return new ArchiveExportSnapshot(view, ArchiveCatalog.ReadDecisions(connection, transaction, id), exclusive);
-            }).ToArray();
-        }
-        finally
+        // Pin selected directories before comparing registrations. In particular, a key observed in
+        // the ownership scan cannot be recycled into the directory used to read the manifest.
+        ExportDirectoryOwners? owners = candidates.Count == 0 ? null : ReadExportDirectoryOwners(connection, transaction, token);
+        return views.Select(view =>
         {
-            foreach (var candidate in candidates.Values) candidate.Handle.Dispose();
-        }
+            token.ThrowIfCancellationRequested();
+            ResourceId id = view.Summary.Id;
+            List<ExportDirectoryCheck> checks = new();
+            if (owners != null && registrations.TryGetValue(id, out var registered))
+                foreach (string directory in view.MediaDirectories)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (!registered.TryGetValue(directory, out ArchiveExportMediaRegistration? registration)
+                        || !candidates.TryGetValue(directory, out var candidate)
+                        || candidate.Identity.RelocationToken != registration.DirectoryIdentity
+                        || !owners.IsExclusive(directory, candidate.Identity, id)) continue;
+                    checks.Add(new(directory, candidate.Handle, candidate.Identity, registration.ManifestGeneration));
+                }
+            return new ExportCandidate(view, ArchiveCatalog.ReadDecisions(connection, transaction, id), checks);
+        }).ToArray();
     }
 
     private static bool NeedsExclusiveFallback(ArchivedThreadView view) => view.PostCount == 0 || view.Posts.Any(post =>
