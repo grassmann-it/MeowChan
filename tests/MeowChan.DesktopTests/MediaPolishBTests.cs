@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -141,6 +142,18 @@ public sealed class MediaPolishBTests : IDisposable
         Texts.SetLanguage("de");
         Assert.Equal("Papierkorb (1.200)", ManagedMediaDialog.TabHeader("Papierkorb", 1200));
         Assert.Equal("1,5 KiB", ManagedMediaDialog.FormatSize(1536));
+    }
+
+    [Fact]
+    public void TaggingSelectionClearTooltipUsesPlatformFormattedEscapeKey()
+    {
+        Texts.SetLanguage("en");
+        Assert.Equal("Clear selection · Escape", TaggingPage.ClearSelectionTooltip(ShortcutPlatform.Linux));
+        Assert.Equal("Clear selection · ⎋", TaggingPage.ClearSelectionTooltip(ShortcutPlatform.MacOS));
+
+        Texts.SetLanguage("fr");
+        Assert.Equal(Texts.T("media.selection.clear") + " · Échap", TaggingPage.ClearSelectionTooltip(ShortcutPlatform.Linux));
+        Assert.Equal(Texts.T("media.selection.clear") + " · ⎋", TaggingPage.ClearSelectionTooltip(ShortcutPlatform.MacOS));
     }
 }
 
