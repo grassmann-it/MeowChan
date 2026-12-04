@@ -1144,6 +1144,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             window.Width = 800;
             Layout(window);
             Assert.Equal(8, sources.FindControl<Grid>("SourcesSplit")!.RowSpacing);
+            Assert.False(sources.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible);
+            Assert.False(attention.IsVisible);
             Assert.True(disclosure.IsEffectivelyVisible);
             Assert.False(activeActions.IsEffectivelyVisible);
             Assert.True(disclosure.Focus());

@@ -54,11 +54,13 @@ public partial class SourcesPage
         string inactiveText = Texts.Count("sources.overview.attentionOff", inactive.Length);
 
         this.FindControl<TextBlock>("SourceOverviewTitle")!.Text = Texts.T("sources.overview.title");
+        this.FindControl<TextBlock>("SourceOverviewTitle")!.IsVisible = !_narrow;
         var status = this.FindControl<TextBlock>("SourceOverviewStatus")!;
         status.Text = Texts.T("sources.countActive", _sourceListRows.Count, enabled);
         status.IsVisible = active.Length + inactive.Length > 0;
         var attention = this.FindControl<TextBlock>("SourceOverviewAttention")!;
         attention.Text = active.Length + inactive.Length == 0 ? allGood : active.Length == 0 ? inactiveText : activeText;
+        attention.IsVisible = !_narrow;
         attention.Classes.Set("workspace-status-warning", active.Length > 0);
         string summary = string.Join(" · ", new[] { active.Length > 0 ? activeText : null,
             inactive.Length > 0 ? inactiveText : null }.Where(part => part != null));
