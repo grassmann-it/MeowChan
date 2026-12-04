@@ -48,7 +48,7 @@ public partial class DownloadQueue
         if (age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)
             || receipt.AssetId != saved.CommittedAssetId || receipt.AcquisitionKey != saved.AcquisitionRevisionKey
             || !Equals(receipt.References, saved.AttachmentReferences)
-            || item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant)
+            || item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath)
             || !receipt.Stamp.Matches() || _targets.ReadVolume(TargetPath(item)) != saved.TargetVolume)
             return false;
         return !LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, receipt.Stamp.OriginalPath);

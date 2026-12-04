@@ -81,6 +81,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
     [InlineData("equalBytesNewIdentity")]
     [InlineData("expired")]
     [InlineData("manifestRevision")]
+    [InlineData("destinationPending")]
     public async Task UnchangedPluginThreadRechecksInvalidCompletionReceipts(string change)
     {
         ReadGate first = new("same"), second = new("same") { NotModified = true };
@@ -109,6 +110,14 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         else if (change == "expired") clock.Advance(TimeSpan.FromHours(24));
         else if (change == "manifestRevision")
             await File.AppendAllTextAsync(Path.Combine(Path.GetDirectoryName(path)!, ".meowchan-manifest.json"), "\n");
+        else if (change == "destinationPending")
+        {
+            string otherDestination = path + ".other";
+            File.Copy(path, otherDestination);
+            thread.MarkMediaAsDownloaded(before.MediaIdentifier, otherDestination);
+            thread.MarkMediaPending(before.MediaIdentifier, path);
+            Assert.True(thread.IsMediaDownloaded(before.MediaIdentifier));
+        }
         else
         {
             string replacement = path + ".replacement";
@@ -131,7 +140,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         if (change == "replaced")
             Assert.Equal(new byte[] { 3, 2, 1 }, await File.ReadAllBytesAsync(
                 Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"))));
-        if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision")
+        if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision" or "destinationPending")
             Assert.Contains(((IEnumerable)Property(Call(run, "Snapshot")!, "Events")!).Cast<object>(),
                 item => Equals(Property(item, "Phase"), "media.file.hash"));
     }

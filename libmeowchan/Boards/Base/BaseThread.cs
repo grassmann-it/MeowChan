@@ -1179,6 +1179,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     internal bool IsMediaDownloaded(string id, string variant)
     { lock (_stateLock) return variant == "original" ? _downloadedMedia.Contains(id) : _downloadedVariants.Contains((id, variant)); }
 
+    internal bool IsMediaDownloaded(string id, string variant, string destinationPath)
+    {
+        string destination = GetDestinationKey(destinationPath);
+        lock (_stateLock) return _verifiedDestinations.TryGetValue((id, variant), out HashSet<string>? paths)
+            && paths.Contains(destination);
+    }
+
     private void RefreshMediaFailureLocked(string mediaIdentifier)
     {
         Dictionary<string, FailureInfo> failures = _destinationFailures[mediaIdentifier];
