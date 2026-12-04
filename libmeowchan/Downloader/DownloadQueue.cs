@@ -727,7 +727,7 @@ public partial class DownloadQueue
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || _stopping) { return; }
             BeforeSchedulePass?.Invoke();
             Transition? pass = null;
-            ScheduledWork? due = null;
+            List<KeyValuePair<JobIdentity, ScheduledWork>> due = new();
             Task changed;
             TimeSpan? delay = null;
             List<ScheduledWork> expired = new();
@@ -755,12 +755,16 @@ public partial class DownloadQueue
                             if (delay == null || untilDeadline < delay) delay = untilDeadline;
                             if (at >= deadline) continue;
                         }
+                        // A blocked volume parks only its own entries; other targets stay due.
                         if (IsTargetBlocked(candidate.Item)) continue;
-                        if (at <= now && due == null) due = candidate;
-                        else if (at > now && (delay == null || at - now < delay)) delay = at - now;
+                        if (at <= now) due.Add(entry);
+                        else if (delay == null || at - now < delay) delay = at - now;
                     }
                     foreach (ScheduledWork item in expired) _cleanupTransits.Add(item.Item);
-                    if (due != null) _cleanupTransits.Add(due.Item);
+                    // One scan yields an ordered batch: manual retries first, then by due time.
+                    // Every entry is revalidated just before its own admission (see TryClaimDueLocked).
+                    if (due.Count > 1) due.Sort(static (a, b) => CompareDue(a.Value, b.Value));
+                    if (due.Count > MaxScheduledBatch) due.RemoveRange(MaxScheduledBatch, due.Count - MaxScheduledBatch);
                     changed = _scheduleChanged.Task;
                 }
                 foreach (ScheduledWork item in expired)
@@ -775,22 +779,34 @@ public partial class DownloadQueue
                     finally { lock (_stateLock) _cleanupTransits.Remove(item.Item); }
                 }
                 if (expired.Count > 0) _changes.Signal();
-                if (due != null)
+                if (due.Count > 0)
                 {
-                    try
+                    pass.Dispose();
+                    pass = null;
+                    foreach ((JobIdentity key, ScheduledWork work) in due)
                     {
-                        pass.Dispose();
-                        pass = null;
-                        if (BeforeScheduledAdmission is { } beforeAdmission)
-                            await beforeAdmission(due.Item).ConfigureAwait(false);
-                        // Admission rechecks the exact scheduled row under its own resource fence.
-                        await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
-                        ReleaseScheduledWork(due);
+                        lock (_stateLock)
+                        {
+                            if (_stopping) return;
+                            // A suspended producer or newer schedule state is handled by the next scan.
+                            if (_producerSuspended) break;
+                            if (!TryClaimDueLocked(key, work, _timeProvider.GetUtcNow())) continue;
+                        }
+                        try
+                        {
+                            if (BeforeScheduledAdmission is { } beforeAdmission)
+                                await beforeAdmission(work.Item).ConfigureAwait(false);
+                            // Admission rechecks the exact scheduled row under its own resource fence.
+                            await EnqueueCoreAsync(work.Item, _lifetime.Token, work.Work, parkBlocked: true).ConfigureAwait(false);
+                            ReleaseScheduledWork(work);
+                        }
+                        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+                        catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
+                        catch (Exception error) { Quarantine(work.Item, error, work); }
+                        finally { lock (_stateLock) _cleanupTransits.Remove(work.Item); }
+                        // The profile gate applies to the whole batch; wait for a change as before.
+                        if (profileBlocked) break;
                     }
-                    catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-                    catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
-                    catch (Exception error) { Quarantine(due.Item, error, due); }
-                    finally { lock (_stateLock) _cleanupTransits.Remove(due.Item); }
                     if (!profileBlocked) continue;
                 }
                 pass?.Dispose();
@@ -808,6 +824,34 @@ public partial class DownloadQueue
             }
             finally { pass?.Dispose(); }
         }
+    }
+
+    // Upper bound per scan so new manual retries and changed schedule state are seen promptly.
+    private const int MaxScheduledBatch = 64;
+
+    private static int CompareDue(ScheduledWork a, ScheduledWork b)
+    {
+        int manual = b.Work.ManualAttempt.CompareTo(a.Work.ManualAttempt);
+        if (manual != 0) return manual;
+        return Nullable.Compare(a.Work.DueAt, b.Work.DueAt);
+    }
+
+    // Revalidates one batched due entry under the state lock, exactly like the scan that selected it:
+    // replaced (manual retry/new revision), quarantined, cancelled, generation swap, terminal 404
+    // deadline and a target blocked since the scan all leave the entry to the next scan.
+    private bool TryClaimDueLocked(JobIdentity key, ScheduledWork candidate, DateTimeOffset now)
+    {
+        if (!ReferenceEquals(_scheduled.GetValueOrDefault(key), candidate) || _quarantined.Contains(key)) return false;
+        if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
+            || owner.Generation != candidate.Work.Generation) return false;
+        if (!candidate.Work.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && candidate.Work.HttpStatus == 404)
+        {
+            DateTimeOffset deadline = end.AddHours(12);
+            if (now >= deadline || (candidate.Work.DueAt ?? now) >= deadline) return false;
+        }
+        if (IsTargetBlocked(candidate.Item)) return false;
+        _cleanupTransits.Add(candidate.Item);
+        return true;
     }
 
     private void ReleaseScheduledWork(ScheduledWork scheduled)
