@@ -205,8 +205,11 @@ internal static partial class ArchiveSql
     {
         using SqliteCommand total = Command(connection, transaction, "SELECT count(*) FROM archive_threads");
         int count = checked(Convert.ToInt32(total.ExecuteScalar(), CultureInfo.InvariantCulture));
+        // Narrow first (P-095): the page's row ids in order, then the summaries of those rows only. Selecting the summary columns
+        // directly made the sorter compute the correlated post count of every thread before LIMIT/OFFSET dropped all but one page.
         using SqliteCommand command = Command(connection, transaction,
-            $"SELECT {SummaryColumns} FROM archive_threads t ORDER BY COALESCE(t.last_captured_at,t.first_seen_at) DESC,t.source,t.board,t.thread LIMIT $limit OFFSET $offset");
+            $"SELECT {SummaryColumns} FROM ({NarrowPageSelect("", $"ORDER BY {ThreadCaptureOrderKey} DESC,t.source,t.board,t.thread")}) page "
+            + $"JOIN archive_threads t ON t.rowid=page.id ORDER BY {ThreadCaptureOrderKey} DESC,t.source,t.board,t.thread");
         command.Parameters.AddWithValue("$offset", offset);
         command.Parameters.AddWithValue("$limit", limit);
         using SqliteDataReader reader = command.ExecuteReader();
@@ -214,6 +217,14 @@ internal static partial class ArchiveSql
         while (reader.Read()) items.Add(ReadSummaryRow(reader));
         return new ArchiveThreadPage(Array.AsReadOnly(items.ToArray()), count, offset);
     }
+
+    /// <summary>
+    /// The narrow half of a page query (P-095): the row ids of one ordered page and any extra columns (each ",expression AS name").
+    /// The caller joins archive_threads on page.id for the wide columns and sorts the page again by the same total order (a few
+    /// rows), so per-row work of the wide columns (the correlated post count) runs for the page's rows only, never for every match.
+    /// </summary>
+    internal static string NarrowPageSelect(string extraColumns, string whereAndOrder) =>
+        $"SELECT t.rowid AS id{extraColumns} FROM archive_threads t {whereAndOrder} LIMIT $limit OFFSET $offset";
 
     /// <summary>The order of the thread list and the media index: newest capture first, then the thread identity as tie breaker.</summary>
     internal const string ThreadCaptureOrderKey = "COALESCE(t.last_captured_at,t.first_seen_at)";

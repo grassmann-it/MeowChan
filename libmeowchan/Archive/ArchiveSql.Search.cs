@@ -155,7 +155,13 @@ internal static partial class ArchiveSql
                 MatchTierCounts = tierCounts
             };
 
-        using SqliteCommand page = Command(connection, transaction, $"{compiled.With}SELECT {SummaryColumns}{compiled.TierColumn} FROM archive_threads t {where} ORDER BY {compiled.Order} LIMIT $limit OFFSET $offset");
+        // Narrow first (P-095): the predicate, tier and order run over the row ids; the summary columns, with their correlated post
+        // count, are read for the rows of this page only (before, the sorter computed them for every match).
+        // The outer ORDER BY is the same total order; its bare match_tier names this passed-through column.
+        string tierName = compiled.Tiered ? ",page.match_tier AS match_tier" : "";
+        using SqliteCommand page = Command(connection, transaction, $"{compiled.With}SELECT {SummaryColumns}{tierName} FROM "
+            + $"({NarrowPageSelect(compiled.TierColumn, $"{where} ORDER BY {compiled.Order}")}) page "
+            + $"JOIN archive_threads t ON t.rowid=page.id ORDER BY {compiled.Order}");
         compiled.Bind(page);
         page.Parameters.AddWithValue("$limit", limit);
         page.Parameters.AddWithValue("$offset", offset);
