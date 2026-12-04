@@ -590,7 +590,7 @@ internal static partial class MediaPageChecks
                 Require(ReferenceEquals(selectionCount.Parent, selectionEnd) && ReferenceEquals(clear.Parent, selectionEnd)
                     && ReferenceEquals(frame.Parent, selectionEnd) && frame.IsEffectivelyVisible
                     && selectionCount.Text == MediaLibraryCatalog.SelectionCount(picked.Length)
-                    && Equals(clear.Content, "Deseleccionar")
+                    && Equals(clear.Content, "Quitar selección")
                     && AutomationName(clear) == Texts.Own("media.selection.clear")
                     && X(actions, selectionRow) + actions.Bounds.Width <= X(selectionEnd, selectionRow) + 0.5
                     && X(selectionCount, selectionRow) + selectionCount.Bounds.Width <= X(clear, selectionRow) + 0.5
