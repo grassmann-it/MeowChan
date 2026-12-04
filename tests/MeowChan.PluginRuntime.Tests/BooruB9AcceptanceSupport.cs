@@ -172,7 +172,7 @@ internal sealed class B9Provider(TimeProvider clock) : HttpMessageHandler
                 && long.TryParse(wire.Path["/posts/".Length..^".json".Length], out long postId))
                 return _posts.TryGetValue(postId, out B9Post? post)
                     ? (HttpStatusCode.OK, post.ToJson().ToJsonString())
-                    : (HttpStatusCode.NotFound, "{\"success\":false}");
+                    : (HttpStatusCode.NotFound, "{\"success\":false,\"error\":\"ActiveRecord::RecordNotFound\",\"message\":\"That record was not found.\"}");
             return (HttpStatusCode.NotFound, "{}");
         }
     }
