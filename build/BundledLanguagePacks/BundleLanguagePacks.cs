@@ -24,7 +24,7 @@ public sealed class BundleLanguagePacks : Microsoft.Build.Utilities.Task
         {
             try
             {
-                using FileStream input = File.OpenRead(path);
+                byte[] input = File.ReadAllBytes(path);
                 using JsonDocument document = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
                 JsonElement metadata = document.RootElement;
                 string code = metadata.GetProperty("code").GetString()!;
@@ -33,10 +33,9 @@ public sealed class BundleLanguagePacks : Microsoft.Build.Utilities.Task
                     throw new InvalidDataException("The pack code must match its filename.");
                 languages.Add(new(code, name));
 
-                input.Position = 0;
                 using MemoryStream compressed = new();
                 using (GZipStream zip = new(compressed, CompressionLevel.SmallestSize, leaveOpen: true))
-                    input.CopyTo(zip);
+                    zip.Write(input);
                 resources.Add(WriteResource(code + ".json.gz", compressed.ToArray()));
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or JsonException

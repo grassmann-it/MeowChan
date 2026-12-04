@@ -11,13 +11,13 @@ public sealed class HttpPolicyTests
     public async Task DeferredModeReturnsCooldownThenReservesNextSlotWithoutHoldingAdmission()
     {
         ManualPolicyTime clock = new();
-        RecordingTransport handler = new(clock, (_, _, _) =>
+        using RecordingTransport handler = new(clock, (_, _, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.TooManyRequests);
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(3));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new(handler);
+        using HttpClient transport = new(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using HttpRequestMessage request = new(HttpMethod.Get, "https://a.4cdn.org/g/catalog.json");
         request.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
@@ -37,8 +37,8 @@ public sealed class HttpPolicyTests
     public async Task DeferredAdmissionReportsRemainingPacingAndDoesNotRetainFifoPlace()
     {
         ManualPolicyTime clock = new();
-        RecordingTransport handler = new(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new(handler);
+        using RecordingTransport handler = new(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock));
         using HttpResponseMessage first = await client.GetAsync("https://a.4cdn.org/g/catalog.json");
         using HttpRequestMessage request = new(HttpMethod.Get, "https://a.4cdn.org/a/catalog.json");
@@ -56,8 +56,8 @@ public sealed class HttpPolicyTests
     public async Task DeferredThreadIntervalDoesNotReserveOtherEndpoints()
     {
         ManualPolicyTime clock = new();
-        RecordingTransport handler = new(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new(handler);
+        using RecordingTransport handler = new(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock));
         const string endpoint = "https://a.4cdn.org/g/thread/123.json";
         using HttpResponseMessage first = await client.GetAsync(endpoint);
@@ -83,8 +83,8 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         RequestPolicyState policy = new RequestPolicyState(clock, () => 0);
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient first = Client(transport, source, policy);
         using HttpClient second = Client(transport, source, policy);
         Task<HttpResponseMessage>[] requests = Enumerable.Range(0, 4)
@@ -116,8 +116,8 @@ public sealed class HttpPolicyTests
     public async Task HealthyInitialQueueCanExceedSixtySecondsAndPreservesFifoOrder(string source, string host)
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, source, new RequestPolicyState(clock, () => 0));
         string[] urls = Enumerable.Range(0, 70).Select(index => $"https://{host}/board{index}/catalog.json").ToArray();
         Task<HttpResponseMessage>[] requests = urls.Select(url => client.GetAsync(url)).ToArray();
@@ -143,8 +143,8 @@ public sealed class HttpPolicyTests
     public async Task CancellingMiddleFifoWaiterPreservesOrderOfRemainingRequests()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using HttpResponseMessage first = await client.GetAsync("https://a.4cdn.org/first/catalog.json");
         Task<HttpResponseMessage> second = client.GetAsync("https://a.4cdn.org/second/catalog.json");
@@ -169,8 +169,8 @@ public sealed class HttpPolicyTests
     public async Task RepeatedFourChanThreadEndpointIncludesQueryVariantsInTenSecondCadence()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using HttpResponseMessage first = await client.GetAsync("https://a.4cdn.org/g/thread/000123.json?first=1");
         Task<HttpResponseMessage> second = client.GetAsync("https://a.4cdn.org/g/thread/123.json?second=2");
@@ -186,13 +186,13 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         ConcurrentQueue<TrackingContent> contents = new ConcurrentQueue<TrackingContent>();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
         {
-            TrackingContent content = new TrackingContent();
+            using TrackingContent content = new TrackingContent();
             contents.Enqueue(content);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = content });
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> pending = client.GetAsync("https://a.4cdn.org/g/thread/123.json");
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(10));
@@ -211,13 +211,13 @@ public sealed class HttpPolicyTests
     public async Task PreexistingServerCooldownStartsBoundedBudgetBeforeFirstSend()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.ServiceUnavailable);
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using HttpResponseMessage first = await client.PostAsync("https://i.4cdn.org/synthetic", null);
         ConcurrentQueue<RequestPolicyProgress> progress = new ConcurrentQueue<RequestPolicyProgress>();
@@ -240,15 +240,15 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         TaskCompletionSource<HttpResponseMessage> failure = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        TrackingContent content = new TrackingContent();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => failure.Task);
-        using HttpClient transport = new HttpClient(handler);
+        using TrackingContent content = new TrackingContent();
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => failure.Task);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> first = client.GetAsync("https://a.4cdn.org/g/thread/123.json");
         Task<HttpResponseMessage> second = client.GetAsync("https://a.4cdn.org/g/thread/123.json");
         await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(10));
         clock.Advance(TimeSpan.FromSeconds(2));
-        HttpResponseMessage limited = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = content };
+        using HttpResponseMessage limited = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = content };
         limited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
         failure.SetResult(limited);
         await TestWait.UntilAsync(() => content.Disposed);
@@ -268,18 +268,18 @@ public sealed class HttpPolicyTests
         ManualPolicyTime clock = new ManualPolicyTime();
         TaskCompletionSource<HttpResponseMessage> firstFailure = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<HttpResponseMessage> secondFailure = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        RecordingTransport handler = new RecordingTransport(clock, (_, count, _) => count switch
+        using RecordingTransport handler = new RecordingTransport(clock, (_, count, _) => count switch
         {
             1 => firstFailure.Task,
             2 => secondFailure.Task,
             _ => Task.FromResult(Response(HttpStatusCode.OK))
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> first = client.GetAsync("https://i.4cdn.org/g/first.jpg");
         Task<HttpResponseMessage> second = client.GetAsync("https://i.4cdn.org/g/second.jpg");
-        TrackingContent firstContent = new TrackingContent();
-        HttpResponseMessage firstLimited = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = firstContent };
+        using TrackingContent firstContent = new TrackingContent();
+        using HttpResponseMessage firstLimited = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = firstContent };
         firstLimited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
         firstFailure.SetResult(firstLimited);
         await TestWait.UntilAsync(() => firstContent.Disposed);
@@ -287,8 +287,8 @@ public sealed class HttpPolicyTests
         Task<HttpResponseMessage> third = client.GetAsync("https://i.4cdn.org/g/third.jpg");
 
         clock.Advance(TimeSpan.FromSeconds(2));
-        TrackingContent secondContent = new TrackingContent();
-        HttpResponseMessage secondLimited = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = secondContent };
+        using TrackingContent secondContent = new TrackingContent();
+        using HttpResponseMessage secondLimited = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = secondContent };
         secondLimited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(8));
         secondFailure.SetResult(secondLimited);
         await TestWait.UntilAsync(() => secondContent.Disposed);
@@ -311,8 +311,8 @@ public sealed class HttpPolicyTests
     public async Task OrdinaryMediaRequestsHaveNoFixedCadence()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock));
         Task<HttpResponseMessage>[] requests = Enumerable.Range(0, 8)
             .Select(index => client.GetAsync($"https://i.4cdn.org/g/{index}.jpg")).ToArray();
@@ -329,7 +329,7 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         RequestPolicyState policy = new RequestPolicyState(clock, () => 0);
-        RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
         {
             HttpResponseMessage response = Response(count == 1 ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK);
             if (count == 1)
@@ -338,7 +338,7 @@ public sealed class HttpPolicyTests
                     : new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient first = Client(transport, "4chan", policy);
         using HttpClient second = Client(transport, "4chan", policy);
         Task<HttpResponseMessage>[] requests =
@@ -366,13 +366,13 @@ public sealed class HttpPolicyTests
     public async Task RetryAfterBeyondOperationBudgetKeepsItsSharedDeadline()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
         {
             HttpResponseMessage response = Response(count == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
             if (count == 1) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> expired = client.GetAsync("https://i.4cdn.org/g/first.jpg");
         clock.Advance(TimeSpan.FromSeconds(60));
@@ -408,13 +408,13 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         List<TrackingContent> contents = new List<TrackingContent>();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
         {
-            TrackingContent content = new TrackingContent();
+            using TrackingContent content = new TrackingContent();
             lock (contents) { contents.Add(content); }
             return Task.FromResult(new HttpResponseMessage(status) { Content = content });
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "https://i.4cdn.org/g/image.jpg");
         request.Headers.IfModifiedSince = clock.GetUtcNow();
@@ -445,9 +445,9 @@ public sealed class HttpPolicyTests
     public async Task NetworkFailuresGetAtMostThreeAttempts()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
             Task.FromException<HttpResponseMessage>(new HttpRequestException("Synthetic connection failure")));
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "8kun", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> pending = client.GetAsync("https://media.128ducks.com/file_store/image.jpg");
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -464,7 +464,7 @@ public sealed class HttpPolicyTests
         ManualPolicyTime clock = new ManualPolicyTime();
         int active = 0;
         int cancelled = 0;
-        RecordingTransport handler = new RecordingTransport(clock, async (_, _, token) =>
+        using RecordingTransport handler = new RecordingTransport(clock, async (_, _, token) =>
         {
             Assert.Equal(1, Interlocked.Increment(ref active));
             try
@@ -478,7 +478,7 @@ public sealed class HttpPolicyTests
                 Interlocked.Increment(ref cancelled);
             }
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> pending = client.GetAsync("https://i.4cdn.org/g/image.jpg");
         clock.Advance(TimeSpan.FromMilliseconds(9999));
@@ -505,15 +505,16 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         TaskCompletionSource<HttpResponseMessage> delayed = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => delayed.Task);
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => delayed.Task);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> pending = client.PostAsync("https://i.4cdn.org/synthetic", null);
         clock.Advance(TimeSpan.FromSeconds(10));
         Assert.False(pending.IsCompleted);
 
-        TrackingContent content = new TrackingContent();
-        delayed.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        using TrackingContent content = new TrackingContent();
+        using HttpResponseMessage lateResponse = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        delayed.SetResult(lateResponse);
         await Assert.ThrowsAsync<TimeoutException>(async () => await pending.WaitAsync(TestWait.Timeout));
         Assert.True(content.Disposed);
         Assert.Equal(1, handler.Count);
@@ -526,12 +527,12 @@ public sealed class HttpPolicyTests
     public async Task CancellationTerminatesEveryWaitingPhaseWithoutAnotherSend(string phase)
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, async (_, _, token) =>
+        using RecordingTransport handler = new RecordingTransport(clock, async (_, _, token) =>
         {
             if (phase == "headers") await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return Response(phase == "cooldown" ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK);
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         string uri = phase == "admission" ? "https://a.4cdn.org/g/catalog.json" : "https://i.4cdn.org/g/image.jpg";
@@ -551,18 +552,19 @@ public sealed class HttpPolicyTests
     {
         ManualPolicyTime clock = new ManualPolicyTime();
         TaskCompletionSource<HttpResponseMessage> olderResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (_, count, _) =>
         {
             if (count == 1) return olderResponse.Task;
             HttpResponseMessage response = Response(count == 2 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
             if (count == 2) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
             return Task.FromResult(response);
         });
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         Task<HttpResponseMessage> older = client.GetAsync("https://i.4cdn.org/g/older.jpg");
         Task<HttpResponseMessage> retrying = client.GetAsync("https://i.4cdn.org/g/failing.jpg");
-        olderResponse.SetResult(Response(HttpStatusCode.OK));
+        using HttpResponseMessage successfulOlderResponse = Response(HttpStatusCode.OK);
+        olderResponse.SetResult(successfulOlderResponse);
         using HttpResponseMessage oldResult = await older.WaitAsync(TestWait.Timeout);
         Task<HttpResponseMessage> waiting = client.GetAsync("https://i.4cdn.org/g/later.jpg");
         clock.Advance(TimeSpan.FromMilliseconds(4999));
@@ -580,11 +582,12 @@ public sealed class HttpPolicyTests
     public async Task NonReplayableRequestsAndNotModifiedResponsesAreReturnedDirectly()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (request, _, _) =>
+        using RecordingTransport handler = new RecordingTransport(clock, (request, _, _) =>
             Task.FromResult(Response(request.Method == HttpMethod.Post ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NotModified)));
-        using HttpClient transport = new HttpClient(handler);
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock));
-        using HttpResponseMessage post = await client.PostAsync("https://first.invalid/action", new StringContent("body"));
+        using StringContent body = new StringContent("body");
+        using HttpResponseMessage post = await client.PostAsync("https://first.invalid/action", body);
         using HttpResponseMessage unchanged = await client.GetAsync("https://second.invalid/image");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, post.StatusCode);
         Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
@@ -597,8 +600,8 @@ public sealed class HttpPolicyTests
     public async Task CallerRequestContentSurvivesForwardingAndCancelledAdmission(bool cancelAdmission)
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.ServiceUnavailable)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.ServiceUnavailable)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
         using TrackingContent content = new TrackingContent();
         using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, "https://a.4cdn.org/synthetic") { Content = content };
@@ -626,8 +629,8 @@ public sealed class HttpPolicyTests
     public async Task DisposingPolicyClientLeavesBorrowedTransportUsable()
     {
         ManualPolicyTime clock = new ManualPolicyTime();
-        RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
-        using HttpClient transport = new HttpClient(handler);
+        using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         TimeSpan originalTimeout = transport.Timeout;
         using (HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock)))
         {
@@ -639,7 +642,9 @@ public sealed class HttpPolicyTests
     }
 
     private static HttpClient Client(HttpClient transport, string source, RequestPolicyState policy) =>
+#pragma warning disable CA2000 // The returned HttpClient owns and disposes the policy handler.
         new HttpClient(new RequestPolicyHandler(transport, source, policy)) { Timeout = Timeout.InfiniteTimeSpan };
+#pragma warning restore CA2000
 
     private static HttpResponseMessage Response(HttpStatusCode status) =>
         new HttpResponseMessage(status) { Content = new ByteArrayContent([]) };
