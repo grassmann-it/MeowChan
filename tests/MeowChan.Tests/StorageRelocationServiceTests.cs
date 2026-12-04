@@ -685,6 +685,39 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task RestartDoesNotPublishAnInterruptedCopyFragment()
+    {
+        using TempDirectory temp = new();
+        string source;
+        string fragment;
+        byte[] partial = Bytes[..2];
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            source = await f.SeedAsync(First);
+            f.CurrentRoot = f.Target;
+            using CancellationTokenSource cancellation = new();
+            f.Service.BeforePublishForTests = _ => cancellation.Cancel();
+            Assert.Equal(StorageRelocationState.Paused, (await f.Service.StartAsync(f.Select(First), cancellation.Token)).State);
+            string stage = Assert.Single(Directory.GetDirectories(f.Target));
+            // Recreate the on-disk state left by a process exit during the copy.
+            string copied = Path.Combine(stage, Path.GetFileName(source));
+            File.Delete(copied);
+            fragment = Path.Combine(stage, ".copy-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllBytes(fragment, partial);
+        }
+
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+        StorageRelocationStatus blocked = await reopened.Service.ResumeAsync();
+        Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+        Assert.Equal(0, blocked.SwitchedBytes);
+        Assert.Contains(blocked.Findings, issue => issue.Code == StorageRelocationIssueCode.Collision && issue.Path == fragment);
+        Assert.Equal(Path.GetDirectoryName(source), await reopened.DirectoryOfAsync(First));
+        Assert.Equal(Path.GetDirectoryName(fragment), Assert.Single(Directory.GetDirectories(reopened.Target)));
+        Assert.Equal(partial, File.ReadAllBytes(fragment));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+    }
+
+    [Fact]
     public async Task RestartFinishesDurableSwitchAndNeverImplicitlyReleases()
     {
         using TempDirectory temp = new();

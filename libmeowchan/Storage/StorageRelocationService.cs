@@ -431,16 +431,19 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         if (StorageRelocationPaths.Exists(part))
         {
             StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+            RequireNoInterruptedCopies(part, stage);
             CopyFiles(journal, stage, part, token);
             BeforePublishForTests?.Invoke(target);
             token.ThrowIfCancellationRequested();
             StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
             StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+            RequireNoInterruptedCopies(part, stage);
             if (StorageRelocationPaths.Exists(target))
                 throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, target, "A foreign entry occupies the relocation target.");
             Directory.Move(part, target);
         }
         VerifyTarget(journal, stage, token);
+        RequireNoInterruptedCopies(target, stage);
         stage = stage with { Copied = true };
         journal = Save(journal with { Current = stage }, admission);
 
@@ -526,6 +529,20 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 if (ProfileDirectoryIdentity.TryCapture(part)?.RelocationToken == stage.TargetIdentity)
                     File.Delete(temporary);
             }
+        }
+    }
+
+    private static void RequireNoInterruptedCopies(string directory, RelocationStage stage)
+    {
+        const string prefix = ".copy-";
+        foreach (string path in Directory.EnumerateFileSystemEntries(directory, prefix + "*"))
+        {
+            string name = Path.GetFileName(path);
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                && Guid.TryParseExact(name.AsSpan(prefix.Length), "N", out _)
+                && !stage.Files.Any(file => StorageRelocationPaths.Equal(file.Name, name)))
+                throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, path,
+                    "An interrupted copy remains here. End the transfer and confirm it again to copy into a new staging folder.");
         }
     }
 
