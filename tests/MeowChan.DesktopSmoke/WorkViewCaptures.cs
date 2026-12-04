@@ -581,50 +581,69 @@ internal static class WorkViewCaptures
             || ReferenceEquals(owner, window.AdmissionFlyoutForTests.Content);
     }
 
-    // The media page has no ActionToolBar: its header and selection bar keep what the view reduces under their own "More"
-    // (MediaPage.WorkView.cs). Every id of the page is on the surface exactly as the policy says (no filter is active in this
-    // fixture, so R6 raises nothing), and More holds exactly the policy's overflow rows in policy order (WV5).
+    // The header's policy defines its action inventory. State and measured width decide where each offered action lands.
     private static void CheckMediaPage(MainWindow window, WorkView workView, string view)
     {
         MediaPage page = window.MediaPageForTests ?? throw new InvalidOperationException("media/" + view + ": the media page does not exist.");
         if (page.CurrentWorkView != workView)
             throw new InvalidOperationException($"media/{view}: the page applied {page.CurrentWorkView}.");
-        // Visibility of these follows page state or is derived from the lists below. M5: the "all | any" switch shows only from two included
-        // tags on (or while it is set to "any"), whatever the view says about it; this fixture has no tag filter.
-        string[] derived = ["media.toolbar.more", "media.selection.more", "media.toolbar.shuffle", "media.status.untagged", "media.filter.more", "media.filter.add",
-            "media.filter.tag-mode", "media.selection.stamp"];
+
         Control[] controls = WorkViewElement.For(WorkViewPage.Media).Where(control => control.FindLogicalAncestorOfType<MediaPage>() == page).ToArray();
-        bool MovedByHeaderWidth(string id) => id == "media.toolbar.shuffle"
-            ? MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id)
-            : page.HeaderActionsMovedByWidth.Any(control => WorkViewElement.GetId(control) == id);
+        const string headerPrefix = "media.toolbar.";
+        Dictionary<string, Control> header = controls
+            .Where(control => WorkViewElement.GetId(control)!.StartsWith(headerPrefix, StringComparison.Ordinal)
+                && WorkViewPolicy.Get(WorkViewElement.GetId(control)!).Kind == WorkViewKind.Action)
+            .ToDictionary(control => WorkViewElement.GetId(control)!, StringComparer.Ordinal);
+        List<string> expectedMore = new();
+        foreach (WorkViewEntry entry in WorkViewPolicy.Entries
+            .Where(entry => entry.Page == WorkViewPage.Media && entry.Kind == WorkViewKind.Action
+                && entry.Id.StartsWith(headerPrefix, StringComparison.Ordinal))
+            .OrderBy(entry => entry.OverflowOrder))
+        {
+            if (!header.TryGetValue(entry.Id, out Control? owner))
+                throw new InvalidOperationException($"media/{view}: {entry.Id} has no header control.");
+            Presence presence = WorkViewPolicy.Resolve(entry.Id, workView);
+            bool offered = WorkViewElement.GetStateVisible(owner) && presence != Presence.Hidden;
+            bool widthOverflow = entry.Id switch
+            {
+                "media.toolbar.shuffle" => MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, entry.Id),
+                "media.toolbar.collections" => page.CollectionsMovedUnderMore,
+                _ => page.HeaderActionsMovedByWidth.Contains(owner)
+            };
+            bool overflow = offered && (presence == Presence.Overflow || widthOverflow);
+            if (overflow) expectedMore.Add(entry.Id);
+            bool direct = offered && WorkViewPolicy.OnSurface(presence) && !overflow;
+            if (owner.IsVisible != direct)
+                throw new InvalidOperationException($"media/{view}: {entry.Id} direct={owner.IsVisible}, expected {direct} "
+                    + $"(policy {presence}, offered={offered}, width overflow={widthOverflow}).");
+        }
+
+        IReadOnlyList<string> headerMore = page.HeaderMoreIds;
+        IReadOnlyList<string> selectionMore = page.SelectionMoreIds;
+        if (!headerMore.SequenceEqual(expectedMore, StringComparer.Ordinal))
+            throw new InvalidOperationException($"media/{view}: More holds [{string.Join(", ", headerMore)}], expected [{string.Join(", ", expectedMore)}].");
+        if (selectionMore.Distinct(StringComparer.Ordinal).Count() != selectionMore.Count
+            || selectionMore.Any(id => !id.StartsWith("media.selection.", StringComparison.Ordinal))
+            || headerMore.Intersect(selectionMore, StringComparer.Ordinal).Any())
+            throw new InvalidOperationException($"media/{view}: duplicate or out-of-scope Selection More entries [{string.Join(", ", selectionMore)}].");
+
+        Button more = page.GetLogicalDescendants().OfType<Button>().Single(button => button.Name == "MediaMore");
+        if (more.IsVisible != (expectedMore.Count > 0))
+            throw new InvalidOperationException($"media/{view}: More visibility {more.IsVisible} does not match {expectedMore.Count} header actions.");
+
+        // This matrix has no active filters. These controls have separate state rules or use the selection fit.
+        string[] derived = ["media.selection.more", "media.status.untagged", "media.filter.more", "media.filter.add",
+            "media.filter.tag-mode", "media.selection.stamp"];
         foreach (Control control in controls)
         {
             string id = WorkViewElement.GetId(control)!;
-            if (derived.Contains(id) || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
-            bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MovedByHeaderWidth(id)
-                && !page.SelectionActionsMovedByWidth.Contains(control)
-                && (id != "media.toolbar.collections" || WorkViewElement.GetStateVisible(control) && !page.CollectionsMovedUnderMore);
-            if (control.IsVisible != expected)
-                throw new InvalidOperationException($"media/{view}: {control.Name ?? id} is {(control.IsVisible ? "shown" : "hidden")} but {id} says {WorkViewPolicy.Resolve(id, workView)} at {page.ToolbarLevel}.");
+            if (id.StartsWith(headerPrefix, StringComparison.Ordinal) || derived.Contains(id)
+                || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
+            Presence presence = WorkViewPolicy.Resolve(id, workView);
+            if (control.IsVisible != WorkViewPolicy.OnSurface(presence))
+                throw new InvalidOperationException($"media/{view}: {control.Name ?? id} is {(control.IsVisible ? "shown" : "hidden")} but {id} says {presence}.");
         }
-        // Since S3 the header holds export all and the ratings manager under More in every view; "show missing files" is a filter field.
-        // MP3/MP4: the way into the tag queue walk, the way to the tagging page and the Booru launcher are under More in every view, but only
-        // while the page's own state wants them (a shell that wires the walk and the page, a Booru workbench that can open): their state flag says so.
-        string[] header = ["media.toolbar.tag-list", "media.toolbar.layout", "media.toolbar.panel", "media.toolbar.focus", "media.toolbar.refresh", "media.toolbar.shuffle",
-            "media.toolbar.collections", "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.tag-all", "media.toolbar.stamp-all", "media.toolbar.folders", "media.toolbar.export-all", "media.toolbar.size-overview", "media.toolbar.manage-ratings"];
-        string[] stateGated = ["media.toolbar.collections", "media.toolbar.booru", "media.toolbar.queue-walk", "media.toolbar.tagging-page", "media.toolbar.queue-all", "media.toolbar.tag-all", "media.toolbar.stamp-all", "media.toolbar.folders"];
-        bool StateWants(string id) => !stateGated.Contains(id)
-            || controls.FirstOrDefault(control => WorkViewElement.GetId(control) == id) is { } owner && WorkViewElement.GetStateVisible(owner);
-        string[] expectedMore = header.Where(id => (WorkViewPolicy.Resolve(id, workView) == Presence.Overflow || MovedByHeaderWidth(id)
-                || id == "media.toolbar.collections" && page.CollectionsMovedUnderMore)
-                && (id != "media.toolbar.shuffle" || page.Sort == MediaLibrarySort.Random) && StateWants(id))
-            .OrderBy(id => WorkViewPolicy.Get(id).OverflowOrder).ToArray();
-        if (!page.HeaderMoreIds.SequenceEqual(expectedMore))
-            throw new InvalidOperationException($"media/{view}: More holds [{string.Join(", ", page.HeaderMoreIds)}], the policy says [{string.Join(", ", expectedMore)}].");
-        Button more = page.GetLogicalDescendants().OfType<Button>().First(button => button.Name == "MediaMore");
-        if (more.IsVisible != (expectedMore.Length > 0))
-            throw new InvalidOperationException($"media/{view}: the More button is {(more.IsVisible ? "shown" : "hidden")} for {expectedMore.Length} entries.");
-        Console.WriteLine($"SMOKE work-views media: view={view}; More=[{string.Join(", ", page.HeaderMoreIds)}].");
+        Console.WriteLine($"SMOKE work-views media: view={view}; More=[{string.Join(", ", headerMore)}].");
     }
 
     // The tagging page (tagging.* rows: progress, start, list, toolbar, selection bar, view toggle, help) exists only after the first visit. It is not
