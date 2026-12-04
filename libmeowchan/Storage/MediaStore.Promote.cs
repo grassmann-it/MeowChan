@@ -100,8 +100,8 @@ public sealed partial class MediaStore
             try { if (Directory.Exists(part)) Directory.Delete(part, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             throw;
         }
-        byte[] bytes = await ReadManifestBytesAsync(Path.Combine(target, ManifestFileName), token).ConfigureAwait(false);
-        return new(target, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), manifest.AttachmentBindings.Count);
+        string generation = await ReadManifestGenerationAsync(Path.Combine(target, ManifestFileName), token).ConfigureAwait(false);
+        return new(target, generation, manifest.AttachmentBindings.Count);
     }
 
     private static async Task CopyVerifiedAsync(string source, string destination, long length, string sha256, CancellationToken token, string? profileDirectory)

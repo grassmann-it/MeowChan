@@ -282,14 +282,14 @@ public sealed partial class MediaStore
     internal static async Task<bool> IsAssetSnapshotCurrentAsync(string directory, SafeFileHandle root,
         string generation, CancellationToken token, bool allowRecall = true)
     {
-        byte[] bytes;
-        try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
+        string current;
+        try { current = await ReadManifestGenerationAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
         catch (FileNotFoundException)
         {
-            try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
+            try { current = await ReadManifestGenerationAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
             catch (FileNotFoundException) { return false; }
         }
-        return string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), generation, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(current, generation, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,

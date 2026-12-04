@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -330,6 +331,38 @@ public sealed partial class MediaStore
         return bytes;
     }
 
+    private static async Task<string> ReadManifestGenerationAsync(string path, CancellationToken token,
+        SafeFileHandle? root = null, bool allowRecall = true)
+    {
+        await using FileStream stream = OpenManifestRead(path, root, allowRecall);
+        return await HashManifestAsync(stream, token).ConfigureAwait(false);
+    }
+
+    private static async Task<string> HashManifestAsync(FileStream stream, CancellationToken token)
+    {
+        long length = stream.Length;
+        if (length > MaximumManifestBytes)
+            throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, MediaBufferSize));
+        try
+        {
+            long remaining = length;
+            while (remaining > 0)
+            {
+                int count = (int)Math.Min(remaining, buffer.Length);
+                await stream.ReadExactlyAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, count);
+                remaining -= count;
+            }
+            if (stream.Length != length)
+                throw new InvalidDataException("The media manifest changed length while it was being read.");
+            token.ThrowIfCancellationRequested();
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
     private async Task SaveManifestEditAsync(string directory, ManifestRead read, Func<MediaManifest, bool> apply,
         LocalImportTargetVolume? target = null, DownloadItem? item = null)
     {
@@ -358,19 +391,17 @@ public sealed partial class MediaStore
         string destination = Path.Combine(directory, ManifestFileName);
         MediaManifest manifest = manifestRead.Manifest;
         bool canSkipWrite = !changed && !manifestRead.Corrupt && !manifestRead.Missing;
-        byte[]? bytes = null;
         if (!canSkipWrite || !manifestRead.Canonical)
         {
             DetachWriterManifest(directory);
             ValidateManifestRepresentations(manifest, cancellationToken);
             manifest.Version = manifest.OriginalEvidence != null ? RepresentationManifestVersion
                 : manifest.AttachmentBindings.Values.Any(binding => binding.Acceptance.Kind == MediaAcceptanceKind.PassiveImport) ? ManifestVersion : 4;
-            bytes = JsonSerializer.SerializeToUtf8Bytes(manifest,
-                manifest.Version == RepresentationManifestVersion ? RepresentationJsonOptions : CompactManifestOptions);
-            if (bytes.Length > MaximumManifestBytes)
-                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         }
-        if (canSkipWrite && (bytes == null || Convert.ToHexStringLower(SHA256.HashData(bytes)) == manifestRead.Generation))
+        // A cold no-op still checks the exact canonical spelling, without creating a temporary
+        // or holding the JSON alongside the parsed inventories.
+        if (canSkipWrite && (manifestRead.Canonical ||
+            (await WriteManifestJsonAsync(Stream.Null, manifest, cancellationToken).ConfigureAwait(false)).Generation == manifestRead.Generation))
         {
             if (verifyLocalPublication != null && item?.ContentProfileLease is { } owner) owner.RunExclusive(() =>
             {
@@ -390,10 +421,11 @@ public sealed partial class MediaStore
         try
         {
             RequireTargetVolume(directory, item, localImportTarget);
+            (string Generation, long Bytes) serialized;
             await using (FileStream stream = OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 1, captureIdentity: true))
             {
                 ownsTemporary = true;
-                await stream.WriteAsync(bytes!, cancellationToken).ConfigureAwait(false);
+                serialized = await WriteManifestJsonAsync(stream, manifest, cancellationToken).ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
                 stagedStamp = RegularProfileFile.TryGetIdentity(stream);
             }
@@ -413,14 +445,14 @@ public sealed partial class MediaStore
             }
             ownsTemporary = false;
             RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
-            string generation = Convert.ToHexStringLower(SHA256.HashData(bytes!));
+            string generation = serialized.Generation;
             if (stamp == null)
             {
                 try
                 {
                     using var named = RegularProfileFile.OpenRead(destination);
-                    byte[] current = await ReadManifestBytesAsync(named, cancellationToken).ConfigureAwait(false);
-                    if (Convert.ToHexStringLower(SHA256.HashData(current)) != generation) throw new ManifestChangedException();
+                    if (await HashManifestAsync(named, cancellationToken).ConfigureAwait(false) != generation)
+                        throw new ManifestChangedException();
                 }
                 catch (FileNotFoundException) { throw new ManifestChangedException(); }
                 catch (DirectoryNotFoundException) { throw new ManifestChangedException(); }
@@ -430,7 +462,7 @@ public sealed partial class MediaStore
             {
                 Identity = stamp, Canonical = true
             });
-            PerformanceDiagnostics.Record("media.manifest.write", value: bytes!.Length);
+            PerformanceDiagnostics.Record("media.manifest.write", value: serialized.Bytes);
             return stamp;
 
             void Publish()
@@ -446,6 +478,57 @@ public sealed partial class MediaStore
         }
     }
 
+    private static async Task<(string Generation, long Bytes)> WriteManifestJsonAsync(Stream destination, MediaManifest manifest,
+        CancellationToken token)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using ManifestWriteStream output = new(destination, hash);
+        await JsonSerializer.SerializeAsync(output, manifest,
+            manifest.Version == RepresentationManifestVersion ? RepresentationJsonOptions : CompactManifestOptions, token).ConfigureAwait(false);
+        return (Convert.ToHexStringLower(hash.GetHashAndReset()), output.Written);
+    }
+
+    // Borrows the hash and the destination. Only successfully finished serializations supply a
+    // generation to the publisher. An oversized or interrupted temporary is discarded by its owner.
+    private sealed class ManifestWriteStream(Stream destination, IncrementalHash hash) : Stream
+    {
+        internal long Written { get; private set; }
+
+        private void Observe(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length > MaximumManifestBytes - Written)
+                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+            hash.AppendData(bytes);
+            Written += bytes.Length;
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            Observe(buffer);
+            destination.Write(buffer);
+        }
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Observe(buffer.Span);
+            return destination.WriteAsync(buffer, cancellationToken);
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override void Flush() => destination.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) => destination.FlushAsync(cancellationToken);
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Written; set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     private static async Task<RegularProfileFileIdentity?> ConfirmUnchangedManifestAsync(string path, ManifestRead read, CancellationToken token)
     {
         const string changed = "The media manifest changed during publication.";
@@ -459,8 +542,8 @@ public sealed partial class MediaStore
         // under the writer lease and leave the manifest uncached on this filesystem.
         try
         {
-            byte[] current = await ReadManifestBytesAsync(path, token).ConfigureAwait(false);
-            if (Convert.ToHexStringLower(SHA256.HashData(current)) != read.Generation) throw new InvalidDataException(changed);
+            if (await ReadManifestGenerationAsync(path, token).ConfigureAwait(false) != read.Generation)
+                throw new InvalidDataException(changed);
             return null;
         }
         catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
