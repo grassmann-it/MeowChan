@@ -52,6 +52,7 @@ internal sealed class TagManagerDialog : Window
     private readonly StackPanel _mergePanel = new() { Name = "TagManagerMergePanel", Spacing = 8, IsVisible = false };
     private readonly TextBlock _mergeTargetLabel = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly ComboBox _mergeTarget = new() { Name = "TagManagerMergeTarget", MinWidth = 160 };
+    private readonly TextBlock _mergeTargetName = new() { Name = "TagManagerMergeTargetName", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
     private readonly TextBlock _mergePreview = new() { Name = "TagManagerMergePreview", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _mergeNote = new() { Name = "TagManagerMergeNote", TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
     private readonly Button _mergeConfirm = new() { Name = "TagManagerMergeConfirm" };
@@ -89,6 +90,7 @@ internal sealed class TagManagerDialog : Window
     internal Button MergeButton => _merge;
     internal StackPanel MergePanel => _mergePanel;
     internal ComboBox MergeTarget => _mergeTarget;
+    internal TextBlock MergeTargetName => _mergeTargetName;
     internal TextBlock MergePreview => _mergePreview;
     internal TextBlock MergeNote => _mergeNote;
     internal Button MergeConfirmButton => _mergeConfirm;
@@ -123,13 +125,16 @@ internal sealed class TagManagerDialog : Window
         var confirmActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         confirmActions.Children.Add(_keep); confirmActions.Children.Add(_confirmDelete);
         _confirm.Children.Add(_confirmText); _confirm.Children.Add(confirmActions);
-        // A long tag name shortens inside the selector at the dialog's minimum width instead of running past its edge.
-        _mergeTarget.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock { Text = row?.Name ?? string.Empty, TextTrimming = TextTrimming.CharacterEllipsis });
+        // Two targets can share a long prefix: the opened list wraps each name in full, the closed field shortens it at the dialog's
+        // minimum width (its tooltip carries the whole name), and the chosen name stands in full below before anything is confirmed.
+        _mergeTarget.ItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TextBlock { Text = row?.Name ?? string.Empty, TextWrapping = TextWrapping.Wrap });
+        _mergeTarget.SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock { Text = row?.Name ?? string.Empty });
+        AutomationProperties.SetLabeledBy(_mergeTargetName, _mergeTargetLabel);
         var mergeTargetRow = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         mergeTargetRow.Children.Add(_mergeTargetLabel); mergeTargetRow.Children.Add(_mergeTarget);
         var mergeActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
         mergeActions.Children.Add(_mergeCancel); mergeActions.Children.Add(_mergeConfirm);
-        _mergePanel.Children.Add(mergeTargetRow); _mergePanel.Children.Add(_mergePreview);
+        _mergePanel.Children.Add(mergeTargetRow); _mergePanel.Children.Add(_mergeTargetName); _mergePanel.Children.Add(_mergePreview);
         _mergePanel.Children.Add(_mergeNote); _mergePanel.Children.Add(mergeActions);
         _aliasList.ItemTemplate = new FuncDataTemplate<PrivateTagAlias>((alias, _) => new TextBlock
         {
@@ -378,7 +383,10 @@ internal sealed class TagManagerDialog : Window
         Label(_duplicateMerge, "tags.duplicates.merge");
         _selectHint.Text = Texts.T("tags.merge.selectHint");
         _mergeTargetLabel.Text = Texts.T("tags.merge.target");
-        AutomationProperties.SetName(_mergeTarget, Texts.T("tags.merge.target"));
+        string targetName = (_mergeTarget.SelectedItem as TagManagerRow)?.Name ?? string.Empty;
+        _mergeTargetName.Text = targetName;
+        _mergeTargetName.IsVisible = targetName.Length > 0;
+        AutomationProperties.SetName(_mergeTarget, targetName.Length == 0 ? Texts.T("tags.merge.target") : Texts.T("tags.merge.target") + ": " + targetName);
         _aliasName.PlaceholderText = Texts.T("tags.alias.name");
         AutomationProperties.SetName(_aliasName, Texts.T("tags.alias.name"));
         AutomationProperties.SetName(_aliasList, Texts.T("tags.alias.list"));
