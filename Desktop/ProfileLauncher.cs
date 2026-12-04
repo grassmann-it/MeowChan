@@ -182,34 +182,24 @@ internal sealed class ProcessProfileLauncher : IProfileLauncher
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
-        Justification = "The observed exit task owns the started process. Startup failure disposes it locally.")]
     private static void StartExtractedImage(ProcessStartInfo info)
+    {
+        Task running = StartAndWaitForExtractionAsync(info);
+        if (running.IsCompleted)
+            running.GetAwaiter().GetResult();
+        else
+            OpenActions.Start(() => running, "profile.appImageExtraction");
+    }
+
+    private static async Task StartAndWaitForExtractionAsync(ProcessStartInfo info)
     {
         // The runtime otherwise shares one extraction directory per image and removes it on exit.
         DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-appimage-");
-        Process? process = null;
         try
         {
             info.Environment["TMPDIR"] = temp.FullName;
-            Process started = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
-            process = started;
-            OpenActions.Start(() => ReleaseExtractionAsync(started, temp), "profile.appImageExtraction");
-        }
-        catch
-        {
-            try { process?.Dispose(); }
-            finally { DeleteEmptyTempDirectory(temp); }
-            throw;
-        }
-    }
-
-    private static async Task ReleaseExtractionAsync(Process process, DirectoryInfo temp)
-    {
-        try
-        {
-            using (process)
-                await process.WaitForExitAsync().ConfigureAwait(false);
+            using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
+            await process.WaitForExitAsync().ConfigureAwait(false);
         }
         finally { DeleteEmptyTempDirectory(temp); }
     }
