@@ -73,7 +73,8 @@ internal static partial class MediaPageChecks
             await CollectionsJourneyAsync(owner);
             return;
         }
-        if (HeaderCaptureDirectory is { } captures)
+        string? captures = HeaderCaptureDirectory;
+        if (captures != null && Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_FULL_WITH_HEADER_CAPTURES") != "1")
         {
             await HeaderStabilityAsync(owner, captures);
             await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
@@ -83,7 +84,7 @@ internal static partial class MediaPageChecks
         try
         {
             Texts.SetLanguage("en");
-            await HeaderStabilityAsync(owner, captures: null);
+            await HeaderStabilityAsync(owner, captures);
             new Config().SaveConfig(profile);
             await SeedAsync(profile);
             await PageJourneyAsync(owner, profile);
@@ -103,7 +104,7 @@ internal static partial class MediaPageChecks
             await NavigationAsync(owner);
             await HostPathsAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-host-"));
             await ReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-return-"));
-            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"));
+            await GalleryReturnPathAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-gallery-return-"), filteredCaptures: captures);
             await GalleryMenuWindowAsync(owner);
             string videoProfile = TemporaryWorkspacePaths.CreateDirectory("media-video-native-");
             new Config().SaveConfig(videoProfile);
