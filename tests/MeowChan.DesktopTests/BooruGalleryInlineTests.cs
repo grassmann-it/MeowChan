@@ -594,6 +594,30 @@ public sealed class BooruGalleryInlineTests
     });
 
     [Fact]
+    public void TheDownloadNoticeFollowsItsPostInTheInlineGallery() => OnDispatcher(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);
+        using (model)
+        using (view)
+        using (WindowScope window = new(view))
+        {
+            await SearchAsync(harness, model, view);
+            Assert.True(view.OpenGallery("101"));
+            TextBlock notice = Assert.Single(view.GetLogicalDescendants().OfType<TextBlock>(),
+                block => block.Name == BooruWorkbenchView.NoticeName);
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            await model.Search.RefreshLocalStatesAsync();
+            await BooruTestSupport.WaitAsync(() => notice.IsEffectivelyVisible, "the notice for the newly saved post");
+            Assert.StartsWith(Texts.T("booru.ui.post.title", "101"), notice.Text);
+
+            BooruResultActionsTests.Click(view.Gallery.NextButton);
+            Assert.Equal("102", view.Gallery.CurrentPostId);
+            Assert.False(notice.IsEffectivelyVisible);
+        }
+    });
+
+    [Fact]
     public void GalleryToolbarUpdatesThePositionAndSelectionHintWhenTheLanguageChanges() => OnDispatcher(async () =>
     {
         BooruUiHarness harness = Harness(out BooruWorkbenchModel model, out BooruWorkbenchView view);

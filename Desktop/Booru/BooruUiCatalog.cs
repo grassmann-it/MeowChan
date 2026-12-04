@@ -47,8 +47,8 @@ internal static class BooruUiCatalog
         ("booru.ui.loadFilter.all", "All results", "Alle Treffer"),
         ("booru.ui.loadFilter.toLoad", "To download", "Noch zu laden"),
         ("booru.ui.loadFilter.saved", "Saved", "Gespeichert"),
-        ("booru.ui.loadFilter.count", "Results shown on this page: {0} of {1}.", "Sichtbare Treffer auf dieser Seite: {0} von {1}."),
-        ("booru.ui.loadFilter.empty", "No results match the download state filter on this page.", "Auf dieser Seite passt kein Treffer zum Ladefilter."),
+        ("booru.ui.loadFilter.count", "“{2}” filter · Results shown: {0} of {1}.", "Filter „{2}“ · Sichtbare Treffer: {0} von {1}."),
+        ("booru.ui.loadFilter.empty", "No results on this page match the “{0}” filter.", "Auf dieser Seite passt kein Treffer zum Filter „{0}“."),
         ("booru.ui.loadFilter.unknown", "Local state unknown", "Lokaler Zustand unbekannt"),
         ("booru.ui.page.limit", "Search limits (pages: {0}, results per page: {1}). Refine the tags, or create a watcher to follow new posts.", "Suchlimits (Seiten: {0}, Treffer pro Seite: {1}). Grenze die Tags ein oder lege eine Suchbeobachtung an, um neue Posts zu verfolgen."),
 

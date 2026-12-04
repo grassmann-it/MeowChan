@@ -179,7 +179,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>The page is wide enough for the words "List" and "Grid" beside the icons of the view switch (dip).</summary>
     private const double ViewToggleLabelsMinimumWidth = 720;
 
-    /// <summary>The result status and pager under the results. In the gallery the pager announces successful searches.</summary>
+    /// <summary>The result status, active local filter and pager under the results.</summary>
     private Control BuildBottomBar()
     {
         _bottomStatusHost.Child = _bottomStatusText;
@@ -200,7 +200,8 @@ internal sealed partial class BooruWorkbenchView
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool compact = below && view.Status == BooruSearchStatus.Results && _pager.IsVisible
             && _resultView == BooruResultView.Gallery;
-        _bottomStatusHost.IsVisible = below && !compact;
+        string? filterSummary = below ? ResultFilterSummary(view) : null;
+        _bottomStatusHost.IsVisible = below && (!compact || filterSummary is not null);
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible || _pagerRow.IsVisible || _pageLimit.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
@@ -210,9 +211,19 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_pageInfo, compact ? $"{_pageInfo.Text} · {_statusText.Text}" : null);
         AutomationProperties.SetHelpText(_pageInfo, executed);
         if (!below) return;
-        _bottomStatusText.Text = _statusText.Text;
-        AutomationProperties.SetName(_bottomStatusText, _statusText.Text);
+        _bottomStatusText.Text = compact ? filterSummary : filterSummary is null
+            ? _statusText.Text : _statusText.Text + Environment.NewLine + filterSummary;
+        AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
         ApplyTone(_bottomStatusHost, ToneOf(view.Status));
+    }
+
+    private static string? ResultFilterSummary(BooruSearchView view)
+    {
+        if (view.LoadFilter == BooruLoadFilter.All || view.Rows.IsEmpty) return null;
+        string filter = Texts.T(view.LoadFilter == BooruLoadFilter.Saved ? "booru.ui.loadFilter.saved" : "booru.ui.loadFilter.toLoad");
+        int shown = view.VisibleRows.Length;
+        return shown == 0 ? Texts.T("booru.ui.loadFilter.empty", filter)
+            : Texts.T("booru.ui.loadFilter.count", shown, view.Rows.Length, filter);
     }
 
     /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>

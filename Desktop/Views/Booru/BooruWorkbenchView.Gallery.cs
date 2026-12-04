@@ -193,8 +193,9 @@ internal sealed partial class BooruWorkbenchView
 
     private void ShowInGallery(BooruSearchView view, bool requestSample = false)
     {
-        view = view with { Rows = view.VisibleRows };
-        _gallery.Show(view, ResolveGalleryPost(view), requestSample);
+        BooruSearchView visible = view with { Rows = view.VisibleRows };
+        _gallery.Show(visible, ResolveGalleryPost(visible), requestSample);
+        if (!_applying) RenderSearchNotice(view);
     }
 
     /// <summary>Builds the gallery view of <paramref name="view"/>: the one persistent panel, put under the results host once and then only updated.</summary>

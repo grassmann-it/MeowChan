@@ -369,14 +369,14 @@ public sealed class BooruListLayoutTests
 
     [Fact]
     public void FrenchLoadFilterRendersOneTwoAndZeroMatchingResults() =>
-        AssertLoadFilterStatus("fr", "Résultats affichés sur cette page : {0} sur 3.",
-            "Aucun résultat de cette page ne correspond au filtre de téléchargement.");
+        AssertLoadFilterStatus("fr", "Filtre « {1} » · Résultats affichés : {0} sur 3.",
+            "Aucun résultat sur cette page ne correspond au filtre « {0} ».");
 
     [Theory]
-    [InlineData("en", "Results shown on this page: {0} of 3.")]
-    [InlineData("cs", "Výsledky zobrazené na této stránce: {0} z 3.")]
-    [InlineData("pl", "Wyniki widoczne na tej stronie: {0} z 3.")]
-    [InlineData("ru", "Результаты на этой странице: показано {0} из 3.")]
+    [InlineData("en", "“{1}” filter · Results shown: {0} of 3.")]
+    [InlineData("cs", "Filtr „{1}“ · Zobrazené výsledky: {0} z 3.")]
+    [InlineData("pl", "Filtr „{1}” · Widoczne wyniki: {0} z 3.")]
+    [InlineData("ru", "Фильтр «{1}» · Показано результатов: {0} из 3.")]
     public void LoadFilterRendersTheShownAndTotalCountsInTheResultsLine(string language, string countFormat) =>
         AssertLoadFilterStatus(language, countFormat, expectedEmpty: null);
 
@@ -398,16 +398,19 @@ public sealed class BooruListLayoutTests
             BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
             Dispatcher.UIThread.RunJobs();
             ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
+            string saved = Texts.T("booru.ui.loadFilter.saved");
+            string toLoad = Texts.T("booru.ui.loadFilter.toLoad");
 
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus(["101"], string.Format(Texts.Culture, countFormat, 1));
+            AssertStatus(["101"], string.Format(Texts.Culture, countFormat, 1, saved));
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
             filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
-            AssertStatus(["102", "103"], string.Format(Texts.Culture, countFormat, 2));
+            AssertStatus(["102", "103"], string.Format(Texts.Culture, countFormat, 2, toLoad));
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus([], expectedEmpty ?? Texts.T("booru.ui.loadFilter.empty"));
+            AssertStatus([], expectedEmpty is null ? Texts.T("booru.ui.loadFilter.empty", saved)
+                : string.Format(Texts.Culture, expectedEmpty, saved));
         }
         finally { window.Close(); }
 

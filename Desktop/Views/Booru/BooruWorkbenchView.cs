@@ -883,26 +883,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetHelpText(_createWatcher, createHelp);
         ToolTip.SetTip(_createWatcher, createHelp);
 
+        if (_renderedResultRevision != view.ResultRevision) _loadMirror.Update([], null);
         _loadMirror.Update(view.Rows.Select(row => (row.Post.PostId,
             row.Load == BooruRowLoad.Idle ? default((BooruRowLoad, string?)?) : (row.Load, row.LoadCode))), view.Notice);
-        if (_loadMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.Post.PostId == mirrored) is { } loadRow
-            && BooruText.Load(loadRow) is { } loadText)
-        {
-            _noticeText.Text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
-            ApplyTone(_noticeHost, LoadTone(loadRow.Load));
-            _noticeHost.IsVisible = true;
-        }
-        else
-        {
-            if (view.Notice is { } notice)
-            {
-                _noticeText.Text = BooruText.Notice(notice);
-                ApplyTone(_noticeHost, notice.Kind);
-            }
-            _noticeHost.IsVisible = view.Notice is not null;
-        }
-        // The work-view gate owns presentation, while this state remains the model's notice state.
-        WorkViewElement.SetStateVisible(_noticeHost, _noticeHost.IsVisible);
 
         // Errors interrupt (as the dialog error strips do); progress and limits wait their turn. A running build that cannot
         // bind to this SDK replaces the plain failure (and the idle prompt) with its repair route; a confirmed repair is calm.
@@ -922,9 +905,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
             _statusText.Text = view.Rows.IsEmpty ? hidden : _statusText.Text + Environment.NewLine + hidden;
         }
-        if (view.LoadFilter != BooruLoadFilter.All && !view.Rows.IsEmpty)
-            _statusText.Text += Environment.NewLine + (shown.IsEmpty ? Texts.T("booru.ui.loadFilter.empty")
-                : Texts.T("booru.ui.loadFilter.count", shown.Length, view.Rows.Length));
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
         _retry.Content = Texts.T(view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
@@ -973,8 +953,31 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
             if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
         }
+        RenderSearchNotice(view);
         RenderTagDraft(view);
         RenderMediaSidebar(view);
+    }
+
+    private void RenderSearchNotice(BooruSearchView view)
+    {
+        string? text = null;
+        if (_loadMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.Post.PostId == mirrored) is { } loadRow
+            && BooruText.Load(loadRow) is { } loadText)
+        {
+            if (loadRow.MatchesLoadFilter(view.LoadFilter)
+                && (_resultView != BooruResultView.Gallery || _gallery.CurrentPostId == mirrored))
+            {
+                text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
+                ApplyTone(_noticeHost, LoadTone(loadRow.Load));
+            }
+        }
+        else if (view.Notice is { } notice)
+        {
+            text = BooruText.Notice(notice);
+            ApplyTone(_noticeHost, notice.Kind);
+        }
+        _noticeText.Text = text;
+        WorkViewGate.Apply(_noticeHost, _workView, text is not null);
     }
 
     private bool ResultActionsChanged(ImmutableArray<BooruResultRowView> rows)
