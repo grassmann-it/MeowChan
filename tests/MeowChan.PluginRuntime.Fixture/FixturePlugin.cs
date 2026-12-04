@@ -62,6 +62,18 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
         Task.FromResult<CatalogReadResult>(new CatalogSnapshot(new(request.Board, [new(new("fixture", request.Board.BoardId, "1"), new("https://fixture.test/b/thread/1"))], true)));
     public async Task<ThreadReadResult> ReadThreadAsync(ThreadReadRequest request, PluginCallContext context, CancellationToken cancellationToken = default)
     {
+        if (TryParseTemporaryDirective(request.Thread.ThreadId, "temp-short-", out int shortBytes, out _))
+        {
+            File.WriteAllBytes(Path.Combine(Environment.CurrentDirectory, "short-" + Guid.NewGuid().ToString("N") + ".bin"), new byte[shortBytes]);
+            return Snapshot(request, shortBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (TryParseTemporaryDirective(request.Thread.ThreadId, "temp-idle-worker-", out int idleBytes, out string? idleGate) && idleGate != null)
+        {
+            StartIdleWorkerWrite(Environment.CurrentDirectory, idleGate, idleBytes);
+            return Snapshot(request, "scheduled");
+        }
+        if (TryParseTemporaryDirective(request.Thread.ThreadId, "spawn-temp-", out int childBytes, out string? childGate) && childGate != null)
+            return Snapshot(request, StartIdleChild(childBytes, childGate).ToString(System.Globalization.CultureInfo.InvariantCulture));
         switch (request.Thread.ThreadId)
         {
             case "spawn":
@@ -168,6 +180,45 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
         new("https://booru.fixture.test/posts/" + id.PostId), new DateTimeOffset(2026, 11, 11, 0, 0, 0, TimeSpan.Zero), BooruRating.General, "g",
         Tags: [new("fixture_tag", BooruTagCategory.General)],
         Media: [new(BooruMediaRole.Original, new("https://media.fixture.test/o/" + id.PostId + ".png"), ".png", 4, 2, 2), new(BooruMediaRole.Preview, new("https://media.fixture.test/p/" + id.PostId + ".jpg"))]);
+    private static bool TryParseTemporaryDirective(string threadId, string prefix, out int bytes, out string? gate)
+    {
+        bytes = 0; gate = null;
+        if (!threadId.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        string rest = threadId[prefix.Length..];
+        int separator = rest.IndexOf('-');
+        if (separator < 0)
+            return int.TryParse(rest, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out bytes) && bytes > 0;
+        gate = rest[(separator + 1)..];
+        return gate.Length > 0 && int.TryParse(rest[..separator], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out bytes) && bytes > 0;
+    }
+    private static void StartIdleWorkerWrite(string workspace, string gateName, int bytes)
+    {
+        string gatePath = Path.Combine(Path.GetDirectoryName(workspace)!, gateName + ".go");
+        _ = Task.Run(async () =>
+        {
+            while (!File.Exists(gatePath)) await Task.Delay(10).ConfigureAwait(false);
+            string dir = Path.Combine(workspace, "idle-worker");
+            Directory.CreateDirectory(dir);
+            await File.WriteAllBytesAsync(Path.Combine(dir, Guid.NewGuid().ToString("N") + ".bin"), new byte[bytes]).ConfigureAwait(false);
+        });
+    }
+    private static int StartIdleChild(int bytes, string gateName)
+    {
+        System.Diagnostics.ProcessStartInfo child = new(Environment.ProcessPath!)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = Environment.CurrentDirectory
+        };
+        child.ArgumentList.Add(typeof(FixturePlugin).Assembly.Location);
+        child.ArgumentList.Add("child-temp");
+        child.ArgumentList.Add(bytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        child.ArgumentList.Add(gateName);
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(child)!;
+        return process.Id;
+    }
     private static ThreadSnapshot Snapshot(ThreadReadRequest request, string text) => new(new(request.Thread,
         new("https://fixture.test/b/thread/" + request.Thread.ThreadId), "Title", SourceThreadState.Active,
         [new("1", 0, SourceFieldPresence.Text, Text: text, TextFormat: SourceTextFormat.PlainText)]));

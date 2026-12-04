@@ -260,6 +260,96 @@ public sealed class RuntimeProcessTests
         await worker.DisposeAsync(); Assert.Empty(Directory.GetDirectories(workspace.Path));
     }
     [Fact]
+    public async Task ShortCallsAccountForLeftoverFilesAndEnforceWorkspaceQuota()
+    {
+        using Workspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumTemporaryBytes = 512 * 1024,
+            WorkspaceByteQuota = 256 * 1024
+        });
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+
+        Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("temp-short-102400"), Operation));
+        Assert.Equal(102400, manager.GetTemporaryBytes());
+        Assert.Equal(102400, manager.TemporaryBudget.ObservedWorkerBytes);
+        Assert.Equal("ready", worker.Snapshot.State);
+
+        Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("temp-short-102400"), Operation));
+        Assert.Equal(204800, manager.GetTemporaryBytes());
+        Assert.Equal(204800, manager.TemporaryBudget.ObservedWorkerBytes);
+        Assert.Equal("ready", worker.Snapshot.State);
+
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(
+            () => worker.ReadThreadAsync(Thread("temp-short-102400"), Operation));
+        Assert.Equal("temporary-limit", failure.Code);
+        Assert.Equal(0, manager.GetTemporaryBytes());
+        Assert.Empty(Directory.GetDirectories(workspace.Path));
+    }
+    [Fact]
+    public async Task ShortCallExceedingSharedBudgetWithExternalBytesKillsWorker()
+    {
+        using Workspace workspace = new();
+        long externalTemporaryBytes = 0;
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumTemporaryBytes = 256 * 1024,
+            WorkspaceByteQuota = 192 * 1024,
+            ExternalTemporaryBytes = () => Interlocked.Read(ref externalTemporaryBytes)
+        });
+        await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services());
+        Assert.Equal(0, manager.GetTemporaryBytes());
+
+        Interlocked.Exchange(ref externalTemporaryBytes, 200 * 1024);
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(
+            () => worker.ReadThreadAsync(Thread("temp-short-65536"), Operation));
+        Assert.Equal("temporary-limit", failure.Code);
+        Assert.Equal(0, manager.GetTemporaryBytes());
+        Assert.Empty(Directory.GetDirectories(workspace.Path));
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleWorkerAndChildWritesAreAccountedAndEnforceQuotaWithoutAnotherCall(bool childProcess)
+    {
+        using Workspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumTemporaryBytes = 512 * 1024,
+            WorkspaceByteQuota = 256 * 1024
+        });
+        await using (IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services()))
+        {
+            int workerPid = worker.Snapshot.ProcessId!.Value;
+            string smallId = childProcess ? "spawn-temp-65536-gate1" : "temp-idle-worker-65536-gate1";
+            SdkThreadSnapshot small = Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread(smallId), Operation));
+            int? smallChildPid = childProcess ? int.Parse(small.Snapshot.Posts.Single().Text!, System.Globalization.CultureInfo.InvariantCulture) : null;
+            Assert.Equal(0, manager.GetTemporaryBytes());
+            Assert.Equal("ready", worker.Snapshot.State);
+
+            await File.WriteAllTextAsync(Path.Combine(workspace.Path, "gate1.go"), "");
+            await WaitUntilAsync(() => manager.GetTemporaryBytes() == 65536, HangGuard);
+            Assert.Equal(65536, manager.TemporaryBudget.ObservedWorkerBytes);
+            Assert.Equal("ready", worker.Snapshot.State);
+
+            string overflowId = childProcess ? "spawn-temp-262144-gate2" : "temp-idle-worker-262144-gate2";
+            SdkThreadSnapshot overflow = Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread(overflowId), Operation));
+            int? overflowChildPid = childProcess ? int.Parse(overflow.Snapshot.Posts.Single().Text!, System.Globalization.CultureInfo.InvariantCulture) : null;
+            Assert.Equal(65536, manager.GetTemporaryBytes());
+            Assert.Equal("ready", worker.Snapshot.State);
+
+            await File.WriteAllTextAsync(Path.Combine(workspace.Path, "gate2.go"), "");
+            await WaitUntilAsync(() => worker.Snapshot.State == "unavailable" && worker.Snapshot.FailureCode == "temporary-limit", HangGuard);
+            Assert.True(manager.GetTemporaryBytes() > 256 * 1024);
+            Assert.True(manager.TemporaryBudget.ObservedWorkerBytes > 256 * 1024);
+            await WaitExited(workerPid);
+            if (smallChildPid is int firstChild) await WaitExited(firstChild);
+            if (overflowChildPid is int secondChild) await WaitExited(secondChild);
+        }
+        Assert.Equal(0, manager.GetTemporaryBytes());
+        Assert.Empty(Directory.GetDirectories(workspace.Path));
+    }
+    [Fact]
     public async Task CooldownReturnsDeferredWithoutHoldingOtherWorkerAdmission()
     {
         using Workspace workspace = new();
@@ -552,6 +642,16 @@ public sealed class RuntimeProcessTests
             Started.TrySetResult();
             try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); throw new InvalidOperationException(); }
             catch (OperationCanceledException) { Cancelled.TrySetResult(); await Release.Task; throw; }
+        }
+    }
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        Stopwatch elapsed = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (elapsed.Elapsed >= timeout)
+                throw new TimeoutException("Condition was not satisfied within the allotted time.");
+            await Task.Delay(25).ConfigureAwait(false);
         }
     }
     private static async Task WaitExited(int pid)
