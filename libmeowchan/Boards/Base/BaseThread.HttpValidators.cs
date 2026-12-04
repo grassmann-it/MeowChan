@@ -67,10 +67,15 @@ public abstract partial class BaseThread
         {
             // A 304 is safe on restart only after both capture and media selection
             // settle. The timestamp guard also rejects failed or superseded captures.
-            Task<bool> Write(ProfileAdmissionToken admission) => content.Catalog.WriteWatchValidatorsAdmittedAsync(
-                admission, HttpValidatorResource, key.Url, key.Generation, key.Representation, captured, observed, token);
+            Task<bool> Write(ProfileAdmissionToken owner, CancellationToken commitToken) =>
+                content.Catalog.WriteWatchValidatorsAdmittedAsync(owner, HttpValidatorResource, key.Url, key.Generation,
+                    key.Representation, captured, observed, commitToken);
             ProfileAdmissionToken? admission = ContentAdmissionFor(token, scope);
-            bool saved = await (admission == null ? content.WithStoreWriterAsync(Write, token) : Write(admission))
+            // A monitor's accepted capture and media selection already use this admission.
+            // Let shutdown drain the matching validator transaction under the same owner.
+            bool saved = await (admission == null
+                ? content.WithStoreWriterAsync(owner => Write(owner, token), token)
+                : Write(admission, CancellationToken.None))
                 .ConfigureAwait(false);
             if (saved) _httpCapturedAt = captured;
         }

@@ -174,10 +174,8 @@ internal static class ArchiveCleanupExecutionFiles
                 using SafeFileHandle? staged = alreadyStaged
                     ? LegacyMediaPosixFile.TryOpenPrivateChild(media, journal!.StageName!)
                         ?? throw new InvalidDataException("The recorded cleanup stage is missing.") : null;
-#pragma warning disable CA2000 // The using declaration always releases the stream. Windows closes it sooner to commit the deletion inside DeleteFile.
                 using FileStream held = staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
                     : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(file.Path), forDelete: OperatingSystem.IsWindows());
-#pragma warning restore CA2000
                 string path = alreadyStaged ? StagedPath(directory.Evidence, file)! : file.Path;
                 RegularProfileFileIdentity identity = await VerifyAsync(file, held, path,
                     alreadyStaged ? directory.Evidence.StagedIdentity : file.Identity, token).ConfigureAwait(false);
@@ -212,10 +210,12 @@ internal static class ArchiveCleanupExecutionFiles
                             checkAuthority?.Invoke();
                             if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
                                 throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                            SafeFileHandle deleteHandle = held.SafeFileHandle;
                             byte delete = 1;
-                            if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                            if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
                                 throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
-                            held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
+                            // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
+                            deleteHandle.Dispose();
                             removed = true;
                         }
                         else
