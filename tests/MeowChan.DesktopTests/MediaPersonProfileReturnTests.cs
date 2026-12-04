@@ -108,46 +108,138 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
     }
 
     [Legacy113WriterFact]
-    public async Task RestoredMixedProfileKeepsVisibleTabsAcrossReleasedHostWriteAndTwoCurrentReopens()
+    public async Task PreUpgradeAndMixedRestoresPreserveVisibleTabsAcrossReleasedAndCurrentHosts()
     {
         using TempDirectory temp = new();
         string source = Directory.CreateDirectory(Path.Combine(temp.Path, "profile")).FullName;
         string media = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
-        string restored = Path.Combine(temp.Path, "restored");
+        const string filename = "danbooru-123.png";
+        const string tag = "after-restore-113";
+        string original = Path.Combine(media, filename);
+        byte[] image = BooruUiFixtures.Png(123);
+        await File.WriteAllBytesAsync(original, image);
         new Config { DownloadPath = media, AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(source);
         using Legacy113ProfileWriter old = new();
+        await old.WriteAsync(source, media, filename);
         await old.WriteTabsAsync(source, draft: false);
-        using (ProfileLease lease = ProfileLease.Acquire(source))
+        old.CheckLegacyBooruTabs(source);
+        byte[] sourceTabs = await File.ReadAllBytesAsync(Path.Combine(source, BooruTabDocument.FileName));
+        byte[] sourceCatalog = await File.ReadAllBytesAsync(Path.Combine(source, BooruCatalogStore.FileName));
+
+        ResourceId personThread = new("4chan", "g", "73");
+        string personDirectory = ArchiveCleanupFixtures.DirectoryFor(media, personThread);
+        const string portrait = "portrait.png";
+        byte[] portraitBytes = BooruUiFixtures.Png(73);
+        await ArchiveCleanupFixtures.AssetsAsync(personDirectory, new ArchiveCleanupFixtures.Asset("portrait", "original", portrait, portrait, portraitBytes));
+        var asset = Assert.Single((await MediaAssetReader.OpenAsync(personDirectory)).GetPage());
+        Assert.True(LocalMediaObservation.TryCreate(personThread, personDirectory, portrait, asset.AssetId, asset.Length,
+            asset.Sha256, out var observation));
+        Guid personId = Guid.NewGuid();
+        string working;
+        using (ProfileLease lease = ProfileUpgrade.Open(source, media))
         {
-            var catalog = new BooruCatalogStore(source, lease);
-            foreach (string provider in new[] { "danbooru", "e621" })
-                catalog.UpsertPost(new BooruPostClaim(provider, "123", BooruPostClaimPresence.None), DateTimeOffset.UnixEpoch);
-            ProfileUpgrade.Complete(lease, []);
+            working = lease.ProfileDirectory;
+            Assert.NotEqual(source, working);
+            using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
+            new MediaPersonStore(working, lease).SetAdmitted(personId, new(personId, "Alex", null, ["A"]),
+                [new MediaTagSubject.Local(observation!, null)], true, 0, admission);
+            ProfileUpgrade.Complete(lease, [media]);
+            ProfileSnapshotRequest.Schedule(lease, admission);
+        }
+        await ArchiveCleanupFixtures.RegisterAsync(working, media, personThread);
+        string preUpgrade;
+        string compatibleManual;
+        using (ProfileLease lease = ProfileUpgrade.Open(working, media))
+        {
+            var entries = ProfileSnapshotRequest.ReadStatus(working).Entries;
+            preUpgrade = Assert.Single(entries, entry => entry.BeforeUpgrade).Path;
+            compatibleManual = Assert.Single(entries, entry => !entry.BeforeUpgrade).Path;
+            var catalog = new BooruCatalogStore(working, lease);
+            catalog.UpsertPost(new("e621", "123", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit,
+                RawRating: "e"), DateTimeOffset.UnixEpoch);
+            catalog.UpsertWatcher(new("watch-123", "danbooru", "cat", "Paused", DateTimeOffset.UnixEpoch,
+                HighWaterMark: "123", BaselineEstablished: true));
+            ProfileUpgrade.Complete(lease, [media]);
             using ProfileAdmissionToken admission = lease.Admission.EnterStartupWriter();
             ProfileSnapshotRequest.Schedule(lease, admission);
         }
-        using (ProfileUpgrade.Open(source, media)) { }
-        string backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(source).Entries).Path;
-        Assert.Equal(BooruTabDocument.Version, ProfileSnapshot.Read(backup).Profile.Parts[BooruTabDocument.FileName].Version);
-        Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
-        string tabFile = Path.Combine(restored, BooruTabDocument.FileName);
-        string catalogFile = Path.Combine(restored, BooruCatalogStore.FileName);
-        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
-        byte[] tabs = await File.ReadAllBytesAsync(tabFile);
-        byte[] mixedCatalog = await File.ReadAllBytesAsync(catalogFile);
-        await old.CheckMigratedTabsResistLegacySaveAsync(source, restored);
-        await old.DefineFreeTagWithDesktopHostAsync(restored, "after-restore-113");
-        Assert.Equal(tabs, await File.ReadAllBytesAsync(tabFile));
-        Assert.Equal(mixedCatalog, await File.ReadAllBytesAsync(catalogFile));
-        await using (DesktopSessionHost host = new(restored, providers: []))
+        using (ProfileUpgrade.Open(working, media)) { }
+        byte[] mixedCatalog = await File.ReadAllBytesAsync(Path.Combine(working, BooruCatalogStore.FileName));
+        byte[] persons = await File.ReadAllBytesAsync(Path.Combine(working, MediaPersonStore.FileName));
+        var backups = ProfileSnapshotRequest.ReadStatus(working).Entries;
+        string mixedManual = Assert.Single(backups, entry => !entry.BeforeUpgrade && entry.Path != compatibleManual).Path;
+        foreach (var (backup, name, containsPersons, mixedSources) in new[]
         {
-            await host.StartAsync();
-            Assert.Equal(DesktopSessionState.Ready, host.State);
-            Assert.Contains(host.GetPrivateTagSnapshot().Snapshot!.Tags, tag => tag.Name.Display == "after-restore-113");
+            (preUpgrade, "before-upgrade", false, false),
+            (compatibleManual, "manual-compatible", true, false),
+            (mixedManual, "manual-mixed-sources", true, true)
+        })
+        {
+            var snapshot = ProfileSnapshot.Read(backup);
+            Assert.Equal(mixedSources ? 2 : 1, snapshot.Profile.Parts[BooruCatalogStore.FileName].Version);
+            Assert.Equal(BooruTabDocument.Version, snapshot.Profile.Parts[BooruTabDocument.FileName].Version);
+            string restored = Path.Combine(temp.Path, "restored-" + name);
+            Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
+            string tabFile = Path.Combine(restored, BooruTabDocument.FileName);
+            string catalogFile = Path.Combine(restored, BooruCatalogStore.FileName);
+            string personFile = Path.Combine(restored, MediaPersonStore.FileName);
+            byte[] tabs = await File.ReadAllBytesAsync(tabFile);
+            byte[] expectedCatalog = mixedSources ? mixedCatalog : sourceCatalog;
+            Assert.Equal(expectedCatalog, await File.ReadAllBytesAsync(catalogFile));
+            Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
+            await old.CheckMigratedTabsResistLegacySaveAsync(source, restored);
+            output.WriteLine("1.1.3 DesktopSessionHost opens {0} restored from {1}", restored, backup);
+            if (mixedSources)
+                Assert.Equal("The Booru catalog schema is not supported.", await old.ReadDesktopRecoveryErrorAsync(restored));
+            else
+                await old.DefineFreeTagWithDesktopHostAsync(restored, tag);
+            Assert.Equal(tabs, await File.ReadAllBytesAsync(tabFile));
+            Assert.Equal(expectedCatalog, await File.ReadAllBytesAsync(catalogFile));
+            if (containsPersons) Assert.Equal(persons, await File.ReadAllBytesAsync(personFile));
+            else Assert.False(File.Exists(personFile));
+
+            foreach (bool firstOpen in new[] { true, false })
+            {
+                await using DesktopSessionHost host = new(restored, providers: []);
+                await host.StartAsync();
+                Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+                Assert.Equal(restored, host.ProfileDirectory);
+                Assert.Equal(!mixedSources, host.GetPrivateTagSnapshot().Snapshot!.Tags.Any(item => item.Name.Display == tag));
+                BooruCatalogSnapshot catalog = Assert.IsType<BooruCatalogSnapshot>(host.ReadBooruCatalog());
+                Assert.Equal(mixedSources ? 2 : 1, catalog.Posts.Count);
+                var legacy = Assert.Single(catalog.Posts, post => post.SourceId == "danbooru");
+                Assert.Equal("123", legacy.PostId);
+                Assert.Equal("fixture-asset", legacy.LocalAssetId);
+                Assert.Equal(original, legacy.LocalPath);
+                Assert.Equal(image, await File.ReadAllBytesAsync(legacy.LocalPath!));
+                if (mixedSources)
+                {
+                    var second = Assert.Single(catalog.Posts, post => post.SourceId == "e621");
+                    Assert.Equal("123", second.PostId);
+                    Assert.Equal(BooruPostClaimRating.Explicit, second.Post.Rating);
+                    Assert.Null(second.LocalPath);
+                    var watcher = Assert.Single(catalog.Watchers);
+                    Assert.Equal(("watch-123", "Paused", "123"), (watcher.WatcherId, watcher.State, watcher.HighWaterMark));
+                }
+                else Assert.Empty(catalog.Watchers);
+                var people = Assert.IsType<MediaPersonSnapshot>(host.GetMediaPersonSnapshot());
+                if (containsPersons)
+                {
+                    Assert.Equal(personId, Assert.Single(people.Persons).PersonId);
+                    await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+                    var entry = await ReadGalleryEntryAsync(reader, personThread);
+                    Assert.True(people.Carries(personId, Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(entry))));
+                    await VerifyImageAsync(entry, portraitBytes);
+                }
+                else Assert.Empty(people.Persons);
+                await BooruSearchTabPersistenceTests.CheckVisibleLegacyPageAsync(host.CreateBooruSearchTabStore(), restored, firstOpen);
+            }
+            Assert.Equal(expectedCatalog, await File.ReadAllBytesAsync(catalogFile));
+            snapshot.VerifyData(backup);
         }
-        await BooruSearchTabPersistenceTests.ReopenLegacyPageWithKnownEndAsync(restored, editDeferredTab: true);
-        await BooruSearchTabPersistenceTests.ReopenLegacyPageWithKnownEndAsync(restored, editDeferredTab: false);
-        ProfileSnapshot.Read(backup).VerifyData(backup);
+        Assert.Equal(sourceCatalog, await File.ReadAllBytesAsync(Path.Combine(source, BooruCatalogStore.FileName)));
+        Assert.Equal(sourceTabs, await File.ReadAllBytesAsync(Path.Combine(source, BooruTabDocument.FileName)));
+        Assert.Equal(mixedCatalog, await File.ReadAllBytesAsync(Path.Combine(working, BooruCatalogStore.FileName)));
     }
 
     private static async Task VerifyImageAsync(GalleryEntry entry, byte[] expected)
