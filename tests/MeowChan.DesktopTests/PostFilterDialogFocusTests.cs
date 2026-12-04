@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
@@ -60,6 +61,35 @@ public sealed class PostFilterDialogFocusTests
         }
         foreach (string post in posts) await session.HidePostAsync(Thread, post, replies: false);
         return model;
+    }
+
+    // The store as the session host would run it, but a rule is only removed once the test lets it: the dialog is busy (its lines
+    // disabled) all that time, which is when the model already reports the removed rule.
+    private sealed class SlowRemoveService(IPostFilterService inner) : IPostFilterService
+    {
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal volatile bool Started;
+
+        public Task<PostFilterSnapshot> LoadAsync(CancellationToken token) => inner.LoadAsync(token);
+        public Task<PostFilterSnapshot> RecoverAsync(long revision, CancellationToken token) => inner.RecoverAsync(revision, token);
+        public Task<PostFilterSnapshot> AddRuleAsync(Guid id, PostFilterRuleDraft draft, long revision, CancellationToken token) =>
+            inner.AddRuleAsync(id, draft, revision, token);
+        public Task<PostFilterSnapshot> ReplaceRuleAsync(Guid id, PostFilterRuleDraft draft, long revision, CancellationToken token) =>
+            inner.ReplaceRuleAsync(id, draft, revision, token);
+        public Task<PostFilterSnapshot> SetRuleEnabledAsync(Guid id, bool enabled, long revision, CancellationToken token) =>
+            inner.SetRuleEnabledAsync(id, enabled, revision, token);
+        public async Task<PostFilterSnapshot> RemoveRuleAsync(Guid id, long revision, CancellationToken token)
+        {
+            Started = true;
+            await Release.Task;
+            return await inner.RemoveRuleAsync(id, revision, token);
+        }
+        public Task<PostFilterSnapshot> SetHiddenPostsActionAsync(HiddenPostsAction action, long revision, CancellationToken token) =>
+            inner.SetHiddenPostsActionAsync(action, revision, token);
+        public Task<PostFilterSnapshot> HidePostAsync(ResourceId thread, string post, bool replies, DateTimeOffset added, long revision, CancellationToken token) =>
+            inner.HidePostAsync(thread, post, replies, added, revision, token);
+        public Task<PostFilterSnapshot> UnhidePostAsync(ResourceId thread, string post, long revision, CancellationToken token) =>
+            inner.UnhidePostAsync(thread, post, revision, token);
     }
 
     [Fact]
@@ -151,6 +181,57 @@ public sealed class PostFilterDialogFocusTests
             TabItem tab = dialog.GetVisualDescendants().OfType<TabItem>().Single(item => item.Name == "PostFilterRulesTab");
             Assert.Same(tab, keys.Focused);
             Assert.Equal(3, edits.Count);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void RemovingTheMiddleRuleWithASlowSaveStillMovesTheFocusToTheNextLineAndEnterActsOnIt() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize(); Texts.SetLanguage("en");
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        SlowRemoveService service = new(new PostFilterDialogModelTests.StoreService(new PostFilterStore(directory.Path, lease)));
+        PostFilterSession session = new(service, () => new DateTimeOffset(2026, 11, 13, 12, 0, 0, TimeSpan.Zero));
+        await session.LoadAsync();
+        PostFilterDialogModel model = new(session, Thread);
+        foreach (string pattern in new[] { "alpha", "bravo", "charlie" })
+        {
+            model.Pattern = pattern;
+            Assert.True(await model.AddAsync());
+        }
+        Guid alpha = model.Rules[0].Rule.Id, charlie = model.Rules[2].Rule.Id;
+        PostFilterDialog dialog = new(model);
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+            Keys keys = new(dialog);
+            List<Button> removes = Buttons(dialog, "postFilter.remove");
+            Assert.Equal(3, removes.Count);
+
+            keys.TabTo(removes[1]);
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => service.Started && model.IsBusy, "the slow removal to start");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Equal(3, model.Rules.Count);
+            Assert.All(removes, button => Assert.False(button.IsEffectivelyEnabled)); // busy: the lines wait
+
+            service.Release.SetResult();
+            await BooruTestSupport.WaitAsync(() => model.Rules.Count == 2 && !model.IsBusy, "the middle rule to go");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Equal(new[] { removes[0], removes[2] }, Buttons(dialog, "postFilter.remove"));
+            Assert.Same(removes[2], keys.Focused); // the line that took its place, not the first one
+
+            // Enter now acts on the third rule, the one the focus was promised to.
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Count == 1 && !model.IsBusy, "the next rule to go");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Equal(alpha, model.Rules.Single().Rule.Id);
+            Assert.NotEqual(charlie, model.Rules.Single().Rule.Id);
+            Assert.Same(removes[0], keys.Focused);
         }
         finally { dialog.Close(); }
     });
