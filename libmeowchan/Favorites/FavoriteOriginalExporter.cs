@@ -141,7 +141,7 @@ public static class FavoriteOriginalExporter
 
     internal static Task<FavoriteExportResult> ExportAsync(IReadOnlyList<FavoriteExportAsset> assets, string destinationDirectory,
         string? filenameTemplate, OriginalExportSidecarOptions? sidecar, CancellationToken cancellationToken,
-        Action<FavoriteExportAsset, Action>? publishWithContentCheck = null)
+        Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null)
         => ExportCoreAsync(assets, destinationDirectory, null, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck);
 
     internal static Task<FavoriteExportResult> ExportWithHooksAsync(IReadOnlyList<FavoriteExportAsset> assets,
@@ -150,12 +150,12 @@ public static class FavoriteOriginalExporter
 
     internal static Task<FavoriteExportResult> ExportWithHooksAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, Hooks hooks, string? filenameTemplate, OriginalExportSidecarOptions? sidecar = null,
-        CancellationToken cancellationToken = default, Action<FavoriteExportAsset, Action>? publishWithContentCheck = null)
+        CancellationToken cancellationToken = default, Action<FavoriteExportAsset, Action?>? publishWithContentCheck = null)
         => ExportCoreAsync(assets, destinationDirectory, hooks, filenameTemplate, sidecar, cancellationToken, publishWithContentCheck);
 
     private static async Task<FavoriteExportResult> ExportCoreAsync(IReadOnlyList<FavoriteExportAsset> assets,
         string destinationDirectory, Hooks? hooks, string? filenameTemplate, OriginalExportSidecarOptions? sidecar,
-        CancellationToken cancellationToken, Action<FavoriteExportAsset, Action>? publishWithContentCheck)
+        CancellationToken cancellationToken, Action<FavoriteExportAsset, Action?>? publishWithContentCheck)
     {
         ArgumentNullException.ThrowIfNull(assets);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
@@ -173,6 +173,7 @@ public static class FavoriteOriginalExporter
             }
             try
             {
+                publishWithContentCheck?.Invoke(item, null);
                 SidecarExportResult? sidecarData = PrepareSidecar(item, sidecar, results.Count);
                 results.Add(await CopyOneAsync(item, root, hooks, filenameTemplate, sidecarData, sidecar, cancellationToken, publishWithContentCheck).ConfigureAwait(false));
             }
@@ -216,7 +217,7 @@ public static class FavoriteOriginalExporter
 
     private static async Task<FavoriteExportItem> CopyOneAsync(FavoriteExportAsset item, string root, Hooks? hooks, string? filenameTemplate,
         SidecarExportResult? sidecar, OriginalExportSidecarOptions? options, CancellationToken token,
-        Action<FavoriteExportAsset, Action>? publishWithContentCheck)
+        Action<FavoriteExportAsset, Action?>? publishWithContentCheck)
     {
         string directory = EnsureSafeDirectory(root, item.Key.Thread.Source, item.Key.Thread.Board,
             item.Key.Thread.Thread!);
@@ -265,7 +266,10 @@ public static class FavoriteOriginalExporter
                 if (File.Exists(candidate) || Directory.Exists(candidate))
                 {
                     if (await SameBytesAsync(candidate, item.Length, item.Key.Sha256, token).ConfigureAwait(false))
+                    {
+                        Publish(null);
                         return new(item.Key, FavoriteExportStatus.AlreadyExists, candidate, null);
+                    }
                     if (extraLength == 64) break;
                     continue;
                 }
@@ -277,7 +281,10 @@ public static class FavoriteOriginalExporter
                 catch (IOException) when (File.Exists(candidate))
                 {
                     if (await SameBytesAsync(candidate, item.Length, item.Key.Sha256, token).ConfigureAwait(false))
+                    {
+                        Publish(null);
                         return new(item.Key, FavoriteExportStatus.AlreadyExists, candidate, null);
+                    }
                 }
                 if (extraLength == 64) break;
             }
@@ -285,14 +292,15 @@ public static class FavoriteOriginalExporter
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
 
-        void Publish(Action moveFiles)
+        void Publish(Action? moveFiles)
         {
+            token.ThrowIfCancellationRequested();
             void MoveFiles()
             {
                 token.ThrowIfCancellationRequested();
-                moveFiles();
+                moveFiles?.Invoke();
             }
-            if (publishWithContentCheck != null) publishWithContentCheck(item, MoveFiles);
+            if (publishWithContentCheck != null) publishWithContentCheck(item, moveFiles == null ? null : MoveFiles);
             else MoveFiles();
         }
     }
@@ -301,7 +309,7 @@ public static class FavoriteOriginalExporter
         Encoding.UTF8.GetByteCount(Path.GetFileName(original)) <= MaxFileNameBytes - extension.Length;
 
     private static async Task<FavoriteExportItem?> TryPublishPairAsync(FavoriteExportAsset item, string temporary, string original,
-        SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token, Action<Action> publish)
+        SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token, Action<Action?> publish)
     {
         string sidecar = original + extension;
         bool originalExists = Path.Exists(original);
@@ -311,7 +319,10 @@ public static class FavoriteOriginalExporter
         {
             if (originalExists && await SameBytesAsync(sidecar, data.Utf8.Length,
                 Convert.ToHexStringLower(SHA256.HashData(data.Utf8.AsSpan())), token).ConfigureAwait(false))
+            {
+                publish(null);
                 return new(item.Key, FavoriteExportStatus.AlreadyExists, original, null);
+            }
             return null;
         }
 

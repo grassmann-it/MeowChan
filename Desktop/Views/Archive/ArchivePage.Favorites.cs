@@ -317,7 +317,7 @@ public partial class ArchivePage
 
     internal Func<(IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels)>? ReadSidecarExportRatings { get; set; }
     internal Func<FavoriteExportAsset, bool>? AllowsSidecarExport { get; set; }
-    internal Action<FavoriteExportAsset, Action>? PublishFavoriteOriginal { get; set; }
+    internal Action<FavoriteExportAsset, Action?>? PublishFavoriteOriginal { get; set; }
 
     internal async Task OpenOriginalExportAsync(IReadOnlyList<FavoriteExportAsset> frozenAssets, Control? origin = null,
         int missingCount = 0, string? scopeLabel = null)

@@ -11,11 +11,15 @@ namespace MeowChan.DesktopTests;
 public sealed class FavoriteOriginalContentBoundaryTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget)
     {
         using TempDirectory fixture = new();
         string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
@@ -42,7 +46,17 @@ public sealed class FavoriteOriginalContentBoundaryTests
         Assert.True(session.AllowsMediaSidecar(allowed.Key.Thread));
         Assert.True(session.AllowsMediaSidecar(laterBlocked.Key.Thread));
 
-        bool revoked = false;
+        string? existingPath = null;
+        if (existingTarget)
+        {
+            FavoriteExportResult initialExport = await FavoriteOriginalExporter.ExportAsync([laterBlocked], destination,
+                filenameTemplate: null, sidecar: null, cancellationToken: default, publishWithContentCheck: session.PublishFavoriteOriginal);
+            FavoriteExportItem copied = Assert.Single(initialExport.Items);
+            Assert.Equal(FavoriteExportStatus.Copied, copied.Status);
+            existingPath = Assert.IsType<string>(copied.Path);
+        }
+
+        bool revoked = false, wrappedBlockedOutput = false;
         void Revoke()
         {
             if (changeCatalog) catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), initial.AddMinutes(1));
@@ -57,8 +71,10 @@ public sealed class FavoriteOriginalContentBoundaryTests
         {
             WrapOutput = (asset, output) =>
             {
-                if (duringCopy && asset.Key == laterBlocked.Key)
+                if (asset.Key == laterBlocked.Key)
                 {
+                    wrappedBlockedOutput = true;
+                    Assert.True(duringCopy, "An original already outside the boundary must never reach staging.");
                     Assert.True(session.AllowsMediaSidecar(asset.Key.Thread));
                     Assert.Single(Directory.GetFiles(destination, ".favorite-pending-*", SearchOption.AllDirectories));
                     Revoke();
@@ -70,6 +86,7 @@ public sealed class FavoriteOriginalContentBoundaryTests
             destination, hooks, filenameTemplate: null, publishWithContentCheck: session.PublishFavoriteOriginal);
 
         Assert.True(revoked);
+        Assert.Equal(duringCopy, wrappedBlockedOutput);
         Assert.Collection(result.Items,
             item =>
             {
@@ -85,7 +102,13 @@ public sealed class FavoriteOriginalContentBoundaryTests
                 Assert.Equal("This medium is outside the current content boundary.", item.Error);
             });
         Assert.Equal("keep", await File.ReadAllTextAsync(foreign));
-        Assert.Equal(new[] { foreign, result.Items[0].Path! }.Order(StringComparer.Ordinal),
+        List<string> expectedFiles = [foreign, result.Items[0].Path!];
+        if (existingPath != null)
+        {
+            Assert.Equal(new byte[] { 4, 5, 6 }, await File.ReadAllBytesAsync(existingPath));
+            expectedFiles.Add(existingPath);
+        }
+        Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
 
         void WriteCeiling(string maximum, long revision) => File.WriteAllText(rulesPath,

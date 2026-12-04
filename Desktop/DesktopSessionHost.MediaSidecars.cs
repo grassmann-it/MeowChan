@@ -23,11 +23,11 @@ internal sealed partial class DesktopSessionHost
             && CreateLocalBooruPreviewPolicy().For(post) == BooruPreviewTreatment.Show;
     }
 
-    internal void PublishFavoriteOriginal(FavoriteExportAsset item, Action publish)
+    internal void PublishFavoriteOriginal(FavoriteExportAsset item, Action? publish)
     {
         if (!BooruMediaIdentity.IsBooruThread(item.Key.Thread))
         {
-            publish();
+            publish?.Invoke();
             return;
         }
 
@@ -36,7 +36,7 @@ internal sealed partial class DesktopSessionHost
         {
             if (!AllowsMediaSidecar(item.Key.Thread))
                 throw new InvalidDataException("This medium is outside the current content boundary.");
-            publish();
+            publish?.Invoke();
             return true;
         });
     }
