@@ -957,8 +957,10 @@ public sealed class DownloadsBooruWatcherTests
         Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
     });
 
-    [Fact]
-    public void WatcherSetupFromEmptyAndPopulatedDownloadsReturnsToTheExistingSearch() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WatcherSetupFromEmptyAndPopulatedDownloadsReturnsToTheExistingSearch(bool openSearchTab) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -990,9 +992,22 @@ public sealed class DownloadsBooruWatcherTests
         await BooruTestSupport.WaitAsync(SearchFocused, "search focus from empty Downloads");
 
         BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
-        int? searchTab = page.View.SearchTabs.ActiveId;
-        Assert.NotNull(searchTab);
-        page.Model.Search.SetInput("existing draft");
+        Assert.Null(page.View.SearchTabs.ActiveId);
+        Assert.Empty(page.View.SearchTabs.Ids);
+        int? searchTab = null;
+        if (openSearchTab)
+        {
+            Button add = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                button => button.Name == BooruWorkbenchView.NewSearchTabName);
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(SearchFocused, "focus in the newly opened search tab");
+            searchTab = Assert.Single(page.View.SearchTabs.Ids);
+            Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+        }
+        int[] tabsBefore = page.View.SearchTabs.Ids.ToArray();
+        TextBox input = Assert.IsAssignableFrom<TextBox>(window.FocusManager?.GetFocusedElement());
+        input.Text = "existing draft";
+        Assert.Equal("existing draft", page.Model.Search.View.Input);
         harness.Watchers.Seed(BooruUiFixtures.Watcher("w-active", "cat", clock: harness.Clock));
         await page.Model.Watchers.RefreshAsync();
         Assert.True(await page.View.ShowWatcherAsync(harness.Search, "w-active", () => true));
@@ -1014,6 +1029,9 @@ public sealed class DownloadsBooruWatcherTests
         setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(SearchFocused, "search focus from populated Downloads");
         Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+        Assert.Equal(tabsBefore, page.View.SearchTabs.Ids.ToArray());
+        TextBox focused = Assert.IsAssignableFrom<TextBox>(window.FocusManager?.GetFocusedElement());
+        Assert.Equal("existing draft", focused.Text);
         Assert.Equal("existing draft", page.Model.Search.View.Input);
         Assert.Equal(0, harness.ProviderRequests);
 
