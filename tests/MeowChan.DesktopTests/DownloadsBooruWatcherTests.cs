@@ -945,8 +945,10 @@ public sealed class DownloadsBooruWatcherTests
         TextBlock reason = window.FindControl<TextBlock>("DownloadsWatcherReason")!;
         string why = Texts.T("booru.ui.watcher.why.SourceWithheld");
         await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(why, StringComparison.Ordinal), "the withheld reason");
-        Assert.Contains(Texts.T("downloads.watcher.state.Blocked"), window.FindControl<TextBlock>("DownloadsWatcherTiming")!.Text);
-        Assert.DoesNotContain(Texts.T("downloads.watcher.state.Waiting"), window.FindControl<TextBlock>("DownloadsWatcherTiming")!.Text);
+        TextBlock status = window.FindControl<TextBlock>("DownloadsWatcherStatus")!;
+        Assert.True(status.IsEffectivelyVisible);
+        Assert.Contains(Texts.T("downloads.watcher.state.Blocked"), status.Text);
+        Assert.DoesNotContain(Texts.T("downloads.watcher.state.Waiting"), status.Text);
 
         Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
         Assert.False(check.IsEnabled);
