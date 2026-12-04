@@ -643,11 +643,11 @@
                             <StackPanel Margin="12,4,12,12" Spacing="{StaticResource Workspace.Space.8}">
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="card-title" TextWrapping="Wrap" />
                                 <StackPanel x:Name="DownloadsWatcherVisitSummary" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
-                                    <ToggleButton x:Name="DownloadsWatcherNewFindings">
+                                    <ToggleButton x:Name="DownloadsWatcherNewFindings" IsVisible="False">
                                         <TextBlock x:Name="DownloadsWatcherNewFindingsText" TextWrapping="Wrap"
                                                    AutomationProperties.LiveSetting="Polite" />
                                     </ToggleButton>
-                                    <TextBlock x:Name="DownloadsWatcherVisitNotice" Classes="workspace-meta" TextWrapping="Wrap"
+                                    <TextBlock x:Name="DownloadsWatcherVisitNotice" IsVisible="False" Classes="workspace-meta" TextWrapping="Wrap"
                                                AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />

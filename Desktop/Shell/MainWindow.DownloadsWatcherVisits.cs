@@ -42,7 +42,7 @@ public partial class MainWindow
             Baseline is { HasVisited: true } baseline && !baseline.PostIds.Contains(finding.Post.PostId);
     }
 
-    private sealed record DownloadsWatcherArrival(WatcherRow Target, IInputElement Fallback);
+    private sealed record DownloadsWatcherArrival(WatcherRow Target, IInputElement? Fallback);
 
     private DownloadsWatcherFindingsVisit? _downloadsWatcherFindingsVisit;
     private DownloadsWatcherArrival? _downloadsWatcherArrival;
@@ -57,7 +57,11 @@ public partial class MainWindow
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) => _downloadsWatcherArrival = null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
+        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) =>
+        {
+            QueueDownloadsWatcherVisitCheck();
+            if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
+        };
         Activated += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherNewFindings.Click += (_, _) =>
         {
@@ -74,15 +78,22 @@ public partial class MainWindow
     {
         _downloadsWatcherArrival = null;
         _downloadsWatcherFindingsVisit = null;
-        DownloadsWatcherVisitSummary.IsVisible = false;
+        HideDownloadsWatcherVisitSummary();
+    }
+
+    private void HideDownloadsWatcherVisitSummary()
+    {
+        DownloadsWatcherVisitNotice.IsVisible = false;
+        DownloadsWatcherNewFindings.IsVisible = false;
         DownloadsWatcherNoNewFindings.IsVisible = false;
+        DownloadsWatcherVisitSummary.IsVisible = false;
     }
 
     private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings)
     {
         if (findings is null || _downloadsWatcherContent?.HasChoice != true || !_downloadsWatcherDetailsOpen)
         {
-            DownloadsWatcherVisitSummary.IsVisible = DownloadsWatcherNoNewFindings.IsVisible = false;
+            HideDownloadsWatcherVisitSummary();
             return findings?.Rows ?? [];
         }
         DownloadsWatcherFindingsVisit? visit = _downloadsWatcherFindingsVisit;
@@ -96,9 +107,12 @@ public partial class MainWindow
         }
 
         BooruWatcherVisitBaseline? baseline = visit.Baseline;
-        DownloadsWatcherVisitSummary.IsVisible = baseline is not null || visit.Unavailable;
+        if (baseline is null && !visit.Unavailable)
+        {
+            HideDownloadsWatcherVisitSummary();
+            return findings.Rows;
+        }
         DownloadsWatcherNoNewFindings.IsVisible = false;
-        if (!DownloadsWatcherVisitSummary.IsVisible) return findings.Rows;
         DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false;
         DownloadsWatcherVisitNotice.Text = Texts.T(visit.Unavailable
             ? "downloads.watcher.visit.unavailable" : "downloads.watcher.visit.first");
@@ -119,6 +133,7 @@ public partial class MainWindow
             DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
             DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
         }
+        DownloadsWatcherVisitSummary.IsVisible = true;
         QueueDownloadsWatcherVisitCheck();
         return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
     }
@@ -127,12 +142,9 @@ public partial class MainWindow
     {
         DownloadsWatcherQuery.BringIntoView();
         if (!DownloadsWatcherQuery.Focus()) FocusDownloadsWatcherList();
-        if ((DownloadsWatcherQuery.IsFocused || DownloadsWatcherList.IsKeyboardFocusWithin)
-            && FocusManager?.GetFocusedElement() is { } fallback)
-        {
-            _downloadsWatcherArrival = new(target, fallback);
-            QueueDownloadsWatcherArrivalFocus(target);
-        }
+        // The Downloads controls can still be waiting for their first layout after navigation.
+        _downloadsWatcherArrival = new(target, FocusManager?.GetFocusedElement());
+        QueueDownloadsWatcherArrivalFocus(target);
     }
 
     private void QueueDownloadsWatcherArrivalFocus(WatcherRow target)
@@ -140,7 +152,7 @@ public partial class MainWindow
         if (_downloadsWatcherArrival is not { } arrival || arrival.Target.Key != target.Key
             || !ReferenceEquals(arrival.Target.Owner, target.Owner) || !HasDownloadsWatcherDetails(target)) return;
 
-        if (_downloadsWatcherFindingsVisit is { Baseline: null, Unavailable: false }) return;
+        if (_downloadsWatcherFindingsVisit is null or { Baseline: null, Unavailable: false }) return;
         if (_downloadsWatcherFindingsVisit is not { NewRows.Length: > 0 } visit)
         {
             _downloadsWatcherArrival = null;
@@ -151,14 +163,22 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (!ReferenceEquals(_downloadsWatcherArrival, arrival)) return;
-            _downloadsWatcherArrival = null;
-            if (ReferenceEquals(FocusManager?.GetFocusedElement(), arrival.Fallback) && CanUseDownloadsWatchers
-                && SelectedDownloadsWatcher is { } selected && IsDownloadsWatcherCurrent(selected)
+            IInputElement? focused = FocusManager?.GetFocusedElement();
+            if (focused is not null && !ReferenceEquals(focused, arrival.Fallback)
+                && !DownloadsWatcherQuery.IsFocused && !DownloadsWatcherList.IsKeyboardFocusWithin)
+            {
+                _downloadsWatcherArrival = null;
+                return;
+            }
+            if (CanUseDownloadsWatchers && SelectedDownloadsWatcher is { } selected && IsDownloadsWatcherCurrent(selected)
                 && MatchesDownloadsWatcherVisit(visit, selected)
                 && ReferenceEquals(_downloadsWatcherFindingsVisit, visit) && visit.NewRows.Length > 0
                 && HasDownloadsWatcherDetails(selected) && DownloadsWatcherNewFindings.IsEffectivelyVisible
                 && DownloadsWatcherNewFindings.IsEffectivelyEnabled && DownloadsWatcherNewFindings.Focus())
+            {
+                _downloadsWatcherArrival = null;
                 DownloadsWatcherNewFindings.BringIntoView();
+            }
         }, DispatcherPriority.Loaded);
     }
 
