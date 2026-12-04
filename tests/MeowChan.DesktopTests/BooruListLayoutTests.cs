@@ -106,20 +106,23 @@ public sealed class BooruListLayoutTests
     public void PreviewKeepsAspectAndNaturalSizeAndDecodesForTheMonitor() => Run(() =>
     {
         using Fixture fixture = new();
+        Image? VisiblePreview(string id) => fixture.Frame(id).GetVisualDescendants().OfType<Image>()
+            .SingleOrDefault(image => AutomationProperties.GetAutomationId(image) == "BooruPreview:" + id && image.IsEffectivelyVisible);
+
         foreach (int width in new[] { 800, 1152, 1840 })
         {
             fixture.ResizeViewport(width);
             BooruComponentDispatcher.WaitUntil(() => new[] { "101", "102", "103" }
-                .All(id => fixture.Frame(id).Child is Image { Source: Bitmap }), "all three decoded thumbnails");
+                .All(id => VisiblePreview(id)?.Source is Bitmap), "all three decoded thumbnails");
             fixture.Settle();
             Border landscape = fixture.Frame("101");
-            Image image = Assert.IsType<Image>(landscape.Child);
+            Image image = Assert.IsType<Image>(VisiblePreview("101"));
             Near(landscape.Bounds.Width, image.Bounds.Width);
             Near(landscape.Bounds.Width * 1291 / 2048, image.Bounds.Height);
-            Image portrait = Assert.IsType<Image>(fixture.Frame("102").Child);
+            Image portrait = Assert.IsType<Image>(VisiblePreview("102"));
             Near(fixture.Frame("102").Bounds.Height, portrait.Bounds.Height);
             Near(portrait.Bounds.Height * 600 / 950, portrait.Bounds.Width);
-            Image small = Assert.IsType<Image>(fixture.Frame("103").Child);
+            Image small = Assert.IsType<Image>(VisiblePreview("103"));
             Near(56, small.Bounds.Width);
             Near(36, small.Bounds.Height);
             Border placeholder = fixture.Frame("104");
@@ -131,9 +134,10 @@ public sealed class BooruListLayoutTests
         Assert.Equal(1.5, fixture.Window.RenderScaling);
         fixture.ResizeViewport(1840);
         AssertBands(fixture, 224, 150, 168, tagsBelow: false);
-        BooruComponentDispatcher.WaitUntil(() => fixture.Frame("101").Child is Image { Source: Bitmap }, "the scaled decoded thumbnail");
+        BooruComponentDispatcher.WaitUntil(() => VisiblePreview("101")?.Source is Bitmap bitmap && bitmap.PixelSize.Width == 336,
+            "the 336-pixel thumbnail for 224 DIPs at 1.5x");
         fixture.Settle();
-        Image scaled = Assert.IsType<Image>(fixture.Frame("101").Child);
+        Image scaled = Assert.IsType<Image>(VisiblePreview("101"));
         Near(224, scaled.Bounds.Width);
         Assert.Equal(336, Assert.IsAssignableFrom<Bitmap>(scaled.Source).PixelSize.Width);
         Border gifBadge = Find<Border>(fixture.Card("102"), "BooruResultKind:102");
