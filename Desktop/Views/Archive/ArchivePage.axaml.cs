@@ -471,6 +471,7 @@ public partial class ArchivePage : UserControl
                 _busy = false;
                 if (_thread == null)
                 {
+                    ClearReaderReference();
                     _mediaProjectionPending = false;
                     _retainedMediaPosition = null;
                     ++_mediaPositionRequest;
