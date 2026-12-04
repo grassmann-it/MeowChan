@@ -180,19 +180,15 @@ internal static class ArchiveCleanupExecutionFiles
         }
     }
 
-    internal sealed class VerifiedAlbumCopies : IDisposable
+    internal static class VerifiedAlbumCopies
     {
         private sealed record Copy(ArchiveCleanupAlbumWitness Witness, FileStream Stream,
-            RegularProfileFileIdentity Identity, ProfileDirectoryIdentity Directory) : IDisposable
-        {
-            public void Dispose() => Stream.Dispose();
-        }
-        private readonly List<Copy> _copies = new();
+            RegularProfileFileIdentity Identity, ProfileDirectoryIdentity Directory);
 
-        internal static async Task<VerifiedAlbumCopies> OpenAsync(IReadOnlyList<ArchiveCleanupAlbumWitness> witnesses,
-            string profile, Action<long>? verifiedBytes, CancellationToken token)
+        internal static async Task RunAsync(IReadOnlyList<ArchiveCleanupAlbumWitness> witnesses,
+            string profile, Action<long>? verifiedBytes, Func<Action, Task> execute, CancellationToken token)
         {
-            VerifiedAlbumCopies result = new();
+            List<Copy> copies = new();
             try
             {
                 foreach (ArchiveCleanupAlbumWitness witness in witnesses)
@@ -203,9 +199,10 @@ internal static class ArchiveCleanupExecutionFiles
                         || LegacyTrashStore.IsOriginalReserved(profile, witness.Path))
                         throw new InvalidDataException("A verified saved album copy is no longer available.");
                     ProfileDirectoryIdentity directory = ProfileDirectoryIdentity.Capture(witness.Directory);
-                    FileStream stream = directory.OpenRegularFile(witness.Directory, Path.GetFileName(witness.Path));
+                    FileStream? stream = null;
                     try
                     {
+                        stream = directory.OpenRegularFile(witness.Directory, Path.GetFileName(witness.Path));
                         if (RegularProfileFile.TryGetIdentity(stream) is not { } identity || identity.Size != witness.Key.Length
                             || !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)),
                                 witness.Key.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -213,19 +210,22 @@ internal static class ArchiveCleanupExecutionFiles
                         Copy copy = new(witness, stream, identity, directory);
                         RequireCurrent(copy, profile);
                         verifiedBytes?.Invoke(identity.Size);
-                        result._copies.Add(copy);
+                        copies.Add(copy);
+                        stream = null;
                     }
-                    catch { stream.Dispose(); throw; }
+                    finally { stream?.Dispose(); }
                 }
-                return result;
-            }
-            catch { result.Dispose(); throw; }
-        }
 
-        // The commit fence checks that the hashed object still owns its name.
-        internal void RequireCurrent(string profile)
-        {
-            foreach (Copy copy in _copies) RequireCurrent(copy, profile);
+                // The commit fence checks that each hashed object still owns its name.
+                await execute(() =>
+                {
+                    foreach (Copy copy in copies) RequireCurrent(copy, profile);
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                foreach (Copy copy in copies) copy.Stream.Dispose();
+            }
         }
 
         private static void RequireCurrent(Copy copy, string profile)
@@ -236,11 +236,6 @@ internal static class ArchiveCleanupExecutionFiles
                 || RegularProfileFile.TryGetIdentity(copy.Stream) != copy.Identity
                 || RegularProfileFile.TryGetIdentity(copy.Witness.Path) != copy.Identity)
                 throw new InvalidDataException("A verified saved album copy changed.");
-        }
-
-        public void Dispose()
-        {
-            foreach (Copy copy in _copies) copy.Dispose();
         }
     }
 

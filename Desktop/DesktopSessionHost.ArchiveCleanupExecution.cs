@@ -159,9 +159,6 @@ internal sealed partial class DesktopSessionHost
                     row, ProfileDirectory, token).ConfigureAwait(false);
                 if (!SameCleanupFiles(plan.Files[row.Id], currentFiles))
                     throw new InvalidDataException("The owned file inventory changed after confirmation.");
-                using var albumCopies = await ArchiveCleanupExecutionFiles.VerifiedAlbumCopies.OpenAsync(row.AlbumWitnesses,
-                    ProfileDirectory, ArchiveCleanupAlbumBytesVerifiedForTests, token).ConfigureAwait(false);
-
                 // Protection/work and catalog checks stay fresh before each physical file deletion.
                 // The media inventory itself naturally changes after our own first deletion.
                 async Task RevalidateGuard()
@@ -175,41 +172,9 @@ internal sealed partial class DesktopSessionHost
                     if (!SameCatalogPlan(catalog, now) || now.SharedMediaDirectories.Count != 0)
                         throw new InvalidDataException("Archive ownership changed during cleanup.");
                 }
-                void RequireMediaAnnotationsProof()
-                {
-                    RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
-                    albumCopies.RequireCurrent(ProfileDirectory);
-                }
-                void CommitFile(Action deleteFile)
-                {
-                    BeforeArchiveCleanupFileCommitForTests?.Invoke();
-                    _profileLease.RunStoreWrite(admission, () =>
-                    {
-                        RequireMediaAnnotationsProof();
-                        deleteFile();
-                        return true;
-                    });
-                }
 
-                await ArchiveCleanupExecutionFiles.DeleteAsync(currentFiles, ProfileDirectory, RevalidateGuard,
-                    bytes =>
-                    {
-                        deletedFiles++; deletedBytes += bytes;
-                        AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
-                    }, CommitFile, journalBinding, _profileLease.EnsureDirectoryIdentity, token).ConfigureAwait(false);
-                if (currentFiles.All(directory => directory.Files.Count == 0))
-                {
-                    // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.
-                    ArchiveCleanupPreview zeroRecheck = await CollectArchiveCleanupPreviewCoreAsync(plan.Preview.OpenThreadIds, token, row).ConfigureAwait(false);
-                    RequireCleanupPreview(plan.Preview, zeroRecheck);
-                    RequireCleanupRow(row, zeroRecheck);
-                }
-                await RevalidateGuard().ConfigureAwait(false);
-                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, () =>
-                {
-                    RequireMediaAnnotationsProof();
-                    ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
-                }).ConfigureAwait(false);
+                await ArchiveCleanupExecutionFiles.VerifiedAlbumCopies.RunAsync(row.AlbumWitnesses, ProfileDirectory,
+                    ArchiveCleanupAlbumBytesVerifiedForTests, DeleteThreadAsync, token).ConfigureAwait(false);
                 deleted.Add(row.Id);
                 _profileLease.RunStoreWrite(admission, () =>
                 {
@@ -218,6 +183,45 @@ internal sealed partial class DesktopSessionHost
                             ArchiveCleanupJournal.Remove(ProfileDirectory, directory.Evidence.Directory, journalBinding);
                     return true;
                 });
+
+                async Task DeleteThreadAsync(Action requireCurrentAlbumCopies)
+                {
+                    void RequireMediaAnnotationsProof()
+                    {
+                        RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
+                        requireCurrentAlbumCopies();
+                    }
+                    void CommitFile(Action deleteFile)
+                    {
+                        BeforeArchiveCleanupFileCommitForTests?.Invoke();
+                        _profileLease.RunStoreWrite(admission, () =>
+                        {
+                            RequireMediaAnnotationsProof();
+                            deleteFile();
+                            return true;
+                        });
+                    }
+
+                    await ArchiveCleanupExecutionFiles.DeleteAsync(currentFiles, ProfileDirectory, RevalidateGuard,
+                        bytes =>
+                        {
+                            deletedFiles++; deletedBytes += bytes;
+                            AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
+                        }, CommitFile, journalBinding, _profileLease.EnsureDirectoryIdentity, token).ConfigureAwait(false);
+                    if (currentFiles.All(directory => directory.Files.Count == 0))
+                    {
+                        // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.
+                        ArchiveCleanupPreview zeroRecheck = await CollectArchiveCleanupPreviewCoreAsync(plan.Preview.OpenThreadIds, token, row).ConfigureAwait(false);
+                        RequireCleanupPreview(plan.Preview, zeroRecheck);
+                        RequireCleanupRow(row, zeroRecheck);
+                    }
+                    await RevalidateGuard().ConfigureAwait(false);
+                    await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, () =>
+                    {
+                        RequireMediaAnnotationsProof();
+                        ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
+                    }).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
