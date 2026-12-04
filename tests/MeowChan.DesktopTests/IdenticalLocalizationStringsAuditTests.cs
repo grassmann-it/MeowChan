@@ -14,16 +14,16 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (6896, 112, "4e5d4b3381b1d68c3623e5508f0ea91bdbe0f9428d8868a94b932e2587d50c75"),
-            ["es"] = (6831, 106, "d7c77b45d2f92fdb16b0b4c9e1d11d89ee3ddabd0269a0028e86492406d64528"),
-            ["fr"] = (6831, 143, "aa460cbaeed743a77b0a520d7ba5dfe6f37f13b7f6e49a8b8d64c406843a53c2"),
-            ["it"] = (6837, 149, "7c08fd66f2acbdca3deaf155920bf86996545c7a8e985fd7b37b57e0488db2e9"),
-            ["ja"] = (6705, 79, "abed537017f8166965d9c6487535a89235e0f879770c2203b04dc37f80131019"),
-            ["ko"] = (6705, 76, "3f74beebbf17b124cd0a38e013f9ae5c05410f10478e8a6d8e8d73e065a5e4b8"),
-            ["pl"] = (6896, 117, "930dc38215b794ceb8c97f452b4ed1f579ac31bf7af5d3a2cd68f9db50e59ed6"),
-            ["pt-BR"] = (6837, 163, "cf3ace2f964cd3a2aae9fcb856edf7ea96743e6febed308bcca1754f267dd0ac"),
-            ["ru"] = (6874, 80, "4305183d2316c912f758de08ef4b4752bc701c0219ddb5ba278ce56011be9433"),
-            ["zh-Hans"] = (6705, 70, "016cf6799982b4bd111722088829631a9cbf782ab0c8e27c2b9801a8fa81f5fc"),
+            ["cs"] = (6897, 112, "4e5d4b3381b1d68c3623e5508f0ea91bdbe0f9428d8868a94b932e2587d50c75"),
+            ["es"] = (6832, 106, "d7c77b45d2f92fdb16b0b4c9e1d11d89ee3ddabd0269a0028e86492406d64528"),
+            ["fr"] = (6832, 143, "aa460cbaeed743a77b0a520d7ba5dfe6f37f13b7f6e49a8b8d64c406843a53c2"),
+            ["it"] = (6838, 149, "7c08fd66f2acbdca3deaf155920bf86996545c7a8e985fd7b37b57e0488db2e9"),
+            ["ja"] = (6706, 79, "abed537017f8166965d9c6487535a89235e0f879770c2203b04dc37f80131019"),
+            ["ko"] = (6706, 76, "3f74beebbf17b124cd0a38e013f9ae5c05410f10478e8a6d8e8d73e065a5e4b8"),
+            ["pl"] = (6897, 117, "930dc38215b794ceb8c97f452b4ed1f579ac31bf7af5d3a2cd68f9db50e59ed6"),
+            ["pt-BR"] = (6838, 163, "cf3ace2f964cd3a2aae9fcb856edf7ea96743e6febed308bcca1754f267dd0ac"),
+            ["ru"] = (6875, 80, "4305183d2316c912f758de08ef4b4752bc701c0219ddb5ba278ce56011be9433"),
+            ["zh-Hans"] = (6706, 70, "016cf6799982b4bd111722088829631a9cbf782ab0c8e27c2b9801a8fa81f5fc"),
         };
 
     // The provider number, unit and precision retain the same punctuation in these packs.
@@ -44,8 +44,8 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [Fact]
     public void EnglishSourceCatalogHasTheAuditedUniqueInventory()
     {
-        Assert.Equal(6832, BuiltInCatalog.English.Count);
-        Assert.Equal(6832, BuiltInCatalog.German.Count);
+        Assert.Equal(6833, BuiltInCatalog.English.Count);
+        Assert.Equal(6833, BuiltInCatalog.German.Count);
         Assert.Equal(BuiltInCatalog.English.Count, BuiltInCatalog.English.Keys.Distinct(StringComparer.Ordinal).Count());
     }
 
