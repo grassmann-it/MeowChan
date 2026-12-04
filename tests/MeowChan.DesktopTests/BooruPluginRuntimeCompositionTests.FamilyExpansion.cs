@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -26,17 +27,19 @@ namespace MeowChan.DesktopTests;
 public sealed partial class BooruPluginRuntimeCompositionTests
 {
     [Theory]
-    [InlineData(false, false, false, true)]
-    [InlineData(false, true, false, true)]
-    [InlineData(true, false, false, true)]
-    [InlineData(true, true, false, true)]
-    [InlineData(false, false, true, true)]
-    [InlineData(false, true, true, true)]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false)]
-    [InlineData(false, false, true, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, true, false, true, false)]
+    [InlineData(true, false, false, true, false)]
+    [InlineData(true, true, false, true, false)]
+    [InlineData(false, false, true, true, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(false, false, false, false, false)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, false, false, false, true)]
     public async Task DeliveredFamilyExpansionRepairsOnlyTheBuildAndRequiresSeparateSourceOptIn(
-        bool gelbooru, bool acceptBundledPlugins, bool retainedDanbooruAccount, bool retainedIntegrityPermission)
+        bool gelbooru, bool acceptBundledPlugins, bool retainedDanbooruAccount, bool retainedIntegrityPermission,
+        bool damagedReselectionDigest)
     {
         using TempDirectory folder = new();
         string profile = Path.Combine(folder.Path, "profile");
@@ -111,6 +114,41 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         // retained profile/cache basis, not even the old manifest at its former path.
         File.Delete(Path.Combine(oldInstall, manifest));
         byte[] beforeStartup = await File.ReadAllBytesAsync(store.StorePath);
+
+        if (damagedReselectionDigest)
+        {
+            // Model a retained backup binding with an intact original envelope and a damaged sidecar.
+            string digestPath = store.PreReselectionBackupPath + ".sha256";
+            byte[] wrongDigest = Encoding.ASCII.GetBytes(new string('0', 64) + "\n");
+            await File.WriteAllBytesAsync(store.PreReselectionBackupPath, beforeStartup);
+            await File.WriteAllBytesAsync(digestPath, wrongDigest);
+            var envelope = JsonNode.Parse(beforeStartup)!.AsObject();
+            var payload = JsonNode.Parse(Convert.FromBase64String(envelope["payload"]!.GetValue<string>()))!.AsObject();
+            payload["reselectionBackupSha256"] = Convert.ToHexStringLower(SHA256.HashData(beforeStartup));
+            byte[] bound = JsonSerializer.SerializeToUtf8Bytes(payload);
+            envelope["payload"] = Convert.ToBase64String(bound);
+            envelope["sha256"] = Convert.ToHexString(SHA256.HashData(bound));
+            await File.WriteAllBytesAsync(store.StorePath, JsonSerializer.SerializeToUtf8Bytes(envelope));
+
+            Configure(profile);
+            using DanbooruStub stub = new();
+            DesktopSessionHost host = Create(profile, stub);
+            try
+            {
+                await host.StartAsync().WaitAsync(Deadline);
+                Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+                var deferred = Family(await store.ReadAsync());
+                Assert.Null(deferred.Active);
+                Assert.Equal(prior.CandidateId, deferred.SelectedCandidateId);
+                Assert.Equal(prior.ExecutionRevision, deferred.LastGood!.ExecutionRevision);
+                Assert.Contains("backup digest differs", deferred.Problem, StringComparison.Ordinal);
+                Assert.DoesNotContain(newSource, host.Plugins!.BooruSources.Keys);
+                Assert.Equal(beforeStartup, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
+                Assert.Equal(wrongDigest, await File.ReadAllBytesAsync(digestPath));
+            }
+            finally { await StopAsync(host); }
+            return;
+        }
 
         await UseSessionAsync(acceptBundledPlugins, async session =>
         {

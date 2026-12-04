@@ -116,8 +116,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             throw new ArgumentException("Startup inventory contains duplicate candidate identities.");
         // Logged only after the profile write succeeded, so no line claims an update that was not saved.
         List<(string PluginId, string From, string To, string Path, string Carried, string? PinnedVersion)> carryOvers = new();
-        bool preserveBooruBackup = false;
-        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async document =>
+        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async (document, original) =>
         {
             if (proofs is not null)
             {
@@ -452,6 +451,23 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         next = next with { Problem = "Source identity conflict requires explicit selection: " + string.Join(", ", conflicts.Concat(newConflicts)) };
                     else
                     {
+                        if (booruUpdate is not null)
+                        {
+                            byte[] backupSource = original ?? throw new InvalidOperationException("Missing established plugin profile.");
+                            string backupHash = document.ReselectionBackupSha256
+                                ?? Convert.ToHexStringLower(SHA256.HashData(backupSource));
+                            try
+                            {
+                                await PreserveReselectionBackupAsync(backupSource, backupHash, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                            {
+                                next = next with { Problem = "Automatic bundled update deferred: " + error.Message };
+                                plugins.Add(SameExceptRevision(old, next) ? old : next);
+                                continue;
+                            }
+                            document = document with { ReselectionBackupSha256 = backupHash };
+                        }
                         PluginReleaseSnapshot? lastGood = old.LastGood;
                         if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
                         PluginSdkTransitionSnapshot? sdkTransition = sdkUpgrade
@@ -483,7 +499,6 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         // never while a later ownership/conflict check can still reject it.
                         if (booruUpdate is not null)
                         {
-                            preserveBooruBackup = true;
                             // The verified delivery is now selected directly. Any prior binding
                             // remains in the immutable backup and no longer supplies startup authority.
                             document = document with { Bindings = document.Bindings.Where(value => value.PluginId != pluginId).ToArray() };
@@ -510,7 +525,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
             return document with { Profile = state with { Plugins = plugins } };
-        }, () => preserveBooruBackup, cancellationToken));
+        }, cancellationToken));
     }
 
     private async Task<PluginProfileSnapshot> LogCarryOversAfter(
@@ -531,7 +546,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         SdkJson.Serialize(old).AsSpan().SequenceEqual(SdkJson.Serialize(next with { LifecycleRevision = old.LifecycleRevision }));
 
     private async Task<PluginProfileSnapshot> MutateStartupDocumentAsync(long expectedRevision,
-        Func<BundledProfileDocument, Task<BundledProfileDocument>> update, Func<bool> preserveReselectionBackup,
+        Func<BundledProfileDocument, byte[]?, Task<BundledProfileDocument>> update,
         CancellationToken cancellationToken)
     {
         // Same lock order as explicit reselection: live source permissions, then
@@ -539,8 +554,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true,
-                preserveReselectionOnUpdate: preserveReselectionBackup).ConfigureAwait(false);
+            return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true).ConfigureAwait(false);
         }
         finally { repairPermissionGate?.Release(); }
     }
@@ -801,11 +815,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         CancellationToken cancellationToken) => MutateDocumentAsync(expectedRevision,
             document => Task.FromResult(document with { Profile = update(document.Profile) }), cancellationToken);
 
-    private async Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
+    private Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
         bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
         Func<byte[], CancellationToken, Task>? preserveOriginal = null,
-        Func<Action>? prepareCommit = null, Func<bool>? preserveReselectionOnUpdate = null)
+        Func<Action>? prepareCommit = null) => MutateDocumentAsync(expectedRevision, (document, _) => update(document),
+            cancellationToken, preserveReselectionBackup, skipWriteWhenUnchanged, preserveOriginal, prepareCommit);
+
+    private async Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
+        Func<BundledProfileDocument, byte[]?, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
+        bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
+        Func<byte[], CancellationToken, Task>? preserveOriginal = null, Func<Action>? prepareCommit = null)
     {
         // Opt-in startup evidence: boundary markers only (inert without an active diagnostic run).
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "begin");
@@ -819,8 +839,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         PluginProfileSnapshot state = document.Profile;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "read");
         if (state.Revision != expectedRevision) throw new PluginProfileConflictException(expectedRevision, state.Revision);
-        BundledProfileDocument updated = await update(document).ConfigureAwait(false);
-        preserveReselectionBackup |= preserveReselectionOnUpdate?.Invoke() == true;
+        BundledProfileDocument updated = await update(document, original).ConfigureAwait(false);
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "decided");
         // A startup observation that changes nothing must not advance the profile revision or
         // rewrite the file; an existing profile stays byte-identical across clean starts.
