@@ -9,6 +9,9 @@ using MeowChan.Interfaces;
 
 namespace MeowChan.Archive;
 
+/// <summary>Position in the thread list (<see cref="ArchiveSql.ThreadCaptureOrderKey"/> order): the stored order key and the thread.</summary>
+internal readonly record struct ArchiveThreadCursor(string OrderKey, ResourceId Id);
+
 internal static partial class ArchiveSql
 {
     internal const int SchemaVersion = 13;
@@ -212,6 +215,57 @@ internal static partial class ArchiveSql
         return new ArchiveThreadPage(Array.AsReadOnly(items.ToArray()), count, offset);
     }
 
+    /// <summary>The order of the thread list and the media index: newest capture first, then the thread identity as tie breaker.</summary>
+    internal const string ThreadCaptureOrderKey = "COALESCE(t.last_captured_at,t.first_seen_at)";
+
+    /// <summary>
+    /// One keyset page of the thread list in <see cref="ThreadCaptureOrderKey"/> order: the threads after <paramref name="after"/>
+    /// (null: from the start), or, with <paramref name="newerThan"/>, only threads whose order key is later than that cutoff. No
+    /// OFFSET (whose skipped rows are sorted again for every page) and no total count per page; each row carries its own cursor.
+    /// The identity is unique, so equal capture times never repeat or skip a thread across pages.
+    /// </summary>
+    internal static IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)> ReadPageAfter(SqliteConnection connection,
+        SqliteTransaction transaction, ArchiveThreadCursor? after, string? newerThan, int limit)
+    {
+        if (limit is < 1 or > 1000) throw new ArgumentOutOfRangeException(nameof(limit));
+        List<string> where = new();
+        if (after != null)
+            where.Add($"({ThreadCaptureOrderKey}<$key OR {ThreadCaptureOrderKey}=$key AND (t.source,t.board,t.thread)>($source,$board,$thread))");
+        if (newerThan != null) where.Add($"{ThreadCaptureOrderKey}>$cutoff");
+        using SqliteCommand command = Command(connection, transaction,
+            $"SELECT {SummaryColumns},{ThreadCaptureOrderKey} FROM archive_threads t {(where.Count == 0 ? "" : "WHERE " + string.Join(" AND ", where))} "
+            + $"ORDER BY {ThreadCaptureOrderKey} DESC,t.source,t.board,t.thread LIMIT $limit");
+        if (after is { } position)
+        {
+            command.Parameters.AddWithValue("$key", position.OrderKey);
+            AddId(command, position.Id);
+        }
+        if (newerThan != null) command.Parameters.AddWithValue("$cutoff", newerThan);
+        command.Parameters.AddWithValue("$limit", limit);
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<(ArchiveThreadSummary, ArchiveThreadCursor)> items = new(limit);
+        while (reader.Read())
+        {
+            ArchiveThreadSummary summary = ReadSummaryRow(reader);
+            items.Add((summary, new ArchiveThreadCursor(reader.GetString(12), summary.Id)));
+        }
+        return items.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Additive index serving <see cref="ThreadCaptureOrderKey"/> order, so a keyset page is a short index range instead of a sort
+    /// of every thread. Created once in the catalog's open transaction; readers of a catalog without it get the same rows.
+    /// </summary>
+    internal static void EnsureThreadCaptureOrderIndex(SqliteConnection connection, SqliteTransaction transaction, CancellationToken token)
+    {
+        using SqliteCommand command = Command(connection, transaction, """
+            CREATE INDEX IF NOT EXISTS archive_thread_capture_order
+            ON archive_threads(COALESCE(last_captured_at,first_seen_at) DESC,source,board,thread)
+            """);
+        token.ThrowIfCancellationRequested();
+        command.ExecuteNonQuery();
+    }
+
     private static ArchiveThreadSummary ReadSummaryRow(SqliteDataReader reader)
     {
         ThreadSourceState state = (ThreadSourceState)reader.GetInt32(6);
@@ -227,8 +281,13 @@ internal static partial class ArchiveSql
     internal static ArchivedThreadView? ReadThread(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)
         => ReadThreadSnapshot(connection, transaction, id, CancellationToken.None);
 
+    /// <summary>
+    /// A thread read in one transaction. Without <paramref name="includePostText"/> the posts carry no subject, author or HTML:
+    /// the media index and the gallery selection never read them, and the text is most of a thread's bytes. Such a view is only for
+    /// media projections; it is never shown, exported or merged.
+    /// </summary>
     internal static ArchivedThreadView? ReadThreadSnapshot(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool includePostText = true)
     {
         ArchiveThreadSummary? summary = ReadSummary(connection, transaction, id);
         if (summary == null) return null;
@@ -258,7 +317,7 @@ internal static partial class ArchiveSql
             }
         }
         using SqliteCommand postsCommand = Command(connection, transaction, $"""
-            SELECT post,ordinal,fields,posted_at,subject,author,html,is_deleted,{PostAttachmentPresenceColumn(connection, transaction)}
+            SELECT post,ordinal,fields,posted_at,{(includePostText ? "subject,author,html" : "NULL,NULL,NULL")},is_deleted,{PostAttachmentPresenceColumn(connection, transaction)}
             FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread ORDER BY ordinal,post
             """);
         AddId(postsCommand, id);

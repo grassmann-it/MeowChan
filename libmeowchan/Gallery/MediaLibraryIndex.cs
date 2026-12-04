@@ -188,15 +188,8 @@ internal static class MediaLibraryIndexBuilder
         try { reader = await openReader(cancellationToken).ConfigureAwait(false); }
         catch (FileNotFoundException error) when (readBooruCatalog != null || readImportCatalog != null || readFolderSources != null) { noArchive = error; }
         await using ArchiveReader? readerGuard = reader;
-        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = new();
-        for (int offset = 0; reader != null; offset += ArchiveReader.MediaIndexPageSize)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (page, directories) = await reader.ReadMediaIndexPageAsync(offset, cancellationToken).ConfigureAwait(false);
-            for (int index = 0; index < page.Items.Count; index++)
-                threads.Add((page.Items[index], directories?[index]));
-            if (page.Items.Count < ArchiveReader.MediaIndexPageSize || threads.Count >= page.TotalCount) break;
-        }
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads =
+            reader == null ? new() : await ReadThreadListAsync(reader, cancellationToken).ConfigureAwait(false);
 
         int done = 0, reused = 0;
         progress?.Report(new(0, threads.Count, 0));
@@ -249,7 +242,8 @@ internal static class MediaLibraryIndexBuilder
                 }
                 else
                 {
-                    ArchivedThreadView? view = await reader!.ReadThreadAsync(summary.Id, cancellationToken).ConfigureAwait(false);
+                    // Posts without their text: the projection reads attachments and order only, never a post's HTML.
+                    ArchivedThreadView? view = await reader!.ReadThreadMediaAsync(summary.Id, cancellationToken).ConfigureAwait(false);
                     if (view == null)
                     {
                         // Deleted since the page read.
@@ -348,6 +342,49 @@ internal static class MediaLibraryIndexBuilder
         }
         if (noArchive != null && entries.Count == 0) throw noArchive;
         return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests);
+    }
+
+    /// <summary>
+    /// Every thread of the catalog in capture order, by keyset pages (each page its own short read). The order key of the first row is
+    /// the cutoff ("Stichtag"): a thread captured while the pages are read moves above the cursor and would be missed, but its key is
+    /// then later than the cutoff, so one more pass over the threads newer than the cutoff picks it up. Such a thread is listed once,
+    /// with its newest summary, in front (where the capture order puts it); a thread deleted meanwhile is skipped when it is read.
+    /// </summary>
+    internal static Task<List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)>> ReadThreadListAsync(
+        ArchiveReader reader, CancellationToken cancellationToken) => ReadThreadListAsync(reader.ReadMediaIndexPageAsync, cancellationToken);
+
+    /// <summary>The same over any page source; a test can change the catalog between two pages.</summary>
+    internal static async Task<List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)>> ReadThreadListAsync(
+        Func<ArchiveThreadCursor?, string?, CancellationToken, Task<MediaIndexPage>> readPage, CancellationToken cancellationToken)
+    {
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> threads = new();
+        string? cutoff = null;
+        ArchiveThreadCursor? cursor = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MediaIndexPage page = await readPage(cursor, null, cancellationToken).ConfigureAwait(false);
+            for (int index = 0; index < page.Items.Count; index++) threads.Add((page.Items[index], page.Directories?[index]));
+            if (page.Items.Count == 0) break;
+            cutoff ??= page.Cursors[0].OrderKey;
+            cursor = page.Cursors[^1];
+            if (page.Items.Count < ArchiveReader.MediaIndexPageSize) break;
+        }
+        if (cutoff == null) return threads;
+        List<(ArchiveThreadSummary Summary, IReadOnlyList<string>? Directories)> newer = new();
+        cursor = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MediaIndexPage page = await readPage(cursor, cutoff, cancellationToken).ConfigureAwait(false);
+            for (int index = 0; index < page.Items.Count; index++) newer.Add((page.Items[index], page.Directories?[index]));
+            if (page.Items.Count < ArchiveReader.MediaIndexPageSize) break;
+            cursor = page.Cursors[^1];
+        }
+        if (newer.Count == 0) return threads;
+        HashSet<ResourceId> moved = newer.Select(thread => thread.Summary.Id).ToHashSet();
+        newer.AddRange(threads.Where(thread => !moved.Contains(thread.Summary.Id)));
+        return newer;
     }
 
     // Reuse by generation: the identity is bookkeeping about how the generation was learned, not part of what was read.
