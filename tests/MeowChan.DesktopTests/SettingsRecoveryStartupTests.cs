@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
@@ -136,4 +137,23 @@ public sealed class SettingsRecoveryStartupTests : IDisposable
     [InlineData(null, "en-GB", "en")]
     public void TheStartupLanguageIsTheBackupsOrTheOperatingSystemsWithEnglishAsTheFallback(string? saved, string osCulture, string expected) =>
         Assert.Equal(expected, SettingsRecoveryRequiredException.StartupLanguage(saved, CultureInfo.GetCultureInfo(osCulture)));
+
+    [Theory]
+    [InlineData("FR", "de-DE", "fr", "Paramètres")]
+    [InlineData(null, "de-DE", "de", "Einstellungen")]
+    [InlineData("xx-unknown", "de-DE", "en", "Settings")]
+    public void ProfileStartupLoadsTheResolvedCatalog(string? saved, string osCulture, string expected, string title)
+    {
+        using TempDirectory profile = new();
+        if (saved is not null)
+            File.WriteAllText(Path.Combine(profile.Path, SettingsRecoveryRequiredException.SettingsFileName),
+                JsonSerializer.Serialize(new { Language = saved }));
+
+        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(
+            Config.ReadStartupLanguage(profile.Path), CultureInfo.GetCultureInfo(osCulture)));
+
+        Assert.Equal(expected, Texts.Language);
+        Assert.Equal(title, Texts.T("settings.title"));
+        Assert.Empty(Texts.Warnings);
+    }
 }
