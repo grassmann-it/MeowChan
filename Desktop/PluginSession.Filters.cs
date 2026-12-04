@@ -19,6 +19,9 @@ namespace MeowChan.Desktop;
 internal sealed partial class PluginSession
 {
     private PluginProfileSnapshot _grants = new(0, Array.Empty<PluginActivationSnapshot>(), Array.Empty<PluginGrantSnapshot>());
+    // Guarded by _state. Filter bindings recheck their grant before every staged
+    // read; the resolution itself is shared for one immutable grant snapshot.
+    private readonly FilterGrantCache _grantCache = new();
 
     internal void AttachContent(ThreadContentRuntime content) => _filterStages.Attach(content, ResolveFilterAsync);
 
@@ -62,7 +65,39 @@ internal sealed partial class PluginSession
     }
 
     private PluginGrantAuthorizationSnapshot Grant(string plugin, string key, FilterBindingRequest request) =>
-        PluginGrantAuthorization.Resolve(_grants, plugin, key, request.Item.ImageBoard.Name,
+        _grantCache.Resolve(_grants, plugin, key, request.Item.ImageBoard.Name,
             request.Item.Thread.Board.BoardCode, request.RuleId);
 
+}
+
+/// <summary>
+/// Shares grant resolutions while the profile's grant snapshot is unchanged. Every
+/// grant change publishes a new immutable snapshot, which discards all entries, so a
+/// revoked or changed grant is seen by the very next authorization check.
+/// Not thread-safe; the owner serializes access.
+/// </summary>
+internal sealed class FilterGrantCache
+{
+    private const int MaximumEntries = 256;
+    private readonly Dictionary<(string Plugin, string Key, string Source, string? Board, string? Rule), PluginGrantAuthorizationSnapshot> _entries = new();
+    private PluginProfileSnapshot? _snapshot;
+
+    /// <summary>Number of actual resolutions, for diagnostics and tests.</summary>
+    internal long Resolutions { get; private set; }
+
+    internal PluginGrantAuthorizationSnapshot Resolve(PluginProfileSnapshot profile, string plugin, string key,
+        string source, string? board, string? rule)
+    {
+        if (!ReferenceEquals(profile, _snapshot) || _entries.Count >= MaximumEntries)
+        {
+            _entries.Clear();
+            _snapshot = profile;
+        }
+
+        if (_entries.TryGetValue((plugin, key, source, board, rule), out PluginGrantAuthorizationSnapshot? cached)) return cached;
+        PluginGrantAuthorizationSnapshot resolved = PluginGrantAuthorization.Resolve(profile, plugin, key, source, board, rule);
+        Resolutions++;
+        _entries[(plugin, key, source, board, rule)] = resolved;
+        return resolved;
+    }
 }
