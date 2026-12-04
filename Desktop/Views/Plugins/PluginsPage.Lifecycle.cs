@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -16,7 +17,7 @@ public partial class PluginsPage
     /// facts the status line and buttons already use: it adds no action, so approval, consent, activation, SDK transition and
     /// migration keep their own buttons and confirmations.
     /// </summary>
-    private void RenderLifecycle(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    internal void RenderLifecycle(PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
         RenderLifecycleSteps(C<WrapPanel>("PluginStepChips"), entry, presentation);
         string? next = LifecycleNextText(entry, presentation);
@@ -49,7 +50,7 @@ public partial class PluginsPage
             _ => null
         };
 
-    private void RefreshPluginAttention(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    internal void RefreshPluginAttention(PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
         string? reason = PluginAttentionReason(presentation);
         bool warning = reason != null || ExceptionalStatus(presentation, entry.Diagnostics.Count > 0) != null;
@@ -58,7 +59,7 @@ public partial class PluginsPage
         attention.Text = reason ?? (warning && !next.IsVisible ? Texts.T("plugins.step.next.fix") : null);
         attention.IsVisible = attention.Text != null && attention.Text != next.Text;
         var banner = C<WorkspaceBanner>("PluginAttentionBanner");
-        banner.Classes.Set(WorkspaceBanner.WarningClass, warning);
+        banner.Type = warning ? NotificationType.Warning : NotificationType.Information;
         banner.ShowSeverityIcon = warning;
         banner.IsVisible = warning || next.IsVisible;
     }
