@@ -20,15 +20,16 @@ public sealed partial class MediaPage
     private const string CompareAction = "media.selection.compare";
     private const string CompareIcon = "columns";
     private readonly Button _selCompare = new() { Name = "MediaSelectionCompare" };
-    private MediaComparisonDialog? _comparisonDialog;
+    private (MediaComparisonDialog Dialog, bool IncludesBooru)? _comparison;
 
     internal Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<IReadOnlyList<GalleryEntry>>>? ResolveComparisonAsync { get; set; }
 
     internal Func<long>? ReadComparisonContentGeneration { get; set; }
 
-    private void CloseSelectionComparison()
+    private void RevokeSelectionComparisonForContentBoundary()
     {
-        if (_comparisonDialog is { IsVisible: true } dialog) dialog.Close();
+        if (_comparison is { } comparison && comparison.IncludesBooru && comparison.Dialog.IsVisible)
+            comparison.Dialog.Close();
     }
 
     private void WireSelectionCompare()
@@ -58,16 +59,17 @@ public sealed partial class MediaPage
 
     private async Task OpenSelectionComparisonAsync(Control? origin = null)
     {
-        if (!_selCompare.IsEnabled || _comparisonDialog != null || _grid.Selection.Count != 2
+        if (!_selCompare.IsEnabled || _comparison != null || _grid.Selection.Count != 2
             || ResolveComparisonAsync is not { } resolve || TopLevel.GetTopLevel(this) is not Window owner) return;
         MediaLibraryEntry[] selected = SelectedTiles.Select(tile => tile.Entry).ToArray();
         if (selected.Length != 2 || !selected.All(CanCompare)) return;
 
-        Func<long>? generation = selected.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Thread)) ? ReadComparisonContentGeneration : null;
+        bool includesBooru = selected.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Thread));
+        Func<long>? generation = includesBooru ? ReadComparisonContentGeneration : null;
         long? admittedGeneration = generation?.Invoke();
         bool Current() => !_lifetime.IsCancellationRequested && generation?.Invoke() == admittedGeneration;
         MediaComparisonDialog dialog = new(selected, token => resolve(selected, token), Current);
-        _comparisonDialog = dialog;
+        _comparison = (dialog, includesBooru);
         try
         {
             _ = PausePanelVideo();
@@ -77,7 +79,7 @@ public sealed partial class MediaPage
         }
         finally
         {
-            _comparisonDialog = null;
+            _comparison = null;
             if (!_lifetime.IsCancellationRequested && IsEffectivelyVisible && !OwnedWindowOpen())
             {
                 if (origin != null)
