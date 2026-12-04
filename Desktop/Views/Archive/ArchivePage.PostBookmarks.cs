@@ -277,15 +277,6 @@ public partial class ArchivePage
         if (target == null) return false;
         // Capture the previous archive state before publishing the exact target view.
         beforeShow();
-        ClearQuoteHistory(); CancelReferences();
-        ShowCapturedView(target.View, key.Post);
-        int shownRequest = _contentRequest;
-        int interaction = _readerInteractionRevision;
-        bool Current() => !_ended && !operation.IsCancellationRequested && shownRequest == _contentRequest
-            && ReferenceEquals(_thread, target.View) && interaction == _readerInteractionRevision;
-        await RevealPostAsync(key.Post, Current); // An explicit jump: a post the reader view hides is shown.
-        await RestoreReaderAnchorAsync(new ReaderAnchor(key.Thread, key.Post, 0, key.Post), stillRequested: Current);
-        if (textAnchor != null && Current()) await ShowBookmarkTextAsync(key, textAnchor, Current);
-        return !_ended && shownRequest == _contentRequest && ReferenceEquals(_thread, target.View);
+        return await ShowExactArchivedPostAsync(target.View, key.Post, operation.Token, textAnchor);
     }
 }

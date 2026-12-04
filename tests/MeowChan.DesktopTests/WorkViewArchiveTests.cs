@@ -13,6 +13,7 @@ public sealed class WorkViewArchiveTests
     // The matrix of §1.4 verbatim: id → (Barebones, Simple, Advanced).
     public static TheoryData<string, Presence, Presence, Presence> Matrix => new()
     {
+        { "archive.header.post-link", Presence.Direct, Presence.Direct, Presence.Direct },
         { "archive.header.refresh", Presence.Overflow, Presence.Direct, Presence.Direct },
         { "archive.header.cleanup", Presence.Overflow, Presence.Overflow, Presence.Direct },
         { "archive.header.transfer-preview", Presence.Overflow, Presence.Overflow, Presence.Direct },

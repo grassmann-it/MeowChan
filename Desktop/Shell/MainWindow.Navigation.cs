@@ -208,6 +208,12 @@ public partial class MainWindow
             });
         };
         _archivePage.OpenReaderRequested = OpenLargeReader;
+        _archivePage.OpenPostLinkReader = (origin, thread) =>
+        {
+            if (_selectedPage != WorkspacePage.Archive || _largeReaderOpen) return false;
+            OpenLargeReader(origin, new[] { thread });
+            return _largeReaderOpen;
+        };
         _archivePage.CloseReaderRequested = () => CloseLargeReader();
         _archivePage.GoToDownloadsRequested = GoToDownloads;
         // AP2 search carry-over: Archive (or the reader) -> Media file name search.
