@@ -52,6 +52,22 @@ internal sealed partial class DesktopSessionHost
     internal Task<IReadOnlyList<LegacyTrashEntry>> ReadLegacyTrashAsync(CancellationToken token = default)
         => Task.Run(() => { EnsureReady(); return LegacyTrash.Read(); }, token);
 
+    internal Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)> FilterVisibleLegacyTrashAsync(
+        IReadOnlyList<LegacyTrashEntry> entries, CancellationToken token = default)
+        => Task.Run(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            EnsureReady();
+            return LegacyTrashSelection.FilterByContentBoundary(entries, ReadLegacyTrashContentBoundary());
+        }, token);
+
+    private MediaContentBoundary? ReadLegacyTrashContentBoundary() =>
+        MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is { } filter
+            ? new MediaContentBoundary(filter, ReadBooruCatalog) : null;
+
+    private bool AllowsLegacyTrashOccurrence(MediaLibraryEntry occurrence) =>
+        LegacyTrashSelection.IsAllowedByContentBoundary(occurrence, ReadLegacyTrashContentBoundary());
+
     internal Task<LegacyTrashConflictObservation> InspectLegacyTrashConflictAsync(LegacyTrashEntry entry, CancellationToken token)
         => Task.Run(() => { EnsureReady(); return LegacyTrash.InspectConflict(entry); }, token);
 
@@ -143,7 +159,8 @@ internal sealed partial class DesktopSessionHost
     {
         token.ThrowIfCancellationRequested();
         if (_registry.StorageRelocationWorkStore is not { } work || _registry.BooruCatalog is not { } booru
-            || occurrence.Directory == null || _downloadQueue.HasStorageRelocationTransfer(occurrence.Directory))
+            || occurrence.Directory == null || _downloadQueue.HasStorageRelocationTransfer(occurrence.Directory)
+            || !AllowsLegacyTrashOccurrence(occurrence))
             throw LegacyTrashSelection.Unavailable();
         StorageRelocationReferences references = new(_profileLease, _content.Catalog, work, booru, ManualImportStore);
         var registry = references.Read(token);

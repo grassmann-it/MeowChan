@@ -29,7 +29,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashReleasePreview>> PrepareReleaseOriginal,
         Func<LegacyTrashReleasePreview, CancellationToken, Task> ReleaseOriginal,
         bool CanPurge,
-        Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashConflictObservation>> InspectConflict);
+        Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashConflictObservation>> InspectConflict,
+        Func<IReadOnlyList<LegacyTrashEntry>, CancellationToken, Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)>>? FilterVisible = null);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
@@ -40,6 +41,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         Name = "LegacyTrashRecoveryDetails", HorizontalContentAlignment = HorizontalAlignment.Stretch
     };
     private readonly TextBlock _empty = Line("LegacyTrashEmpty");
+    private readonly TextBlock _hiddenNotice = Line("LegacyTrashHiddenCount");
     private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
     private readonly TextBlock _status = Line("LegacyTrashStatus");
     private readonly TextBlock _error = Line("LegacyTrashError");
@@ -51,7 +53,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
     private readonly Button _close = Button("LegacyTrashClose", "action.close");
     private IReadOnlyList<LegacyTrashEntry> _shown = [];
-    private bool _loaded, _busy, _closed, _disposed;
+    private int _hidden;
+    private bool _loaded, _busy, _closed, _disposed, _boundaryRefreshPending;
     private Guid? _selectionBeforeRefresh;
 
     internal LegacyTrashWindow(Actions actions)
@@ -61,6 +64,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         AutomationProperties.SetAutomationId(this, "LegacyTrashWindow");
         AutomationProperties.SetAutomationId(_entries, "LegacyTrashEntries");
+        AutomationProperties.SetAutomationId(_hiddenNotice, "LegacyTrashHiddenCount");
+        _hiddenNotice.Classes.Add("muted");
         AutomationProperties.SetName(_entries, Texts.T("legacyTrash.entries"));
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
@@ -97,7 +102,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         {
             Margin = new Thickness(16, 0, 16, 16),
             Spacing = 12,
-            Children = { _empty, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
+            Children = { _empty, _hiddenNotice, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
         };
         DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(
             _close, [_refresh, _emptyBin], _status, statusAbove: true), _error), modal: true);
@@ -125,7 +130,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _recoveryDetails.IsVisible = false;
         _entries.MaxHeight = entry is { CanReturn: true } ? 104 : 208;
         _entries.IsVisible = _shown.Count > 0;
-        SetMessage(_empty, _loaded && _shown.Count == 0 ? Texts.T("legacyTrash.empty") : null);
+        SetMessage(_empty, _loaded && _shown.Count == 0 && _hidden == 0 ? Texts.T("legacyTrash.empty") : null);
+        SetMessage(_hiddenNotice, _loaded && _hidden > 0 ? MediaLibraryCatalog.ContentBoundaryCount(_hidden) : null);
         SetMessage(_purgeUnavailable, !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
         if (entry != null)
         {
@@ -243,15 +249,31 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private static string DescribeIdentity(LegacyTrashObjectId identity) => string.Join(" / ",
         new[] { identity.VolumeId, identity.FileId, identity.BirthId }.Where(value => !string.IsNullOrEmpty(value)));
 
-    private async Task RefreshAsync(CancellationToken token) => SetEntries(await _actions.Read(token));
+    internal void RefreshContentBoundary()
+    {
+        if (_closed || _actions.FilterVisible == null) return;
+        if (_busy) { _boundaryRefreshPending = true; return; }
+        OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.content-boundary");
+    }
 
-    private async Task RecheckAsync(CancellationToken token) => SetEntries(await _actions.Recover(token));
+    private async Task RefreshAsync(CancellationToken token) => await ApplyEntriesAsync(await _actions.Read(token), token);
 
-    private void SetEntries(IReadOnlyList<LegacyTrashEntry> entries)
+    private async Task RecheckAsync(CancellationToken token) => await ApplyEntriesAsync(await _actions.Recover(token), token);
+
+    private async Task ApplyEntriesAsync(IReadOnlyList<LegacyTrashEntry> entries, CancellationToken token)
+    {
+        (IReadOnlyList<LegacyTrashEntry> visible, int hidden) = _actions.FilterVisible is { } filter
+            ? await filter(entries, token)
+            : (entries, 0);
+        SetEntries(visible, hidden);
+    }
+
+    private void SetEntries(IReadOnlyList<LegacyTrashEntry> entries, int hidden)
     {
         if (_closed) return;
         Guid? previous = Selected?.Id ?? _selectionBeforeRefresh;
         _shown = entries.OrderByDescending(row => row.DeletedAt).ToArray();
+        _hidden = Math.Max(0, hidden);
         _loaded = true;
         _entries.ItemsSource = _shown;
         _entries.SelectedItem = _shown.FirstOrDefault(entry => entry.Id == previous) ?? _shown.FirstOrDefault();
@@ -259,9 +281,17 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         RenderSelection();
     }
 
+    private async Task<bool> IsAllowedForActionAsync(LegacyTrashEntry entry, CancellationToken token)
+    {
+        if (_actions.FilterVisible is not { } filter) return true;
+        if ((await filter([entry], token)).Hidden == 0) return true;
+        await RefreshAsync(token);
+        return false;
+    }
+
     private async Task RestoreAsync(CancellationToken token)
     {
-        if (Selected is not { Phase: LegacyTrashPhase.Parked } entry) return;
+        if (Selected is not { Phase: LegacyTrashPhase.Parked } entry || !await IsAllowedForActionAsync(entry, token)) return;
         if (!await DialogPrompt.ConfirmAsync(this, Texts.T("legacyTrash.restore"),
                 Texts.T("legacyTrash.restoreConfirm", entry.OriginalPath), Texts.T("legacyTrash.restore"),
                 Texts.T("action.cancel"), danger: false, automationId: "LegacyTrashRestoreConfirm")) return;
@@ -270,7 +300,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
 
     private async Task ReturnConflictAsync(CancellationToken token)
     {
-        if (Selected is not { CanReturn: true } entry) return;
+        if (Selected is not { CanReturn: true } entry || !await IsAllowedForActionAsync(entry, token)) return;
         string? name = await PromptForReturnNameAsync(entry);
         if (name == null) return;
         LegacyTrashReturnPreview preview = await _actions.PrepareReturn(entry, name, token);
@@ -334,7 +364,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
 
     private async Task ReleaseOriginalAsync(CancellationToken token)
     {
-        if (Selected is not { CanReleaseOriginal: true } entry) return;
+        if (Selected is not { CanReleaseOriginal: true } entry || !await IsAllowedForActionAsync(entry, token)) return;
         LegacyTrashReleasePreview preview;
         try { preview = await _actions.PrepareReleaseOriginal(entry, token); }
         catch (LegacyTrashRecoveryRequiredException error)
@@ -363,11 +393,25 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     {
         if (!_actions.CanPurge) return;
         LegacyTrashEntry[] approved = _shown.Where(entry => entry.Phase == LegacyTrashPhase.Parked).ToArray();
+        if (_actions.FilterVisible is { } filter && approved.Length > 0)
+        {
+            (IReadOnlyList<LegacyTrashEntry> visible, int hidden) = await filter(approved, token);
+            if (hidden > 0)
+            {
+                await RefreshAsync(token);
+                approved = _shown.Where(entry => entry.Phase == LegacyTrashPhase.Parked).ToArray();
+            }
+            else
+                approved = visible.ToArray();
+        }
         if (approved.Length == 0 || !await ConfirmPurgeAsync(approved)) return;
         await MutateAndRefreshAsync(async ct =>
         {
+            LegacyTrashEntry[] allowed = approved;
+            if (_actions.FilterVisible is { } recheck && allowed.Length > 0)
+                allowed = (await recheck(allowed, ct)).Visible.ToArray();
             Exception? firstFailure = null;
-            foreach (LegacyTrashEntry entry in approved)
+            foreach (LegacyTrashEntry entry in allowed)
             {
                 try { await _actions.Purge(entry, ct); }
                 catch (Exception error) when (IsOperationError(error)) { firstFailure ??= error; }
@@ -423,6 +467,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _loaded = false;
         _selectionBeforeRefresh = Selected?.Id;
         _shown = [];
+        _hidden = 0;
         _entries.ItemsSource = _shown;
         RenderSelection();
         await RefreshAsync(token);
@@ -442,6 +487,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         catch (Exception error) when (IsOperationError(error)) { ReportError(error); }
         finally
         {
+            bool refreshPending = _boundaryRefreshPending;
+            _boundaryRefreshPending = false;
             _busy = false;
             if (!_closed)
             {
@@ -452,6 +499,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
                     if (previousFocus is not { IsVisible: true, IsEffectivelyEnabled: true } || !previousFocus.Focus())
                         _close.Focus();
                 }
+                if (refreshPending && _actions.FilterVisible != null)
+                    OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.content-boundary");
             }
         }
     }

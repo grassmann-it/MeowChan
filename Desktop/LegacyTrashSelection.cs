@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Gallery;
 using MeowChan.Downloader;
 using MeowChan.Import;
@@ -208,6 +209,57 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
 
     private static bool Same(string? left, string? right) => left != null && right != null
         && StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(left), StorageRelocationPaths.Normalize(right));
+
+    internal static bool TryReadOwner(LegacyTrashEntry entry, out LegacyTrashOwner? owner)
+    {
+        owner = null;
+        string? raw = entry.OwnerRevision?.TrimStart();
+        if (string.IsNullOrEmpty(raw) || raw[0] != '{') return false;
+        try
+        {
+            LegacyTrashOwner? parsed = JsonSerializer.Deserialize<LegacyTrashOwner>(raw);
+            if (parsed?.Entry is null) return false;
+            owner = parsed;
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    internal static bool IsAllowedByContentBoundary(LegacyTrashEntry entry, MediaContentBoundary? boundary)
+    {
+        if (boundary == null) return true;
+        if (!TryReadOwner(entry, out LegacyTrashOwner? owner)) return true;
+        return IsAllowedByContentBoundary(owner!.Occurrence, boundary);
+    }
+
+    internal static bool IsAllowedByContentBoundary(MediaLibraryEntry occurrence, MediaContentBoundary? boundary)
+    {
+        if (boundary == null) return true;
+        if (occurrence.BooruPostId != null)
+            return boundary.ReasonFor(occurrence.BooruIdentity.GetValueOrDefault()) == BooruContentReason.Allowed;
+        return boundary.Allows(occurrence.Thread);
+    }
+
+    internal static (IReadOnlyList<LegacyTrashEntry> Visible, int Hidden) FilterByContentBoundary(
+        IReadOnlyList<LegacyTrashEntry> entries, MediaContentBoundary? boundary)
+    {
+        if (boundary == null || entries.Count == 0) return (entries, 0);
+        List<LegacyTrashEntry>? visible = null;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            LegacyTrashEntry entry = entries[i];
+            if (!IsAllowedByContentBoundary(entry, boundary))
+            {
+                if (visible == null)
+                {
+                    visible = new List<LegacyTrashEntry>(entries.Count - 1);
+                    for (int kept = 0; kept < i; kept++) visible.Add(entries[kept]);
+                }
+            }
+            else visible?.Add(entry);
+        }
+        return visible == null ? (entries, 0) : (visible, entries.Count - visible.Count);
+    }
 
     internal static InvalidDataException Unavailable() => new("The selected media occurrence is no longer uniquely authorized.");
 }
