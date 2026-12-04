@@ -50,6 +50,9 @@ internal static partial class MediaPageChecks
                 await CheckNightContactSheetWithoutPickerAsync(shell, page, provider);
                 await CaptureNightContactSheetAsync(shell, page, exportPath);
                 await CaptureNightSpreadAsync(shell, page);
+                if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                    || Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_NATIVE_ALLOWED") == "1")
+                    await CheckNightSpreadNativeKeysAsync(shell, page);
                 await CaptureNightArchiveLinkAsync(shell);
             }, expectedEntries: 8, sessionFactory: () => OfflineDemo.CreateSession(profile, "en"));
         }
@@ -148,6 +151,69 @@ internal static partial class MediaPageChecks
         Require(selected is 0 or 1 && Grid.GetColumn(current) == 1 - selected,
             "The first page of the RTL spread must be on the right.");
         Program.CaptureWindow(shell, "smoke-night-gallery-rtl-spread.png");
+        GalleryViewerChecksAccess.Click(viewer, "GalleryClose");
+        await UntilAsync(() => !host.IsVisible);
+        await shell.GalleryCleanupTask.WaitAsync(Deadline);
+    }
+
+    private static async Task CheckNightSpreadNativeKeysAsync(MainWindow shell, MediaPage page)
+    {
+        await shell.MediaReturnTask.WaitAsync(Deadline);
+        page.ClearSelection();
+        page.Grid.Selection.SelectRange(0, 2);
+        var selected = page.SelectedTiles.Select(tile => tile.Entry).ToArray();
+        Require(selected.Length == 3 && selected.Select(entry => entry.AssetId).Distinct().Count() == 3
+            && selected.All(entry => entry is { AssetId.Length: > 0, Presence: MeowChan.Gallery.MediaLibraryPresence.Present }
+                && Path.GetExtension(entry.Name) == ".png"), "The native RTL journey needs three distinct saved PNGs.");
+        await ClickMediaSelectionActionAsync(page, "MediaSelectionGallery", "media.selection.gallery");
+        ContentControl host = shell.FindControl<ContentControl>("GalleryHost")!;
+        await UntilAsync(() => host is { IsVisible: true, Content: GalleryViewer });
+        var viewer = (GalleryViewer)host.Content!;
+        Image single = NightControl<Image>(viewer, "GalleryImage");
+        Grid spread = NightControl<Grid>(viewer, "GallerySpread");
+        Image current = NightControl<Image>(spread, "GallerySpreadCurrent");
+        Image neighbor = NightControl<Image>(spread, "GallerySpreadNeighbor");
+        await UntilAsync(() => viewer.Filmstrip.Count == 3 && viewer.Filmstrip.CurrentIndex == 0
+            && viewer.CurrentEntry?.Asset.AssetId == selected[0].AssetId);
+        Require(Enumerable.Range(0, selected.Length)
+            .All(index => viewer.Filmstrip.EntryAt(index)?.Asset.AssetId == selected[index].AssetId),
+            "The gallery must retain the selected media order.");
+        var coverKey = viewer.CurrentEntry!.EntryKey;
+        viewer.SetOverflowOpen(true);
+        await UntilAsync(() => viewer.IsOverflowOpen);
+        RadioButton rtl = NightControl<RadioButton>(viewer.OverflowMenuContent, "gallery.spread.rtl");
+        SmokeActionClick.Execute(rtl);
+        CheckBox cover = NightControl<CheckBox>(viewer.OverflowMenuContent, "gallery.spread.cover");
+        cover.IsChecked = true;
+        SmokeActionClick.Execute(cover);
+        await UntilAsync(() => rtl.IsChecked == true && cover.IsChecked == true && !spread.IsEffectivelyVisible
+            && single is { IsEffectivelyVisible: true, Opacity: 1, Source: Bitmap });
+        viewer.SetOverflowOpen(false);
+        await UntilAsync(() => !viewer.IsOverflowOpen);
+
+        using MediaNativeInput input = new(shell);
+        await UntilAsync(() => shell.IsActive);
+        viewer.FocusGallerySurface();
+        await UntilAsync(() => ReferenceEquals(shell.FocusManager?.GetFocusedElement(), viewer));
+        await input.KeyAsync(MediaNativeInput.Left);
+        await UntilAsync(() => viewer.Filmstrip.CurrentIndex == 1 && viewer.CurrentEntry?.Asset.AssetId == selected[1].AssetId
+            && spread.IsEffectivelyVisible && current.Source is Bitmap && neighbor.Source is Bitmap);
+        shell.UpdateLayout();
+        var partnerField = typeof(GalleryViewer).GetField("_spreadNeighborEntry",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Require(partnerField?.GetValue(viewer) is MeowChan.Gallery.GalleryEntry partner
+            && partner.Asset.AssetId == selected[2].AssetId, "The left leaf must render the third selected page.");
+        Require(current.TranslatePoint(new Point(current.Bounds.Width / 2, current.Bounds.Height / 2), spread) is { } right
+            && neighbor.TranslatePoint(new Point(neighbor.Bounds.Width / 2, neighbor.Bounds.Height / 2), spread) is { } left
+            && left.X < spread.Bounds.Width / 2 && right.X > spread.Bounds.Width / 2,
+            "The first RTL pair must display page two on the right and page three on the left.");
+
+        Require(shell.IsActive && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), viewer),
+            "The gallery must retain native focus for the return key.");
+        await input.KeyAsync(MediaNativeInput.Right);
+        await UntilAsync(() => viewer.Filmstrip.CurrentIndex == 0 && viewer.CurrentEntry?.EntryKey == coverKey
+            && single.Source is Bitmap && !spread.IsEffectivelyVisible);
+        Console.WriteLine($"SMOKE S03 RTL NATIVE KEYS PASS [{input.Backend}]: Left opened {selected[2].AssetId}|{selected[1].AssetId}; Right restored cover {selected[0].AssetId}.");
         GalleryViewerChecksAccess.Click(viewer, "GalleryClose");
         await UntilAsync(() => !host.IsVisible);
         await shell.GalleryCleanupTask.WaitAsync(Deadline);
