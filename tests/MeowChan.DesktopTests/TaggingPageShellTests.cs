@@ -158,6 +158,32 @@ public sealed class TaggingPageShellTests
     }, extraDecidedState: TagQueueState.Done);
 
     [Fact]
+    public void ANewRowClickAfterClosingCancelsSelectionAndStartFocusRestoration() => WithTaggingPage(false, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        TagQueueKey original = page.Rows[0].Key;
+        TagQueueKey replacement = page.Rows[1].Key;
+        page.ShownList.SelectedIndex = 0;
+        Assert.True(page.StartButton.Focus());
+        Press(window, PhysicalKey.Space);
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true }, "the focus walk");
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+        CloseQueueWithEscape(window, viewer);
+
+        window.UpdateLayout();
+        ListBoxItem clicked = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromIndex(1));
+        ContextGestures.Click(clicked);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+        Assert.Equal(replacement, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
+        Assert.NotEqual(original, replacement);
+        Assert.True(clicked.IsKeyboardFocusWithin);
+        Assert.False(page.StartButton.IsFocused);
+    }, includeSecondImage: true);
+
+    [Fact]
     public void ContinuingAtAQueueRowReturnsSelectionAndFocusToThatRow() => WithTaggingPage(false, async (window, _, _) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
