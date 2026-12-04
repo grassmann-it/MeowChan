@@ -5979,7 +5979,7 @@
     "settings.footer.booruActions": "Показывать действия Booru",
     "settings.footer.booruActions.hint": "Включено по умолчанию. Отключите, чтобы скрыть страницу Booru и инструменты Danbooru. Источник Danbooru, наблюдения и загрузки продолжат работать.",
     "settings.footer.show": "показывать прямо на нижней панели",
-    "settings.footer.always": "всегда показывается на нижней панели",
+    "settings.footer.always": "Всегда показывается",
     "settings.footer.moveUp": "Переместить «{0}» выше",
     "settings.footer.moveDown": "Переместить «{0}» ниже",
     "settings.footer.reset": "Сбросить к значениям по умолчанию",

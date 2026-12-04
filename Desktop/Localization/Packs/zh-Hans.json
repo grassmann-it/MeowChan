@@ -5833,7 +5833,7 @@
     "settings.footer.booruActions": "显示 Booru 操作",
     "settings.footer.booruActions.hint": "默认开启。关闭后会隐藏 Booru 页面和 Danbooru 工具。Danbooru 来源、监视和下载会继续运行。",
     "settings.footer.show": "直接显示在底部栏",
-    "settings.footer.always": "始终显示在底部栏",
+    "settings.footer.always": "始终显示",
     "settings.footer.moveUp": "上移 {0}",
     "settings.footer.moveDown": "下移 {0}",
     "settings.footer.reset": "恢复默认",

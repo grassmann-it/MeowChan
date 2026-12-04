@@ -6001,7 +6001,7 @@
     "settings.footer.booruActions": "Zobrazit akce Booru",
     "settings.footer.booruActions.hint": "Ve výchozím nastavení zapnuto. Vypnutím skryjete stránku Booru a nástroje Danbooru. Zdroj Danbooru, sledování a stahování zůstanou v provozu.",
     "settings.footer.show": "zobrazit přímo na spodní liště",
-    "settings.footer.always": "vždy zobrazeno na spodní liště",
+    "settings.footer.always": "Vždy zobrazeno",
     "settings.footer.moveUp": "Posunout {0} nahoru",
     "settings.footer.moveDown": "Posunout {0} dolů",
     "settings.footer.reset": "Obnovit výchozí",

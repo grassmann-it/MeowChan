@@ -5833,7 +5833,7 @@
     "settings.footer.booruActions": "Booru 작업 표시",
     "settings.footer.booruActions.hint": "기본적으로 켜져 있습니다. 끄면 Booru 페이지와 Danbooru 도구가 숨겨집니다. Danbooru 소스, 감시, 다운로드는 계속 실행됩니다.",
     "settings.footer.show": "하단 막대에 바로 표시",
-    "settings.footer.always": "하단 막대에 항상 표시",
+    "settings.footer.always": "항상 표시",
     "settings.footer.moveUp": "{0} 위로 이동",
     "settings.footer.moveDown": "{0} 아래로 이동",
     "settings.footer.reset": "기본값으로 되돌리기",

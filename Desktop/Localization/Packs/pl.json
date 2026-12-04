@@ -6001,7 +6001,7 @@
     "settings.footer.booruActions": "Pokaż akcje Booru",
     "settings.footer.booruActions.hint": "Domyślnie włączone. Wyłącz tę opcję, aby ukryć stronę Booru i narzędzia Danbooru. Źródło Danbooru, obserwacje i pobieranie nadal działają.",
     "settings.footer.show": "pokaż bezpośrednio na dolnym pasku",
-    "settings.footer.always": "zawsze widoczne na dolnym pasku",
+    "settings.footer.always": "Zawsze widoczna",
     "settings.footer.moveUp": "Przesuń {0} w górę",
     "settings.footer.moveDown": "Przesuń {0} w dół",
     "settings.footer.reset": "Przywróć domyślne",

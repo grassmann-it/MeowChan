@@ -5947,7 +5947,7 @@
     "settings.footer.booruActions": "Mostrar ações do Booru",
     "settings.footer.booruActions.hint": "Ativado por padrão. Desative para ocultar a página do Booru e as ferramentas do Danbooru. A fonte Danbooru, os monitores e os downloads continuam funcionando.",
     "settings.footer.show": "mostrar diretamente na barra inferior",
-    "settings.footer.always": "sempre visível na barra inferior",
+    "settings.footer.always": "Sempre visível",
     "settings.footer.moveUp": "Mover {0} para cima",
     "settings.footer.moveDown": "Mover {0} para baixo",
     "settings.footer.reset": "Restaurar padrão",

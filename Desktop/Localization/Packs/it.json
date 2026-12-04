@@ -5947,7 +5947,7 @@
     "settings.footer.booruActions": "Mostra azioni Booru",
     "settings.footer.booruActions.hint": "Attivo per impostazione predefinita. Disattiva per nascondere la pagina Booru e gli strumenti Danbooru. La fonte Danbooru, i monitoraggi e i download continuano a funzionare.",
     "settings.footer.show": "mostra direttamente nella barra inferiore",
-    "settings.footer.always": "sempre visibile nella barra inferiore",
+    "settings.footer.always": "Sempre visibile",
     "settings.footer.moveUp": "Sposta {0} su",
     "settings.footer.moveDown": "Sposta {0} giù",
     "settings.footer.reset": "Ripristina predefiniti",

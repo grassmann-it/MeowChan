@@ -5833,7 +5833,7 @@
     "settings.footer.booruActions": "Booruの操作を表示",
     "settings.footer.booruActions.hint": "既定でオンです。オフにすると、Booru ページと Danbooru ツールが非表示になります。Danbooru ソース、ウォッチ、ダウンロードは引き続き動作します。",
     "settings.footer.show": "フッターに直接表示する",
-    "settings.footer.always": "常にフッターに表示",
+    "settings.footer.always": "常に表示",
     "settings.footer.moveUp": "{0} を上へ移動",
     "settings.footer.moveDown": "{0} を下へ移動",
     "settings.footer.reset": "初期設定に戻す",

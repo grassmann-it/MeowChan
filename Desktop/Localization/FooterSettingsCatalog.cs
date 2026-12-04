@@ -19,7 +19,7 @@ internal static class FooterSettingsCatalog
         ("settings.footer.booruActions", "Show Booru actions", "Booru-Aktionen anzeigen"),
         ("settings.footer.booruActions.hint", "On by default. Turn off to hide the Booru page and Danbooru tools. The Danbooru source, watchers and downloads keep running.", "Standardmäßig an. Ausschalten blendet die Booru-Seite und die Danbooru-Werkzeuge aus. Die Danbooru-Quelle, Suchbeobachtungen und Downloads laufen weiter."),
         ("settings.footer.show", "show directly in the footer", "direkt in der Fußleiste zeigen"),
-        ("settings.footer.always", "always shown in the footer", "immer in der Fußleiste sichtbar"),
+        ("settings.footer.always", "Always shown", "Immer sichtbar"),
         ("settings.footer.moveUp", "Move {0} up", "{0} nach oben"),
         ("settings.footer.moveDown", "Move {0} down", "{0} nach unten"),
         ("settings.footer.reset", "Reset footer", "Fußleiste zurücksetzen"),
