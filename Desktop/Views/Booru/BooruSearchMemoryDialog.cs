@@ -94,7 +94,7 @@ internal sealed class BooruSearchMemoryDialog
         Grid.SetRow(confirmPanel, 3);
         body.Children.Add(confirmPanel);
         Control[] leading = pins ? [_remove] : [_remove, _clear];
-        DialogWindow.Frame(_window, DialogFrame.Build(new TextBlock { Text = sourceName, TextWrapping = TextWrapping.Wrap },
+        DialogWindow.Frame(_window, DialogFrame.Build(new TextBlock { Text = Texts.T("archive.sourceChip", sourceName), TextWrapping = TextWrapping.Wrap },
             body, DialogFooter.Build(_use, [_close], leading: leading), fillBody: true), modal: true);
         DialogEscape.Attach(_window);
 
