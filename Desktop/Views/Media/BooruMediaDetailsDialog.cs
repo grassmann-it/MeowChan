@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Controls.Templates;
 using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
