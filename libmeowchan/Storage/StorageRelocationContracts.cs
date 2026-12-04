@@ -37,6 +37,9 @@ internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocati
 
 internal static class StorageRelocationIssues
 {
+    internal const string UnpublishedCopyReleaseUnsupportedDetail =
+        "The unpublished copy remains here because this platform cannot delete it by verified file identity.";
+
     internal static StorageRelocationIssue SourceReleaseUnsupported(string directory) =>
         new(StorageRelocationIssueCode.ProtectedSource, directory,
             "This platform cannot delete the verified source by file identity. The source remains in place.");

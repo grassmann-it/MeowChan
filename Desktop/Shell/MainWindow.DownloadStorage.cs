@@ -182,6 +182,14 @@ public partial class MainWindow
         string label = Texts.T(key);
         if (label == key) label = Texts.T("downloadStorage.finding.other");
         if (finding.BlocksStart) label = Texts.T("downloadStorage.finding.blocking", label);
-        return string.Join(" · ", new[] { label, finding.Path, finding.Detail }.Where(value => !string.IsNullOrWhiteSpace(value)));
+        string? detail = finding.Code switch
+        {
+            StorageRelocationIssueCode.InventoryChanged => null,
+            StorageRelocationIssueCode.UnpublishedCopyRetained when
+                finding.Detail == StorageRelocationIssues.UnpublishedCopyReleaseUnsupportedDetail =>
+                Texts.T("downloadStorage.finding.UnpublishedCopyReleaseUnsupported"),
+            _ => finding.Detail
+        };
+        return string.Join(" · ", new[] { label, finding.Path, detail }.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 }
