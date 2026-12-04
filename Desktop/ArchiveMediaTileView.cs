@@ -86,7 +86,7 @@ public sealed class ArchiveMediaTileView : UserControl
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)
-            : ArchivePage.DecodeThumbnailAsync(row, token);
+            : ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified); // P-041: the session memo
 
     public ArchiveMediaTileView()
     {

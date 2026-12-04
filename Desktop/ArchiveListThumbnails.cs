@@ -39,7 +39,7 @@ internal static class ArchiveListThumbnails
         if (Kind(row) != SavedMediaKind.Image) return null;
         // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
         Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, lowPriority ? MediaTileThumbnails.Verified : null);
+            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified);
         return await MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch : ThumbnailDecodePriority.Image,
             CacheKey(row), Decode, token).ConfigureAwait(false);
     }

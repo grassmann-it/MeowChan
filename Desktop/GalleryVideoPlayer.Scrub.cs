@@ -78,7 +78,7 @@ internal sealed partial class GalleryVideoPlayer
         if (cache != null && _scrubEntry != null && !IsDisposed)
         {
             _scrubSessionGeneration = _generation;
-            _scrubSession = cache.OpenSession(_scrubEntry.Manifest, _scrubEntry.Asset);
+            _scrubSession = cache.OpenSession(_scrubEntry.Manifest, _scrubEntry.Asset, MediaTileThumbnails.Verified); // P-041
         }
         if (previous != null) RetireScrubSession(previous);
     }
@@ -442,7 +442,7 @@ internal sealed partial class GalleryVideoPlayer
         VideoScrubPreviewSession? previous = DetachScrubSession();
         _scrubEntry = entry;
         _scrubSessionGeneration = generation;
-        _scrubSession = _scrubCache?.OpenSession(entry.Manifest, entry.Asset);
+        _scrubSession = _scrubCache?.OpenSession(entry.Manifest, entry.Asset, MediaTileThumbnails.Verified); // P-041
         if (previous != null) RetireScrubSession(previous);
     }
 }
