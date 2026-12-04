@@ -30,7 +30,7 @@ namespace MeowChan
         internal void SetBooruPreviewPolicy(LocalBooruPreviewPolicy policy)
         {
             _tileHoverPreview.Clear();
-            _contactSheetCancellation?.Cancel();
+            RevokeContactSheetForContentBoundary();
             _booruPreviewPolicy = policy;
             foreach (Avalonia.Controls.Control container in _grid.GetRealizedContainers())
                 if (container is Avalonia.Controls.ContentControl { Presenter.Child: Desktop.MediaLibraryTileView tile })
@@ -48,7 +48,7 @@ namespace MeowChan
             _contentProfile = profile;
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
-            _contactSheetCancellation?.Cancel();
+            RevokeContactSheetForContentBoundary();
             _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();

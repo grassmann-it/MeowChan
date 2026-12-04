@@ -19,8 +19,13 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private CancellationTokenSource? _contactSheetCancellation;
+    private (CancellationTokenSource Cancellation, bool IncludesBooru)? _contactSheet;
     private Window? ContactSheetSaveOwner => TopLevel.GetTopLevel(this) is Window { StorageProvider.CanSave: true } owner ? owner : null;
+
+    private void RevokeContactSheetForContentBoundary()
+    {
+        if (_contactSheet is { IncludesBooru: true } sheet) sheet.Cancellation.Cancel();
+    }
 
     internal async Task ExportContactSheetAsync()
     {
@@ -36,7 +41,10 @@ public sealed partial class MediaPage
         if (tiles.Length is < 1 or > MediaContactSheet.MaximumTiles) return;
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-        _contactSheetCancellation = cancellation;
+        // The preview admission checks every occurrence, even when the representative is local.
+        bool includesBooru = tiles.Any(tile => BooruMediaIdentity.IsBooruThread(tile.Entry.Thread)
+            || tile.Occurrences.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Thread)));
+        _contactSheet = (cancellation, includesBooru);
         _selectionBusy = true;
         UpdateSelectionBar();
         try
@@ -45,7 +53,7 @@ public sealed partial class MediaPage
         }
         finally
         {
-            _contactSheetCancellation = null;
+            _contactSheet = null;
             _selectionBusy = false;
             if (!_lifetime.IsCancellationRequested)
             {

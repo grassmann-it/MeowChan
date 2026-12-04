@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -20,6 +22,14 @@ internal static partial class BooruMediaChecks
         try
         {
             Texts.SetLanguage("en");
+            string contactSheetPath = Path.Combine(profile, "contact-sheet.png");
+            using IDisposable storageScope = AvaloniaLocator.EnterScope();
+            var storage = new SettingsChecks.FixtureStorageProvider
+            {
+                PickedSaveFile = new MediaPageChecks.ContactSheetDestination(contactSheetPath)
+            };
+            AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>()
+                .ToConstant(new SettingsChecks.FixtureStorageProviderFactory(storage));
             await SeedAsync(profile, comparisonLocalPair: true);
             var (host, shell, page) = await OpenAsync(owner, profile);
             try
@@ -105,6 +115,7 @@ internal static partial class BooruMediaChecks
                     && localPanes.Select(pane => AutomationProperties.GetName(pane.Viewport)).SequenceEqual(localNames),
                     "Changing the Booru boundary must preserve the open channel comparison and its images and captions.");
                 local.Close();
+                await CheckContactSheetContentScopeAsync(host, shell, page, contactSheetPath);
                 Require(offline.ProviderRequests == 0, "The comparison and content editor must stay offline.");
                 Console.WriteLine("SMOKE media comparison content PASS: real content-profile revocation after display and during decode, with both pixels and names cleared, while the independent channel comparison stayed open.");
             }
@@ -114,6 +125,42 @@ internal static partial class BooruMediaChecks
         {
             Texts.SetLanguage(language);
             try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task CheckContactSheetContentScopeAsync(DesktopSessionHost host, MainWindow shell, MediaPage page, string path)
+    {
+        await SetComparisonCeilingAsync(host, BooruPostClaimRating.Questionable);
+        await UntilAsync(() => Rows(page).Any(row => row.Entry.BooruPostId == "124"));
+        Window mixed = await OpenContactSheetAsync(localOnly: false);
+        await SetComparisonCeilingAsync(host, BooruPostClaimRating.General);
+        await UntilAsync(() => !mixed.IsVisible && Rows(page).All(row => row.Entry.BooruPostId != "124"));
+        Require(!File.Exists(path), "A revoked mixed contact sheet must leave no export.");
+
+        Window local = await OpenContactSheetAsync(localOnly: true);
+        await SetComparisonCeilingAsync(host, BooruPostClaimRating.Questionable);
+        await UntilAsync(() => Rows(page).Any(row => row.Entry.BooruPostId == "124"));
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Require(local.IsVisible, "A foreign Booru ceiling change must keep a local contact sheet open.");
+        Button save = local.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, Texts.T("media.selection.contactSheet.choose")));
+        SmokeActionClick.Execute(save);
+        await UntilAsync(() => !local.IsVisible && File.Exists(path));
+        using var rendered = new Avalonia.Media.Imaging.Bitmap(path);
+        Require(rendered.PixelSize.Width > 0, "The surviving local contact sheet must export a valid image.");
+
+        async Task<Window> OpenContactSheetAsync(bool localOnly)
+        {
+            page.Grid.Selection.Clear();
+            foreach (MediaLibraryTileRow row in Rows(page).Where(row => localOnly ? row.Entry.Thread == Chan || row.Entry.Thread == ComparisonChan
+                : row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan))
+                page.Grid.Selection.Select(row.Index);
+            Require(page.SelectedTiles.Count == 2, "The contact sheet content fixture must select two originals.");
+            await MediaPageChecks.ClickMediaSelectionActionAsync(page, "MediaSelectionContactSheet", "media.selection.contact-sheet");
+            Window? dialog = null;
+            await UntilAsync(() => (dialog = shell.OwnedWindows.SingleOrDefault(window => window.IsVisible
+                && AutomationProperties.GetAutomationId(window) == "MediaContactSheetOptions")) != null);
+            return dialog!;
         }
     }
 

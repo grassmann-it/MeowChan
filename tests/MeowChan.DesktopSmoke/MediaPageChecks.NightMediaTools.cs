@@ -57,7 +57,7 @@ internal static partial class MediaPageChecks
 
     private static async Task CaptureNightCompareAsync(MainWindow shell, MediaPage page)
     {
-        await ClickNightSelectionAsync(page, "MediaSelectionCompare", "media.selection.compare");
+        await ClickMediaSelectionActionAsync(page, "MediaSelectionCompare", "media.selection.compare");
         Window dialog = await NightDialogAsync(shell, "MediaComparisonDialog");
         Button zoom = NightControl<Button>(dialog, "MediaCompareZoomIn");
         await UntilAsync(() => zoom.IsEffectivelyEnabled && dialog.GetVisualDescendants().OfType<Image>().Count(image => image.Source is Bitmap) == 2);
@@ -109,7 +109,7 @@ internal static partial class MediaPageChecks
 
     private static async Task CaptureNightContactSheetAsync(MainWindow shell, MediaPage page, string exportPath)
     {
-        await ClickNightSelectionAsync(page, "MediaSelectionContactSheet", "media.selection.contact-sheet");
+        await ClickMediaSelectionActionAsync(page, "MediaSelectionContactSheet", "media.selection.contact-sheet");
         Window dialog = await NightDialogAsync(shell, "MediaContactSheetOptions");
         CheckBox names = NightControl<CheckBox>(dialog, "MediaContactSheetNames");
         Require(names.IsChecked == false, "Contact sheet file labels must start off.");
@@ -126,7 +126,7 @@ internal static partial class MediaPageChecks
 
     private static async Task CaptureNightSpreadAsync(MainWindow shell, MediaPage page)
     {
-        await ClickNightSelectionAsync(page, "MediaSelectionGallery", "media.selection.gallery");
+        await ClickMediaSelectionActionAsync(page, "MediaSelectionGallery", "media.selection.gallery");
         ContentControl host = shell.FindControl<ContentControl>("GalleryHost")!;
         await UntilAsync(() => host is { IsVisible: true, Content: GalleryViewer });
         var viewer = (GalleryViewer)host.Content!;
@@ -183,7 +183,7 @@ internal static partial class MediaPageChecks
         Program.CaptureWindow(shell, "smoke-night-archived-post-reader.png");
     }
 
-    private static async Task ClickNightSelectionAsync(MediaPage page, string name, string action)
+    internal static async Task ClickMediaSelectionActionAsync(MediaPage page, string name, string action)
     {
         Button button = C<Button>(page, name);
         await UntilAsync(() => button.IsEnabled && (button.IsEffectivelyVisible || page.SelectionMoreIds.Contains(action)));
@@ -212,7 +212,7 @@ internal static partial class MediaPageChecks
     private static T NightControl<T>(Control parent, string id) where T : Control => parent.GetVisualDescendants()
         .OfType<T>().Single(control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
 
-    private sealed class ContactSheetDestination(string path) : IStorageFile
+    internal sealed class ContactSheetDestination(string path) : IStorageFile
     {
         public string Name => System.IO.Path.GetFileName(path);
         public Uri Path { get; } = new(path);
