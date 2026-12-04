@@ -287,6 +287,39 @@ public sealed class OfficialSourceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task HeaderlessOrPartial304MergesEachValidatorFieldWithTheSentBaseline(bool eightKun)
+    {
+        ISourcePlugin plugin = Plugin(eightKun);
+        SourceValidators sent = Validators with { Revision = "r1" };
+        ThreadReadRequest request = Request(eightKun) with { HasSnapshot = true, Validators = sent };
+
+        // A host may report an empty validator object for a headerless 304; it must not shadow the request.
+        FixtureHttp headerless = new(Response(304, "") with { Validators = new SourceValidators() });
+        Assert.Equal(sent, Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(headerless))).Validators);
+        Assert.Equal(sent, Assert.Single(headerless.Requests).Validators);
+
+        FixtureHttp partial = new(Response(304, "") with { Validators = new SourceValidators("\"fixture-v2\"") });
+        Assert.Equal(new SourceValidators("\"fixture-v2\"", Validators.LastModified, "r1"),
+            Assert.IsType<ThreadUnchanged>(await plugin.ReadThreadAsync(request, Context(partial))).Validators);
+
+        CatalogReadRequest catalog = new(new SourceBoardId(request.Thread.SourceId, "g"), Validators: sent, HasSnapshot: true);
+        Assert.Equal(sent, Assert.IsType<CatalogUnchanged>(await plugin.ReadCatalogAsync(catalog, Context(headerless))).Validators);
+
+        // Without an HTTP validator in the accepted baseline no 304 can confirm it, and none is sent.
+        FixtureHttp revisionOnly = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { Validators = new(Revision: "r1") }, Context(revisionOnly))).Failure.Code);
+        Assert.Null(Assert.Single(revisionOnly.Requests).Validators);
+        FixtureHttp noBaseline = new(Response(304, ""));
+        Assert.Equal("unexpected_304", Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            request with { HasSnapshot = false }, Context(noBaseline))).Failure.Code);
+        Assert.Null(Assert.Single(noBaseline.Requests).Validators);
+        Assert.IsType<CatalogFailure>(await plugin.ReadCatalogAsync(catalog with { Validators = null }, Context(noBaseline)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task OnlyDocumentedEndSignalsAreTerminal(bool eightKun)
     {
         ISourcePlugin plugin = Plugin(eightKun);

@@ -12,7 +12,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
 {
     public async Task<PluginBuildResult> ImportBundleAsync(string manifestPath, CancellationToken cancellationToken = default)
     {
-        // A single import is a pass of its own: it always verifies the toolchain, and ending it ends that verification.
+        // A single import is a pass of its own: it always verifies the toolchain manifest and SDK, and ending it ends that verification.
         using ImportBatch single = new(this, eager: false);
         return await single.ImportBundleAsync(manifestPath, cancellationToken).ConfigureAwait(false);
     }
@@ -20,10 +20,11 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
     /// <summary>Starts verifying the delivered toolchain at once, off the build gate, while the caller still prepares the pass.</summary>
     public IPluginBundleImportBatch BeginImportBatch() => new ImportBatch(this, eager: true);
 
-    /// <summary>Carries the one full toolchain verification of a pass. It lives and dies with the batch: a later pass,
-    /// restart or service always verifies the toolchain again, and a failed verification is never kept. The hashing runs
-    /// outside the build gate; every import re-checks inside the gate, right before it uses the result, that no verified
-    /// file changed since it was hashed, and verifies everything again (fail closed) if anything did.</summary>
+    /// <summary>Carries the one toolchain verification of a pass. An import never starts the compiler, so the pass hashes
+    /// toolchain.json and the SDK file only (P-078); the compiler and reference files are hashed before the first compile.
+    /// It lives and dies with the batch: a later pass, restart or service always verifies again, and a failed verification
+    /// is never kept. The hashing runs outside the build gate; every import re-checks inside the gate, right before it uses
+    /// the result, that no verified file changed since it was hashed, and verifies again (fail closed) if anything did.</summary>
     private sealed class ImportBatch : IPluginBundleImportBatch
     {
         private readonly PluginCompilationService _owner;
@@ -102,7 +103,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
             {
                 using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(pass, _lifetime.Token);
                 using (PerformanceDiagnostics.Measure("plugin.import.toolchain"))
-                    return await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, linked.Token).ConfigureAwait(false);
+                    return await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, linked.Token, scope: ToolchainScope.Sdk).ConfigureAwait(false);
             }
         }
     }
@@ -140,7 +141,7 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
                 {
                     PerformanceDiagnostics.Record("plugin.import.toolchain-changed", asset: trace);
                     batch.Forget(verified.source);
-                    toolchain = await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken).ConfigureAwait(false);
+                    toolchain = await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken, scope: ToolchainScope.Sdk).ConfigureAwait(false);
                     batch.Offer(toolchain);
                 }
             span = PerformanceDiagnostics.Measure("plugin.import.delivered", asset: trace);

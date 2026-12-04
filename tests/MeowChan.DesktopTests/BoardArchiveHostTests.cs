@@ -182,6 +182,120 @@ public sealed class BoardArchiveHostTests
         Assert.Equal(string.Empty, details.OpeningPost);
     }
 
+    [Fact]
+    public async Task RepeatedPreviewSendsScopedValidatorsAndReusesTheConfirmedBaselineWithoutABody()
+    {
+        const string url = "https://archive.test/g/thread/123";
+        SourceValidators served = new("\"thread-v1\"", Modified);
+        await using var worker = new ArchiveWorker
+        {
+            ThreadValidators = served,
+            // A headerless 304 confirms only Last-Modified; the entity tag must survive field by field.
+            ConfirmWith = new SourceValidators(LastModified: Modified.AddHours(1)),
+            ReadPosts = (_, _) => Task.FromResult<SourcePost[]>([new("123", 0, SourceFieldPresence.Text, Text: "Opening post")])
+        };
+        using PluginSourceImageBoard source = worker.CreateSource();
+        Func<int> limit = () => 8;
+
+        BoardArchiveThreadDetails first = Assert.IsType<BoardArchiveThreadDetails>(
+            await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit));
+        Assert.Same(first, await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit));
+        Assert.Same(first, await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit));
+        Assert.Equal(1, worker.ThreadBodies);
+        ThreadReadRequest[] sent = worker.ThreadRequests.ToArray();
+        Assert.Equal(new[] { false, true, true }, sent.Select(request => request.HasSnapshot));
+        Assert.Null(sent[0].Validators);
+        Assert.Equal(served, sent[1].Validators);
+        Assert.Equal(new SourceValidators("\"thread-v1\"", Modified.AddHours(1)), sent[2].Validators);
+
+        // Another endpoint has no baseline of its own.
+        Assert.NotNull(await source.ReadBoardArchiveThreadAsync("https://archive.test/g/thread/124", CancellationToken.None, limit));
+        ThreadReadRequest other = worker.ThreadRequests.Last();
+        Assert.False(other.HasSnapshot);
+        Assert.Null(other.Validators);
+        Assert.Equal(2, worker.ThreadBodies);
+    }
+
+    [Fact]
+    public async Task ChangedWorkerGenerationOrALostThreadInvalidatesThePreviewBaseline()
+    {
+        const string url = "https://archive.test/g/thread/123";
+        await using var worker = new ArchiveWorker
+        {
+            ThreadValidators = new SourceValidators("\"thread-v1\"", Modified),
+            ConfirmWith = new SourceValidators("\"thread-v1\""),
+            ReadPosts = (_, _) => Task.FromResult<SourcePost[]>([new("123", 0, SourceFieldPresence.Text, Text: "Opening post")])
+        };
+        using PluginSourceImageBoard source = worker.CreateSource();
+        Func<int> limit = () => 8;
+
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit);
+        worker.Identity = new("test", "build", "config-2");
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit);
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit);
+        Assert.Equal(new[] { false, false, true }, worker.ThreadRequests.Select(request => request.HasSnapshot));
+        Assert.Equal(2, worker.ThreadBodies);
+
+        worker.ThreadGone = true;
+        Assert.Null(await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit));
+        worker.ThreadGone = false;
+        Assert.NotNull(await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, limit));
+        ThreadReadRequest[] sent = worker.ThreadRequests.ToArray();
+        Assert.True(sent[3].HasSnapshot);
+        Assert.False(sent[4].HasSnapshot);
+        Assert.Null(sent[4].Validators);
+        Assert.Equal(3, worker.ThreadBodies);
+    }
+
+    [Fact]
+    public async Task PreviewWithoutALocalBaseNeverAcceptsUnchangedOrSendsValidators()
+    {
+        const string url = "https://archive.test/g/thread/123";
+        await using var worker = new ArchiveWorker
+        {
+            ThreadValidators = new SourceValidators("\"thread-v1\"", Modified),
+            ReadPosts = (_, _) => Task.FromResult<SourcePost[]>([new("123", 0, SourceFieldPresence.Text, Text: "Opening post")])
+        };
+        using PluginSourceImageBoard source = worker.CreateSource();
+
+        // Without a cache limit nothing becomes a baseline.
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None);
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None);
+        Assert.All(worker.ThreadRequests, request => Assert.False(request.HasSnapshot));
+        Assert.All(worker.ThreadRequests, request => Assert.Null(request.Validators));
+
+        worker.ForceUnchanged = true;
+        Assert.Equal("invalid_source_result", (await Assert.ThrowsAsync<PluginWorkerException>(() =>
+            source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, () => 8))).Code);
+        worker.ForceUnchanged = false;
+        await source.ReadBoardArchiveThreadAsync(url, CancellationToken.None, () => 8);
+        Assert.False(worker.ThreadRequests.Last().HasSnapshot);
+    }
+
+    [Fact]
+    public async Task DeliveredFourChanPreviewRevalidatesARepeatedSelectionWithoutABody()
+    {
+        using TempDirectory profile = new();
+        using ArchiveTransport transport = new() { ThreadValidators = true };
+        Configure(profile.Path);
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => CreateHost(profile.Path, transport));
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(35));
+        CancellationToken token = deadline.Token;
+
+        var threads = await host.ReadBoardArchiveAsync(Archive(host, "g"), token);
+        BoardArchiveThread selected = Assert.IsType<BoardArchiveThread>(threads?[0]);
+        BoardArchiveThreadDetails first = Assert.IsType<BoardArchiveThreadDetails>(await host.ReadBoardArchiveThreadAsync(selected, token));
+        BoardArchiveThreadDetails second = Assert.IsType<BoardArchiveThreadDetails>(await host.ReadBoardArchiveThreadAsync(selected, token));
+        Assert.Equal(first, second);
+        Assert.Equal("Opening post", second.OpeningPost);
+        Request[] previews = transport.Requests.Where(call => call.Path == "/g/thread/123.json").ToArray();
+        Assert.Equal(new DateTimeOffset?[] { null, Modified }, previews.Select(call => call.Modified));
+        Assert.Equal(new[] { false, true }, previews.Select(call => call.EntityTag));
+        Assert.Equal(1, transport.ThreadBodies);
+    }
+
     private static BoardArchiveLocation Archive(DesktopSessionHost host, string board)
         => Assert.IsType<BoardArchiveLocation>(host.FindBoardArchive("https://boards.4chan.org/" + board + "/archive"));
 
@@ -213,11 +327,18 @@ public sealed class BoardArchiveHostTests
         }
 
         public PluginDescription Description { get; }
-        public PluginWorkerIdentity Identity { get; } = new("test", "build", "config");
+        public PluginWorkerIdentity Identity { get; set; } = new("test", "build", "config");
         public PluginWorkerSnapshot Snapshot => new(Identity, "ready", null, null, null, []);
         internal bool UseCatalogValidators { get; init; }
         internal Func<string, CancellationToken, Task<string[]>> ReadIds { get; init; } = (_, _) => Task.FromResult<string[]>([]);
         internal Func<string, CancellationToken, Task<SourcePost[]>> ReadPosts { get; init; } = (_, _) => Task.FromResult<SourcePost[]>([]);
+        internal SourceValidators? ThreadValidators { get; init; }
+        internal SourceValidators? ConfirmWith { get; init; }
+        internal bool ThreadGone { get; set; }
+        internal bool ForceUnchanged { get; set; }
+        internal ConcurrentQueue<ThreadReadRequest> ThreadRequests { get; } = new();
+        private int _threadBodies;
+        internal int ThreadBodies => Volatile.Read(ref _threadBodies);
 
         internal PluginSourceImageBoard CreateSource() =>
             new(Description, Description.Sources[0].SourceId, _ => Task.FromResult<IPluginWorkerClient>(this));
@@ -243,9 +364,14 @@ public sealed class BoardArchiveHostTests
         public async Task<ThreadReadResult> ReadThreadAsync(ThreadReadRequest request, PluginOperationContext operation,
             CancellationToken cancellationToken = default)
         {
+            ThreadRequests.Enqueue(request);
+            if (ThreadGone) return new ThreadNotFound(request.Thread, 404);
+            if (ForceUnchanged || (request.HasSnapshot && ConfirmWith != null))
+                return new ThreadUnchanged(request.Thread, ConfirmWith ?? new SourceValidators(Revision: "forced"));
             SourcePost[] posts = await ReadPosts(request.Thread.ThreadId, cancellationToken);
+            Interlocked.Increment(ref _threadBodies);
             return new PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread, ThreadUri(request.Thread),
-                $"Thread {request.Thread.ThreadId}", SourceThreadState.Archived, posts));
+                $"Thread {request.Thread.ThreadId}", SourceThreadState.Archived, posts, ThreadValidators));
         }
 
         private static Uri ThreadUri(SourceThreadId id) => new($"https://{Host}/{id.BoardId}/thread/{id.ThreadId}");
@@ -257,7 +383,7 @@ public sealed class BoardArchiveHostTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    internal sealed record Request(string Path, DateTimeOffset? Modified);
+    internal sealed record Request(string Path, DateTimeOffset? Modified, bool EntityTag = false);
 
     internal sealed class ArchiveTransport : HttpMessageHandler
     {
@@ -266,6 +392,9 @@ public sealed class BoardArchiveHostTests
         internal TaskCompletionSource AbortedStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource AbortedCanceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool EmptyLiveCatalog { get; init; }
+        internal bool ThreadValidators { get; init; }
+        private int _threadBodies;
+        internal int ThreadBodies => Volatile.Read(ref _threadBodies);
         internal HttpClient Client() => new(this, disposeHandler: false);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -273,7 +402,23 @@ public sealed class BoardArchiveHostTests
             Assert.Equal(HttpMethod.Get, request.Method);
             Assert.Equal("a.4cdn.org", request.RequestUri!.Host);
             string path = request.RequestUri.AbsolutePath;
-            Requests.Enqueue(new Request(path, request.Headers.IfModifiedSince));
+            Requests.Enqueue(new Request(path, request.Headers.IfModifiedSince, request.Headers.IfNoneMatch.Count != 0));
+            if (ThreadValidators && path == "/g/thread/123.json")
+            {
+                EntityTagHeaderValue tag = new("\"thread-123\"");
+                if (request.Headers.IfNoneMatch.Contains(tag) && request.Headers.IfModifiedSince == Modified)
+                    return new HttpResponseMessage(HttpStatusCode.NotModified) { RequestMessage = request };
+                Interlocked.Increment(ref _threadBodies);
+                HttpResponseMessage full = new(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"posts":[{"no":123,"sub":"Fixture title","com":"<p>Opening post</p>","archived":1}]}""",
+                        Encoding.UTF8, "application/json"),
+                    RequestMessage = request
+                };
+                full.Headers.ETag = tag;
+                full.Content.Headers.LastModified = Modified;
+                return full;
+            }
             int count = _counts.AddOrUpdate(path, 1, (_, previous) => previous + 1);
             if (path == "/aborted/archive.json")
             {

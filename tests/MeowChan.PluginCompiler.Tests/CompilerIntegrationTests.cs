@@ -385,8 +385,9 @@ public sealed class CompilerIntegrationTests : IDisposable
         CopyDirectory(_bundle, copy);
         PluginCompilationService importer = Service(bundle: copy);
         IPluginBundleInstaller installer = importer;
-        // Appending bytes preserves a valid managed PE, like a damaged but loadable reference.
-        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        // Appending bytes preserves a valid managed PE, like a damaged but loadable SDK. Imports hash the manifest and the
+        // SDK file (P-078); compiler/reference files are covered by WarmImportsAndCachedBuildsDeferCompilerHashing.
+        string reference = Path.Combine(copy, "MeowChan.PluginSdk.dll");
         byte[] original = await File.ReadAllBytesAsync(reference);
         async Task DamageAsync() { await using FileStream stream = new(reference, FileMode.Append); await stream.WriteAsync(new byte[] { 42 }); }
         using (IPluginBundleImportBatch pass = installer.BeginImportBatch())
@@ -399,7 +400,7 @@ public sealed class CompilerIntegrationTests : IDisposable
             await File.WriteAllBytesAsync(reference, original);
             Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
         }
-        // A new pass and a plain import always verify the whole toolchain again.
+        // A new pass and a plain import always verify the manifest and SDK again.
         await DamageAsync();
         using (IPluginBundleImportBatch next = installer.BeginImportBatch())
         {
@@ -421,8 +422,9 @@ public sealed class CompilerIntegrationTests : IDisposable
         PluginCompilationService importer = Service(bundle: copy);
         IPluginBundleInstaller installer = importer;
         Success(await importer.ImportBundleAsync(bundle.ManifestPath));
-        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        // The SDK is the toolchain file an import hashes (P-078).
         string sdk = Path.Combine(copy, "MeowChan.PluginSdk.dll");
+        string reference = sdk;
         byte[] original = await File.ReadAllBytesAsync(reference);
         byte[] damaged = (byte[])original.Clone();
         damaged[^1] ^= 1;
@@ -466,6 +468,43 @@ public sealed class CompilerIntegrationTests : IDisposable
             File.Move(sdk + ".away", sdk);
             Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
         }
+    }
+
+    [Fact]
+    public async Task WarmImportsAndCachedBuildsDeferCompilerHashingUntilTheFirstCompile()
+    {
+        PrebuiltFixture bundle = await PrebuiltBundleAsync("deferred toolchain bundle");
+        string copy = Path.Combine(_root, "deferred toolchain");
+        CopyDirectory(_bundle, copy);
+        string path = await SourceAsync();
+        PluginCompilationService service = Service(bundle: copy);
+        Success(await service.ImportBundleAsync(bundle.ManifestPath));
+        PluginBuildResult built = await service.BuildAsync(path);
+        Success(built);
+        // A damaged reference is never used by an import or a cached build: neither hashes it.
+        string reference = Path.Combine(copy, "references", "System.Runtime.dll");
+        byte[] original = await File.ReadAllBytesAsync(reference);
+        await using (FileStream stream = new(reference, FileMode.Append)) { await stream.WriteAsync(new byte[] { 42 }); }
+        using (IPluginBundleImportBatch pass = ((IPluginBundleInstaller)service).BeginImportBatch())
+            Assert.True((await pass.ImportBundleAsync(bundle.ManifestPath)).CacheHit);
+        PluginBuildResult cached = await Service(bundle: copy).BuildAsync(path);
+        Success(cached);
+        Assert.True(cached.CacheHit);
+        Assert.Equal(built.CompilationFingerprint, cached.CompilationFingerprint);
+        // The first build that starts the compiler hashes every file and fails closed before compiling.
+        await File.WriteAllTextAsync(path, ValidSource + "\n// needs the compiler\n");
+        PluginBuildResult compiled = await Service(bundle: copy).BuildAsync(path);
+        Assert.Equal(PluginBuildStatus.ReferenceError, compiled.Status);
+        Assert.Contains(compiled.Diagnostics, d => d.Code == "MCREF" && d.Message.Contains("toolchain integrity", StringComparison.OrdinalIgnoreCase));
+        Assert.Null(compiled.Artifact);
+        await File.WriteAllBytesAsync(reference, original);
+        PluginBuildResult repaired = await Service(bundle: copy).BuildAsync(path);
+        Success(repaired);
+        Assert.False(repaired.CacheHit);
+        // A damaged SDK is still rejected for a cached build, because the artifact binds to it.
+        string sdk = Path.Combine(copy, "MeowChan.PluginSdk.dll");
+        await using (FileStream stream = new(sdk, FileMode.Append)) { await stream.WriteAsync(new byte[] { 42 }); }
+        Assert.Equal(PluginBuildStatus.ReferenceError, (await Service(bundle: copy).BuildAsync(path)).Status);
     }
 
     [Fact]

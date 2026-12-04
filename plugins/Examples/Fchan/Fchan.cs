@@ -20,9 +20,20 @@ public sealed class FchanPlugin : ISourcePlugin
     private const string Host = "fchan.us";
     private static readonly Uri Origin = new Uri("http://" + Host + "/");
     private static readonly SettingsSchema EmptySchema = new SettingsSchema("1", Array.Empty<SettingDefinition>());
-    private static readonly Regex ThreadLink = new Regex(@"(?<path>/(?<board>[A-Za-z0-9_]+)/res/(?<thread>[0-9]+)\.html)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex ElementId = new Regex(@"<(?<tag>div|td)\b[^>]*\bid\s*=\s*[""'](?<prefix>thread|reply)(?<id>[0-9]+)[""'][^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex Anchor = new Regex(@"<a\b(?<attrs>[^>]*?)\bhref\s*=\s*[""'](?<href>[^""']+)[""'][^>]*>(?<body>.*?)</a\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    // P-054: every pattern is static, bounded by a match timeout and scans the shared page text from a start index;
+    // no element parse copies the remaining page.
+    private static readonly TimeSpan ParserRegexTimeout = TimeSpan.FromSeconds(2);
+    private static readonly Regex ThreadLink = new Regex(@"(?<path>/(?<board>[A-Za-z0-9_]+)/res/(?<thread>[0-9]+)\.html)", RegexOptions.Compiled | RegexOptions.IgnoreCase, ParserRegexTimeout);
+    private static readonly Regex ElementId = new Regex(@"<(?<tag>div|td)\b[^>]*\bid\s*=\s*[""'](?<prefix>thread|reply)(?<id>[0-9]+)[""'][^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase, ParserRegexTimeout);
+    private static readonly Regex Anchor = new Regex(@"<a\b(?<attrs>[^>]*?)\bhref\s*=\s*[""'](?<href>[^""']+)[""'][^>]*>(?<body>.*?)</a\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex DivOpen = new Regex(@"\G<div\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex DivToken = new Regex(@"</?div\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex TdOpen = new Regex(@"\G<td\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex TdToken = new Regex(@"</?td\b[^>]*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex Blockquote = new Regex(@"<blockquote\b[^>]*>(?<body>.*?)</blockquote\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static readonly Regex PosterName = SpanPattern("postername");
+    private static readonly Regex SubjectSpan = SpanPattern("subject");
+    private static readonly Regex Tag = new Regex("<[^>]*>", RegexOptions.Compiled | RegexOptions.Singleline, ParserRegexTimeout);
 
     public PluginDescription Describe() => new PluginDescription("meowchan.source.fchan", "Fchan", "1.0.0", SdkContract.Version,
         "Reads Fchan Wakaba board pages and public thread HTML without HTTPS or cookie upgrades.",
@@ -124,13 +135,15 @@ public sealed class FchanPlugin : ISourcePlugin
     private static ThreadSnapshot ParseThread(SourceThreadId thread, string html, SourceValidators? validators)
     {
         List<SourcePost> posts = new List<SourcePost>();
+        HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (Match match in ElementId.Matches(html))
         {
             string id = match.Groups["id"].Value;
             string? body = ExtractElement(html, match.Index, match.Groups["tag"].Value);
             if (body is null) throw new InvalidDataException("Unbalanced post element.");
             SourcePost post = ParsePost(thread, id, body);
-            if (posts.All(existing => existing.PostId != id)) posts.Add(post);
+            // A repeated id keeps the first occurrence (unchanged rule), now in O(1) per post.
+            if (seen.Add(id)) posts.Add(post);
         }
         if (posts.Count == 0) throw new InvalidDataException("No supported Wakaba posts were found.");
         string opener = posts[0].PostId;
@@ -142,11 +155,11 @@ public sealed class FchanPlugin : ISourcePlugin
     private static SourcePost ParsePost(SourceThreadId thread, string id, string html)
     {
         SourceFieldPresence fields = SourceFieldPresence.None;
-        string? author = SpanText(html, "postername");
+        string? author = SpanText(html, PosterName);
         if (author is not null) fields |= SourceFieldPresence.Author;
-        string? subject = SpanText(html, "subject");
+        string? subject = SpanText(html, SubjectSpan);
         if (subject is not null) fields |= SourceFieldPresence.Subject;
-        string? text = FirstElementInner(html, "blockquote");
+        string? text = FirstElementInner(html, Blockquote);
         if (text is not null) fields |= SourceFieldPresence.Text;
         List<SourceAttachment> attachments = ParseAttachments(html, id);
         if (attachments.Count != 0) fields |= SourceFieldPresence.Attachments;
@@ -173,22 +186,26 @@ public sealed class FchanPlugin : ISourcePlugin
     }
 
     private static string? Subject(SourcePost post) => post.Subject;
-    private static string? SpanText(string html, string className)
+    private static Regex SpanPattern(string className) => new Regex(@"<span\b[^>]*\bclass\s*=\s*[""'][^""']*\b" + Regex.Escape(className) + @"\b[^""']*[""'][^>]*>(?<body>.*?)</span\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline, ParserRegexTimeout);
+    private static string? SpanText(string html, Regex pattern)
     {
-        Match match = Regex.Match(html, @"<span\b[^>]*\bclass\s*=\s*[""'][^""']*\b" + Regex.Escape(className) + @"\b[^""']*[""'][^>]*>(?<body>.*?)</span\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match match = pattern.Match(html);
         return match.Success ? WebUtility.HtmlDecode(StripTags(match.Groups["body"].Value)).Trim() : null;
     }
-    private static string? FirstElementInner(string html, string tag)
+    private static string? FirstElementInner(string html, Regex pattern)
     {
-        Match match = Regex.Match(html, @"<" + tag + @"\b[^>]*>(?<body>.*?)</" + tag + @"\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Match match = pattern.Match(html);
         return match.Success ? match.Groups["body"].Value.Trim() : null;
     }
+    // Scans the shared page from the element start: \G anchors the opening tag at index without slicing the rest.
     private static string? ExtractElement(string html, int index, string tag)
     {
-        Match open = Regex.Match(html[index..], @"^<" + tag + @"\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        bool div = string.Equals(tag, "div", StringComparison.OrdinalIgnoreCase);
+        if (!div && !string.Equals(tag, "td", StringComparison.OrdinalIgnoreCase)) return null;
+        Match open = (div ? DivOpen : TdOpen).Match(html, index);
         if (!open.Success) return null;
         int contentStart = index + open.Length; int depth = 1;
-        Regex token = new Regex(@"</?" + tag + @"\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        Regex token = div ? DivToken : TdToken;
         foreach (Match item in token.Matches(html, contentStart))
         {
             if (item.Value.StartsWith("</", StringComparison.Ordinal)) depth--; else if (!item.Value.EndsWith("/>", StringComparison.Ordinal)) depth++;
@@ -196,7 +213,7 @@ public sealed class FchanPlugin : ISourcePlugin
         }
         return null;
     }
-    private static string StripTags(string value) => Regex.Replace(value, "<[^>]*>", "", RegexOptions.Singleline);
+    private static string StripTags(string value) => Tag.Replace(value, "");
     private static string Decode(byte[] body) => Encoding.Latin1.GetString(body);
     private static bool LooksLikeDisclaimer(string html) => html.Contains("disclaimer", StringComparison.OrdinalIgnoreCase) && !html.Contains("whole_thread", StringComparison.OrdinalIgnoreCase);
     private static Uri BoardPage(string board, int page) => new Uri(Origin, board + "/" + (page == 0 ? "index.html" : page.ToString(CultureInfo.InvariantCulture) + ".html"));
@@ -214,5 +231,5 @@ public sealed class FchanPlugin : ISourcePlugin
     private static FailureDetail HttpFailure(int status) => new FailureDetail("http_failure", "The Fchan HTML response was not a verified resource result.", status);
     private static FailureDetail InvalidPayload() => new FailureDetail("invalid_payload", "The HTML response has no supported bounded Wakaba shape.", 200);
     private static FailureDetail TooLarge() => new FailureDetail("metadata_too_large", "The HTML response exceeds the SDK body limit.", 200);
-    private static bool PayloadError(Exception error) => error is InvalidDataException or ArgumentException;
+    private static bool PayloadError(Exception error) => error is InvalidDataException or ArgumentException or RegexMatchTimeoutException;
 }

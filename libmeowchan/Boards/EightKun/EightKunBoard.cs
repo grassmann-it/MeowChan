@@ -90,7 +90,7 @@ public class EightKunBoard : BaseBoard
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
                 if (_lastCatalog == null) throw new InvalidDataException("A catalog returned 304 before a successful snapshot was available.");
-                PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedBody: null,
+                PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedRoot: null,
                     conditionalNotModified: request.Headers.IfModifiedSince != null, cancellationToken);
                 return _lastCatalog;
             }
@@ -98,17 +98,20 @@ public class EightKunBoard : BaseBoard
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new InvalidDataException("A catalog snapshot requires a complete HTTP 200 response.");
             IReadOnlyList<EightKunParser.CatalogEntry> catalog;
-            string body;
+            // One DOM per catalog page: entries and page evidence are read from the same parsed document.
+            System.Text.Json.JsonDocument document;
             try
             {
-                body = await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken);
-                catalog = EightKunParser.ParseCatalog(body, cancellationToken);
+                string body = await BaseImageBoard.GetJsonReader(ImageBoard).ReadAsync(response.Content, cancellationToken);
+                document = EightKunParser.Document(body);
             }
             catch (System.Text.Json.JsonException exception)
             {
                 // Keep the established library exception contract for invalid JSON.
                 throw new JsonReaderException(exception.Message, exception);
             }
+            using System.Text.Json.JsonDocument acceptedDocument = document;
+            catalog = EightKunParser.ParseCatalog(acceptedDocument.RootElement, cancellationToken);
             List<IThread> threads = new List<IThread>();
             foreach (EightKunParser.CatalogEntry entry in catalog)
             {
@@ -121,7 +124,7 @@ public class EightKunBoard : BaseBoard
             cancellationToken.ThrowIfCancellationRequested();
             _catalogLastModified = response.Content.Headers.LastModified;
             _lastCatalog = threads.AsReadOnly();
-            PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, body,
+            PublishDirectCatalogPages(request.RequestUri, response.RequestMessage?.RequestUri, acceptedDocument.RootElement,
                 conditionalNotModified: false, cancellationToken);
             return _lastCatalog;
         }

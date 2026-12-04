@@ -46,9 +46,7 @@ public sealed class FourChanPlugin : ISourcePlugin
         if (!FourChanParser.ValidBoard(request.Board.SourceId, request.Board.BoardId) || request.Cursor is not null || request.Page is not null)
             return new CatalogFailure(request.Board, new FailureDetail("invalid_request", "This source reads one complete board catalog without a cursor or page."));
         string endpoint = request.IsArchive ? "archive.json" : "catalog.json";
-        SourceValidators? sentValidators = request.HasSnapshot
-            && (!request.IsArchive || request.Validators is { EntityTag: not null } or { LastModified: not null })
-            ? request.Validators : null;
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get,
             new Uri($"https://a.4cdn.org/{request.Board.BoardId}/{endpoint}"), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,25 +54,17 @@ public sealed class FourChanPlugin : ISourcePlugin
         if (result is HostHttpFailure failure) return new CatalogFailure(request.Board, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-        {
-            SourceValidators? validators = request.IsArchive ? sentValidators : response.Validators ?? request.Validators;
-            if (request.IsArchive && sentValidators != null)
-                validators = new(response.Validators?.EntityTag ?? sentValidators.EntityTag,
-                    response.Validators?.LastModified ?? sentValidators.LastModified,
-                    response.Validators?.Revision ?? sentValidators.Revision);
-            return request.HasSnapshot && HasValidator(validators) ? new CatalogUnchanged(request.Board, validators!)
+            return sentValidators != null ? new CatalogUnchanged(request.Board, Merge(response.Validators, sentValidators))
                 : new CatalogFailure(request.Board, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
-        }
         if (request.IsArchive && response.StatusCode == 404)
             return new CatalogFailure(request.Board, new FailureDetail("archive_unavailable", "This board has no archive endpoint.", 404));
         if (response.StatusCode != 200) return new CatalogFailure(request.Board, HttpFailure(response));
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new CatalogFailure(request.Board, new FailureDetail("metadata_too_large", "Metadata exceeds the SDK body limit."));
         try
         {
-            string json = Encoding.UTF8.GetString(response.Body);
             IReadOnlyList<FourChanParser.CatalogEntry> entries = request.IsArchive
-                ? FourChanParser.ParseArchive(json, cancellationToken)
-                : FourChanParser.ParseCatalog(json, cancellationToken);
+                ? FourChanParser.ParseArchive(response.Body, cancellationToken)
+                : FourChanParser.ParseCatalog(response.Body, cancellationToken);
             return new CatalogSnapshot(new SourceCatalogSnapshot(request.Board, entries.Select(entry => new SourceThreadReference(
                 new SourceThreadId("4chan", request.Board.BoardId, entry.Id), FourChanParser.ThreadUri(request.Board.BoardId, entry.Id),
                 entry.Title, entry.Text, SourceTextFormat.Html)).ToArray(), true, Validators: response.Validators));
@@ -88,21 +78,22 @@ public sealed class FourChanPlugin : ISourcePlugin
     {
         if (!FourChanParser.ValidBoard(request.Thread.SourceId, request.Thread.BoardId) || !FourChanParser.ValidId(request.Thread.ThreadId))
             return new ThreadFailure(request.Thread, new FailureDetail("invalid_request", "Invalid source, board or thread identity."));
+        SourceValidators? sentValidators = Conditional(request.HasSnapshot, request.Validators);
         HostHttpResult result = await context.Http.SendAsync(new HostHttpRequest("4chan", HostHttpMethod.Get,
-            FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: request.HasSnapshot ? request.Validators : null), cancellationToken);
+            FourChanParser.ThreadEndpoint(request.Thread.BoardId, request.Thread.ThreadId), Validators: sentValidators), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new ThreadDeferred(request.Thread, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new ThreadFailure(request.Thread, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
         if (response.StatusCode == 304)
-            return request.HasSnapshot && HasValidator(response.Validators ?? request.Validators) ? new ThreadUnchanged(request.Thread, (response.Validators ?? request.Validators)!)
+            return sentValidators != null ? new ThreadUnchanged(request.Thread, Merge(response.Validators, sentValidators))
                 : new ThreadFailure(request.Thread, new FailureDetail("unexpected_304", "A 304 requires an accepted snapshot.", 304));
         if (response.StatusCode == 404) return new ThreadNotFound(request.Thread, 404);
         if (response.StatusCode != 200) return new ThreadFailure(request.Thread, HttpFailure(response));
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new ThreadFailure(request.Thread, new FailureDetail("metadata_too_large", "Metadata exceeds the SDK body limit."));
         try
         {
-            FourChanParser.ThreadData parsed = FourChanParser.ParseThread(Encoding.UTF8.GetString(response.Body), request.Thread.BoardId, request.Thread.ThreadId, cancellationToken);
+            FourChanParser.ThreadData parsed = FourChanParser.ParseThread(response.Body, request.Thread.BoardId, request.Thread.ThreadId, cancellationToken);
             return new ThreadSnapshot(new SourceThreadSnapshot(request.Thread, FourChanParser.ThreadUri(request.Thread.BoardId, request.Thread.ThreadId),
                 parsed.Title, parsed.Archived ? SourceThreadState.Archived : SourceThreadState.Active,
                 parsed.Posts.Select(post => new SourcePost(post.Id, post.Ordinal, (SourceFieldPresence)post.Fields,
@@ -116,8 +107,13 @@ public sealed class FourChanPlugin : ISourcePlugin
         { return new ThreadFailure(request.Thread, new FailureDetail("invalid_metadata", "The thread response is invalid.")); }
     }
 
-    private static bool HasValidator(SourceValidators? validators) => validators is not null
-        && (validators.EntityTag is not null || validators.LastModified is not null || validators.Revision is not null);
+    // A 304 confirms only the conditional request it answered: a snapshot baseline with an HTTP validator.
+    private static SourceValidators? Conditional(bool hasSnapshot, SourceValidators? validators)
+        => hasSnapshot && (validators is { EntityTag: not null } or { LastModified: not null }) ? validators : null;
+
+    // A headerless or partial 304 keeps each field the request proved; a returned field replaces it.
+    private static SourceValidators Merge(SourceValidators? response, SourceValidators sent)
+        => new(response?.EntityTag ?? sent.EntityTag, response?.LastModified ?? sent.LastModified, response?.Revision ?? sent.Revision);
 
     private static FailureDetail HttpFailure(HostHttpResponse response) => new("http_status", "The source did not return a complete HTTP 200 response.", response.StatusCode);
 }
@@ -140,9 +136,9 @@ internal static class FourChanParser
     internal static Uri ThreadEndpoint(string board, string id) => new($"https://a.4cdn.org/{board}/thread/{id}.json");
 
 #if !MEOWCHAN_CORE
-    internal static IReadOnlyList<CatalogEntry> ParseArchive(string json, CancellationToken cancellationToken)
+    internal static IReadOnlyList<CatalogEntry> ParseArchive(ReadOnlyMemory<byte> utf8, CancellationToken cancellationToken)
     {
-        using JsonDocument document = JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
+        using JsonDocument document = Document(utf8);
         if (document.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Archive must be an array.");
         List<CatalogEntry> entries = new();
         HashSet<long> ids = new();
@@ -159,13 +155,35 @@ internal static class FourChanParser
     }
 #endif
 
+    // P-054: a body that is valid UTF-8 is parsed in place without a UTF-16 copy. Bytes that are not valid UTF-8
+    // keep the established replacement-character decode, so a broken response yields exactly the previous result.
+    internal static JsonDocument Document(ReadOnlyMemory<byte> utf8)
+    {
+        if (utf8.Span.StartsWith(Encoding.UTF8.Preamble)) utf8 = utf8[Encoding.UTF8.Preamble.Length..];
+        return System.Text.Unicode.Utf8.IsValid(utf8.Span) ? JsonDocument.Parse(utf8) : Document(Encoding.UTF8.GetString(utf8.Span));
+    }
+
+    internal static JsonDocument Document(string json) => JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
+
     internal static IReadOnlyList<CatalogEntry> ParseCatalog(string json, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
-        if (document.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Catalog must be an array.");
+        using JsonDocument document = Document(json);
+        return ParseCatalog(document.RootElement, cancellationToken);
+    }
+
+    internal static IReadOnlyList<CatalogEntry> ParseCatalog(ReadOnlyMemory<byte> utf8, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = Document(utf8);
+        return ParseCatalog(document.RootElement, cancellationToken);
+    }
+
+    // Shared catalog DOM: the caller owns the document and may read page evidence from the same root.
+    internal static IReadOnlyList<CatalogEntry> ParseCatalog(JsonElement root, CancellationToken cancellationToken = default)
+    {
+        if (root.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Catalog must be an array.");
         List<CatalogEntry> entries = new();
         HashSet<string> ids = new(StringComparer.Ordinal);
-        foreach (JsonElement page in document.RootElement.EnumerateArray())
+        foreach (JsonElement page in root.EnumerateArray())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!page.TryGetProperty("threads", out JsonElement threads) || threads.ValueKind != JsonValueKind.Array)
@@ -185,8 +203,19 @@ internal static class FourChanParser
 
     internal static ThreadData ParseThread(string json, string board, string threadId, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
-        if (!document.RootElement.TryGetProperty("posts", out JsonElement posts) || posts.ValueKind != JsonValueKind.Array)
+        using JsonDocument document = Document(json);
+        return ParseThread(document.RootElement, board, threadId, cancellationToken);
+    }
+
+    internal static ThreadData ParseThread(ReadOnlyMemory<byte> utf8, string board, string threadId, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = Document(utf8);
+        return ParseThread(document.RootElement, board, threadId, cancellationToken);
+    }
+
+    private static ThreadData ParseThread(JsonElement root, string board, string threadId, CancellationToken cancellationToken)
+    {
+        if (!root.TryGetProperty("posts", out JsonElement posts) || posts.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Thread data does not contain posts.");
         List<Post> captured = new();
         HashSet<string> ids = new(StringComparer.Ordinal);

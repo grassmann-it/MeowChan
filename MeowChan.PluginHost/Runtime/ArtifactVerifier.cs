@@ -25,11 +25,27 @@ internal static class ArtifactVerifier
             for (string? current = path; current != null && current.Length >= root.Length; current = Path.GetDirectoryName(current))
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                     throw new PluginWorkerException("resource", "Linked resource paths are not supported.");
-            await VerifyHashAsync(path, resource.Sha256, token).ConfigureAwait(false);
+            if (!HasReceipt(artifact, path, resource.Sha256)) await VerifyHashAsync(path, resource.Sha256, token).ConfigureAwait(false);
             if (!resources.TryAdd(resource.Name, path)) throw new PluginWorkerException("resource", "Duplicate applicable resource name.");
         }
         return resources;
     }
+    // A receipt replaces the second hash only while the file provably is the hashed one: same path, same expected
+    // hash, a native identity (device, inode, size, modification and status-change time; a write, replacement or
+    // permission change moves it). Any doubt hashes again, so a failure here is never an error by itself.
+    internal static bool HasReceipt(PluginArtifact artifact, string path, string expected)
+    {
+        foreach (VerifiedFileReceipt receipt in artifact.VerifiedResources)
+        {
+            if (!receipt.Stamp.Native || !string.Equals(receipt.FullPath, path, StringComparison.Ordinal)
+                || !string.Equals(receipt.Sha256, expected, StringComparison.OrdinalIgnoreCase)) continue;
+            try { return MeowChan.PluginHost.Compilation.FileStamp.Of(path) == receipt.Stamp; }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+            { return false; }
+        }
+        return false;
+    }
+
     private static async Task VerifyHashAsync(string path, string expected, CancellationToken token)
     {
         if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) throw new PluginWorkerException("artifact", "Missing or malformed SHA-256.");
