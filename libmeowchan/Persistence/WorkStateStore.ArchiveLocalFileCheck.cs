@@ -24,11 +24,14 @@ public sealed partial class WorkStateStore
     {
         using SqliteCommand command = db.CreateCommand();
         command.Transaction = transaction;
+        // Pruning backs up superseded rows even when their JSON cannot supply a receipt.
+        // CASE guards json_extract regardless of the order SQLite evaluates WHERE predicates.
         command.CommandText = """
             SELECT generation,media_id,variant,target,payload FROM work_media
             WHERE resource_url=$url AND ($before IS NULL OR generation<$before)
-                AND json_extract(payload,'$.status')=$succeeded
-                AND json_extract(payload,'$.committedAssetId') IS NOT NULL
+                AND CASE WHEN $before IS NOT NULL AND json_valid(payload)=0 THEN 0
+                    ELSE json_extract(payload,'$.status')=$succeeded
+                        AND json_extract(payload,'$.committedAssetId') IS NOT NULL END
             ORDER BY generation,media_id,variant,target
             """;
         command.Parameters.AddWithValue("$url", url);

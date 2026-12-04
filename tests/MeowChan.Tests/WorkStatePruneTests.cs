@@ -200,7 +200,11 @@ public sealed class WorkStatePruneTests
         // A corrupt superseded media row goes with its generation; a corrupt current one stays untouched.
         Execute(directory.Path, "UPDATE work_media SET payload='{\"status\":' WHERE resource_url=$url AND generation=1", ("$url", Watching));
         Execute(directory.Path, "UPDATE work_media SET payload='{\"status\":' WHERE resource_url=$url AND generation=4", ("$url", Suppressed));
-        string[] keptRows = AllRows(Journal(directory.Path)).Where(row =>
+        // The valid historical receipt beside the corrupt row still supplies archive storage evidence.
+        Execute(directory.Path, "UPDATE work_media SET payload=json_set(payload,'$.committedAssetId',$asset) WHERE resource_url=$url AND generation=2",
+            ("$url", Watching), ("$asset", new string('a', 64)));
+        string[] before = AllRows(Journal(directory.Path));
+        string[] keptRows = before.Where(row =>
             !row.StartsWith("m|" + Watching + "|1|", StringComparison.Ordinal) && !row.StartsWith("m|" + Watching + "|2|", StringComparison.Ordinal)
             && !row.StartsWith("m|" + Suppressed + "|3|", StringComparison.Ordinal)).ToArray();
 
@@ -210,6 +214,9 @@ public sealed class WorkStatePruneTests
         Assert.Equal(keptRows, AllRows(Journal(directory.Path)));
         Assert.Contains(Completed + "|1|a", MediaKeys(Journal(directory.Path)));
         Assert.Contains("m|" + Suppressed + "|4|a|original|", string.Join("\n", keptRows));
+        Assert.Equal(before, AllRows(Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName)));
+        Assert.Equal(new ArchivedMediaStorage(Path.Combine(directory.Path, "201"), null),
+            Assert.Single(work.ReadArchivedMediaStorage(Watching, new ResourceId("stub", "g", "201"), default)));
         Assert.Equal(["a", "b"], work.LoadMedia(Watching, 3).Select(media => media.MediaIdentifier).ToArray());
     }
 
