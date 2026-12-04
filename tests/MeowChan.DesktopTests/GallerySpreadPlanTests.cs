@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
@@ -120,6 +121,10 @@ public sealed class GallerySpreadPlanTests
             try
             {
                 window.Show();
+                // The headless backend does not guarantee activation when a window is shown.
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(window.IsActive);
                 Show();
                 Choose(rtl ? "gallery.spread.rtl" : "gallery.spread.ltr");
                 Grid stage = Find<Grid>("GallerySpread");
@@ -169,16 +174,20 @@ public sealed class GallerySpreadPlanTests
             void Choose(string id)
             {
                 viewer.SetOverflowOpen(true);
-                Button row = Assert.Single(viewer.OverflowItems, button => AutomationProperties.GetAutomationId(button) == id);
+                RadioButton row = Assert.Single(viewer.OverflowItems.OfType<RadioButton>(),
+                    button => AutomationProperties.GetAutomationId(button) == id);
                 Assert.True(row.IsEffectivelyVisible);
                 row.RaiseEvent(new() { RoutedEvent = Button.ClickEvent, Source = row });
+                Assert.True(row.IsChecked);
                 viewer.SetOverflowOpen(false);
+                Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
             }
 
             void Press(Key key)
             {
                 viewer.FocusGallerySurface();
+                Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
                 var physical = key == Key.Left ? PhysicalKey.ArrowLeft : PhysicalKey.ArrowRight;
                 window.KeyPress(key, RawInputModifiers.None, physical, null);
                 window.KeyRelease(key, RawInputModifiers.None, physical, null);
