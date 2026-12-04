@@ -138,11 +138,20 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         ArchiveThreadRegistration registration, CancellationToken cancellationToken = default)
     {
         ArchiveValidation.ValidateRegistration(registration);
-        return WriteAdmittedAsync(admission, (connection, transaction) =>
+        BeforeWriteDispatchForTests?.Invoke(admission);
+        return RegisterCoreAsync();
+
+        async Task<ArchiveThreadSummary> RegisterCoreAsync()
         {
-            Register(connection, transaction, registration, DateTimeOffset.UtcNow, cancellationToken);
-            return ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
-        }, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            PreloadedProof? proof = await PreloadRegistrationProofAsync(registration.Id, registration.MediaDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            return await WriteAdmittedAsync(admission, (connection, transaction) =>
+            {
+                Register(connection, transaction, registration, DateTimeOffset.UtcNow, proof);
+                return ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
+            }, cancellationToken, dispatched: true).ConfigureAwait(false);
+        }
     }
 
     // Metadata-only observation. Does not enable capture, save posts, or claim a
@@ -248,12 +257,24 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         CapturedThreadSnapshot captured = ArchiveValidation.CopySnapshot(snapshot);
-        return WriteAdmittedAsync(admission, (connection, transaction) =>
+        BeforeWriteDispatchForTests?.Invoke(admission);
+        return CaptureCoreAsync();
+
+        async Task<bool> CaptureCoreAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            PreloadedProof? proof = await PreloadRegistrationProofAsync(captured.Id, captured.MediaDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            return await WriteAdmittedAsync(admission, (connection, transaction) => CaptureLocked(connection, transaction, proof),
+                cancellationToken, dispatched: true).ConfigureAwait(false);
+        }
+
+        bool CaptureLocked(SqliteConnection connection, SqliteTransaction transaction, PreloadedProof? proof)
         {
             ArchiveThreadSummary? before = ArchiveSql.ReadSummary(connection, transaction, captured.Id);
             bool urlChanged = before != null && before.Url != captured.Url;
             Register(connection, transaction, new ArchiveThreadRegistration(captured.Id, captured.Url,
-                captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, cancellationToken,
+                captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, proof,
                 observedContent: true);
             ArchiveSql.WritePostOrder(connection, transaction, captured.Id, captured.DecimalPostOrder);
             ArchivedThreadView current = ArchiveSql.ReadThread(connection, transaction, captured.Id)!;
@@ -282,7 +303,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             update.Parameters.AddWithValue("$captured", ArchiveSql.Date(captured.CapturedAt));
             update.ExecuteNonQuery();
             return true;
-        }, cancellationToken);
+        }
     }
 
     // Narrow compatibility owner: acquire synchronously before scheduling, release only
@@ -300,10 +321,15 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     internal Task<T> WriteAdmittedAsync<T>(ProfileAdmissionToken admission,
         Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken = default)
+        => WriteAdmittedAsync(admission, operation, cancellationToken, dispatched: false);
+
+    // dispatched: the caller already ran the dispatch seam synchronously, before awaiting its own preparation.
+    private Task<T> WriteAdmittedAsync<T>(ProfileAdmissionToken admission,
+        Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken, bool dispatched)
     {
         ArgumentNullException.ThrowIfNull(admission);
         ArgumentNullException.ThrowIfNull(operation);
-        BeforeWriteDispatchForTests?.Invoke(admission);
+        if (!dispatched) BeforeWriteDispatchForTests?.Invoke(admission);
         return Task.Run(() => _lease.RunStoreWrite(admission,
             () => WriteTransaction(admission, operation, cancellationToken)), cancellationToken);
     }
@@ -401,8 +427,42 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             return true;
         })));
 
+    // The export proof of a media directory that is new to its thread, read before the write transaction: opening the
+    // directory and its manifest is file I/O that must neither block a pool thread nor hold the transaction open.
+    private sealed record PreloadedProof(string Directory, ArchiveExportMediaRegistration? Proof);
+
+    private async Task<PreloadedProof?> PreloadRegistrationProofAsync(ResourceId id, string mediaDirectory, CancellationToken token)
+    {
+        string? fresh = await ReadAsync(connection =>
+        {
+            string directory = RelocatedRegistrationDirectory(connection, null, id, mediaDirectory);
+            using SqliteCommand known = ArchiveSql.Command(connection, null,
+                "SELECT 1 FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread AND directory=$directory");
+            ArchiveSql.AddId(known, id);
+            known.Parameters.AddWithValue("$directory", directory);
+            return known.ExecuteScalar() == null ? directory : null;
+        }, token).ConfigureAwait(false);
+        // Almost every capture names a directory the thread already has: no file system access at all.
+        return fresh == null ? null : new PreloadedProof(fresh, await CaptureExportProofAsync(fresh, token).ConfigureAwait(false));
+    }
+
+    private static async Task<ArchiveExportMediaRegistration?> CaptureExportProofAsync(string mediaDirectory, CancellationToken token)
+    {
+        try
+        {
+            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mediaDirectory));
+            if (VirtualMediaManifests.OwnsDirectory(path)) return null;
+            using var root = ProfileDirectoryIdentity.OpenDirectory(path);
+            ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(root);
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(path, root, token).ConfigureAwait(false);
+            if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation) return null;
+            return new(identity.RelocationToken, generation);
+        }
+        catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error)) { return null; }
+    }
+
     private static void Register(SqliteConnection connection, SqliteTransaction transaction,
-        ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, CancellationToken token, bool observedContent = false)
+        ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, PreloadedProof? preloaded, bool observedContent = false)
     {
         string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
@@ -427,19 +487,10 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         command.ExecuteNonQuery();
         if (!InsertMediaDirectory(connection, transaction, registration.Id, mediaDirectory)) return;
         // Existing paths cannot acquire proof on a later registration: the files there may already have been replaced.
-        ArchiveExportMediaRegistration proof;
-        try
-        {
-            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mediaDirectory));
-            if (VirtualMediaManifests.OwnsDirectory(path)) return;
-            using var root = ProfileDirectoryIdentity.OpenDirectory(path);
-            ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(root);
-            MediaAssetSnapshot manifest = MediaAssetReader.OpenInDirectoryAsync(path, root, token).GetAwaiter().GetResult();
-            if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation) return;
-            proof = new(identity.RelocationToken, generation);
-        }
-        catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error)) { return; }
-        ArchiveSql.WriteExportMediaRegistration(connection, transaction, registration.Id, mediaDirectory, proof);
+        // Only the proof read for exactly this new directory counts. If the directory resolved differently since (a
+        // relocation in between), it stays without proof rather than reading files inside the transaction.
+        if (preloaded is { Proof: { } proof } && string.Equals(preloaded.Directory, mediaDirectory, StringComparison.Ordinal))
+            ArchiveSql.WriteExportMediaRegistration(connection, transaction, registration.Id, mediaDirectory, proof);
     }
 
     private static bool InsertMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string path)
