@@ -1074,10 +1074,10 @@ public static partial class SdkValidation
             Text(snapshot.Title, ".title", 16384);
             EnumValue(snapshot.SourceState, ".sourceState");
             Validators(snapshot.Validators, ".validators");
-            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
             IReadOnlyList<SourcePost>? posts = snapshot.Posts;
             if (EnterList(posts, ".posts"))
             {
+                HashSet<string> ids = new HashSet<string>(posts.Count, StringComparer.Ordinal);
                 for (int index = 0; index < posts.Count; index++)
                 {
                     Item(index);
@@ -1097,19 +1097,20 @@ public static partial class SdkValidation
             if (post.Ordinal < 0) Add(".ordinal", "invalid_order", "Post order must be nonnegative.");
             if (source.PostOrder == PostOrderKind.DecimalPostId && (string.IsNullOrEmpty(post.PostId) || post.PostId.AsSpan().IndexOfAnyExceptInRange('0', '9') >= 0))
                 Add(".postId", "invalid_order", "This source declares decimal post ordering.");
-            if ((post.Fields & ~SourceFieldPresence.All) != 0) Add(".fields", "unknown_presence", "Unknown field-presence flag.");
+            SourceFieldPresence fields = post.Fields;
+            if ((fields & ~SourceFieldPresence.All) != 0) Add(".fields", "unknown_presence", "Unknown field-presence flag.");
             EnumValue(post.TextFormat, ".textFormat");
             Text(post.Subject, ".subject", 16384);
             Text(post.Author, ".author", 4096);
             Text(post.Text, ".text");
-            if ((!post.Fields.HasFlag(SourceFieldPresence.PostedAt) && post.PostedAt is not null)
-                || (!post.Fields.HasFlag(SourceFieldPresence.Subject) && post.Subject is not null)
-                || (!post.Fields.HasFlag(SourceFieldPresence.Author) && post.Author is not null)
-                || (!post.Fields.HasFlag(SourceFieldPresence.Text) && post.Text is not null)
-                || (!post.Fields.HasFlag(SourceFieldPresence.IsDeleted) && post.IsDeleted)
-                || (!post.Fields.HasFlag(SourceFieldPresence.Attachments) && post.Attachments is not null))
+            if (((fields & SourceFieldPresence.PostedAt) == 0 && post.PostedAt is not null)
+                || ((fields & SourceFieldPresence.Subject) == 0 && post.Subject is not null)
+                || ((fields & SourceFieldPresence.Author) == 0 && post.Author is not null)
+                || ((fields & SourceFieldPresence.Text) == 0 && post.Text is not null)
+                || ((fields & SourceFieldPresence.IsDeleted) == 0 && post.IsDeleted)
+                || ((fields & SourceFieldPresence.Attachments) == 0 && post.Attachments is not null))
                 Add(".fields", "presence_mismatch", "A supplied value requires its presence flag.");
-            if (!post.Fields.HasFlag(SourceFieldPresence.Attachments)) return;
+            if ((fields & SourceFieldPresence.Attachments) == 0) return;
             IReadOnlyList<SourceAttachment>? attachments = post.Attachments;
             if (!EnterList(attachments, ".attachments", 1024)) return;
             // A single attachment cannot repeat a position.
@@ -1403,8 +1404,8 @@ public static partial class SdkValidation
         private static bool DeclaresHost(SourceDescription? source, Uri uri, HttpHostPurpose purpose)
         {
             if (source?.HttpHosts is not { } hosts) return false;
-            foreach (HttpHostDeclaration? host in hosts)
-                if (host is not null && host.Purpose.HasFlag(purpose)
+            for (int index = 0; index < hosts.Count; index++)
+                if (hosts[index] is { } host && (host.Purpose & purpose) == purpose
                     && string.Equals(host.Host, uri.IdnHost, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
