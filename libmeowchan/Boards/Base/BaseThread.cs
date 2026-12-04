@@ -941,6 +941,14 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         }
         if (content != null) await content.CaptureAdmittedAsync(admission!, observed, cancellationToken,
             restoredObservation: restoredObservation, route: route).ConfigureAwait(false);
+        // P-028: once the archive commit holding the final snapshot is confirmed, keep only its compact form
+        // in memory. Destinations were recorded when it was remembered; the durable work-state copy is unchanged.
+        if (content != null && _restoredFinalSnapshot is { } final && content.IsCommitted(final))
+        {
+            CapturedThreadSnapshot compact = ThreadContentContext.CompactCommitted(final);
+            content.RememberCommitted(compact);
+            _restoredFinalSnapshot = compact;
+        }
         if (!restoredObservation && observed != null) ObserveAdaptivePosts(observed.Posts, monitorToken);
         OnPropertyChanged();
     }

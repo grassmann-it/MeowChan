@@ -132,6 +132,13 @@ internal sealed class ThreadContentContext
     private readonly string _directory;
     private CapturedThreadSnapshot? _pending;
     private CapturedThreadSnapshot? _latest;
+    // P-028: the latest observation once it is merged into _pending, and the observations whose content a
+    // confirmed archive commit holds. Only a committed observation may be replaced by its compact marker form;
+    // failed, disabled or not-yet-activated captures keep the full picture for retry, late activation and replay.
+    // Only the reference already held as _latest is tracked, so failing captures retain no extra snapshots.
+    private CapturedThreadSnapshot? _pendingLatest;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CapturedThreadSnapshot, object> _committed = new();
+    private static readonly object CommittedMarker = new();
     // One permit serializes capture and metadata saves. Waiting is asynchronous
     // and leaves no disposable wait handle on the individual watch.
     private readonly Channel<byte> _captureGate = Channel.CreateBounded<byte>(1);
@@ -264,7 +271,10 @@ internal sealed class ThreadContentContext
         }
         observed ??= enabled && (forceLatest || _capturedAt == null) ? _latest : null;
         if (enabled && observed != null)
+        {
             _pending = _pending == null ? observed : ArchiveCaptureMerge.Merge(_pending, observed);
+            if (ReferenceEquals(observed, _latest)) _pendingLatest = observed;
+        }
         if (_pending == null)
         {
             await SaveTitleAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
@@ -290,6 +300,7 @@ internal sealed class ThreadContentContext
                 _titleFailure = null;
             }
             _pending = null;
+            ConfirmCommittedSources();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
@@ -300,6 +311,49 @@ internal sealed class ThreadContentContext
         await SaveSourceStateAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
         }
         finally { _ = _captureGate.Writer.TryWrite(0); }
+    }
+
+    // P-028: called only after CapturePreservingRevisionsAdmittedAsync committed the pending capture.
+    private void ConfirmCommittedSources()
+    {
+        CapturedThreadSnapshot? committed = _pendingLatest;
+        _pendingLatest = null;
+        if (committed == null) return;
+        _committed.AddOrUpdate(committed, CommittedMarker);
+        if (ReferenceEquals(_latest, committed))
+        {
+            _latest = CompactCommitted(_latest);
+            _committed.AddOrUpdate(_latest, CommittedMarker);
+        }
+    }
+
+    /// <summary>P-028: true when a confirmed archive commit contains this exact observation (or its compact form).</summary>
+    internal bool IsCommitted(CapturedThreadSnapshot snapshot) => _committed.TryGetValue(snapshot, out _);
+
+    internal void RememberCommitted(CapturedThreadSnapshot snapshot) => _committed.AddOrUpdate(snapshot, CommittedMarker);
+
+    internal CapturedThreadSnapshot? LatestForTests => _latest;
+
+    /// <summary>
+    /// P-028: marker form of a committed observation. Reply HTML is dropped together with its presence flag,
+    /// so a later merge or replay keeps the archived HTML (missing fields are retained). The opening post keeps
+    /// its HTML for title restoration; identities, order, attachments and all other fields stay intact.
+    /// </summary>
+    internal static CapturedThreadSnapshot CompactCommitted(CapturedThreadSnapshot snapshot)
+    {
+        bool changed = false;
+        CapturedPost[] posts = new CapturedPost[snapshot.Posts.Count];
+        for (int index = 0; index < posts.Length; index++)
+        {
+            CapturedPost post = snapshot.Posts[index];
+            if (post.PostId != snapshot.Id.Thread && (post.Html != null || post.Fields.HasFlag(PostFieldPresence.Html)))
+            {
+                post = post with { Fields = post.Fields & ~PostFieldPresence.Html, Html = null };
+                changed = true;
+            }
+            posts[index] = post;
+        }
+        return changed ? snapshot with { Posts = Array.AsReadOnly(posts) } : snapshot;
     }
 
     private async Task SaveTitleAdmittedAsync(ProfileAdmissionToken admission, CancellationToken cancellationToken)
