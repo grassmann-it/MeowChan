@@ -40,6 +40,36 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ReleasingOrDisablingTheWriterCacheReopensTheSameVerifiedManifest()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        MediaStore store = new();
+        MediaCommitResult saved = await Commit(store, item);
+        using var run = PerformanceDiagnostics.BeginRun("writer-cache-release", board.Name, directory.Path, countEveryEvent: true);
+
+        async Task Restore(int expectedParses)
+        {
+            MediaCommitResult? actual = await store.TryRestoreAsync(item, default);
+            Assert.Equal(saved.AssetId, Assert.IsType<MediaCommitResult>(actual).AssetId);
+            Assert.Equal(expectedParses, run.Snapshot().Events.Count(e => e.Phase == "media.manifest.parse"));
+        }
+
+        await Restore(0);
+        store.ReleaseWriterManifests();
+        await Restore(1);
+        await Restore(1);
+        store.SetWriterManifestCacheMiB(0);
+        await Restore(2);
+        await Restore(3);
+        store.SetWriterManifestCacheMiB(MediaStore.WriterManifestCacheMaxMiB);
+        await Restore(4);
+        await Restore(4);
+        Assert.DoesNotContain(run.Snapshot().Events, e => e.Phase == "media.manifest.write");
+    }
+
+    [Fact]
     public async Task AnAtomicReplacementWithTheSameLengthAndMtimeInvalidatesTheManifest()
     {
         using TempDirectory directory = new();

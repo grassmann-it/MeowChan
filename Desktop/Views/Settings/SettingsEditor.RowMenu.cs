@@ -138,6 +138,7 @@ public partial class SettingsEditor
             Number(PrivateTagLimitInput, () => PrivateTagLimit, value => PrivateTagLimit = value, config => config.PrivateTagLimit),
             Number(PrivateTagFileMiBInput, () => PrivateTagFileMiB, value => PrivateTagFileMiB = value, config => config.PrivateTagFileLimitMiB),
             Number(MediaIndexCacheMiBInput, () => MediaIndexCacheMiB, value => MediaIndexCacheMiB = value, config => config.MediaIndexCacheLimitMiB),
+            Number(WriterManifestCacheMiBInput, () => WriterManifestCacheMiB, value => WriterManifestCacheMiB = value, config => config.WriterManifestCacheMiB),
             Number(FavoriteEntryLimitInput, () => FavoriteEntryLimit, value => FavoriteEntryLimit = value, config => config.FavoriteEntryLimit),
             Number(FavoriteFileLimitMiBInput, () => FavoriteFileLimitMiB, value => FavoriteFileLimitMiB = value, config => config.FavoriteFileLimitMiB),
             Number(PostBookmarkLimitInput, () => PostBookmarkLimit, value => PostBookmarkLimit = value, config => config.PostBookmarkLimit),

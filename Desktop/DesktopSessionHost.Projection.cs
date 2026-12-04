@@ -134,6 +134,11 @@ internal sealed partial class DesktopSessionHost
             _projectionWindowVisible = visible;
             _wakeCapture?.TrySetResult();
         }
+        if (!visible)
+        {
+            _downloadQueue.ReleaseWriterManifests();
+            ManualImportMedia.ReleaseWriterManifests();
+        }
         _registry.SetCompletionWindowVisible(visible);
         if (visible) _ = QueueProjection(urgent: true);
     }

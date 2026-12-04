@@ -24,6 +24,10 @@ public sealed partial class MediaStore
     private static readonly JsonSerializerOptions RepresentationJsonOptions = new();
     private static readonly JsonSerializerOptions CompactManifestOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private const int MaximumCachedWriterManifests = 256;
+    internal const int WriterManifestCacheDefaultMiB = 8;
+    internal const int WriterManifestCacheMinMiB = 0;
+    internal const int WriterManifestCacheMaxMiB = MaximumManifestBytes / (1024 * 1024);
+    private long _writerManifestBudget = WriterManifestCacheDefaultMiB * 1024L * 1024;
     private readonly OrderedDictionary<string, ManifestRead> _writerManifests = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly object _writerManifestSync = new();
@@ -84,6 +88,27 @@ public sealed partial class MediaStore
             _cachedManifestBytes -= previous.Identity!.Value.Size;
     }
 
+    internal void SetWriterManifestCacheMiB(int mebibytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(mebibytes, WriterManifestCacheMinMiB);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(mebibytes, WriterManifestCacheMaxMiB);
+        lock (_writerManifestSync)
+        {
+            _writerManifestBudget = mebibytes * 1024L * 1024;
+            while (_cachedManifestBytes > _writerManifestBudget)
+                RemoveWriterManifest(_writerManifests.GetAt(0).Key);
+        }
+    }
+
+    internal void ReleaseWriterManifests()
+    {
+        lock (_writerManifestSync)
+        {
+            _writerManifests.Clear();
+            _cachedManifestBytes = 0;
+        }
+    }
+
     private void RememberWriterManifest(string directory, ManifestRead read)
     {
         if (read.Identity is not { } identity || identity.Size > MaximumManifestBytes
@@ -91,7 +116,8 @@ public sealed partial class MediaStore
         lock (_writerManifestSync)
         {
             RemoveWriterManifest(directory);
-            while (_writerManifests.Count >= MaximumCachedWriterManifests || _cachedManifestBytes + identity.Size > MaximumManifestBytes)
+            if (_writerManifestBudget == 0 || identity.Size > _writerManifestBudget) return;
+            while (_writerManifests.Count >= MaximumCachedWriterManifests || _cachedManifestBytes + identity.Size > _writerManifestBudget)
                 RemoveWriterManifest(_writerManifests.GetAt(0).Key);
             _writerManifests.Add(directory, read);
             _cachedManifestBytes += identity.Size;

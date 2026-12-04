@@ -66,6 +66,8 @@ public partial class DownloadQueue
     private readonly ConditionalWeakTable<IThread, object> _cancelledThreads = new ConditionalWeakTable<IThread, object>();
     private readonly BandwidthLimiter _bandwidthLimiter;
     private readonly MediaStore _mediaStore;
+    internal void SetWriterManifestCacheMiB(int mebibytes) => _mediaStore.SetWriterManifestCacheMiB(mebibytes);
+    internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
     private readonly TimeSpan _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;

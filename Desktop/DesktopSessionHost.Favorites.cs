@@ -69,6 +69,8 @@ internal sealed partial class DesktopSessionHost
     /// </summary>
     private void ApplyStoreLimits()
     {
+        _downloadQueue.SetWriterManifestCacheMiB(Config.WriterManifestCacheMiB);
+        ManualImportMedia.SetWriterManifestCacheMiB(Config.WriterManifestCacheMiB);
         ProfileStoreLimits limits = _profileLease.StoreLimits;
         limits.FavoriteEntries = Config.FavoriteEntryLimit;
         limits.FavoriteFileBytes = (long)Config.FavoriteFileLimitMiB * 1024 * 1024;
