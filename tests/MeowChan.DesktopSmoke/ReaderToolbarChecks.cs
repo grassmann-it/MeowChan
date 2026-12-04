@@ -60,6 +60,8 @@ internal static class ReaderToolbarChecks
             await page.LoadThreadAsync(id);
             await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentThread != null);
             await SizeAsync(page, window, "Advanced", 1380);
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+                await CheckPostReferenceAsync(page, window, catalog, id, profile, posts);
 
             await CheckOrderAsync(page, window);
             Console.WriteLine("SMOKE reader-toolbar-order: actions and separators follow their groups, with Full screen and the sidebar switches docked at the right in all three views.");
@@ -93,6 +95,69 @@ internal static class ReaderToolbarChecks
             await catalog.DisposeAsync();
             lease.Dispose();
             Directory.Delete(profile, recursive: true);
+        }
+    }
+
+    private static async Task CheckPostReferenceAsync(ArchivePage page, Window window, ArchiveCatalog catalog,
+        ResourceId thread, string profile, CapturedPost[] posts)
+    {
+        const string pinPost = "7401";
+        const string updatedText = "Updated reference after a local reload.";
+        var layout = page.FindControl<Grid>("ReaderReferenceLayout")!;
+        var pane = page.FindControl<Border>("ReaderReferencePane")!;
+        var body = page.FindControl<ReaderBodyTextBlock>("ReaderReferenceBody")!;
+        var toggle = page.FindControl<Button>("ReaderReferenceToggle")!;
+        var postSurface = page.FindControl<Grid>("ReaderPostSurface")!;
+        var list = page.FindControl<ListBox>("ArchivePosts")!;
+        using MediaNativeInput input = new(window);
+        bool ThreadSelected(string post) => list.SelectedItem is ArchivePostRow row && row.Id == post;
+        bool ReferenceTextIs(string text) => body.Document?.Text.Trim() == text;
+
+        await UsePostMenuAsync(expectedLabel: "reader.reference.pin");
+        await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && ReferenceTextIs("Reader toolbar post 7401."));
+        Require(layout.Bounds.Width >= 760 && Grid.GetColumn(pane) == 1 && pane.Bounds.Width > 0
+            && list.IsEffectivelyEnabled && postSurface.Bounds.Width > 0 && !toggle.IsEffectivelyVisible,
+            "The wide reference does not sit alongside an enabled thread.");
+        await page.FocusPostAsync("7402");
+        await Program.WaitUntilAsync(() => ThreadSelected("7402") && ReferenceTextIs("Reader toolbar post 7401."));
+        Program.CaptureWindow(window, "smoke-reader-post-reference-wide.png");
+
+        await SizeAsync(page, window, "Advanced", 760);
+        await Program.WaitUntilAsync(() => layout.Bounds.Width < 760 && toggle.IsEffectivelyVisible && !pane.IsEffectivelyVisible);
+        await input.ClickAsync(toggle);
+        await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && Grid.GetColumn(pane) == 0
+            && !postSurface.IsEffectivelyEnabled && ReferenceTextIs("Reader toolbar post 7401."));
+        await input.ClickAsync(toggle);
+        await Program.WaitUntilAsync(() => !pane.IsEffectivelyVisible && postSurface.IsEffectivelyEnabled);
+
+        CapturedPost[] updated = [.. posts.Select(post => post.PostId == pinPost ? post with { Html = "<p>" + updatedText + "</p>" } : post)];
+        await catalog.CaptureAsync(new CapturedThreadSnapshot(thread, "https://boards.4chan.org/g/thread/" + ThreadId,
+            "Reader toolbar " + ThreadId, ThreadSourceState.Active, DateTimeOffset.UtcNow, profile, updated));
+        await page.LoadThreadAsync(thread, resetPage: false);
+        await Program.WaitUntilAsync(() => !page.IsBusy && toggle.IsEffectivelyVisible);
+        await input.ClickAsync(toggle);
+        await Program.WaitUntilAsync(() => pane.IsEffectivelyVisible && ReferenceTextIs(updatedText));
+        await input.ClickAsync(toggle);
+        await Program.WaitUntilAsync(() => !pane.IsEffectivelyVisible && postSurface.IsEffectivelyEnabled);
+
+        await UsePostMenuAsync(expectedLabel: "reader.reference.unpin");
+        await Program.WaitUntilAsync(() => !toggle.IsEffectivelyVisible && !pane.IsEffectivelyVisible && body.Document == null);
+        await SizeAsync(page, window, "Advanced", 1380);
+        Console.WriteLine("SMOKE reader-post-reference: native post menu pin/unpin, wide pane beside a different selected post, compact switch, renewed text after catalog reload.");
+
+        async Task UsePostMenuAsync(string expectedLabel)
+        {
+            await page.FocusPostAsync(pinPost);
+            Control? card = null;
+            await Program.WaitUntilAsync(() => ThreadSelected(pinPost)
+                && list.SelectedItem is { } row && (card = list.ContainerFromItem(row) as Control) is { IsEffectivelyVisible: true });
+            ReaderBodyTextBlock source = card!.GetVisualDescendants().OfType<ReaderBodyTextBlock>().First();
+            await input.RightClickAsync(source);
+            await Program.WaitUntilAsync(() => page.PostMenu?.IsOpen == true);
+            MenuItem action = page.PostMenu!.Items.OfType<MenuItem>()
+                .Single(item => AutomationProperties.GetAutomationId(item) == "post.pin-reference");
+            Require(Equals(action.Header, Texts.T(expectedLabel)), "The actual post menu offered the wrong reference action.");
+            await input.ClickAsync(action);
         }
     }
 
