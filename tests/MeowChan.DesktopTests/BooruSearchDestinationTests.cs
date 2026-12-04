@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -457,16 +458,16 @@ public sealed class BooruSearchDestinationTests
 
                     IFocusManager focus = window.FocusManager!;
                     Assert.True(contentRules.Focus());
-                    Assert.True(focus.TryMoveFocus(NavigationDirection.Previous));
+                    Press(PhysicalKey.Tab, RawInputModifiers.Shift);
                     Assert.Same(profiles, focus.GetFocusedElement());
                     foreach (Control next in new Control[] { contentRules, privacy, more, help, button })
                     {
-                        Assert.True(focus.TryMoveFocus(NavigationDirection.Next));
+                        Press(PhysicalKey.Tab);
                         Assert.Same(next, focus.GetFocusedElement());
                     }
                     foreach (Control previous in new Control[] { help, more, privacy, contentRules, profiles })
                     {
-                        Assert.True(focus.TryMoveFocus(NavigationDirection.Previous));
+                        Press(PhysicalKey.Tab, RawInputModifiers.Shift);
                         Assert.Same(previous, focus.GetFocusedElement());
                     }
                 }
@@ -476,27 +477,22 @@ public sealed class BooruSearchDestinationTests
             BooruReviewTestPlatform.Resize(window, 760);
             IFocusManager keyboardFocus = window.FocusManager!;
             Assert.True(contentRules.Focus());
-            Assert.True(keyboardFocus.TryMoveFocus(NavigationDirection.Previous));
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
             Assert.Same(profiles, keyboardFocus.GetFocusedElement());
 
             // Open via keyboard and cancel with Escape: active profile stays unchanged.
-            profiles.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
-            Settle(window);
+            Press(PhysicalKey.Space);
             Assert.True(profiles.IsDropDownOpen);
-            profiles.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-            Settle(window);
+            Press(PhysicalKey.Escape);
             Assert.False(profiles.IsDropDownOpen);
             Assert.Equal(first.Id, content.Snapshot.ActiveProfileId);
             Assert.Empty(switches);
 
             // Select the long-named profile via keyboard (open, Down, Enter) and verify focus and bounded width remain intact.
-            profiles.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
-            Settle(window);
+            Press(PhysicalKey.Space);
             Assert.True(profiles.IsDropDownOpen);
-            profiles.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
-            Settle(window);
-            profiles.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            Settle(window);
+            Press(PhysicalKey.ArrowDown);
+            Press(PhysicalKey.Enter);
             Assert.False(profiles.IsDropDownOpen);
             Assert.Equal(second.Id, content.Snapshot.ActiveProfileId);
             Assert.Equal([second.Id], switches);
@@ -504,6 +500,12 @@ public sealed class BooruSearchDestinationTests
             Assert.True(InPage(profiles).Width <= profiles.MaxWidth + 0.5);
 
             Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+
+            void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPressQwerty(key, modifiers);
+                Settle(window);
+            }
         }
         finally { window.Close(); }
     });
