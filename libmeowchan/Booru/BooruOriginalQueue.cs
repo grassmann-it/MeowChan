@@ -126,7 +126,8 @@ internal sealed class BooruOriginalQueue
     private readonly long _startupStamp = BooruObservationClock.Next();
     private readonly Dictionary<BooruMediaKey, long> _unavailableStamps = new();
     private readonly Dictionary<BooruMediaKey, long> _originalObservationStamps = new();
-    private const BooruPostClaimPresence ContentFields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags;
+    private const BooruPostClaimPresence ContentFields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags
+        | BooruPostClaimPresence.Score;
     // Writes are ordered by _admissionGate. Transfer authorization can also read evidence that is not yet durable.
     private readonly ConcurrentDictionary<BooruPostKey, ContentObservation> _contentObservations = new();
     private readonly Dictionary<BooruMediaKey, PostOwner> _active = new();
@@ -214,6 +215,7 @@ internal sealed class BooruOriginalQueue
 
     /// <summary>Raised outside locks whenever a post's visible download state changes.</summary>
     internal event Action<BooruOriginalDownloadOutcome>? OutcomeChanged;
+    internal event Action? ContentChangedForResults;
 
     // Deterministic test observer: counts catalog links performed for a committed receipt.
     internal Action<string, string>? LinkingForTests { get; set; }
@@ -273,81 +275,86 @@ internal sealed class BooruOriginalQueue
     internal Task<bool> WithdrawOriginalAsync(BooruPostKey identity, CancellationToken cancellationToken) =>
         WithdrawOriginalAsync(identity, BooruObservationClock.Next(), cancellationToken);
 
-    internal async Task<bool> WithdrawOriginalAsync(BooruPostKey identity, long observationStamp,
-        CancellationToken cancellationToken)
+    internal Task<bool> WithdrawOriginalAsync(BooruPostKey identity, long observationStamp,
+        CancellationToken cancellationToken) => ObserveContentAsync(
+            new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
+                InstanceId: identity.InstanceId == BooruPostKey.DefaultInstance ? null : identity.InstanceId),
+            observationStamp, cancellationToken, withdrawOriginal: true);
+
+    /// <summary>Orders a provider's withdrawal and content evidence with admission and publication.</summary>
+    internal async Task<bool> ObserveContentAsync(BooruPostClaim post, long observationStamp,
+        CancellationToken cancellationToken, bool withdrawOriginal = false)
     {
-        if (!Owns(identity)) throw new ArgumentException("The post belongs to a different source.", nameof(identity));
+        if (!Owns(post.Identity) || !post.Identity.IsValid)
+            throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
         PostOwner? withdrawn = null;
+        bool changed;
         try
         {
             using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
             {
-                BooruMediaKey key = BooruMediaKey.Original(identity);
-                if (observationStamp <= _originalObservationStamps.GetValueOrDefault(key, _startupStamp)) return false;
+                BooruMediaKey key = BooruMediaKey.Original(post.Identity);
+                bool withdraw = withdrawOriginal && observationStamp > _originalObservationStamps.GetValueOrDefault(key, _startupStamp);
+                if (!withdrawOriginal) RecordAvailableObservation(post, observationStamp);
+                ContentObservation previous = ContentEvidence(post.Identity);
+                BooruPostClaimPresence fresh = FreshContentFields(post, observationStamp, previous);
+                if (fresh == 0 && !withdraw && !previous.NeedsPersistence
+                    && !(post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp > _startupStamp
+                        && _catalog.IsContentUnconfirmed(post.Identity))) return false;
+
                 PostOwner? owner = FindOwner(key);
                 using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
-                owner?.WithdrawOriginal();
-                withdrawn = owner;
-                RecordUnavailableStamp(key, observationStamp);
-                return _catalog.WithdrawOriginal(identity, _timeProvider.GetUtcNow(), cancellationToken);
+                if (withdraw)
+                {
+                    owner?.WithdrawOriginal();
+                    withdrawn = owner;
+                    RecordUnavailableStamp(key, observationStamp);
+                }
+
+                ContentObservation next = previous.Advance(post, fresh, observationStamp);
+                bool pendingWithdrawal = withdraw || (previous.PendingWithdrawal
+                    && _originalObservationStamps.GetValueOrDefault(key) == UnavailableSince(key, false));
+                _contentObservations[post.Identity] = next with { NeedsPersistence = true, PendingWithdrawal = pendingWithdrawal };
+                changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken);
+                _contentObservations[post.Identity] = next with { NeedsPersistence = false, PendingWithdrawal = false };
             }
+        }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            ContentChangedForResults?.Invoke();
+            throw;
         }
         finally
         {
-            // Cancel outside _admissionGate even when persistence failed, without awaiting workers.
             if (withdrawn != null) _queue.CancelDownloadsForThread(withdrawn);
         }
+        if (changed) ContentChangedForResults?.Invoke();
+        return changed;
     }
 
-    /// <summary>Records expressly supplied content metadata without changing media, findings, target or intent.</summary>
-    internal async Task<bool> ObserveContentAsync(BooruPostClaim post, long observationStamp,
-        CancellationToken cancellationToken)
+    private bool PersistObservedContent(BooruPostKey key, ContentObservation previous, BooruPostClaim? known,
+        bool withdraw, CancellationToken cancellationToken)
     {
-        if (!Owns(post.Identity) || !post.Identity.IsValid)
-            throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
-        if ((post.Fields & (ContentFields | BooruPostClaimPresence.Media)) == 0) return false;
-        using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
+        var attempted = known?.Fields ?? BooruPostClaimPresence.None;
+        try
         {
-            BooruPostKey key = post.Identity;
-            RecordAvailableObservation(post, observationStamp);
-            ContentObservation previous = ContentEvidence(key);
-            BooruPostClaimPresence fresh = FreshContentFields(post, observationStamp, previous);
-            if (fresh == 0 && !previous.NeedsPersistence) return false;
-            PostOwner? owner = FindOwner(BooruMediaKey.Original(key));
-            using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
-            ContentObservation next = previous.Advance(post, fresh, observationStamp) with { NeedsPersistence = true };
-            BooruPostClaim known = next.Known!;
-            _contentObservations[key] = next;
-            // Browsing alone does not create catalog entries. Keep the evidence for admission from another tab.
-            BooruPostRecord? record;
-            try { record = _catalog.TryGetPost(key); }
-            catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
-            {
-                if (known.Fields.HasFlag(BooruPostClaimPresence.Rating)) _catalog.MarkLocalRatingUnconfirmed(key);
-                throw;
-            }
-            if (record is null)
-                return previous.Known is { } unstored
-                    ? RatingChanged(unstored, known) || TagsChanged(unstored, known)
-                    : !AllowsContent(known);
+            BooruPostRecord? record = _catalog.TryGetPost(key);
+            if (record is null && !withdraw && !_catalog.IsContentUnconfirmed(key))
+                return known is not null && (previous.Known is { } unstored
+                    ? ContentChanged(unstored, known) : !AllowsContent(known));
 
-            BooruPostClaim update = previous.NeedsPersistence ? known : WithContent(ContentIdentity(post), known, fresh);
-            var current = record.Post;
-            bool ratingChanged = RatingChanged(current, update);
-            bool tagsChanged = TagsChanged(current, update);
-            if (ratingChanged || tagsChanged)
-            {
-                try { _catalog.UpsertPost(update, _timeProvider.GetUtcNow(), cancellationToken); }
-                catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
-                    || exception is OperationCanceledException)
-                {
-                    if (ratingChanged && record.LocalAssetId is not null) _catalog.MarkLocalRatingUnconfirmed(key);
-                    throw;
-                }
-            }
-            _contentObservations[key] = next with { NeedsPersistence = false };
-            _catalog.ConfirmLocalRating(key);
-            return ratingChanged || tagsChanged;
+            attempted = known is null ? BooruPostClaimPresence.None
+                : record is null ? known.Fields : ChangedFields(record.Post, known);
+            var update = known is null || attempted == 0 ? null : WithContent(ContentIdentity(known), known, attempted);
+            if (update is null && !withdraw && !_catalog.IsContentUnconfirmed(key)) return false;
+            return _catalog.SaveObservedContent(key, _timeProvider.GetUtcNow(), cancellationToken,
+                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None);
+        }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
+            || exception is OperationCanceledException)
+        {
+            _catalog.MarkContentUnconfirmed(key, attempted | (withdraw ? BooruPostClaimPresence.Media : 0));
+            throw;
         }
     }
 
@@ -360,20 +367,34 @@ internal sealed class BooruOriginalQueue
         update.Fields.HasFlag(BooruPostClaimPresence.Tags)
         && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || !current.Tags.SequenceEqual(update.Tags));
 
-    private sealed record ContentObservation(long RatingStamp, long TagsStamp, BooruPostClaim? Known = null,
-        bool NeedsPersistence = false)
+    private static bool ContentChanged(BooruPostClaim current, BooruPostClaim update) => ChangedFields(current, update) != 0;
+
+    private static BooruPostClaimPresence ChangedFields(BooruPostClaim current, BooruPostClaim update)
+    {
+        BooruPostClaimPresence fields = BooruPostClaimPresence.None;
+        if (RatingChanged(current, update)) fields |= BooruPostClaimPresence.Rating;
+        if (TagsChanged(current, update)) fields |= BooruPostClaimPresence.Tags;
+        if (update.Fields.HasFlag(BooruPostClaimPresence.Score)
+            && (!current.Fields.HasFlag(BooruPostClaimPresence.Score) || current.Score != update.Score))
+            fields |= BooruPostClaimPresence.Score;
+        return fields;
+    }
+
+    private sealed record ContentObservation(long RatingStamp, long TagsStamp, long ScoreStamp, BooruPostClaim? Known = null,
+        bool NeedsPersistence = false, bool PendingWithdrawal = false)
     {
         internal ContentObservation Advance(BooruPostClaim post, BooruPostClaimPresence fields, long stamp)
         {
             if (fields == 0) return this;
             BooruPostClaim known = WithContent(Known ?? ContentIdentity(post), post, fields);
             return new(fields.HasFlag(BooruPostClaimPresence.Rating) ? stamp : RatingStamp,
-                fields.HasFlag(BooruPostClaimPresence.Tags) ? stamp : TagsStamp, known, NeedsPersistence);
+                fields.HasFlag(BooruPostClaimPresence.Tags) ? stamp : TagsStamp,
+                fields.HasFlag(BooruPostClaimPresence.Score) ? stamp : ScoreStamp, known, NeedsPersistence, PendingWithdrawal);
         }
     }
 
     private ContentObservation ContentEvidence(BooruPostKey key) =>
-        _contentObservations.GetValueOrDefault(key) ?? new(_startupStamp, _startupStamp);
+        _contentObservations.GetValueOrDefault(key) ?? new(_startupStamp, _startupStamp, _startupStamp);
 
     private static BooruPostClaim ContentIdentity(BooruPostClaim post) =>
         new(post.SourceId, post.PostId, BooruPostClaimPresence.None, InstanceId: post.InstanceId);
@@ -383,6 +404,7 @@ internal sealed class BooruOriginalQueue
         BooruPostClaimPresence fields = post.Fields & ContentFields;
         if (stamp <= evidence.RatingStamp) fields &= ~BooruPostClaimPresence.Rating;
         if (stamp <= evidence.TagsStamp) fields &= ~BooruPostClaimPresence.Tags;
+        if (stamp <= evidence.ScoreStamp) fields &= ~BooruPostClaimPresence.Score;
         return fields;
     }
 
@@ -393,6 +415,8 @@ internal sealed class BooruOriginalQueue
             target = target with { Rating = source.Rating, RawRating = source.RawRating };
         if (fields.HasFlag(BooruPostClaimPresence.Tags))
             target = target with { Tags = source.Tags };
+        if (fields.HasFlag(BooruPostClaimPresence.Score))
+            target = target with { Score = source.Score };
         return target with { Fields = target.Fields | fields };
     }
 
@@ -401,13 +425,21 @@ internal sealed class BooruOriginalQueue
     {
         // A missing field has no authority, regardless of the observation's age.
         BooruPostClaimPresence useKnown = ContentFields & ~FreshContentFields(candidate, stamp, evidence);
-        if (stored is not null) candidate = WithContent(candidate, stored, useKnown & stored.Fields);
+        if (stored is not null)
+        {
+            var storedFields = useKnown & stored.Fields;
+            // A restored tab has no receipt stamp. Both durable sources can raise the rating,
+            // but an unsequenced lower rating cannot establish that the higher one was superseded.
+            if (stamp == 0 && candidate.Fields.HasFlag(BooruPostClaimPresence.Rating) && candidate.Rating > stored.Rating)
+                storedFields &= ~BooruPostClaimPresence.Rating;
+            candidate = WithContent(candidate, stored, storedFields);
+        }
         if (evidence.Known is { } known) candidate = WithContent(candidate, known, useKnown & known.Fields);
         return candidate;
     }
 
-    internal bool AllowsResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
-        AllowsContent(CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity)));
+    internal BooruPostClaim ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
+        CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
 
     private bool AllowsObservedContent(BooruPostClaim post) =>
         ContentEvidence(post.Identity).Known is not { } known
@@ -606,7 +638,8 @@ internal sealed class BooruOriginalQueue
 
     private bool IsEnabled => _isEnabled?.Invoke() ?? true;
 
-    internal bool AllowsContent(BooruPostClaim post) => _allowsContent?.Invoke(post) ?? true;
+    internal bool AllowsContent(BooruPostClaim post) =>
+        !_catalog.IsContentUnconfirmed(post.Identity) && (_allowsContent?.Invoke(post) ?? true);
 
     internal bool Owns(BooruPostKey identity) => identity.SourceId == _sourceId && identity.InstanceId == _instanceId;
 
@@ -657,7 +690,9 @@ internal sealed class BooruOriginalQueue
             try
             {
                 if (!IsEnabled) return mode == AdmissionMode.Recover ? null : SourceUnavailable(identity);
-                if (observation is { } candidate && !AllowsContent(candidate.Post)) return ContentBlocked(identity);
+                if (_catalog.IsContentUnconfirmed(identity.Post)
+                    || observation is { ObservationStamp: 0 } cached && !AllowsContent(cached.Post))
+                    return ContentBlocked(identity);
                 PostOwner? existing;
                 bool refusalPending;
                 lock (_sync)
@@ -745,7 +780,6 @@ internal sealed class BooruOriginalQueue
                         if (fresh != 0 || evidence.NeedsPersistence)
                             _contentObservations[identity.Post] = evidence.Advance(seen.Post, fresh, seen.ObservationStamp)
                                 with { NeedsPersistence = false };
-                        _catalog.ConfirmLocalRating(identity.Post);
                         RecordAvailableObservation(seen.Post, seen.ObservationStamp);
                         if (step == AdmissionStep.Unavailable)
                         {

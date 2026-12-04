@@ -31,10 +31,14 @@ internal sealed record BooruPostView
     private BooruPostView(BooruPost post, string instanceId)
     {
         Post = post;
+        ObservedPost = post;
         Identity = new BooruPostKey(post.Id.SourceId, instanceId, post.Id.PostId);
     }
 
     internal BooruPost Post { get; }
+    // A projection may display fields inherited from an earlier response. Only the original
+    // presence flags may advance observation stamps when the user requests this result.
+    internal BooruPost ObservedPost { get; private set; }
     internal BooruPostKey Identity { get; }
     internal string SourceId => Identity.SourceId;
     internal string PostId => Identity.PostId;
@@ -92,6 +96,17 @@ internal sealed record BooruPostView
         };
         if (!cached) ObservationStamps.Add(view, new StrongBox<long>(BooruObservationClock.Next()));
         return view;
+    }
+
+    internal BooruPostView WithContent(BooruPost metadata)
+    {
+        BooruPostView updated = From(metadata, Identity.InstanceId, cached: true);
+        if (ObservationStamps.TryGetValue(this, out var stamp))
+        {
+            updated.ObservedPost = ObservedPost;
+            ObservationStamps.Add(updated, stamp);
+        }
+        return updated;
     }
 
     private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original) =>

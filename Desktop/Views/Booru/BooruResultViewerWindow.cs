@@ -273,10 +273,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         RenderCaption(row);
     }
 
-    private BooruPreviewTreatment PreviewTreatment(BooruPostView post) =>
-        !_search.IsMediaAllowed(post) ? BooruPreviewTreatment.Hide
-        : _search.PreviewContent?.PreviewTreatmentForAllowed(post.Rating != MeowChan.PluginSdk.BooruRating.General)
-            ?? BooruPreviewTreatment.Show;
+    private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _search.PreviewTreatment(post);
 
     private void OnPreviewPrivacyChanged()
     {

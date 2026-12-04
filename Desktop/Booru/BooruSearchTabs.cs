@@ -242,7 +242,8 @@ internal sealed class BooruSearchTabs
         {
             if (index == _slots.Count) return CaptureView(current, 0);
             Slot slot = _slots[index];
-            return slot.IsDeferred ? slot.SavedTarget : CaptureTarget(slot, resultLimit);
+            return slot.IsDeferred && slot.SavedTarget is { } saved
+                ? _search.RevalidateSavedTarget(saved) : CaptureTarget(slot, resultLimit);
         }));
         return _search.RedactCachedRows(state);
     }
@@ -251,13 +252,13 @@ internal sealed class BooruSearchTabs
     {
         if (ViewOf(slot.Id) is not { } view) return null;
         BooruSearchTabTarget target = slot.SavedTarget is { } unbound
-            ? unbound with
+            ? _search.RevalidateSavedTarget(unbound) with
             {
-                Mode = view.Mode, Draft = CaptureDraft(view), Rows = unbound.Rows?.Take(resultLimit).ToArray(),
+                Mode = view.Mode, Draft = CaptureDraft(view),
                 AIBooruGeneralOnly = view.AIBooruGeneralOnly
             }
-            : CaptureView(view, resultLimit);
-        return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
+            : CaptureView(_search.RedactObservedRows(view), resultLimit);
+        return target with { Rows = target.Rows?.Take(resultLimit).ToArray(), CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
 
     internal void RedactCachedRows(BooruContentFilter filter)

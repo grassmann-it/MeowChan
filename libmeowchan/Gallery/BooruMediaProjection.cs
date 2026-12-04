@@ -296,12 +296,13 @@ internal static class BooruMediaGallery
         if (entry.BooruIdentity is not { } identity || catalog == null || entry.Presence != MediaLibraryPresence.Present
             || entry.Directory == null || entry.AssetId == null) return null;
         BooruPostRecord? record = catalog.TryGetPost(identity);
-        if (record == null || record.LocalAssetId != entry.AssetId
+        if (catalog.ContentUnconfirmed?.Invoke(identity) == true || record == null || record.LocalAssetId != entry.AssetId
             || !string.Equals(BooruMediaProjection.DirectoryOf(record), entry.Directory, StringComparison.Ordinal)) return null;
         MediaAssetSnapshot manifest;
         try { manifest = await openManifest(entry.Directory, cancellationToken).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
-        if (manifest.Status != MediaManifestStatus.Available || manifest.FindById(entry.AssetId) is not { } asset
+        if (catalog.ContentUnconfirmed?.Invoke(identity) == true
+            || manifest.Status != MediaManifestStatus.Available || manifest.FindById(entry.AssetId) is not { } asset
             || !BooruMediaProjection.IsTheOriginalOf(asset, identity)
             || !string.Equals(asset.Sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase) || asset.Length != entry.Length
             || asset.IsCurrent == entry.Historical) return null;

@@ -19,7 +19,10 @@ internal abstract record DanbooruWatcherSearchOutcome;
 /// is the cursor the page answers (null for the newest page of the query).
 /// </summary>
 internal sealed record DanbooruWatcherSearchSnapshot(string Query, string? BeforePostId, IReadOnlyList<BooruPostClaim> Posts,
-    bool IsEnd) : DanbooruWatcherSearchOutcome;
+    bool IsEnd) : DanbooruWatcherSearchOutcome
+{
+    internal long ObservationStamp { get; } = BooruObservationClock.Next();
+}
 
 /// <summary>The provider or the host transport asked to wait (429 cooldown, 502/503 after the host retry).</summary>
 internal sealed record DanbooruWatcherSearchDeferred(DateTimeOffset RetryAtUtc, string ReasonCode,
@@ -86,6 +89,11 @@ internal enum DanbooruWatcherAdmissionResult
 
 internal interface IDanbooruWatcherAdmissionPort
 {
+    Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+        long stamp, CancellationToken cancellationToken) => AdmitAsync(post, watcherId, query, cancellationToken);
+
     /// <summary>
     /// Persists the claim and the watcher finding, then admits the original to the shared queue. Must be
     /// idempotent per (post, watcher): a replay after a crash never creates a second job or finding.

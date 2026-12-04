@@ -87,15 +87,17 @@ internal sealed partial class BooruSearchModel
         string input = target.Draft?.ToInput(target.Source, mode == BooruInputMode.Post) ?? executedPost ?? target.Query ?? string.Empty;
         var hidden = ImmutableArray.CreateBuilder<BooruPostId>();
         BooruContentFilter? filter = _content?.Snapshot.Filter;
+        var resolve = target.Rows is { Length: > 0 } ? binding?.Queue.ResolveSavedContent() : null;
         ImmutableArray<BooruResultRowView> rows = bound && target.Rows is { } cached
             ? cached.Take(resultLimit).Where(row => IsValidCachedPost(row.Post, target, source)).SelectMany(row =>
             {
-                if (row.IsKeyOnly || !BooruWorkspaceContent.Allows(filter, row.Post, target.Instance))
+                BooruPostView? post = row.IsKeyOnly || !BooruWorkspaceContent.Allows(filter, row.Post, target.Instance)
+                    ? null : resolve!(BooruPostView.From(row.Post, target.Instance, cached: true));
+                if (post is null || !BooruWorkspaceContent.Allows(filter, post))
                 {
                     hidden.Add(row.Post.Id);
                     return Array.Empty<BooruResultRowView>();
                 }
-                BooruPostView post = BooruPostView.From(row.Post, target.Instance, cached: true);
                 BooruPreviewState preview = row.Preview is not null ? BooruPreviewState.Ready
                     : post.PreviewUrl is not null ? BooruPreviewState.Unavailable : BooruPreviewState.None;
                 return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) };
@@ -122,6 +124,19 @@ internal sealed partial class BooruSearchModel
         // Tabs outside the restore limit skip ViewFromTarget. Keep the draft while removing damaged cached rows.
         BooruSearchTabRow[] valid = rows.Where(row => IsValidCachedPost(row.Post, target, source)).ToArray();
         return valid.Length == rows.Length ? target : target with { Rows = valid };
+    }
+
+    internal BooruSearchTabTarget RevalidateSavedTarget(BooruSearchTabTarget target)
+    {
+        if (target.Rows is not { Length: > 0 } rows || BindingFor(target.Source, target.Instance) is not { } binding)
+            return target;
+        var resolve = binding.Queue.ResolveSavedContent();
+        return target with { Rows = rows.Select(row =>
+        {
+            if (row.IsKeyOnly) return row;
+            BooruPostView? current = resolve(BooruPostView.From(row.Post, target.Instance, cached: true));
+            return current is null ? BooruSearchTabRow.ForKey(row.Post.Id) : row with { Post = current.Post };
+        }).ToArray() };
     }
 
     private static bool IsValidCachedPost(BooruPost post, BooruSearchTabTarget target, SourceDescription? source)

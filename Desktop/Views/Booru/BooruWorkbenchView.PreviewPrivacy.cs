@@ -7,7 +7,6 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
-using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -77,7 +76,5 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.RefreshPreviewTreatment();
     }
 
-    private BooruPreviewTreatment PreviewTreatment(BooruPostView post) =>
-        !_model.Search.IsMediaAllowed(post) ? BooruPreviewTreatment.Hide
-        : _previewContent?.PreviewTreatmentForAllowed(post.Rating != BooruRating.General) ?? BooruPreviewTreatment.Show;
+    private BooruPreviewTreatment PreviewTreatment(BooruPostView post) => _model.Search.PreviewTreatment(post);
 }

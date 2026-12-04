@@ -42,6 +42,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _instanceId = instanceId;
         _availability = availability ?? new BooruPortAvailabilityGate();
         _originals.OutcomeChanged += OnOutcomeChanged;
+        _originals.ContentChangedForResults += RaiseLocalStatesChanged;
     }
 
     public event Action? LocalStatesChanged;
@@ -53,27 +54,36 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     {
         if (post.ObservationStamp == 0
             || (!post.WithdrawsOriginal && (post.Post.Fields & (BooruFieldPresence.Rating | BooruFieldPresence.Tags
-                | BooruFieldPresence.Media)) == 0))
+                | BooruFieldPresence.Score | BooruFieldPresence.Media)) == 0))
             return Task.FromResult<string?>(null);
         BooruPostClaim claim;
-        try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
+        try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return Task.FromResult<string?>(BooruCodes.MalformedPost);
         }
-        return PersistObservationAsync(post.Identity, async token =>
-        {
-            bool withdrawn = post.WithdrawsOriginal && await _originals
-                .WithdrawOriginalAsync(post.Identity, post.ObservationStamp, token).ConfigureAwait(false);
-            return await _originals.ObserveContentAsync(claim, post.ObservationStamp, token).ConfigureAwait(false) || withdrawn;
-        }, cancellationToken);
+        return PersistObservationAsync(post.Identity, token =>
+            _originals.ObserveContentAsync(claim, post.ObservationStamp, token, post.WithdrawsOriginal), cancellationToken);
     }
 
     public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp,
         CancellationToken cancellationToken) =>
         PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, observationStamp, token), cancellationToken);
 
-    public bool AllowsObservedContent(BooruPostView post) => AllowsResultContent(post, stored: null);
+    public BooruPostView? ResolveContent(BooruPostView post) => ResolveContent(post, stored: null);
+
+    public Func<BooruPostView, BooruPostView?> ResolveSavedContent()
+    {
+        try
+        {
+            BooruCatalogSnapshot catalog = _catalog.Read();
+            return post => ResolveContent(post, catalog.TryGetPost(post.Identity)?.Post);
+        }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            return _ => null;
+        }
+    }
 
     private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
         CancellationToken cancellationToken)
@@ -89,7 +99,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 return await pending.ConfigureAwait(false);
             }, operation.Token).ConfigureAwait(false);
             if (changed is null || !operation.IsCurrent) return BooruCodes.SourceUnavailable;
-            if (changed.Value) RaiseLocalStatesChanged();
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -121,7 +130,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         if (post.OriginalAccess != BooruOriginalAccess.Available)
             return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
-        try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
+        try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.MalformedPost);
@@ -130,7 +139,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         BooruOriginalAdmission? admission;
         try
         {
-            if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
             // The admission writes the catalog synchronously before its first await: never on the UI thread.
             admission = await Task.Run(async () =>
             {
@@ -295,7 +303,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                         && post.ObservationStamp > stamp && CanPlanOriginal(post)
                         ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
                 if (state is BooruLocalState.NotLoaded or BooruLocalState.Loaded
-                    && posts?.GetValueOrDefault(postId) is { } candidate && !AllowsResultContent(candidate, record?.Post))
+                    && posts?.GetValueOrDefault(postId) is { } candidate && ResolveContent(candidate, record?.Post) is null)
                     state = BooruLocalState.ContentBlocked;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
@@ -318,16 +326,30 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         }
     }
 
-    private bool AllowsResultContent(BooruPostView post, BooruPostClaim? stored)
+    private BooruPostView? ResolveContent(BooruPostView post, BooruPostClaim? stored)
     {
         try
         {
-            return _originals.AllowsResultContent(BooruClaimMapper.Map(post.Post, _sourceId, _instanceId),
-                post.ObservationStamp, stored);
+            BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
+            BooruPostClaim current = _originals.ResultContent(claim, post.ObservationStamp, stored);
+            if (!_originals.AllowsContent(current)) return null;
+            BooruPost metadata = post.Post;
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
+                || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
+                    Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
+                || !claim.Tags.SequenceEqual(current.Tags)))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
+                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray() };
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
+                || claim.Score != current.Score))
+                metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };
+            return ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -376,6 +398,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _originals.OutcomeChanged -= OnOutcomeChanged;
+        _originals.ContentChangedForResults -= RaiseLocalStatesChanged;
     }
 }
 

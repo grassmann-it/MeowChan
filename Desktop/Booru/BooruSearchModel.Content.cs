@@ -12,9 +12,18 @@ internal sealed partial class BooruSearchModel
     internal bool IsAIBooruGeneralOnly(BooruSearchView view) =>
         view.ProviderId == AIBooruSource.Id && _content?.HasGeneralOnlyCeiling == true;
 
-    internal bool IsMediaAllowed(BooruPostView post) =>
-        BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, post)
-        && (BindingFor(post.SourceId, post.Identity.InstanceId)?.Queue.AllowsObservedContent(post) ?? true);
+    private BooruPostView? AllowedPost(BooruPostView post)
+    {
+        BooruPostView? current = BindingFor(post.SourceId, post.Identity.InstanceId) is { } binding
+            ? binding.Queue.ResolveContent(post) : post;
+        return current is not null && BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, current) ? current : null;
+    }
+
+    internal bool IsMediaAllowed(BooruPostView post) => AllowedPost(post) is not null;
+
+    internal BooruPreviewTreatment PreviewTreatment(BooruPostView post) => AllowedPost(post) is { } current
+        ? _content?.PreviewTreatmentForAllowed(current.Rating != MeowChan.PluginSdk.BooruRating.General) ?? BooruPreviewTreatment.Show
+        : BooruPreviewTreatment.Hide;
 
     private BooruSearchView FilterView(BooruSearchView view)
     {
@@ -23,22 +32,25 @@ internal sealed partial class BooruSearchModel
         return RedactObservedRows(view);
     }
 
-    internal BooruSearchView RedactObservedRows(BooruSearchView view) => RedactRows(view, IsMediaAllowed);
+    internal BooruSearchView RedactObservedRows(BooruSearchView view) => RedactRows(view, AllowedPost);
 
     internal static BooruSearchView RedactRows(BooruSearchView view, BooruContentFilter filter) =>
-        RedactRows(view, post => BooruWorkspaceContent.Allows(filter, post));
+        RedactRows(view, post => BooruWorkspaceContent.Allows(filter, post) ? post : null);
 
-    private static BooruSearchView RedactRows(BooruSearchView view, Func<BooruPostView, bool> allows)
+    private static BooruSearchView RedactRows(BooruSearchView view, Func<BooruPostView, BooruPostView?> resolve)
     {
         if (view.Rows.IsEmpty) return view;
         var rows = ImmutableArray.CreateBuilder<BooruResultRowView>(view.Rows.Length);
         var hidden = view.HiddenPosts.ToBuilder();
+        bool changed = false;
         foreach (BooruResultRowView row in view.Rows)
         {
-            if (allows(row.Post)) rows.Add(row);
+            BooruPostView? current = resolve(row.Post);
+            changed |= !ReferenceEquals(current, row.Post);
+            if (current is not null) rows.Add(ReferenceEquals(current, row.Post) ? row : row with { Post = current });
             else hidden.Add(row.Post.Post.Id);
         }
-        if (rows.Count == view.Rows.Length) return view;
+        if (!changed) return view;
         return view with
         {
             Rows = rows.ToImmutable(),

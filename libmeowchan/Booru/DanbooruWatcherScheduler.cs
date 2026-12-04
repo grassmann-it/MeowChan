@@ -892,7 +892,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             counters.Pages++;
 
             DanbooruWatcherTransition applied;
-            IReadOnlyList<BooruPostClaim> claims = Array.Empty<BooruPostClaim>();
+            DanbooruWatcherSearchSnapshot received;
             lock (_sync)
             {
                 if (!IsCurrentLocked(watcherId, current))
@@ -935,7 +935,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                             CommitWithoutRequestLocked(applied.Watcher, running);
                             return Summary(DanbooruWatcherCheckKind.Failed, started, counters, code, manual);
                         }
-                        claims = snapshot.Posts;
+                        received = snapshot;
                         break;
                     case DanbooruWatcherSearchDeferred deferred:
                         return ApplyDeferredLocked(current, deferred, now, started, counters, manual, running);
@@ -958,59 +958,63 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
             }
 
-            // Hand-off before the watcher advances (preflight G4). Oldest new post first.
-            foreach (string postId in applied.AddedPostIds.Reverse())
+            try
             {
-                BooruPostClaim claim = claims.First(item => item.PostId == postId);
-                counters.NewPosts++;
-                DanbooruWatcherAdmissionResult result;
-                try
+                // Baselines and already-seen posts also carry evidence for existing downloads.
+                foreach (BooruPostClaim post in received.Posts)
                 {
                     check.Token.ThrowIfCancellationRequested();
-                    result = await _admission.AdmitAsync(claim, watcherId, current.CanonicalQuery, check.Token)
-                        .ConfigureAwait(false);
+                    await _admission.ObserveAsync(post, received.ObservationStamp, check.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (check.IsCancellationRequested)
+                foreach (string postId in applied.AddedPostIds.Reverse())
                 {
-                    return CancelRun(watcherId, current, started, counters, manual, running);
+                    BooruPostClaim claim = received.Posts.First(item => item.PostId == postId);
+                    counters.NewPosts++;
+                    check.Token.ThrowIfCancellationRequested();
+                    var result = await _admission.AdmitAsync(claim, watcherId, current.CanonicalQuery,
+                        received.ObservationStamp, check.Token).ConfigureAwait(false);
+                    if (result == DanbooruWatcherAdmissionResult.SourceUnavailable)
+                        return CancelRun(watcherId, current, started, counters, manual, running);
+                    counters.Count(postId, result);
                 }
-                catch (Exception) when (check.IsCancellationRequested || running.Use is { IsUncut: false })
+            }
+            catch (OperationCanceledException) when (check.IsCancellationRequested)
+            {
+                return CancelRun(watcherId, current, started, counters, manual, running);
+            }
+            catch (Exception) when (check.IsCancellationRequested || running.Use is { IsUncut: false })
+            {
+                // The admission failed because the check was cancelled (pause, remove, stop, cut) or because the
+                // profile kernel refuses fresh writers for an announced exclusive transition. Neither is a local
+                // storage failure: no Error state, no local backoff; the page replays after the transition.
+                return CancelRun(watcherId, current, started, counters, manual, running);
+            }
+            catch (BooruCatalogPersistenceException exception)
+            {
+                // The catalog write failed at the admission boundary. Do not advance past the post: the
+                // stored high-water mark/cursor stays at the last durable page. Automatic checks get the
+                // same local quiet period as other persistence failures; manual Check Now remains allowed.
+                string code = exception.RefusalPending ? "refusal_pending" : "persist_failed";
+                lock (_sync)
                 {
-                    // The admission failed because the check was cancelled (pause, remove, stop, cut) or because the
-                    // profile kernel refuses fresh writers for an announced exclusive transition. Neither is a local
-                    // storage failure: no Error state, no local backoff; the page replays after the transition.
-                    return CancelRun(watcherId, current, started, counters, manual, running);
+                    if (!manual)
+                        _persistBackoffUntil = Max(_persistBackoffUntil, _time.GetUtcNow() + _options.UnavailableRetry);
+                    if (IsCurrentLocked(watcherId, current))
+                        CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, code, _time.GetUtcNow()).Watcher, running);
                 }
-                catch (BooruCatalogPersistenceException exception)
+                return Summary(DanbooruWatcherCheckKind.Failed, started, counters, code, manual);
+            }
+            catch (Exception)
+            {
+                // The post could not be recorded (also when the queue's own lifetime cancelled the
+                // admission): do not advance past it. The watcher stops visibly and the same page is
+                // replayed (idempotently) after Resume or a manual check.
+                lock (_sync)
                 {
-                    // The catalog write failed at the admission boundary. Do not advance past the post: the
-                    // stored high-water mark/cursor stays at the last durable page. Automatic checks get the
-                    // same local quiet period as other persistence failures; manual Check Now remains allowed.
-                    string code = exception.RefusalPending ? "refusal_pending" : "persist_failed";
-                    lock (_sync)
-                    {
-                        if (!manual)
-                            _persistBackoffUntil = Max(_persistBackoffUntil, _time.GetUtcNow() + _options.UnavailableRetry);
-                        if (IsCurrentLocked(watcherId, current))
-                            CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, code, _time.GetUtcNow()).Watcher, running);
-                    }
-                    return Summary(DanbooruWatcherCheckKind.Failed, started, counters, code, manual);
+                    if (IsCurrentLocked(watcherId, current))
+                        CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "admission_failed", _time.GetUtcNow()).Watcher, running);
                 }
-                catch (Exception)
-                {
-                    // The post could not be recorded (also when the queue's own lifetime cancelled the
-                    // admission): do not advance past it. The watcher stops visibly and the same page is
-                    // replayed (idempotently) after Resume or a manual check.
-                    lock (_sync)
-                    {
-                        if (IsCurrentLocked(watcherId, current))
-                            CommitWithoutRequestLocked(DanbooruWatcher.ApplyError(current, "admission_failed", _time.GetUtcNow()).Watcher, running);
-                    }
-                    return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "admission_failed", manual);
-                }
-                if (result == DanbooruWatcherAdmissionResult.SourceUnavailable)
-                    return CancelRun(watcherId, current, started, counters, manual, running);
-                counters.Count(postId, result);
+                return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "admission_failed", manual);
             }
 
             lock (_sync)

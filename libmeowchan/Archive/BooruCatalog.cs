@@ -255,6 +255,9 @@ internal sealed record BooruCatalogSnapshot(
     IReadOnlyList<BooruPostRecord> Posts,
     IReadOnlyList<BooruWatcherRecord> Watchers)
 {
+    [JsonIgnore]
+    internal Func<BooruPostKey, bool>? ContentUnconfirmed { get; init; }
+
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;
     internal const int ScopedIdentitySchemaVersion = 2;
@@ -351,10 +354,11 @@ internal sealed class BooruCatalogStore
     private static readonly ConditionalWeakTable<IReadOnlyList<BooruPostRecord>, WatcherFindingCache>
         WatcherCounts = new();
 
-    private sealed class CatalogChanges
+    private sealed class CatalogChanges(ProfileLease lease)
     {
+        internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
-        internal ConcurrentDictionary<BooruPostKey, byte> UnconfirmedLocalRatings { get; } = new();
+        internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
 
@@ -389,7 +393,7 @@ internal sealed class BooruCatalogStore
         _lease = lease;
         _path = Path.Combine(lease.ProfileDirectory, FileName);
         _json = CreateJsonOptions();
-        _changes = ChangesByProfile.GetValue(lease, static _ => new CatalogChanges());
+        _changes = ChangesByProfile.GetValue(lease, static profile => new CatalogChanges(profile));
     }
 
     internal string FilePath => _path;
@@ -404,16 +408,28 @@ internal sealed class BooruCatalogStore
 
     internal long LocalRatingRevision => _changes.LocalRatingRevision;
 
-    internal bool IsLocalRatingUnconfirmed(BooruPostKey key) => _changes.UnconfirmedLocalRatings.ContainsKey(key);
-
-    internal void MarkLocalRatingUnconfirmed(BooruPostKey key)
+    internal bool IsContentUnconfirmed(BooruPostKey key)
     {
-        if (_changes.UnconfirmedLocalRatings.TryAdd(key, 0)) _changes.PublishLocalRating();
+        if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
+        try
+        {
+            // A successful replacement holds the lease through removal of its temporary fence.
+            return _changes.PendingContent.For(key) != 0 && _lease.RunExclusive(() => _changes.PendingContent.For(key) != 0);
+        }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
     }
 
-    internal void ConfirmLocalRating(BooruPostKey key)
+    internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
     {
-        if (_changes.UnconfirmedLocalRatings.TryRemove(key, out _)) _changes.PublishLocalRating();
+        if (_changes.FailedContentWrites.TryAdd(key, 0)) _changes.PublishLocalRating();
+        // A catalog read can itself fail before the normal write-ahead fence is installed.
+        using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
+        _lease.RunStoreWrite(admission, () =>
+        {
+            var pending = _changes.PendingContent;
+            pending.Set(key, pending.For(key) | fields);
+            return true;
+        });
     }
 
     // This also covers pending originals and writes from another store for the same profile.
@@ -446,7 +462,7 @@ internal sealed class BooruCatalogStore
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
     internal BooruCatalogSnapshot Read() => _lease.RunExclusive(() =>
     {
-        lock (_sync) return LoadLocked().Snapshot;
+        lock (_sync) return LoadLocked().ForPresentation(this);
     });
 
     internal BooruCatalogSnapshot ReadStorageRelocationSnapshot() => _lease.RunExclusive(() =>
@@ -660,8 +676,9 @@ internal sealed class BooruCatalogStore
         });
     }
 
-    /// <summary>Persists a provider withdrawal without adding a finding or admitting a download.</summary>
-    internal bool WithdrawOriginal(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken)
+    /// <summary>Fences changed fields before replacing the catalog and releases only confirmed fields afterward.</summary>
+    internal bool SaveObservedContent(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken,
+        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed)
     {
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
@@ -673,37 +690,65 @@ internal sealed class BooruCatalogStore
                 cancellationToken.ThrowIfCancellationRequested();
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, identity);
-                if (index < 0)
+                var pending = _changes.PendingContent;
+                var before = pending.For(identity);
+                // A failed withdrawal must retire the old original before a fresh affirmative response can admit it.
+                withdraw |= before.HasFlag(BooruPostClaimPresence.Media);
+                var required = before | (content?.Fields ?? 0) | (withdraw ? BooruPostClaimPresence.Media : 0);
+                pending.Set(identity, required);
+                bool changed = false;
+                if (withdraw)
                 {
-                    string? instance = identity.InstanceId == BooruPostKey.DefaultInstance ? null : identity.InstanceId;
-                    BooruPostClaim claim = new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
-                        InstanceId: instance);
-                    WritePostLocked(cache, index, new(identity.SourceId, identity.PostId, claim, observedAtUtc, observedAtUtc,
-                        OriginalIntent: BooruOriginalIntent.Unavailable, InstanceId: instance, OriginalWasWithdrawn: true),
-                        admission, cancellationToken);
-                    return true;
+                    changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, admission, cancellationToken);
+                    confirmed |= BooruPostClaimPresence.Media;
                 }
-                BooruPostRecord current = cache.Snapshot.Posts[index];
-                var media = current.Post.Media;
-                if (current.OriginalWasWithdrawn && !current.HasPendingOriginal
-                    && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original && item.Url != null)) return false;
-                BooruPostRecord next = current with
+                else if (content is not null && index >= 0)
                 {
-                    Post = current.Post with
-                    {
-                        Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
-                            ? item with { Url = null } : item).ToArray()
-                    },
-                    LastSeenAtUtc = Latest(current.LastSeenAtUtc, observedAtUtc),
-                    OriginalWasWithdrawn = true
-                };
-                // Preserve both a committed receipt and an explicit cancellation (including its watcher semantics).
-                if (current.LocalAssetId is null && current.OriginalIntent != BooruOriginalIntent.Cancelled)
-                    next = WithOriginalIntent(next, BooruOriginalIntent.Unavailable);
-                WritePostLocked(cache, index, next, admission, cancellationToken, stateChangeOnly: true);
-                return true;
+                    var next = Merged(cache, index, FreezeClaim(content), observedAtUtc);
+                    WritePostLocked(cache, index, next, admission, cancellationToken);
+                    changed = true;
+                }
+                var remaining = required & ~confirmed;
+                pending.Set(identity, remaining);
+                if (remaining == 0 && (_changes.FailedContentWrites.TryRemove(identity, out _) || before != 0))
+                    _changes.PublishLocalRating();
+                return changed || before != 0;
             }
         });
+    }
+
+    private bool WriteWithdrawalLocked(Cache cache, int index, BooruPostKey identity, DateTimeOffset observedAtUtc,
+        BooruPostClaim? content, ProfileAdmissionToken admission, CancellationToken cancellationToken)
+    {
+        if (index < 0)
+        {
+            string? instance = identity.InstanceId == BooruPostKey.DefaultInstance ? null : identity.InstanceId;
+            BooruPostClaim claim = content ?? new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
+                InstanceId: instance);
+            WritePostLocked(cache, index, new(identity.SourceId, identity.PostId, claim, observedAtUtc, observedAtUtc,
+                OriginalIntent: BooruOriginalIntent.Unavailable, InstanceId: instance, OriginalWasWithdrawn: true),
+                admission, cancellationToken);
+            return true;
+        }
+        BooruPostRecord current = cache.Snapshot.Posts[index];
+        var media = current.Post.Media;
+        if (content is null && current.OriginalWasWithdrawn && !current.HasPendingOriginal
+            && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original && item.Url != null)) return false;
+        BooruPostRecord next = current with
+        {
+            Post = (content is null ? current.Post : MergeClaims(current.Post, content)) with
+            {
+                Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
+                    ? item with { Url = null } : item).ToArray()
+            },
+            LastSeenAtUtc = Latest(current.LastSeenAtUtc, observedAtUtc),
+            OriginalWasWithdrawn = true
+        };
+        // Preserve both a committed receipt and an explicit cancellation (including its watcher semantics).
+        if (current.LocalAssetId is null && current.OriginalIntent != BooruOriginalIntent.Cancelled)
+            next = WithOriginalIntent(next, BooruOriginalIntent.Unavailable);
+        WritePostLocked(cache, index, next, admission, cancellationToken, stateChangeOnly: true);
+        return true;
     }
 
     internal BooruPostRecord LinkLocalAsset(string sourceId, string postId, string assetId,
@@ -913,6 +958,21 @@ internal sealed class BooruCatalogStore
             TimedPauses = timedPauses;
             Posts = posts;
             Watchers = watchers;
+        }
+
+        private BooruCatalogSnapshot? _presentation;
+        private long _presentationRevision;
+
+        internal BooruCatalogSnapshot ForPresentation(BooruCatalogStore store)
+        {
+            long revision = store.LocalRatingRevision;
+            if (_presentation is null || _presentationRevision != revision)
+            {
+                _presentationRevision = revision;
+                _presentation = Snapshot with { ContentUnconfirmed = key =>
+                    store.LocalRatingRevision != revision || store.IsContentUnconfirmed(key) };
+            }
+            return _presentation;
         }
 
         internal BooruCatalogSnapshot Snapshot { get; }

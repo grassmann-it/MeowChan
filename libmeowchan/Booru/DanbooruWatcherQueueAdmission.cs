@@ -19,43 +19,37 @@ namespace MeowChan.Booru;
 internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionPort
 {
     private readonly BooruOriginalQueue _originals;
-    private readonly BooruCatalogStore _catalog;
-    private readonly TimeProvider _time;
 
     internal DanbooruWatcherQueueAdmission(BooruOriginalQueue originals, BooruCatalogStore catalog,
         TimeProvider? timeProvider = null)
     {
         _originals = originals ?? throw new ArgumentNullException(nameof(originals));
-        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        _time = timeProvider ?? TimeProvider.System;
+        ArgumentNullException.ThrowIfNull(catalog);
+    }
+
+    public async Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken)
+    {
+        try { await _originals.ObserveContentAsync(post, stamp, cancellationToken).ConfigureAwait(false); }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            throw new BooruCatalogPersistenceException(exception);
+        }
     }
 
     public async Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(post);
-        cancellationToken.ThrowIfCancellationRequested();
         if (!_originals.Owns(post.Identity)) return DanbooruWatcherAdmissionResult.NotAdmitted;
-        if (!_originals.AllowsContent(post)) return DanbooruWatcherAdmissionResult.ContentBlocked;
-        BooruPostRecord? existing = _catalog.TryGetPost(post.Identity);
-        if (existing is { OriginalIntent: BooruOriginalIntent.Cancelled })
-        {
-            // Claim and watcher finding in one write; the stored cancellation is left as it is. This is the
-            // admission's direct catalog boundary (the normal path is wrapped by BooruOriginalQueue).
-            try
-            {
-                _catalog.RecordObservation(post, _time.GetUtcNow(), BooruFindingKind.Watcher, watcherId, query,
-                    cancellationToken: cancellationToken);
-            }
-            catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
-            {
-                throw new BooruCatalogPersistenceException(exception);
-            }
-            return DanbooruWatcherAdmissionResult.KeptCancelled;
-        }
+        long stamp = BooruObservationClock.Next();
+        await ObserveAsync(post, stamp, cancellationToken).ConfigureAwait(false);
+        return await AdmitAsync(post, watcherId, query, stamp, cancellationToken).ConfigureAwait(false);
+    }
 
+    public async Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+        long stamp, CancellationToken cancellationToken)
+    {
         BooruOriginalAdmission admission = await _originals.AdmitAsync(post, BooruFindingKind.Watcher, watcherId, query,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, stamp).ConfigureAwait(false);
         if (admission.Status == BooruOriginalAdmissionStatus.RefusalPending)
         {
             BooruOriginalDownloadOutcome outcome = await admission.Completion.ConfigureAwait(false);
