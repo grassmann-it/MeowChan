@@ -91,7 +91,8 @@ internal sealed partial class BooruSearchModel
         ImmutableArray<BooruResultRowView> rows = bound && target.Rows is { } cached
             ? cached.Take(resultLimit).Where(row => IsValidCachedPost(row.Post, target, source)).SelectMany(row =>
             {
-                BooruPostView? post = row.IsKeyOnly ? null : resolve!(BooruPostView.From(row.Post, target.Instance, cached: true));
+                BooruPostView? post = row.IsKeyOnly || !BooruWorkspaceContent.Allows(filter, row.Post, target.Instance)
+                    ? null : resolve!(BooruPostView.From(row.Post, target.Instance, cached: true));
                 if (post is null || !BooruWorkspaceContent.Allows(filter, post))
                 {
                     hidden.Add(row.Post.Id);

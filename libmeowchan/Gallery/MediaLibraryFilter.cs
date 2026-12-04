@@ -31,7 +31,9 @@ internal sealed class MediaContentBoundary(BooruContentFilter filter, Func<Booru
 
     internal BooruContentReason ReasonFor(BooruPostKey identity)
     {
-        BooruPostClaim claim = _catalog.Value?.TryGetPost(identity)?.Post
+        BooruCatalogSnapshot? catalog = _catalog.Value;
+        if (catalog?.ContentUnconfirmed?.Invoke(identity) == true) return BooruContentReason.InsufficientMetadata;
+        BooruPostClaim claim = catalog?.TryGetPost(identity)?.Post
             ?? new BooruPostClaim(identity.SourceId, identity.PostId, BooruPostClaimPresence.None, InstanceId: identity.InstanceId);
         return filter.Evaluate(claim).Reason;
     }

@@ -30,9 +30,9 @@ internal sealed class LocalBooruPreviewPolicy
     {
         if (identity is not { } key) return BooruPreviewTreatment.Show;
         if (!key.IsValid || !IsCurrent) return BooruPreviewTreatment.Hide;
+        if (_catalogStore?.IsContentUnconfirmed(key) == true) return BooruPreviewTreatment.Hide;
         if (_ratingFilter is null) return _content.PreviewTreatmentForAllowed(sensitive: true);
 
-        if (_catalogStore?.IsLocalRatingUnconfirmed(key) == true) return BooruPreviewTreatment.Hide;
         BooruPostClaim? claim = _catalog.Value?.TryGetPost(key)?.Post;
         if (claim is null || !_ratingFilter.Evaluate(claim).IsAllowed || !IsCurrent) return BooruPreviewTreatment.Hide;
         return _content.PreviewTreatmentForAllowed(claim.Rating != BooruPostClaimRating.General);

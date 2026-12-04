@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.PluginSdk;
@@ -317,6 +318,73 @@ public sealed partial class BooruOriginalWithdrawalTests
         var afterRestart = new LocalBooruPreviewPolicy(content, reopened.Catalog.Read, reopened.Catalog);
         Assert.Equal(BooruPreviewTreatment.Hide, afterRestart.For(key));
         Assert.Single(cdn.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruWorkspaceContent content = GeneralOnly("blocked_tag");
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        BooruPost initial;
+        MediaLibraryEntry? entry = null;
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn, content);
+            using BooruSearchModel search = target.Workbench();
+            target.Answer = initial = GeneralPost(target);
+            if (!linked) await first.Queue.SetPausedAsync(true);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            if (linked)
+            {
+                await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+                var catalog = first.Catalog.Read();
+                entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
+                Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
+            }
+            first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
+            try
+            {
+                target.Answer = linked ? initial with { Rating = BooruRating.Explicit, RawRating = "e" }
+                    : initial with { Tags = [new("blocked_tag", BooruTagCategory.General)] };
+                await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
+                if (entry is not null) await AssertGalleryBlocked(first, entry);
+            }
+            finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
+        }
+
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn, content);
+        if (entry is not null) await AssertGalleryBlocked(reopened, entry);
+        else
+        {
+            using BooruSearchModel search = restarted.Workbench();
+            // A fresh rating alone cannot confirm the previously unsaved tags.
+            restarted.Answer = new(initial.Id, BooruFieldPresence.Rating, Rating: initial.Rating, RawRating: initial.RawRating);
+            await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+            Assert.Empty(search.View.Rows);
+            Assert.Equal(BooruOriginalAdmissionStatus.ContentBlocked,
+                Assert.Single(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline)).Status);
+            AssertNoPublication(reopened, key);
+            restarted.Answer = initial;
+            await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+            var recovered = Assert.Single(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline));
+            Assert.Equal(BooruOriginalDownloadState.Linked, (await recovered.Completion.WaitAsync(Deadline)).State);
+        }
+        Assert.Single(cdn.Requests);
+
+        async Task AssertGalleryBlocked(Session session, MediaLibraryEntry saved)
+        {
+            var catalog = session.Catalog.Read();
+            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(content.Snapshot)!, () => catalog);
+            Assert.Empty(boundary.Apply([saved]).Entries);
+            Assert.Null(await BooruMediaGallery.ResolveAsync(saved, catalog, MediaAssetReader.OpenAsync));
+            Assert.Equal(BooruPreviewTreatment.Hide, new LocalBooruPreviewPolicy(content, session.Catalog.Read, session.Catalog).For(key));
+        }
     }
 
     [Theory]

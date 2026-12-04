@@ -57,7 +57,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 | BooruFieldPresence.Score | BooruFieldPresence.Media)) == 0))
             return Task.FromResult<string?>(null);
         BooruPostClaim claim;
-        try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
+        try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return Task.FromResult<string?>(BooruCodes.MalformedPost);
@@ -99,7 +99,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 return await pending.ConfigureAwait(false);
             }, operation.Token).ConfigureAwait(false);
             if (changed is null || !operation.IsCurrent) return BooruCodes.SourceUnavailable;
-            if (changed.Value) RaiseLocalStatesChanged();
             return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -131,7 +130,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         if (post.OriginalAccess != BooruOriginalAccess.Available)
             return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
-        try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
+        try { claim = BooruClaimMapper.Map(post.ObservedPost, _sourceId, _instanceId); }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.MalformedPost);
@@ -140,7 +139,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         BooruOriginalAdmission? admission;
         try
         {
-            if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
             // The admission writes the catalog synchronously before its first await: never on the UI thread.
             admission = await Task.Run(async () =>
             {
