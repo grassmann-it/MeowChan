@@ -1520,7 +1520,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ShowSchedule(now);
         _watcherRelativeTimes.Add(ShowSchedule);
         if (watcher.LastCheckedAt is not null || watcher.NextCheckAt is not null || watcher.PauseUntilUtc is not null)
-            ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), WatcherSchedule(watcher, DisplayTime.Exact, DisplayTime.Exact));
+        {
+            // The exact times also for keyboard and screen reader: the line itself is no focus stop.
+            string exact = WatcherSchedule(watcher, DisplayTime.Exact, DisplayTime.Exact);
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(schedule), exact);
+            AutomationProperties.SetHelpText(schedule, exact);
+        }
         panel.Children.Add(schedule);
         BooruWatcherCheckReportExpander checkReport = new()
         {
@@ -1570,7 +1575,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 TextWrapping = TextWrapping.Wrap, Classes = { "workspace-warning" }
             };
             _watcherRelativeTimes.Add(at => cooldown.Text = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Compact(until, at)));
-            ToolTip.SetTip(ViewportToolTip.OpenAbove(cooldown), Texts.T("booru.ui.watcher.cooldown", DisplayTime.Exact(until)));
+            string exactCooldown = Texts.T("booru.ui.watcher.cooldown", DisplayTime.Exact(until));
+            ToolTip.SetTip(ViewportToolTip.OpenAbove(cooldown), exactCooldown);
+            AutomationProperties.SetHelpText(cooldown, exactCooldown);
             panel.Children.Add(cooldown);
         }
         if (model.SourceWithheld)
