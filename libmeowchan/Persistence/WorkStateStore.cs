@@ -186,7 +186,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             WorkResource resource;
             try
             {
-                resource = Read<WorkResource>(reader.GetString(1));
+                resource = ReadShared<WorkResource>(reader.GetString(1));
                 if (resource.Url != url) throw new InvalidDataException("Work resource key differs from its payload.");
             }
             catch (Exception exception) when (unreadable != null && exception is InvalidDataException or JsonException)
@@ -214,7 +214,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         List<MediaWork> result = new();
         while (reader.Read())
         {
-            MediaWork media = Read<MediaWork>(reader.GetString(3));
+            MediaWork media = ReadShared<MediaWork>(reader.GetString(3));
             if (media.ResourceUrl != url || media.Generation != generation || media.MediaIdentifier != reader.GetString(0)
                 || media.Variant != reader.GetString(1) || media.DestinationPath != reader.GetString(2)) throw new InvalidDataException("Media work key differs from its payload.");
             Interlocked.Increment(ref _materializedRows);
@@ -437,7 +437,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         object? payload = command.ExecuteScalar();
         if (payload == null) return null;
         Interlocked.Increment(ref _materializedRows);
-        MediaWork media = Read<MediaWork>((string)payload);
+        MediaWork media = ReadShared<MediaWork>((string)payload);
         if (MediaWorkKey.Of(media) != key) throw new InvalidDataException("Media work key differs from its payload.");
         return media;
     }
@@ -504,7 +504,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     string url = reader.GetString(0);
                     try
                     {
-                        WorkResource resource = Read<WorkResource>(reader.GetString(1));
+                        WorkResource resource = ReadShared<WorkResource>(reader.GetString(1));
                         if (resource.Url == url) owners.Add((url, resource.Generation, resource.IsThread));
                     }
                     catch (Exception exception) when (exception is InvalidDataException or JsonException) { }
@@ -752,7 +752,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         object? payload = command.ExecuteScalar();
         if (payload == null) return null;
         Interlocked.Increment(ref _materializedRows);
-        WorkResource resource = Read<WorkResource>((string)payload);
+        WorkResource resource = ReadShared<WorkResource>((string)payload);
         if (resource.Url != url) throw new InvalidDataException("Work resource key differs from its payload.");
         return resource;
     }
@@ -765,6 +765,79 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         command.Parameters.AddWithValue("$url", resource.Url);
         command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(resource, Json));
         command.ExecuteNonQuery();
+    }
+
+    // P-029: startup-scoped sharing of validated rows. Prune, restore, BindWork, the work cache and activation
+    // read the same journal rows; inside a sharing scope each distinct payload is deserialized and validated
+    // once. The key is the exact payload text, so a row changed since restore never matches its old record,
+    // and a damaged row is never cached: it keeps failing locally exactly as before. Outside a scope (and after
+    // the last scope ends) every read parses again and nothing is retained.
+    internal const int SharedPayloadLimit = 65_536;
+    private readonly object _sharedGate = new();
+    private int _sharingScopes;
+    private Dictionary<string, WorkResource>? _sharedResources;
+    private Dictionary<string, MediaWork>? _sharedMedia;
+    private long _payloadParses, _sharedPayloadHits;
+    internal long PayloadParses => Interlocked.Read(ref _payloadParses);
+    internal long SharedPayloadHits => Interlocked.Read(ref _sharedPayloadHits);
+
+    internal IDisposable ShareValidatedPayloads()
+    {
+        lock (_sharedGate)
+        {
+            if (_sharingScopes++ == 0)
+            {
+                _sharedResources = new Dictionary<string, WorkResource>(StringComparer.Ordinal);
+                _sharedMedia = new Dictionary<string, MediaWork>(StringComparer.Ordinal);
+            }
+        }
+        return new SharingScope(this);
+    }
+
+    private void EndSharing()
+    {
+        lock (_sharedGate)
+        {
+            if (_sharingScopes == 0 || --_sharingScopes != 0) return;
+            _sharedResources = null;
+            _sharedMedia = null;
+        }
+    }
+
+    private sealed class SharingScope(WorkStateStore owner) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0) owner.EndSharing();
+        }
+    }
+
+    private T ReadShared<T>(string payload) where T : class
+    {
+        lock (_sharedGate)
+        {
+            if (typeof(T) == typeof(WorkResource) && _sharedResources?.GetValueOrDefault(payload) is { } resource)
+            {
+                Interlocked.Increment(ref _sharedPayloadHits);
+                return (T)(object)resource;
+            }
+            if (typeof(T) == typeof(MediaWork) && _sharedMedia?.GetValueOrDefault(payload) is { } media)
+            {
+                Interlocked.Increment(ref _sharedPayloadHits);
+                return (T)(object)media;
+            }
+        }
+        T value = Read<T>(payload);
+        Interlocked.Increment(ref _payloadParses);
+        lock (_sharedGate)
+        {
+            if (value is WorkResource parsedResource && _sharedResources is { Count: < SharedPayloadLimit } resources)
+                resources.TryAdd(payload, parsedResource);
+            else if (value is MediaWork parsedMedia && _sharedMedia is { Count: < SharedPayloadLimit } media)
+                media.TryAdd(payload, parsedMedia);
+        }
+        return value;
     }
 
     private static T Read<T>(string payload)
