@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tags;
 
 namespace MeowChan.Import;
@@ -276,6 +277,35 @@ internal sealed class ManualImportCatalogStore
         });
     }
 
+    // The relocation caller holds the profile write lock through publication of these exact bytes.
+    internal Action? PrepareStorageDirectorySwitch(IReadOnlySet<Guid> selected, string source, string destination,
+        bool recovering, out Guid[] retained)
+    {
+        retained = [];
+        lock (_sync)
+        {
+            ManualImportCatalogSnapshot current = ReadLocked(CancellationToken.None);
+            var changed = current.Batches.Where(batch => selected.Contains(batch.Id) && batch.State == ManualImportBatchState.Completed
+                && StorageRelocationPaths.Equal(batch.Directory, source)).Select(batch => batch.Id).ToHashSet();
+            if (changed.Count == 0) return null;
+            ManualImportCatalogSnapshot next = new(checked(current.Revision + 1), current.Batches.Select(batch =>
+                changed.Contains(batch.Id) ? batch with { Directory = destination } : batch));
+            Validate(next);
+            byte[] bytes = Serialize(next);
+            if (bytes.Length > DocumentLimitBytes)
+            {
+                if (!recovering) throw new ManualImportException(ManualImportError.CatalogTooLarge);
+                retained = changed.ToArray();
+                return null;
+            }
+            CheckBackup();
+            return () =>
+            {
+                lock (_sync) Publish(next, bytes, CancellationToken.None);
+            };
+        }
+    }
+
     private ManualImportCatalogSnapshot ReadLocked(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -332,6 +362,11 @@ internal sealed class ManualImportCatalogStore
         if (bytes.Length > DocumentLimitBytes) throw new ManualImportException(ManualImportError.CatalogTooLarge);
         // The previous version becomes the backup; a backup written by a newer program is never replaced.
         CheckBackup();
+        Publish(snapshot, bytes, token);
+    }
+
+    private void Publish(ManualImportCatalogSnapshot snapshot, byte[] bytes, CancellationToken token)
+    {
         // What is on disk now (read just before under the same lock) is what the backup will hold after the replace.
         byte[]? replacedDigest = _cachedDigest;
         ForgetCache();

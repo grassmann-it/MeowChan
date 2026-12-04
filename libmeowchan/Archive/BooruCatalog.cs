@@ -454,35 +454,44 @@ internal sealed class BooruCatalogStore
         lock (_sync) return LoadLocked(sweepTemporaries: false).Snapshot;
     });
 
-    internal void SwitchStoragePaths(ProfileAdmissionToken admission, IReadOnlyDictionary<string, string> paths,
-        IReadOnlySet<BooruPostKey> selected, string? destinationRoot = null)
+    // The relocation caller holds the profile write lock through publication of these exact bytes.
+    internal Action? PrepareStoragePathSwitch(ProfileAdmissionToken admission, IReadOnlyDictionary<string, string> paths,
+        IReadOnlySet<BooruPostKey> selected, string? destinationRoot, bool recovering, out bool retained)
     {
         string? normalizedRoot = NormalizeOutputRoot(destinationRoot);
-        _lease.RunStoreWrite(admission, () =>
+        retained = false;
+        lock (_sync)
         {
-            lock (_sync)
+            Cache cache = LoadLocked(sweepTemporaries: false);
+            BooruPostRecord[]? posts = null;
+            for (int i = 0; i < cache.Snapshot.Posts.Count; i++)
             {
-                Cache cache = LoadLocked(sweepTemporaries: false);
-                BooruPostRecord[]? posts = null;
-                for (int i = 0; i < cache.Snapshot.Posts.Count; i++)
+                BooruPostRecord post = cache.Snapshot.Posts[i];
+                if (!selected.Contains(post.Identity) || post.LocalPath is not { } source
+                    || !paths.TryGetValue(source, out string? target)) continue;
+                BooruPostRecord relocated = post with
                 {
-                    BooruPostRecord post = cache.Snapshot.Posts[i];
-                    if (!selected.Contains(post.Identity) || post.LocalPath is not { } source
-                        || !paths.TryGetValue(source, out string? target)) continue;
-                    BooruPostRecord relocated = post with
-                    {
-                        LocalPath = target,
-                        OriginalOutputRoot = post.OriginalOutputRoot is null ? null : (normalizedRoot ?? post.OriginalOutputRoot)
-                    };
-                    ValidatePostRecord(relocated);
-                    (posts ??= cache.Snapshot.Posts.ToArray())[i] = relocated;
-                }
-                if (posts == null) return true;
-                WriteLocked(cache, cache.Snapshot with { Posts = Array.AsReadOnly(posts) },
-                    null, null, admission, CancellationToken.None, stateChangeOnly: true);
-                return true;
+                    LocalPath = target,
+                    OriginalOutputRoot = post.OriginalOutputRoot is null ? null : (normalizedRoot ?? post.OriginalOutputRoot)
+                };
+                ValidatePostRecord(relocated);
+                (posts ??= cache.Snapshot.Posts.ToArray())[i] = relocated;
             }
-        });
+            if (posts == null) return null;
+            BooruCatalogSnapshot next = cache.Snapshot with { Posts = Array.AsReadOnly(posts) };
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(next, _json);
+            long limit = DocumentLimitBytes;
+            if (bytes.Length > WriteCeiling(cache.DocumentBytes, limit, stateChangeOnly: true))
+            {
+                if (!recovering) throw CatalogFull(bytes.Length, limit);
+                retained = true;
+                return null;
+            }
+            return () =>
+            {
+                lock (_sync) PublishLocked(cache, next, bytes, null, null, admission, CancellationToken.None);
+            };
+        }
     }
 
     /// <summary>One stored post by identity (indexed lookup), or null.</summary>
@@ -1113,8 +1122,6 @@ internal sealed class BooruCatalogStore
         ProfileAdmissionToken admission, CancellationToken cancellationToken, bool stateChangeOnly = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var deadlines = snapshot.Watchers.Where(watcher => watcher.PauseUntilUtc.HasValue)
-            .ToDictionary(watcher => watcher.WatcherId, watcher => watcher.PauseUntilUtc!.Value, StringComparer.Ordinal);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, _json);
         long limit = DocumentLimitBytes;
         // The limit stops growth only: a write that does not enlarge the document (pause, resume, a shrinking
@@ -1122,7 +1129,14 @@ internal sealed class BooruCatalogStore
         // pure state change (cancel, remove) gets a small slack because a longer state name is a few bytes larger.
         long allowed = WriteCeiling(previous.DocumentBytes, limit, stateChangeOnly);
         if (bytes.Length > allowed) throw CatalogFull(bytes.Length, limit);
+        PublishLocked(previous, snapshot, bytes, addedPostKey, addedWatcherId, admission, cancellationToken);
+    }
 
+    private void PublishLocked(Cache previous, BooruCatalogSnapshot snapshot, byte[] bytes, BooruPostKey? addedPostKey,
+        string? addedWatcherId, ProfileAdmissionToken admission, CancellationToken cancellationToken)
+    {
+        var deadlines = snapshot.Watchers.Where(watcher => watcher.PauseUntilUtc.HasValue)
+            .ToDictionary(watcher => watcher.WatcherId, watcher => watcher.PauseUntilUtc!.Value, StringComparer.Ordinal);
         string directory = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(directory);
         string temporary = Path.Combine(directory, $".{FileName}.{Guid.NewGuid():N}.tmp");

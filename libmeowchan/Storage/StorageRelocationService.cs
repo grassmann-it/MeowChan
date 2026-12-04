@@ -552,7 +552,11 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }, recovering: markSwitching is null);
         return Save(journal with
         {
-            Completed = [..journal.Completed, stage with { GalleryMetadataRecoveryIssue = updates.GalleryMetadataRecoveryIssue }],
+            Completed = [..journal.Completed, stage with
+            {
+                GalleryMetadataRecoveryIssue = updates.GalleryMetadataRecoveryIssue,
+                CatalogRecoveryIssue = updates.CatalogRecoveryIssue
+            }],
             Current = null,
             State = StorageRelocationState.Copying
         }, admission);
@@ -586,7 +590,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 journal = _lease.RunStoreWrite(admission, () =>
                 {
                     _journal.EnsureOwner(journal);
-                    if (stage.GalleryMetadataRecoveryIssue != null) return journal;
+                    if (stage.GalleryMetadataRecoveryIssue != null || stage.CatalogRecoveryIssue != null) return journal;
                     if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return journal; }
                     VerifySource(journal, stage.Source, stage.SourceIdentity);
                     if (stage.SourceOwnership is not { } proof ||
@@ -856,13 +860,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             ? _ownership.CurrentEpoch() : null;
         bool IsOwned(RelocationStage stage) => epoch != null && stage.SourceOwnership == epoch;
         bool canRelease = OperatingSystem.IsWindows() && journal.Completed.Any(stage => !stage.Released
-            && stage.GalleryMetadataRecoveryIssue == null && IsOwned(stage));
+            && stage.GalleryMetadataRecoveryIssue == null && stage.CatalogRecoveryIssue == null && IsOwned(stage));
         StorageRelocationIssue[] findings = journal.Findings.Concat(journal.Completed
             .Where(stage => !stage.Released && !IsOwned(stage))
             .Select(stage => new StorageRelocationIssue(StorageRelocationIssueCode.UnownedSource, stage.Source, "")))
             .Concat(journal.Completed.Where(stage => stage.GalleryMetadataRecoveryIssue != null).Select(stage =>
                 new StorageRelocationIssue(StorageRelocationIssueCode.ProtectedSource, stage.Source,
                     stage.GalleryMetadataRecoveryIssue + " The gallery metadata and source files were kept in place.")))
+            .Concat(journal.Completed.Where(stage => stage.CatalogRecoveryIssue != null).Select(stage =>
+                new StorageRelocationIssue(StorageRelocationIssueCode.ProtectedSource, stage.Source,
+                    stage.CatalogRecoveryIssue + " The affected catalog references and source files were kept in place.")))
             .Distinct().ToArray();
         return new(journal.Id, journal.Request, journal.State, switched + (journal.Current is { Copied: true } stage ? stage.Bytes : 0),
             switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(findings), canRelease);

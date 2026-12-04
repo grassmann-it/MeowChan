@@ -21,7 +21,7 @@ internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<
 internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
     BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
 internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue, MediaPersonSnapshot? Persons,
-    string? GalleryMetadataRecoveryIssue);
+    string? GalleryMetadataRecoveryIssue, string? CatalogRecoveryIssue);
 internal sealed record RelocatedWorkOriginal(MediaAssetReference Asset, IReadOnlySet<AttachmentRevisionReference> Bindings);
 
 internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
@@ -77,12 +77,30 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
     {
         HashSet<string> allowed = stage.RequestedNames.Concat(stage.Files.Select(file => file.Name))
             .ToHashSet(StorageRelocationPaths.Comparer);
-        Dictionary<string, string> files = stage.Files.ToDictionary(file => Path.Combine(stage.Source, file.Name),
-            file => Path.Combine(target, file.Name), StorageRelocationPaths.Comparer);
+        // Prepare the exact catalog publications before Switching. Legacy replay can keep
+        // a rejected catalog and its associated metadata at the source while completing the
+        // other publications, some of which may already have committed.
+        Action? publishBooru = null;
+        Action? publishImports = null;
+        bool retainedBooru = false;
+        Guid[] retainedImports = [];
+        if (stage.Booru.Length != 0)
+        {
+            Dictionary<string, string> files = stage.Files.ToDictionary(file => Path.Combine(stage.Source, file.Name),
+                file => Path.Combine(target, file.Name), StorageRelocationPaths.Comparer);
+            publishBooru = booru.PrepareStoragePathSwitch(admission, files, stage.Booru.ToHashSet(), Path.GetDirectoryName(target),
+                recovering, out retainedBooru);
+        }
+        if (stage.Imports.Length != 0)
+            publishImports = imports.PrepareStorageDirectorySwitch(stage.Imports.ToHashSet(), stage.Source, target, recovering,
+                out retainedImports);
         HashSet<ResourceId> switchedThreads = stage.Threads
-            .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
-            .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
+            .Concat(stage.Imports.Except(retainedImports).Select(ManualImportIdentity.Thread))
+            .Concat(retainedBooru ? [] : stage.Booru.Select(BooruMediaIdentity.Thread))
             .ToHashSet();
+        List<string> catalogIssues = [];
+        if (retainedBooru) catalogIssues.Add(BooruCatalogStore.FullMessage);
+        if (retainedImports.Length != 0) catalogIssues.Add(new ManualImportException(ManualImportError.CatalogTooLarge).Message);
         // The caller holds the profile write lock. Check document changes before
         // recording Switching or updating the archive. Replay uses the same checks
         // and prepares only the references that still name the source.
@@ -121,16 +139,11 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         if (stage.Threads.Length != 0) archive.NotifyStorageRelocation();
         work.SwitchCompletedStoragePaths(admission, stage.WorkUrls.ToHashSet(StringComparer.Ordinal),
             stage.Source, target, allowed, targetVolume, copiedWorkOriginals);
-        if (stage.Booru.Length != 0) booru.SwitchStoragePaths(admission, files, stage.Booru.ToHashSet(), Path.GetDirectoryName(target));
-        foreach (Guid batchId in stage.Imports)
-        {
-            ManualImportCatalogSnapshot current = imports.Read();
-            if (current.Find(batchId) is { State: ManualImportBatchState.Completed } batch
-                && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
-                imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
-        }
+        publishBooru?.Invoke();
+        publishImports?.Invoke();
         publishGallery?.Invoke();
-        return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke(), galleryIssue);
+        return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke(), galleryIssue,
+            catalogIssues.Count == 0 ? null : string.Join(" ", catalogIssues));
     }
 
     private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadCopiedWorkOriginals(

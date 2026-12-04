@@ -16,7 +16,7 @@ internal sealed record RelocationStage(Guid Id, string Source, string SourceIden
     ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files,
     string[] RequestedNames, bool Copied = false, bool Switching = false, bool Releasing = false, bool Released = false,
     Guid? SourceOwnership = null, Guid? PublishedOwnership = null, string? GalleryMetadataRecoveryIssue = null,
-    Dictionary<string, RelocationReleaseEvidence>? ReleaseEvidence = null)
+    Dictionary<string, RelocationReleaseEvidence>? ReleaseEvidence = null, string? CatalogRecoveryIssue = null)
 {
     internal long Bytes => Files.Sum(file => file.Length);
     internal string Part(string root) => Path.Combine(root, ".meowchan-relocation-part-" + Id.ToString("N"));
