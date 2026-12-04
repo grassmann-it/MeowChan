@@ -37,6 +37,7 @@ internal static class PluginChangeReviewCatalog
         ("plugins.changeReview.oldConfig", "Configured values: {0}", "Konfigurierte Werte: {0}"),
         ("plugins.changeReview.newConfig", "Fields in the new schema: {0}", "Felder im neuen Schema: {0}"),
         ("plugins.changeReview.sources", "Sources and network access", "Quellen und Netzwerkzugriff"),
+        ("plugins.changeReview.sharedSwitch", "{0} uses the existing on/off switch for {1}.", "{0} verwendet den bisherigen Ein-/Ausschalter von {1}."),
         ("plugins.changeReview.filters", "Filters and data access", "Filter und Datenzugriff"),
         ("plugins.changeReview.domains", "Allowed hosts: {0}", "Erlaubte Hosts: {0}"),
         ("plugins.changeReview.addedSource", "New source: {0} ({1}). It stays off after restart until you enable it in Sources. This repair does not approve any account or watcher access.", "Neue Quelle: {0} ({1}). Sie bleibt nach dem Neustart aus, bis du sie unter Quellen einschaltest. Diese Reparatur erteilt keine Konto- oder Watcherfreigabe."),

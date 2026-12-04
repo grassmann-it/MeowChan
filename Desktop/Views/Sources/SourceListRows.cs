@@ -53,7 +53,7 @@ internal static class SourceListRows
             .Select(group =>
             {
                 PluginCatalogEntry entry = group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 0
-                        : entry.CandidateId != null && entry.CandidateId == entry.Activation?.SelectedCandidateId ? 1 : 2)
+                        : entry.CandidateId != null && entry.CandidateId == entry.Activation?.StartupCandidateId ? 1 : 2)
                     .ThenBy(entry => entry.Key, StringComparer.Ordinal).First();
                 PluginDescription description = entry.Activation?.Active?.Description ?? entry.Description!;
                 return (Entry: entry, Description: description);

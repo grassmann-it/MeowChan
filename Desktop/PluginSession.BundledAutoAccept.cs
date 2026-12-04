@@ -142,7 +142,7 @@ internal sealed partial class PluginSession
         PluginConfiguration configuration = draft.Configuration(out var errors);
         if (errors.Count != 0) return (null, null);
         // Same consent as the dialog for this verified executable and its existing rights.
-        // An added source still requires its own site switch; this is not account or watcher consent.
+        // The confirmed declaration preserves the plugin's site-switch policy and source-scoped rights.
         return (await ProfileStore.ConfirmBundledChangeAsync(row, configuration,
             acknowledgeChanges: true, authorizePermissions: true, revision, token).ConfigureAwait(false), review.Permissions);
     }
