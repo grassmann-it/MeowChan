@@ -26,7 +26,7 @@ internal static class ComparisonCaptures
 {
     internal static async Task RunAsync(MainWindow window, bool visualReview = false)
     {
-        Config initial = Config.LoadConfig();
+        Config initial = Config.LoadConfig(window.SessionHost.ProfileDirectory);
         ComboBox modes = window.FindControl<ComboBox>("WorkspaceModeComboBox")!;
         if (initial.WorkspaceMode != "Barebones" || (modes.SelectedItem as ComboBoxItem)?.Tag as string != "Barebones"
             || initial.Theme != "Dark" || Application.Current?.RequestedThemeVariant != ThemeVariant.Dark)
@@ -606,12 +606,28 @@ internal static class ComparisonCaptures
 
     private static async Task SetThemeAsync(MainWindow window, string theme)
     {
-        if (Config.LoadConfig().Theme != theme)
-            window.FindControl<Button>("ThemeToggleButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button toggle = window.FindControl<Button>("ThemeToggleButton")!;
+        Button add = window.FindControl<Button>("AddUrlButton")!;
+        DesktopSessionHost host = window.SessionHost;
+        Config ReadPersisted() => Config.LoadConfig(host.ProfileDirectory);
+        string Describe() => $"target={theme}, persisted={ReadPersisted().Theme}, live={host.Config.Theme}, "
+            + $"requested={Application.Current?.RequestedThemeVariant}, actual={window.ActualThemeVariant}, "
+            + $"toggleEnabled={toggle.IsEffectivelyEnabled}, addEnabled={add.IsEnabled}";
         ThemeVariant variant = theme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
-        await Program.WaitUntilAsync(() => Config.LoadConfig().Theme == theme
+        if (host.Config.Theme != theme)
+        {
+            // The click inverts the window's effective theme and the handler can refuse
+            // input while a workspace command is active. Wait for a usable transition.
+            ThemeVariant previous = variant == ThemeVariant.Light ? ThemeVariant.Dark : ThemeVariant.Light;
+            await Program.WaitUntilAsync(() => toggle.IsEffectivelyEnabled && window.ActualThemeVariant == previous,
+                state: Describe);
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        await Program.WaitUntilAsync(() => host.Config.Theme == theme
             && Application.Current?.RequestedThemeVariant == variant
-            && window.FindControl<Button>("AddUrlButton")!.IsEnabled);
+            && window.ActualThemeVariant == variant && add.IsEnabled,
+            state: Describe);
+        await Program.WaitUntilAsync(() => ReadPersisted().Theme == theme, state: Describe);
     }
 
     private static DesktopThreadEntry[] CreateEntries()
