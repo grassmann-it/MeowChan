@@ -6,9 +6,12 @@ namespace MeowChan.DesktopTests;
 public sealed class ArchiveSidebarToggleIconTests
 {
     [Fact]
-    public void TheMediaSwitchDrawsThePictureAndTheThreadsSwitchItsPanel()
+    public void TheMediaSwitchDrawsTheMediaGridAndTheThreadsSwitchItsPanel()
     {
-        Assert.Equal("image", ArchivePage.ReaderMediaSidebarToggleIcon);
+        Assert.Equal("grid", ArchivePage.ReaderMediaSidebarToggleIcon);
+        Assert.Equal(CommandCatalog.Get("navigation.media").Icon, ArchivePage.ReaderMediaSidebarToggleIcon);
+        // "Gallery" in the same toolbar keeps the picture icon to itself (rule 2.3).
+        Assert.NotEqual(CommandCatalog.Get("gallery.open").Icon, ArchivePage.ReaderMediaSidebarToggleIcon);
         string threads = CommandCatalog.Get("archive.thread-list.toggle").Icon;
         Assert.NotEqual(threads, ArchivePage.ReaderMediaSidebarToggleIcon);
         // Neither side of the media sidebar makes the two switches look alike any more.

@@ -521,11 +521,11 @@ public partial class ArchivePage
     private (bool Enabled, string Content, string Icon, string Name, string Tip)? _mediaSidebarTogglePresentation;
 
     /// <summary>
-    /// A3 (polish plan 04.12.2026): the reader toolbar's "Media" switch draws the picture icon. The "Threads" switch beside it keeps the
-    /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The catalog entry (menus,
-    /// shortcut help) still names the side the sidebar sits in.
+    /// A3 (polish plan 04.12.2026): the reader toolbar's "Media" switch draws the grid of the Media page. The "Threads" switch beside it keeps the
+    /// left panel half; with the media sidebar on its default left side both switches showed the same panel icon. The picture icon belongs to
+    /// "Open in gallery" in the same toolbar (rule 2.3). The catalog entry (menus, shortcut help) still names the side the sidebar sits in.
     /// </summary>
-    internal const string ReaderMediaSidebarToggleIcon = "image";
+    internal const string ReaderMediaSidebarToggleIcon = "grid";
 
     private void RefreshMediaSidebarToggle()
     {
