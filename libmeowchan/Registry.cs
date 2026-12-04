@@ -421,6 +421,7 @@ public sealed partial class Registry : IAsyncDisposable
             }
             HashSet<string> suppressedUrls = new HashSet<string>(StringComparer.Ordinal);
             _suppressed.Clear();
+            InvalidateDiscovery();
             foreach (string url in loaded.Snapshot.SuppressedThreadUrls)
             {
                 if (_workStore != null && byUrl.TryGetValue(url, out WorkResource? intent) && intent.Intent != WorkIntent.Suppressed)
@@ -666,6 +667,7 @@ public sealed partial class Registry : IAsyncDisposable
                     if (CatalogEndgameSource.Supports(baseBoard.ImageBoard.Name))
                         baseBoard.CatalogPagesChanged = pages => PublishBoardEndgame(watch, pages);
                     baseBoard.WatchGeneration = (durable ?? _workResources.GetValueOrDefault(resource.Key))?.Generation ?? 0;
+                    baseBoard.DiscoveryRevision = () => DiscoveryRevision;
                 }
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);
                 resource.Board.UpdateMonitoringInterval(ResolveBoardMonitoringInterval(resource.Board, _boardInterval));
@@ -685,6 +687,7 @@ public sealed partial class Registry : IAsyncDisposable
             finally
             {
                 lock (_state) { _watches.Remove(resource.Key); }
+                InvalidateDiscovery();
                 watch.Stopped.TrySetResult();
             }
             if (persist && !_durableWork)
@@ -718,7 +721,8 @@ public sealed partial class Registry : IAsyncDisposable
             }
             Resource resource = new Resource(threadKey, thread.ThreadUri.AbsoluteUri, thread, null);
             string outputRoot = _outputDirectory;
-            if (ArchiveCleanupWait(resource, outputRoot) != null) return;
+            // A cleanup reservation ends later; report this thread again on the next unchanged catalog.
+            if (ArchiveCleanupWait(resource, outputRoot) != null) { InvalidateDiscovery(); return; }
             if (!AllowsBoardDiscovery(parent.Board!, thread)) return;
             if (_suppressed.Contains(threadKey)) return;
             if (_workResources.TryGetValue(threadKey, out WorkResource? prior)
@@ -727,6 +731,7 @@ public sealed partial class Registry : IAsyncDisposable
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            InvalidateDiscovery();
             Warn($"Session change failed: {exception.Message}");
             throw;
         }
@@ -936,6 +941,7 @@ public sealed partial class Registry : IAsyncDisposable
             try
             {
                 lock (_state) { _watches.Remove(key); }
+                InvalidateDiscovery();
                 watch!.Stopped.TrySetResult();
             }
             finally { _gate.Release(); }
