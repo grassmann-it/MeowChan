@@ -130,12 +130,13 @@ public sealed class ArchiveLocalFileCheckTests
     }
 
     [Theory]
-    [InlineData(true, "replacement-volume", ArchiveLocalFileState.DriveUnavailable)]
-    [InlineData(false, "replacement-volume", ArchiveLocalFileState.DriveUnavailable)]
-    [InlineData(true, Volume, ArchiveLocalFileState.Unverifiable)]
+    [InlineData(true, "replacement-volume", (int)ArchiveLocalFileState.DriveUnavailable)]
+    [InlineData(false, "replacement-volume", (int)ArchiveLocalFileState.DriveUnavailable)]
+    [InlineData(true, Volume, (int)ArchiveLocalFileState.Unverifiable)]
     public async Task MissingOriginalAndUnavailableDriveHaveSeparateVerdicts(bool removeDirectory, string observedVolume,
-        ArchiveLocalFileState expectedLocationState)
+        int expectedState)
     {
+        var expectedLocationState = (ArchiveLocalFileState)expectedState;
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
         string directory = Path.Combine(temp.Path, "media");
