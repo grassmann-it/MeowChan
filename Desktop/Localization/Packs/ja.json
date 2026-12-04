@@ -3201,7 +3201,7 @@
     "command.location.open-folder": "フォルダーを開く",
     "command.location.open-source": "ソースをブラウザーで開く",
     "command.selection.copy-links": "リンクをコピー",
-    "command.watch.copy-all-links": "すべてのURLをコピー",
+    "command.watch.copy-all-links": "セッションのURLをコピー",
     "command.watch.remove": "監視を停止",
     "command.archive.delete-permanently": "アーカイブから削除…",
     "command.archive.previous-page": "前の結果ページ",
