@@ -130,7 +130,11 @@ public partial class DownloadQueue
     internal void RetireWorkOwner(IThread thread)
     {
         // Admission closes immediately, without waiting on I/O or cancelling callbacks under a lock.
-        lock (_stateLock) _retiringThreads.GetValue(thread, static _ => new object());
+        lock (_stateLock)
+        {
+            _retiringThreads.GetValue(thread, static _ => new object());
+            _verifiedMediaReceipts.Remove(thread);
+        }
     }
 
     internal bool IsWorkOwnerRetiring(IThread thread)

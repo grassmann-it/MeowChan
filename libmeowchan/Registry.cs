@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -83,6 +84,8 @@ public sealed partial class Registry : IAsyncDisposable
     private bool _stopping;
     private int _completionScanQueued;
     private int _completionScanVersion;
+    private long? _lastCompletionScanEnd;
+    private volatile bool _completionWindowVisible = true;
     private Task? _shutdown;
 
     // Deterministic completion/admission interleaving seam; invoked before taking Registry locks.
@@ -644,7 +647,11 @@ public sealed partial class Registry : IAsyncDisposable
                 if (durable != null) _queue.BindWork(resource.Thread, durable);
                 if (resource.Thread is BaseThread thread)
                     SeedThreadEndgame(thread);
-                watch.StateHandler = (_, _) => SignalChanged();
+                watch.StateHandler = (_, args) =>
+                {
+                    if (args.PropertyName == nameof(BaseThread.RequestProgress)) _stateChanges.Signal();
+                    else SignalChanged();
+                };
                 resource.Thread.PropertyChanged += watch.StateHandler;
                 _queue.SetThreadPriority(resource.Thread, discovered ? DownloadPriority.BoardDiscovery : DownloadPriority.Manual);
                 if (ProducersMayRun) StartWatchProducer(resource.Key, watch);
@@ -1111,6 +1118,8 @@ public sealed partial class Registry : IAsyncDisposable
         }
     }
 
+    internal void SetCompletionWindowVisible(bool visible) => _completionWindowVisible = visible;
+
     private void SignalChanged()
     {
         if (_workStore == null || _stopping)
@@ -1127,9 +1136,21 @@ public sealed partial class Registry : IAsyncDisposable
                 {
                     do
                     {
+                        if (_lastCompletionScanEnd is long last)
+                        {
+                            TimeSpan spacing = _completionWindowVisible ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
+                            TimeSpan remaining = spacing - Stopwatch.GetElapsedTime(last);
+                            if (remaining > TimeSpan.Zero)
+                                await Task.Delay(remaining, _queue.StoppingToken).ConfigureAwait(false);
+                        }
                         scanned = Volatile.Read(ref _completionScanVersion);
                         await TryCompleteAsync(admission).ConfigureAwait(false);
+                        _lastCompletionScanEnd = Stopwatch.GetTimestamp();
                     } while (!_stopping && scanned != Volatile.Read(ref _completionScanVersion));
+                }
+                catch (OperationCanceledException) when (_queue.StoppingToken.IsCancellationRequested)
+                {
+                    scanned = Volatile.Read(ref _completionScanVersion);
                 }
                 catch (Exception exception)
                 {
@@ -1157,22 +1178,30 @@ public sealed partial class Registry : IAsyncDisposable
             if (_stopping || _workStore == null) return;
             RefreshWorkCache();
             refreshed = true;
-            foreach (KeyValuePair<ResourceKey, WorkResource> entry in _workResources.ToArray())
+            List<(ResourceKey Key, WorkResource State, Watch Watch)> candidates = new();
+            foreach (KeyValuePair<ResourceKey, WorkResource> entry in _workResources)
             {
                 WorkResource state = entry.Value;
                 if (state.Intent is not (WorkIntent.Watching or WorkIntent.Repairing)
                     || state.Source == ThreadSourceStateValue.Active && !state.ArchiveOnce
                     || state.CapturePending || state.ArchiveOnceFailure != null) continue;
                 if (!_watches.TryGetValue(entry.Key, out Watch? watch) || watch.Thread == null || watch.Stopping) continue;
-                DownloadCounts counts = _queue.GetThreadCounts(new[] { watch.Thread })[watch.Thread];
+                candidates.Add((entry.Key, state, watch));
+            }
+            if (candidates.Count == 0) return;
+            IReadOnlyDictionary<IThread, DownloadCounts> countsByThread =
+                _queue.GetThreadCounts(candidates.Select(candidate => candidate.Watch.Thread!).ToArray());
+            foreach ((ResourceKey key, WorkResource state, Watch watch) in candidates)
+            {
+                DownloadCounts counts = countsByThread[watch.Thread!];
                 if (counts.Active != 0 || counts.Queued != 0) continue;
-                if (!TryCommitCompletion(WorkStateAccess.For(_workStore), entry.Key, state, admission)) continue;
+                if (!TryCommitCompletion(WorkStateAccess.For(_workStore), key, state, watch.Thread!, admission)) continue;
                 SessionSnapshot next = RemovalSnapshot(state.Url, true);
                 next.SuppressedThreadUrls = next.SuppressedThreadUrls.Where(url => url != state.Url).ToArray();
                 try { await SaveSessionAsync(next, admission).ConfigureAwait(false); }
                 catch (Exception exception) { Warn($"Session projection could not be saved: {exception.Message}"); }
                 _session = next;
-                completed.Add((entry.Key, watch));
+                completed.Add((key, watch));
             }
             if (completed.Count > 0) PublishWorkCache();
         }
@@ -1187,11 +1216,13 @@ public sealed partial class Registry : IAsyncDisposable
             await RemoveAsync(key, watch.Thread, null, shutdown: true).ConfigureAwait(false);
     }
 
-    private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, ProfileAdmissionToken? admission)
+    private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, IThread thread, ProfileAdmissionToken? admission)
     {
         // Enter transfers the lease to this method. Release it before the caller saves the session.
         using IDisposable resourceFence = work.Enter(state.Url);
-        if (work.IsDirty(state.Url)
+        // A different watch's session save may have awaited I/O since the batch count.
+        // Recheck this watch under the same resource fence used for queue admission.
+        if (_queue.HasOutstandingDownloads(thread) || work.IsDirty(state.Url)
             || !_workCacheEntries.TryGetValue(state.Url, out WorkCacheEntry? cached)
             || cached.Resource.Generation != state.Generation) return false;
         IReadOnlyList<MediaWork> media = cached.Snapshot.Media;

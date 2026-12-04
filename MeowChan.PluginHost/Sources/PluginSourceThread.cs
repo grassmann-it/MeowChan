@@ -89,8 +89,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         using ContentCancellationScope contentScope = BindContentCancellationScope(token, lifetime.Token);
         token = lifetime.Token;
         // Previously captured, still eligible media need not wait for fresh metadata admission.
-        if (_knownMedia.Count > 0)
-            await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+        bool selectedKnownMedia = _knownMedia.Count > 0
+            && await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
         if (_retryAt is DateTimeOffset due && due > _clock.GetUtcNow())
             throw _deferredHistory ?? new SourceCheckDeferredException(due, "source_failure_retry", false, _retryFailure);
         using var history = new Http.PluginHostHttp.MetadataHistory(progress =>
@@ -99,10 +99,9 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         });
         var operation = new PluginOperationContext(Url, WatchGeneration);
         history.Bind(operation);
-        ThreadReadRequest request;
         ThreadReadResult result;
         using (IDisposable admission = await queue.AcquireMetadataAsync(Source.Name, queue.GetThreadPriority(this), token).ConfigureAwait(false))
-            (request, result) = await Source.InvokeAsync(async (worker, cancellation) =>
+            result = await Source.InvokeAsync(async (worker, cancellation) =>
             {
                 var identity = worker.Identity;
                 var (saved, hasSnapshot) = await GetWatchValidatorsAsync(
@@ -110,9 +109,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     cancellation).ConfigureAwait(false);
                 SourceValidators? validators = saved == null ? null : new(saved.EntityTag, saved.LastModified, saved.ProviderRevision);
                 ThreadReadRequest sent = new(new SourceThreadId(Source.Name, Board.BoardCode, ThreadId), validators, hasSnapshot);
-                return (sent, await worker.ReadThreadAsync(sent, operation, cancellation).ConfigureAwait(false));
+                return await Source.ReadValidatedThreadAsync(worker, sent, operation, cancellation).ConfigureAwait(false);
             }, token).ConfigureAwait(false);
-        PluginSourceImageBoard.Validate(SdkValidation.ValidateThreadResult(request, result, Source.Description));
         token.ThrowIfCancellationRequested();
         switch (result)
         {
@@ -125,7 +123,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 _retryFailure = null;
                 await RememberWatchValidatorsAsync(ToHttpValidators(unchanged.Validators), notModified: true,
                     capturedAt: null, token, contentScope).ConfigureAwait(false);
-                await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+                if (!selectedKnownMedia)
+                    await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
                 return;
             case ThreadNotFound:
                 await ObserveSourceEndWithCancellationAsync(ThreadSourceState.NotFound, null, token).ConfigureAwait(false);

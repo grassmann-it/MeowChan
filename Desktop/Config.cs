@@ -169,6 +169,9 @@ namespace MeowChan
         internal AdaptiveRecheckSettings? GetAdaptiveRecheckSettings() => AdaptiveRecheckEnabled
             ? new(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds)
             : null;
+        [JsonInclude]
+        internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
+
         public bool SaveUrlsOnExit { get; set; } = true;
         public bool ShowBoardAdmissionWizard { get; set; } = true;
         /// <summary>
@@ -1943,6 +1946,8 @@ namespace MeowChan
             if (RecheckTimer < 10 || TimeSpan.FromSeconds(RecheckTimer).TotalMilliseconds > uint.MaxValue - 1)
                 throw new ArgumentOutOfRangeException(nameof(RecheckTimer), "The recheck interval must be between 10 seconds and the supported timer maximum.");
             AdaptiveRecheckSettings.Validate(AdaptiveRecheckMinimumSeconds, AdaptiveRecheckStartSeconds, AdaptiveRecheckMaximumSeconds);
+            ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMinHours);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
             if (BandwidthLimiter <= 0 || BandwidthLimiter > BandwidthLimiterMaximumBytes)
                 throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be greater than zero and at most " + BandwidthLimiterMaximumMiB + " MiB/s.");
             if (MaxParallelDownloads is < MaxParallelDownloadsMinimum or > MaxParallelDownloadsMaximum)
@@ -2265,6 +2270,7 @@ namespace MeowChan
                 AdaptiveRecheckStartSeconds = AdaptiveRecheckStartSeconds,
                 AdaptiveRecheckMinimumSeconds = AdaptiveRecheckMinimumSeconds,
                 AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
+                CompletedMediaVerificationHours = CompletedMediaVerificationHours,
                 SaveUrlsOnExit = SaveUrlsOnExit,
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
@@ -2611,6 +2617,7 @@ namespace MeowChan
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
@@ -2903,6 +2910,7 @@ namespace MeowChan
             AdaptiveRecheckStartSeconds = source.AdaptiveRecheckStartSeconds;
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
+            CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;
@@ -3418,6 +3426,8 @@ namespace MeowChan
                 // Coerce stored preferences only; edited candidates must pass Validate without coercion.
                 config.WorkViewSwitchNoticeSeconds = Math.Clamp(config.WorkViewSwitchNoticeSeconds,
                     WorkViewSwitchNoticeSecondsMinimum, WorkViewSwitchNoticeSecondsMaximum);
+                config.CompletedMediaVerificationHours = Math.Clamp(config.CompletedMediaVerificationHours,
+                    Downloader.DownloadQueue.CompletedMediaVerificationMinHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
                 config.ShutdownTimeLimitSeconds = Math.Clamp(config.ShutdownTimeLimitSeconds,
                     ShutdownTimeLimitSecondsMinimum, ShutdownTimeLimitSecondsMaximum);
 

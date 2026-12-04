@@ -39,6 +39,7 @@ public partial class DownloadQueue
     private TaskCompletionSource _durableDrained = CreateCompletedSource();
     private readonly MetadataAdmission _metadataAdmission = new();
     private readonly CancellationTokenSource _lifetime = new();
+    internal CancellationToken StoppingToken => _lifetime.Token;
     private readonly DownloadTargetGate _targets;
     private Task? _targetPolling;
     private int _targetPollingFailures;
@@ -452,6 +453,13 @@ public partial class DownloadQueue
         }
 
         return new ReadOnlyDictionary<IThread, DownloadCounts>(counts);
+    }
+
+    internal bool HasOutstandingDownloads(IThread thread)
+    {
+        ThreadIdentity identity = GetThreadIdentity(thread);
+        lock (_stateLock) return _threads.TryGetValue(identity, out ThreadState? state)
+            && ReferenceEquals(state.Thread, thread) && state.OutstandingJobs != 0;
     }
 
     public DownloadQueue(int maxParallelDownloads, long maxBandwidthBytesPerSecond, MediaStore? mediaStore = null,
@@ -948,7 +956,8 @@ public partial class DownloadQueue
                     {
                         using Transition transition = EnterDurable(item);
                         // Store I/O happens outside the state lock; ownership is re-validated before publication.
-                        if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route)) return false;
+                        if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route,
+                            allowVerifiedReceipt: parkBlocked && expected == null)) return false;
                         lock (_stateLock)
                         {
                             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
@@ -1067,7 +1076,7 @@ public partial class DownloadQueue
 
     /// <summary>Caller holds the resource fence, never _stateLock during I/O.</summary>
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
-        ProfileAdmissionToken? admission = null, BaseThread? route = null)
+        ProfileAdmissionToken? admission = null, BaseThread? route = null, bool allowVerifiedReceipt = false)
     {
         if (!PrepareQueueProfile(ref item, admission, out ProfileLease? lease, scheduled: expected != null)) return false;
         // Keep a profile mismatch as a deferred failure, without consulting the
@@ -1134,10 +1143,21 @@ public partial class DownloadQueue
         }
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
-        if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
+        WorkStateAccess work = WorkStateAccess.For(store);
+        bool unchanged = WorkStateComparison.Equal(next, previous);
+        if (unchanged)
+        {
+            WorkResource? current = work.FindResource(owner.Url);
+            if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed)
+                return false;
+        }
+        else if (!work.TryCommitMedia(next, previous, admission)) return false;
         if ((newRevision || legacyEvidenceUpgrade) && TakeDownloadPartial(prepared.Job) is { } superseded)
             _mediaStore.DiscardDownloadPartial(superseded);
         route?.RememberJournalDestination(item);
+        if (allowVerifiedReceipt && unchanged && next.Status == MediaWorkStatus.Succeeded
+            && HasVerifiedMediaReceipt(item, owner, next)) return false;
+        ForgetVerifiedMediaReceipt(item, next);
         if (next.DueAt is DateTimeOffset due && due > now)
         {
             lock (_stateLock)
@@ -1421,6 +1441,7 @@ public partial class DownloadQueue
             _cancelledThreads.GetValue(thread, static (IThread _) => new object());
             waiters = _admissionWaiters.Where(waiter => ReferenceEquals(waiter.Thread, thread)).ToArray();
             _workOwners.Remove(thread);
+            _verifiedMediaReceipts.Remove(thread);
             foreach (JobIdentity key in _scheduled.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
                 .Select(entry => entry.Key).ToArray()) _scheduled.Remove(key);
             foreach (JobIdentity key in _downloadPartials.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
@@ -2190,9 +2211,12 @@ public partial class DownloadQueue
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
+            bool sameAsset = previous.Status == MediaWorkStatus.Succeeded && previous.CommittedAssetId == committed.AssetId;
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
-                LastAttemptAt = now, DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
-                FailureReason = null, ResumeReceipt = null, CommittedAssetId = committed.AssetId, LocalOriginal = committed.LocalOriginal };
+                DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
+                FailureReason = null, ResumeReceipt = null, CommittedAssetId = committed.AssetId,
+                LocalOriginal = committed.LocalOriginal ?? (sameAsset && committed.Reused ? previous.LocalOriginal : null) };
+            if (!WorkStateComparison.Equal(next, previous)) next = next with { LastAttemptAt = now };
         }
         else
         {
@@ -2219,12 +2243,14 @@ public partial class DownloadQueue
                 FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
                 ManualAttempt = progressed && previous.ManualAttempt };
         }
-        if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return null;
+        bool unchanged = WorkStateComparison.Equal(next, previous);
+        if (!unchanged && !WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return null;
         if (reusable == null && worker?.PartialDownload is { } discarded)
         {
             _mediaStore.DiscardDownloadPartial(discarded);
             worker.PartialDownload = null;
         }
+        if (unchanged) return RememberVerifiedMediaReceipt(item, owner, next, committed) ? next : null;
         PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
             watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
         if (next.Status == MediaWorkStatus.Waiting && next.DueAt != null)
@@ -2254,7 +2280,7 @@ public partial class DownloadQueue
                     next.DueAt, item.MediaIdentifier);
             }
         }
-        lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return null;
+        if (!RememberVerifiedMediaReceipt(item, owner, next, committed)) return null;
         _changes.Signal();
         return next;
     }

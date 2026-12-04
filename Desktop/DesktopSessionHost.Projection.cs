@@ -86,10 +86,14 @@ internal sealed partial class DesktopSessionHost
     private readonly object _captureRequests = new();
     private readonly long _epoch = Interlocked.Increment(ref s_nextEpoch);
     private TaskCompletionSource<DesktopSessionProjection>? _pendingCapture;
+    private TaskCompletionSource? _wakeCapture;
     private Task _captureLoop = Task.CompletedTask;
     private Task _lifecycleNotification = Task.CompletedTask;
     private bool _captureRunning;
     private bool _captureAdmissionClosed;
+    private bool _captureUrgent;
+    private bool _projectionWindowVisible = true;
+    private long? _lastCaptureEnd;
     private long _projectionVersion;
     private volatile bool _projectionClosed;
     private long _captureCount, _coalescedRequests, _captureFailures, _lastCaptureTicks, _maxCaptureTicks;
@@ -117,10 +121,24 @@ internal sealed partial class DesktopSessionHost
             DesktopSessionState.Starting, null),
         false, false, Stopwatch.GetTimestamp(), null);
 
-    private void RequestProjection() => _ = CaptureProjectionAsync();
+    private void RequestProjection() => _ = QueueProjection(urgent: false);
 
     /// <summary>All callers, including forced startup/command captures, share one worker and one pending batch.</summary>
-    internal Task<DesktopSessionProjection> CaptureProjectionAsync()
+    internal Task<DesktopSessionProjection> CaptureProjectionAsync() => QueueProjection(urgent: true);
+
+    internal void SetProjectionWindowVisible(bool visible)
+    {
+        lock (_captureRequests)
+        {
+            if (_projectionWindowVisible == visible) return;
+            _projectionWindowVisible = visible;
+            _wakeCapture?.TrySetResult();
+        }
+        _registry.SetCompletionWindowVisible(visible);
+        if (visible) _ = QueueProjection(urgent: true);
+    }
+
+    internal Task<DesktopSessionProjection> QueueProjection(bool urgent)
     {
         lock (_captureRequests)
         {
@@ -128,6 +146,11 @@ internal sealed partial class DesktopSessionHost
             if (_pendingCapture == null)
                 _pendingCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
             else Interlocked.Increment(ref _coalescedRequests);
+            if (urgent)
+            {
+                _captureUrgent = true;
+                _wakeCapture?.TrySetResult();
+            }
             Task<DesktopSessionProjection> result = _pendingCapture.Task;
             if (!_captureRunning)
             {
@@ -138,20 +161,46 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private void RunProjectionLoop()
+    private async Task RunProjectionLoop()
     {
         while (true)
         {
-            TaskCompletionSource<DesktopSessionProjection> batch;
+            TaskCompletionSource<DesktopSessionProjection>? batch = null;
+            Task? wake = null;
+            TimeSpan remaining = TimeSpan.Zero;
             lock (_captureRequests)
             {
                 if (_pendingCapture == null) { _captureRunning = false; return; }
-                batch = _pendingCapture;
-                _pendingCapture = null;
+                if (!_captureUrgent && !_captureAdmissionClosed && _lastCaptureEnd is long last)
+                {
+                    TimeSpan spacing = _projectionWindowVisible ? TimeSpan.FromMilliseconds(250) : TimeSpan.FromSeconds(2);
+                    remaining = spacing - _downloadQueue.Clock.GetElapsedTime(last);
+                }
+                if (remaining > TimeSpan.Zero)
+                {
+                    _wakeCapture = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    wake = _wakeCapture.Task;
+                }
+                else
+                {
+                    _wakeCapture = null;
+                    batch = _pendingCapture;
+                    _pendingCapture = null;
+                    _captureUrgent = false;
+                }
+            }
+            if (wake != null)
+            {
+                using CancellationTokenSource timer = new();
+                Task delay = Task.Delay(remaining, _downloadQueue.Clock, timer.Token);
+                if (await Task.WhenAny(wake, delay).ConfigureAwait(false) == wake) timer.Cancel();
+                continue;
             }
             // CaptureAndPublish retains last complete data on errors. Every waiter completes with that
             // same visible stale frame; no failed fire-and-forget task or separate forced-capture queue.
-            batch.TrySetResult(CaptureAndPublish());
+            DesktopSessionProjection projection = CaptureAndPublish();
+            _lastCaptureEnd = _downloadQueue.Clock.GetTimestamp();
+            batch!.TrySetResult(projection);
         }
     }
 
@@ -302,6 +351,7 @@ internal sealed partial class DesktopSessionHost
         lock (_captureRequests)
         {
             _captureAdmissionClosed = true;
+            _wakeCapture?.TrySetResult();
             capture = _captureLoop;
         }
         await capture.ConfigureAwait(false);

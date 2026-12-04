@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Http;
+using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
 
@@ -28,9 +29,11 @@ public sealed partial class MediaStore
     }
 
     private async Task<(MediaCommitResult? Result, bool Ambiguous)> TryRestoreStrictAsync(MediaManifest manifest,
-        DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token)
+        DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token,
+        RegularProfileFileIdentity? manifestStamp)
     {
-        MediaManifestEntry[] candidates = manifest.Assets.Values.Where(asset => asset.RequestedFileName == Path.GetFileName(item.DestinationPath))
+        manifest.AssetsByRequestedName ??= manifest.Assets.Values.ToLookup(asset => asset.RequestedFileName, StringComparer.Ordinal);
+        MediaManifestEntry[] candidates = manifest.AssetsByRequestedName[Path.GetFileName(item.DestinationPath)]
             .Select(asset => asset.Entry).Where(entry => EntryMatchesItem(entry, item) && MatchesLegacyExpectations(item,
                 entry.Length, entry.Sha256, entry.Md5, entry.Sha1, entry.SourceUrl)).ToArray();
         // History can retain an earlier path that was subsequently damaged and repaired elsewhere.
@@ -44,10 +47,12 @@ public sealed partial class MediaStore
         {
             if (!TryGetEntryPath(directory, entry.FileName, out string? path)) continue;
             LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
-            FileDigest? digest = await VerifyManifestFileAsync(item, destination, path!, entry, expectedMd5, token).ConfigureAwait(false);
+            FileDigest? digest = await VerifyManifestFileAsync(item, destination, path!, entry, expectedMd5, token,
+                captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
             if (digest == null) continue;
             verified++;
-            result = ToResult(item, path!, digest, true);
+            result = ToResult(item, path!, digest, true) with
+            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp) };
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
@@ -78,12 +83,13 @@ public sealed partial class MediaStore
     private static void ValidateManifestBindings(MediaManifest manifest)
     {
         if (manifest.AttachmentBindings == null) throw new InvalidDataException("Missing attachment binding inventory.");
+        HashSet<string> checkedAssets = new(StringComparer.Ordinal);
         foreach (var pair in manifest.AttachmentBindings)
         {
             MediaIntegrityValidation.ValidateBinding(pair.Key, pair.Value);
             MediaAttachmentBinding binding = pair.Value;
             if (!manifest.Assets.TryGetValue(binding.AssetId, out MediaManifestAsset? asset) || asset?.Entry == null
-                || binding.AssetId != GetAssetId(asset.RequestedFileName, asset.Entry)
+                || checkedAssets.Add(binding.AssetId) && binding.AssetId != GetAssetId(asset.RequestedFileName, asset.Entry)
                 || asset.Entry.MediaIdentifier != binding.Provider.MediaId || asset.Entry.Variant != binding.Provider.Variant
                 || asset.Entry.Length != binding.Actual.Length || asset.Entry.Md5 != binding.Actual.Md5
                 || binding.Actual.Sha1 != null && (asset.Entry.Sha1 == null || !SameBase64Digest(binding.Actual.Sha1, asset.Entry.Sha1))
@@ -107,11 +113,11 @@ public sealed partial class MediaStore
         }
     }
 
-    private static void ValidateBindingCollisions(MediaManifest manifest, DownloadItem item, string assetId, FileDigest digest)
+    private static void ValidateBindingCollisions(MediaManifest manifest, DownloadItem item, string assetId, MediaActualIntegrity actual)
     {
+        if (item.AttachmentReferences.Count == 0) return;
         MediaProviderMetadata provider = MediaIntegrityValidation.Provider(item);
-        MediaActualIntegrity actual = Actual(digest);
-        Dictionary<string, MediaOriginalEvidence>? evidence = manifest.OriginalEvidence?
+        manifest.EvidenceByRevisionKey ??= manifest.OriginalEvidence?
             .Where(value => value.Occurrence.OriginalRevisionKey != null)
             .ToDictionary(value => value.Occurrence.OriginalRevisionKey!, StringComparer.Ordinal);
         foreach (AttachmentRevisionReference reference in item.AttachmentReferences)
@@ -119,29 +125,34 @@ public sealed partial class MediaStore
             if (manifest.AttachmentBindings.TryGetValue(reference.RevisionKey, out MediaAttachmentBinding? previous)
                 && (previous.Reference != reference || previous.Provider != provider || !MediaIntegrityValidation.MatchesMeasured(previous.Actual, actual) || previous.AssetId != assetId))
                 throw new InvalidDataException("An immutable attachment revision is already bound to different bytes or another asset.");
-            if (evidence != null && evidence.TryGetValue(reference.RevisionKey, out MediaOriginalEvidence? recorded))
+            if (manifest.EvidenceByRevisionKey?.TryGetValue(reference.RevisionKey, out MediaOriginalEvidence? recorded) == true)
                 ValidateEvidenceBinding(recorded, reference, provider, actual, measured: true);
         }
     }
 
-    private static void AddBindings(MediaManifest manifest, DownloadItem item, string assetId, FileDigest digest,
+    private static bool AddBindings(MediaManifest manifest, DownloadItem item, string assetId, FileDigest digest,
         SourceMediaIntegrityPolicySnapshot? policy)
     {
-        ValidateBindingCollisions(manifest, item, assetId, digest);
-        MediaProviderMetadata provider = MediaIntegrityValidation.Provider(item);
         MediaActualIntegrity actual = Actual(digest);
+        ValidateBindingCollisions(manifest, item, assetId, actual);
+        MediaProviderMetadata provider = MediaIntegrityValidation.Provider(item);
         ProviderIntegrityAssessment assessment = ProviderIntegrityAssessment.Assess(provider, actual);
         if (assessment.Sha1Mismatch || assessment.Sha256Mismatch || !assessment.IsStrictMatch && policy == null)
             throw new InvalidDataException("A new binding needs current authorization for a provider discrepancy.");
         // New references may reuse a v3 asset. Enrich only missing evidence after
         // checking its immutable bytes; otherwise the new binding would name SHA-1
         // that the old asset inventory cannot corroborate on the next read.
+        bool changed = false;
         if (manifest.Assets.TryGetValue(assetId, out MediaManifestAsset? existing))
         {
             MediaManifestEntry entry = existing.Entry;
             if (!MediaIntegrityValidation.MatchesMeasured(new(entry.Length, entry.Md5, entry.Sha256) { Sha1 = entry.Sha1 }, actual))
                 throw new InvalidDataException("Measured bytes disagree with the immutable asset evidence.");
-            entry.Sha1 ??= actual.Sha1;
+            if (entry.Sha1 == null)
+            {
+                entry.Sha1 = actual.Sha1;
+                changed = true;
+            }
         }
         MediaAcceptanceRecord acceptance = new(assessment.IsStrictMatch ? MediaAcceptanceKind.Strict : MediaAcceptanceKind.ExplicitProviderMismatch,
             assessment.SizeMismatch, assessment.Md5Mismatch, DateTimeOffset.UtcNow, policy?.ProfileId, policy?.PluginOwnerId, policy?.SourceId, policy?.Revision);
@@ -151,7 +162,9 @@ public sealed partial class MediaStore
             MediaAttachmentBinding binding = new(reference, MediaIntegrityValidation.Acquisition(item), assetId, provider, actual, acceptance);
             MediaIntegrityValidation.ValidateBinding(reference.RevisionKey, binding);
             manifest.AttachmentBindings.Add(reference.RevisionKey, binding);
+            changed = true;
         }
+        return changed;
     }
 
     private static string? FindBoundAssetId(MediaManifest manifest, DownloadItem item) => item.AttachmentReferences
@@ -176,17 +189,20 @@ public sealed partial class MediaStore
     }
 
     private async Task<MediaCommitResult?> TryRestoreBoundAsync(MediaManifest manifest, DownloadItem item, string directory, CancellationToken token,
-        Action<string>? observeBoundDigest = null)
+        Action<string>? observeBoundDigest, RegularProfileFileIdentity? manifestStamp)
     {
         if (item.AttachmentReferences.Count == 0) return null;
         MediaAttachmentBinding? first = null;
+        MediaProviderMetadata provider = MediaIntegrityValidation.Provider(item);
+        bool hasHistoricalReference = false;
         foreach (AttachmentRevisionReference reference in item.AttachmentReferences)
         {
             if (!manifest.AttachmentBindings.TryGetValue(reference.RevisionKey, out MediaAttachmentBinding? binding)) return null;
-            if (binding.Reference != reference || binding.Provider != MediaIntegrityValidation.Provider(item)
+            if (binding.Reference != reference || binding.Provider != provider
                 || first != null && (first.AssetId != binding.AssetId || !MediaIntegrityValidation.CompatibleEvidence(first.Actual, binding.Actual)))
                 throw new InvalidDataException("The saved attachment bindings disagree.");
             if (binding.Acceptance.Kind != MediaAcceptanceKind.Strict) observeBoundDigest = null;
+            hasHistoricalReference |= binding.Actual.Sha1 == null;
             // Retain the strongest available evidence across mixed v3/v4 references.
             // A later legacy binding without SHA-1 must not downgrade a known digest.
             if (first == null || first.Actual.Sha1 == null && binding.Actual.Sha1 != null) first = binding;
@@ -195,17 +211,25 @@ public sealed partial class MediaStore
         MediaManifestAsset asset = manifest.Assets[first.AssetId];
         if (!TryGetEntryPath(directory, asset.Entry.FileName, out string? path)) throw new InvalidDataException("Invalid bound asset path.");
         LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
-        FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item)).ConfigureAwait(false);
-        if (digest == null || !MediaIntegrityValidation.MatchesMeasured(first.Actual, Actual(digest)))
+        // Restore modern bindings by their byte identity. Historical references can
+        // still need a measurement to corroborate SHA-1 in other binding evidence.
+        FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item),
+            captureIdentity: item.WorkResourceUrl != null,
+            additional: hasHistoricalReference ? AdditionalDigests.Sha1 : AdditionalDigests.None).ConfigureAwait(false);
+        if (digest == null || digest.Length != first.Actual.Length
+            || !string.Equals(digest.Sha256, first.Actual.Sha256, StringComparison.OrdinalIgnoreCase)
+            || hasHistoricalReference && first.Actual.Sha1 is { } sha1 && !SameBase64Digest(sha1, Convert.ToBase64String(digest.Sha1)))
         {
             observeBoundDigest?.Invoke(first.Actual.Sha256);
             return null;
         }
         // A historic binding may omit SHA-1, while passive evidence knows it. Once
         // bytes are measured here, do not return success against contrary evidence.
-        ValidateBindingCollisions(manifest, item, first.AssetId, digest);
+        MediaActualIntegrity actual = hasHistoricalReference ? first.Actual with { Sha1 = Convert.ToBase64String(digest.Sha1) } : first.Actual;
+        ValidateBindingCollisions(manifest, item, first.AssetId, actual);
         return new MediaCommitResult(path!, digest.Length, digest.Sha256, true) {
             AssetId = first.AssetId, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
+            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp),
             AttachmentRevisionKeys = Array.AsReadOnly(item.AttachmentReferences.Select(reference => reference.RevisionKey).ToArray()) };
     }
 }

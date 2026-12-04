@@ -125,6 +125,7 @@ public sealed partial class MediaStore
                     }
                     try
                     {
+                        DetachWriterManifest(directory);
                         manifestRead.Manifest.Entries[requestedFileName] = entry;
                         AddAsset(manifestRead.Manifest, requestedFileName, entry);
                         await SaveManifestAsync(directory, manifestRead, CancellationToken.None, targetVolume).ConfigureAwait(false);
@@ -245,7 +246,8 @@ public sealed partial class MediaStore
         {
             await using FileStream stream = RegularProfileFile.OpenRead(path);
             if (stream.Length != expectedLength) return;
-            FileDigest digest = await CopyAndHashAsync(stream, null, cancellationToken, maximumBytes: expectedLength).ConfigureAwait(false);
+            FileDigest digest = await Task.Run(() => HashFile(stream, cancellationToken, null, AdditionalDigests.None, expectedLength),
+                cancellationToken).ConfigureAwait(false);
             matches = digest.Length == expectedLength
                 && string.Equals(digest.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
         }
