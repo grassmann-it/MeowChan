@@ -603,6 +603,35 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.False(decoder.HasSpareBuffer);
     }
 
+    // ---- P-088: comparison panes decode at their physical size ----
+
+    [Fact]
+    public void AComparisonPaneIsFirstDecodedAtItsPhysicalSize()
+    {
+        Assert.Equal(new Avalonia.Size(900, 750), MediaComparisonDecode.Initial(new Avalonia.Size(600, 500), 1.5));
+        Assert.Equal(new Avalonia.Size(600, 500), MediaComparisonDecode.Initial(new Avalonia.Size(600, 500), double.NaN));
+        // Before layout the former fixed bound is kept.
+        Assert.Equal(new Avalonia.Size(4096, 4096), MediaComparisonDecode.Initial(default, 2));
+    }
+
+    [Fact]
+    public void ZoomingInAsksForASharperDecodeOnlyWhileTheDecodeIsBelowBothTheDrawnAndTheSourceSize()
+    {
+        MediaComparisonPane pane = new(new Avalonia.Size(600, 400), new Avalonia.Size(6000, 4000));
+        Avalonia.PixelSize atFit = new(900, 600); // decoded at the pane's physical size, scaling 1.5
+        Avalonia.Size fit = MediaComparisonDecode.Needed(pane, 1, 1.5);
+        Assert.Equal(new Avalonia.Size(900, 600), fit);
+        Assert.False(MediaComparisonDecode.NeedsSharper(atFit, pane.Image, fit));
+
+        Avalonia.Size zoomed = MediaComparisonDecode.Needed(pane, 4, 1.5);
+        Assert.True(MediaComparisonDecode.NeedsSharper(atFit, pane.Image, zoomed));
+        // A source-sized decode cannot get sharper, whatever the zoom (1:1 and beyond).
+        Assert.False(MediaComparisonDecode.NeedsSharper(new Avalonia.PixelSize(6000, 4000), pane.Image,
+            MediaComparisonDecode.Needed(pane, MediaComparisonView.MaximumZoom, 2)));
+        // Fractional DPI rounding is not a reason to decode again.
+        Assert.False(MediaComparisonDecode.NeedsSharper(new Avalonia.PixelSize(899, 599), pane.Image, fit));
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         DateTime end = DateTime.UtcNow + Wait;
