@@ -15,6 +15,7 @@ public sealed class ImageDimensionsFilter : IImageFilterPlugin, IPluginSettingsV
 {
     public const string PluginId = "meowchan.example.image-dimensions";
     public const string FilterKey = "dimensions";
+    private const int JpegReadAheadBytes = 4 * 1024;
     private static readonly SettingsSchema Schema = new("1", new SettingDefinition[] {
         new("minimumWidth", SettingScope.FilterRule, SettingKind.Integer, "Minimum width", Default: new("minimumWidth", SettingKind.Integer, Integer: 0), Minimum: 0, Maximum: 16777216),
         new("minimumHeight", SettingScope.FilterRule, SettingKind.Integer, "Minimum height", Default: new("minimumHeight", SettingKind.Integer, Integer: 0), Minimum: 0, Maximum: 16777216),
@@ -87,12 +88,22 @@ public sealed class ImageDimensionsFilter : IImageFilterPlugin, IPluginSettingsV
 
     private static async Task<(int, int)> ReadDimensionsAsync(IImageAssetReader reader, string token, long size, CancellationToken cancellationToken)
     {
+        // The JPEG marker scan reads one or two bytes at a time. After the signature it
+        // reads ahead in one bounded window per host call; skipped segments are not read.
+        int readAhead = 0;
+        long windowOffset = 0;
+        byte[] window = Array.Empty<byte>();
         async Task<byte[]> Read(long offset, int count)
         {
-            if (offset < 0 || count < 1 || offset + count > size) throw new EndOfStreamException();
-            ImageAssetChunk chunk = await reader.ReadImageAsync(token, offset, count, cancellationToken).ConfigureAwait(false);
-            if (chunk.Offset != offset || chunk.Bytes.Length != count) throw new EndOfStreamException();
-            return chunk.Bytes;
+            if (offset < 0 || count < 1 || count > SdkLimits.MaximumImageChunkBytes || offset > size - count) throw new EndOfStreamException();
+            if (offset >= windowOffset && offset - windowOffset <= window.Length - count)
+                return window.AsSpan((int)(offset - windowOffset), count).ToArray();
+            int fetch = (int)Math.Min(Math.Max(count, readAhead), size - offset);
+            ImageAssetChunk chunk = await reader.ReadImageAsync(token, offset, fetch, cancellationToken).ConfigureAwait(false);
+            if (chunk.Offset != offset || chunk.Bytes.Length != fetch || chunk.IsEnd != (offset + fetch == size)) throw new EndOfStreamException();
+            if (fetch == count) return chunk.Bytes;
+            window = chunk.Bytes; windowOffset = offset;
+            return chunk.Bytes.AsSpan(0, count).ToArray();
         }
         byte[] first = await Read(0, 2).ConfigureAwait(false);
         if (first[0] == 137 && first[1] == 80)
@@ -108,6 +119,7 @@ public sealed class ImageDimensionsFilter : IImageFilterPlugin, IPluginSettingsV
             return ((int)width, (int)height);
         }
         if (first[0] != 255 || first[1] != 216) throw new InvalidDataException();
+        readAhead = JpegReadAheadBytes;
         long cursor = 2;
         while (cursor < size)
         {
