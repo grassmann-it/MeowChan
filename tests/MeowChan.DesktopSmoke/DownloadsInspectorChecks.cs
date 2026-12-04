@@ -442,8 +442,12 @@ internal static class DownloadsInspectorChecks
         await WorkViewCaptures.SetThemeAsync(window, originalTheme);
     }
 
-    private static void Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
-        control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = control });
+    private static KeyEventArgs Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    {
+        KeyEventArgs input = new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = control };
+        control.RaiseEvent(input);
+        return input;
+    }
 
     private static void Tap(Control target, bool twice = false)
     {
@@ -464,12 +468,28 @@ internal static class DownloadsInspectorChecks
 
     private static void ShowBorrowedPreview(ListBoxItem tile)
     {
+        var grid = tile.FindAncestorOfType<InspectorMediaGrid>()
+            ?? throw new InvalidOperationException("The selected preview tile is detached from its inspector grid.");
+        Require(tile.IsFocused && ReferenceEquals(grid.ContainerFromIndex(grid.SelectedIndex), tile),
+            $"P requires the focused selected item of {grid.Name}; focused={tile.IsFocused}, index={grid.SelectedIndex}.");
         Image source = tile.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
-        Press(tile, Key.P);
+        Bitmap borrowed = (Bitmap)source.Source!;
+        KeyEventArgs key = Press(tile, Key.P);
+        if (!key.Handled)
+        {
+            var window = (MainWindow)TopLevel.GetTopLevel(grid)!;
+            var viewport = source.FindAncestorOfType<ScrollContentPresenter>();
+            Point? position = viewport == null ? null : source.TranslatePoint(default, viewport);
+            throw new InvalidOperationException($"The selected {grid.Name} image did not handle P; focused={tile.IsFocused}, "
+                + $"active={window.IsActive}, popup={MeowChan.Desktop.Commands.CommandRouter.HasOpenPopup(window)}, "
+                + $"admitted={grid.AllowsLargePreview}, hiddenMedia={window.ArchivePage.ReaderView.HideMedia}, "
+                + $"image={source.Bounds.Size} at {position} in viewport={viewport?.Bounds.Size}.");
+        }
         Canvas? overlay = Overlay(tile);
-        Require(overlay is { IsHitTestVisible: false } && tile.IsFocused
-            && ReferenceEquals(source.Source, overlay.GetVisualDescendants().OfType<Image>().Single().Source),
-            "P did not show a passive enlarged preview borrowing the focused tile's existing bitmap.");
+        Require(overlay is { IsHitTestVisible: false } && tile.IsFocused, $"P did not leave a passive preview and focus on {grid.Name}.");
+        Require(ReferenceEquals(borrowed, source.Source)
+            && ReferenceEquals(borrowed, overlay!.GetVisualDescendants().OfType<Image>().Single().Source),
+            $"The {grid.Name} preview did not borrow the focused tile's existing bitmap.");
     }
 
     private static bool Loaded(InspectorMediaGrid grid) => HasBitmap(grid);

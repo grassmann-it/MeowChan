@@ -143,7 +143,10 @@ public sealed class TileHoverPreviewTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using WriteableBitmap bitmap = new(new PixelSize(96, 72), new Vector(96, 96));
         Button tile = new() { Width = 72, Height = 72 };
-        VisualLayerManager surface = new() { EnableOverlayLayer = true, Child = tile };
+        Border content = new() { Height = 100 };
+        ScrollViewer sibling = new() { Height = 40, Content = content };
+        StackPanel children = new() { Children = { tile, sibling } };
+        VisualLayerManager surface = new() { EnableOverlayLayer = true, Child = children };
         Window window = new() { Width = 640, Height = 480, Content = surface };
         TileHoverPreview preview = new();
         bool admitted = false;
@@ -157,8 +160,14 @@ public sealed class TileHoverPreviewTests
             Assert.False(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
             Assert.Empty(surface.GetVisualDescendants().OfType<OverlayLayer>());
 
+            // The Downloads post can refold immediately before P and change a
+            // sibling scroll extent without scrolling the focused image.
+            bool extentChanged = false;
+            sibling.ScrollChanged += (_, e) => extentChanged |= e.ExtentDelta.Y != 0 && e.OffsetDelta == default;
+            content.Height = 200;
             admitted = true;
             Assert.True(preview.ShowKeyboard(tile, () => bitmap, () => admitted && tile.IsFocused));
+            Assert.True(extentChanged);
             Assert.False(preview.Enabled); // Explicit keyboard preview is available with automatic hover turned off.
             Assert.True(preview.IsKeyboardPreview);
             OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(tile));
