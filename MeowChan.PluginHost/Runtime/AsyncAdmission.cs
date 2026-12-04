@@ -50,7 +50,15 @@ internal sealed class AsyncAdmission
             if (_waiting.First is { } node) { _waiting.RemoveFirst(); next = node.Value; }
             else _active--;
         }
-        if (next != null) { next.Registration.Dispose(); next.Completion.TrySetResult(new Lease(this)); }
+        if (next == null) return;
+        next.Registration.Dispose();
+        Lease? lease = null;
+        try
+        {
+            lease = new Lease(this);
+            if (next.Completion.TrySetResult(lease)) lease = null;
+        }
+        finally { lease?.Dispose(); }
     }
     private sealed class Waiter
     {
