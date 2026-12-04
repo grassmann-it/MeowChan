@@ -76,7 +76,7 @@ public sealed class BooruPageHostContractTests
             BooruWorkbenchView.SubmitName, BooruWorkbenchView.CancelName, BooruWorkbenchView.RetryName,
             BooruWorkbenchView.StatusName, BooruWorkbenchView.PreviousName,
             BooruWorkbenchView.NextName, BooruWorkbenchView.CreateWatcherName, BooruWorkbenchView.ResultsName,
-            BooruWorkbenchView.WatchersName, BooruWorkbenchView.RemoveNoteName,
+            BooruWorkbenchView.WatchersName,
             BooruWorkbenchView.LinkNoteName, BooruWorkbenchView.InputIssueName, BooruWorkbenchView.NoticeName,
             BooruWorkbenchView.WatcherNoticeName, BooruWorkbenchView.ResetCooldownName, BooruWorkbenchView.CatalogStorageName })
             Assert.Contains(name, names);
@@ -121,6 +121,31 @@ public sealed class BooruPageHostContractTests
 
         Button pause = Assert.Single(controls.OfType<Button>(), button => button.Name == BooruWorkbenchView.PausePrefix + "w1");
         Assert.DoesNotContain("ghost", pause.Classes);
+    });
+
+    [Fact]
+    public void TheLibraryPreservationNoteOnlyAppearsDuringRemovalConfirmation() => BooruComponentDispatcher.Run(() =>
+    {
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: harness.Clock));
+        using BooruPage page = new(harness.Services);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        page.View.ShowWatchers();
+        Assert.Empty(RemovalNotes());
+
+        page.Model.Watchers.RequestRemoval("w1");
+        TextBlock note = Assert.Single(RemovalNotes());
+        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("booru.ui.watchers.removeNote"), note.Text);
+
+        page.Model.Watchers.CancelRemoval("w1");
+        Assert.Empty(RemovalNotes());
+
+        TextBlock[] RemovalNotes()
+        {
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            return page.View.Body.GetLogicalDescendants().OfType<TextBlock>()
+                .Where(control => control.Name == BooruWorkbenchView.RemoveNoteName).ToArray();
+        }
     });
 
     [Fact]

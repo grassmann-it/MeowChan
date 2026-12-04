@@ -153,8 +153,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         Classes = { "workspace-help" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly Border _removeNoteHost = new() { Name = RemoveNoteName, Classes = { "workspace-status" } };
-    private readonly TextBlock _removeNote = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _watcherNoticeHost = new();
     private readonly TextBlock _watcherNoticeText = new() { Name = WatcherNoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _watchersState = new() { TextWrapping = TextWrapping.Wrap };
@@ -699,7 +697,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         _storageHost.Child = _storageText;
         AutomationProperties.SetLiveSetting(_storageText, AutomationLiveSetting.Polite);
-        _removeNoteHost.Child = _removeNote;
         _watcherNoticeHost.Child = _watcherNoticeText;
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
@@ -718,7 +715,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         tab.Children.Add(header);
         // The same repair route as on the Search tab: watcher checks fail the same way while the build mismatches.
         tab.Children.Add(BuildWatcherRepair());
-        tab.Children.Add(_removeNoteHost);
         tab.Children.Add(_watcherNoticeHost);
         tab.Children.Add(_storageHost);
         tab.Children.Add(_watchersState);
@@ -1001,7 +997,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         string provider = binding.Source.ProviderName;
         _watchersIntro.Text = Texts.T("booru.ui.watchers.intro", provider);
         RenderWatcherRepair();
-        _removeNote.Text = Texts.T("booru.ui.watchers.removeNote");
         _watcherMirror.Update(view.Rows.Select(row => (row.WatcherId, row.Message)), view.Notice);
         if (_watcherMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.WatcherId == mirrored) is { } messageRow)
         {
@@ -1644,6 +1639,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             confirm.Classes.Add("workspace-warning");
             StackPanel confirmPanel = new() { Spacing = 8 };
             confirmPanel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.removeAsk", watcher.Query), TextWrapping = TextWrapping.Wrap });
+            confirmPanel.Children.Add(new TextBlock
+            {
+                Name = RemoveNoteName,
+                Text = Texts.T("booru.ui.watchers.removeNote"),
+                TextWrapping = TextWrapping.Wrap
+            });
             WrapPanel confirmActions = new() { Classes = { "workspace-toolbar" } };
             // Safe answer first; it also gets the focus when the question opens (RenderWatchers).
             Button no = new() { Name = RemoveCancelPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.cancel") };
