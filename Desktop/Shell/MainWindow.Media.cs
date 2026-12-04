@@ -244,6 +244,7 @@ public partial class MainWindow
             if (_isClosing) return;
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(localRatingsChanged);
+            _legacyTrashDialog?.RefreshContentBoundary();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
         }, DispatcherPriority.Send);
     }

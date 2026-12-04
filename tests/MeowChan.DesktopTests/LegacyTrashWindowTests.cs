@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -546,6 +548,235 @@ public sealed class LegacyTrashWindowTests
         }
         finally { owner.Close(); }
     });
+
+    [Fact]
+    public void ParkedBooruDownloadIsHiddenAndCountedNeutrallyAfterLoweringRatingLimit() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile"), downloads = Path.Combine(root, "downloads");
+        new Config
+        {
+            DownloadPath = downloads, DownloadsPaused = true, FirstRunSetupVersion = 1, Language = "en",
+            SaveUrlsOnExit = false, WorkspaceMode = "Advanced", AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+
+        string explicitPath, generalPath;
+        byte[] explicitBytes = [1, 2, 3, 4, 5], generalBytes = [6, 7, 8, 9, 10];
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            lease.Admission.CompleteStartup();
+            SetContentCeiling(lease, BooruPostClaimRating.Explicit);
+            BooruCatalogStore catalog = new(profile, lease);
+            explicitPath = await SeedBooruOriginalAsync(downloads, catalog, "901", "explicit-booru.png",
+                BooruPostClaimRating.Explicit, "e", explicitBytes);
+            generalPath = await SeedBooruOriginalAsync(downloads, catalog, "902", "general-booru.png",
+                BooruPostClaimRating.General, "g", generalBytes);
+        }
+
+        await using DesktopSessionHost host = new(profile, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using var main = new MainWindow(host)
+        {
+            Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(root, "profiles.json")
+        };
+        main.Show();
+        main.PlatformImpl!.Activated?.Invoke();
+        await main.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            readBooruCatalog: host.ReadBooruCatalog);
+        MediaLibraryEntry explicitEntry = Assert.Single(library.Entries, entry => entry.BooruPostId == "901");
+        MediaLibraryEntry generalEntry = Assert.Single(library.Entries, entry => entry.BooruPostId == "902");
+        await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(explicitEntry));
+        await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(generalEntry));
+        Assert.False(File.Exists(explicitPath));
+        Assert.False(File.Exists(generalPath));
+        IReadOnlyList<LegacyTrashEntry> allParked = await host.ReadLegacyTrashAsync();
+        Assert.Equal(2, allParked.Count);
+        LegacyTrashEntry explicitParked = Assert.Single(allParked, row => row.OriginalPath == explicitPath);
+
+        SetContentCeiling(host.ProfileLeaseForTests, BooruPostClaimRating.General);
+
+        Task shown = main.OpenLegacyTrashAsync();
+        var dialog = (LegacyTrashWindow)await PromptAsync(main, "LegacyTrashWindow");
+        ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
+        TextBlock hiddenNotice = Find<TextBlock>(dialog, "LegacyTrashHiddenCount");
+        Button restore = Find<Button>(dialog, "LegacyTrashRestore");
+        await BooruTestSupport.WaitAsync(() => hiddenNotice.IsVisible && restore.IsVisible && restore.IsEffectivelyEnabled,
+            "general Booru entry shown with neutral hidden count");
+        Assert.Equal(1, list.ItemCount);
+        Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+        Assert.Equal(generalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);
+        Assert.All(dialog.GetVisualDescendants().OfType<TextBlock>(), text =>
+        {
+            Assert.DoesNotContain("explicit-booru.png", text.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(explicitPath, text.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Path.Combine("booru", "901"), text.Text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        });
+
+        Click(restore);
+        Window confirmation = await PromptAsync(dialog, "LegacyTrashRestoreConfirm");
+        Click(Find<Button>(confirmation, "LegacyTrashRestoreConfirm.accept"));
+        await BooruTestSupport.WaitAsync(() => !list.IsVisible && hiddenNotice.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
+            "only hidden Booru entry remains after restoring the visible one");
+        Assert.Equal(generalBytes, File.ReadAllBytes(generalPath));
+        Assert.False(File.Exists(explicitPath));
+        Assert.Null(list.SelectedItem);
+        Assert.False(Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible);
+        Assert.True(hiddenNotice.IsVisible);
+        Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+        Assert.False(restore.IsVisible);
+        Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsEnabled);
+        Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+            block => block.Name == "LegacyTrashOriginalPath");
+        Click(Find<Button>(dialog, "LegacyTrashClose"));
+        await shown;
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => host.RestoreLegacyTrashAsync(explicitParked));
+        Assert.False(File.Exists(explicitPath));
+
+        SetContentCeiling(host.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
+        var (visibleAfterRaise, hiddenAfterRaise) = await host.FilterVisibleLegacyTrashAsync(await host.ReadLegacyTrashAsync());
+        Assert.Equal(0, hiddenAfterRaise);
+        Assert.Equal(explicitParked.Id, Assert.Single(visibleAfterRaise).Id);
+        await host.RestoreLegacyTrashAsync(explicitParked);
+        Assert.Equal(explicitBytes, File.ReadAllBytes(explicitPath));
+    });
+
+    [Fact]
+    public void EmptyRecycleBinExcludesBooruEntriesAboveCurrentContentLimit() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruPostClaim explicitClaim = new("danbooru", "901", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit, RawRating: "e");
+        BooruCatalogSnapshot catalog = new(BooruCatalogSnapshot.CurrentSchemaVersion,
+            [new BooruPostRecord(explicitClaim.SourceId, explicitClaim.PostId, explicitClaim, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)], []);
+        BooruPostClaimRating ceiling = BooruPostClaimRating.Explicit;
+
+        LegacyTrashEntry explicitBooru = EntryWithOwner("explicit-booru.png", LegacyTrashPhase.Parked,
+            BooruMediaIdentity.Thread("901"), booruPostId: "901");
+        LegacyTrashEntry regularDownload = EntryWithOwner("kept.bin", LegacyTrashPhase.Parked,
+            new ResourceId("4chan", "g", "123"));
+        var rows = new List<LegacyTrashEntry> { explicitBooru, regularDownload };
+        var purged = new List<LegacyTrashEntry>();
+
+        Task<(IReadOnlyList<LegacyTrashEntry> Visible, int Hidden)> FilterVisible(IReadOnlyList<LegacyTrashEntry> entries, CancellationToken _)
+        {
+            var settings = new BooruContentSettings(ceiling, string.Empty, []);
+            var profile = new BooruContentProfileSnapshot(BooruContentProfileState.Ready, settings, new(1, settings));
+            var boundary = new MediaContentBoundary(MediaContentBoundary.RatingFilter(profile)!, () => catalog);
+            return Task.FromResult(LegacyTrashSelection.FilterByContentBoundary(entries, boundary));
+        }
+
+        var actions = ReadOnly(() => rows.ToArray()) with
+        {
+            Purge = (entry, _) =>
+            {
+                purged.Add(entry);
+                rows.Remove(entry);
+                return Task.CompletedTask;
+            },
+            FilterVisible = FilterVisible
+        };
+
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            ListBox list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            Button emptyBin = Find<Button>(dialog, "LegacyTrashPurge");
+            TextBlock hiddenNotice = Find<TextBlock>(dialog, "LegacyTrashHiddenCount");
+            await BooruTestSupport.WaitAsync(() => list.ItemCount == 2 && emptyBin.IsEffectivelyEnabled,
+                "both parked entries visible under Explicit ceiling");
+            Assert.False(hiddenNotice.IsVisible);
+
+            // Lower the ceiling while the dialog is still open, then invoke bulk Empty directly.
+            ceiling = BooruPostClaimRating.General;
+            Click(emptyBin);
+            Window prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
+            string listedPaths = Find<SelectableTextBlock>(prompt, "LegacyTrashPurgePaths").Text ?? string.Empty;
+            Assert.Contains(regularDownload.OriginalPath, listedPaths, StringComparison.Ordinal);
+            Assert.DoesNotContain(explicitBooru.OriginalPath, listedPaths, StringComparison.Ordinal);
+            Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
+            await BooruTestSupport.WaitAsync(() => purged.Count == 1 && !list.IsVisible && hiddenNotice.IsVisible
+                && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
+                "only allowed entry purged and hidden entry counted neutrally");
+            Assert.Same(regularDownload, Assert.Single(purged));
+            Assert.Same(explicitBooru, Assert.Single(rows));
+            Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+            Assert.False(emptyBin.IsEnabled);
+            Assert.DoesNotContain(dialog.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                block => block.Name == "LegacyTrashOriginalPath");
+
+            // Raise ceiling, open purge confirmation for the Explicit entry, then lower ceiling before accepting.
+            ceiling = BooruPostClaimRating.Explicit;
+            Click(Find<Button>(dialog, "LegacyTrashRefresh"));
+            await BooruTestSupport.WaitAsync(() => list.ItemCount == 1 && emptyBin.IsEffectivelyEnabled,
+                "explicit entry visible again after raising ceiling");
+            Click(emptyBin);
+            prompt = await PromptAsync(dialog, "LegacyTrashPurgeConfirm");
+            ceiling = BooruPostClaimRating.General;
+            Click(Find<Button>(prompt, "LegacyTrashPurgeAccept"));
+            await BooruTestSupport.WaitAsync(() => !list.IsVisible && hiddenNotice.IsVisible && Find<Button>(dialog, "LegacyTrashClose").IsEffectivelyEnabled,
+                "explicit entry skipped on post-confirmation recheck");
+            Assert.Single(purged);
+            Assert.Same(explicitBooru, Assert.Single(rows));
+            Assert.Equal(MediaLibraryCatalog.ContentBoundaryCount(1), hiddenNotice.Text);
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    private static LegacyTrashEntry EntryWithOwner(string name, LegacyTrashPhase phase, ResourceId thread, string? booruPostId = null)
+    {
+        LegacyTrashEntry baseline = Entry(name, phase);
+        MediaLibraryEntry occurrence = new(thread, name, 1, DateTimeOffset.UnixEpoch, null, null, null, null, null, null,
+            baseline.Snapshot.Original.AbsoluteDirectory, "asset-" + name, baseline.Snapshot.Evidence.Sha256,
+            baseline.Snapshot.Evidence.Length, "media-" + name, "original", name, SavedMediaKind.Image,
+            MediaLibraryPresence.Present, true, false) { BooruPostId = booruPostId };
+        LegacyTrashOwner owner = new(occurrence, null, booruPostId, new string('b', 64), 0);
+        return baseline with { OwnerRevision = JsonSerializer.Serialize(owner) };
+    }
+
+    private static void SetContentCeiling(ProfileLease lease, BooruPostClaimRating ceiling)
+    {
+        BooruContentProfileStore store = new(lease);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        store.SaveAdmitted(new BooruContentSettings(ceiling, string.Empty, []), store.Load().Revision, writer);
+    }
+
+    private static async Task<string> SeedBooruOriginalAsync(string downloadsRoot, BooruCatalogStore catalog, string id,
+        string fileName, BooruPostClaimRating rating, string rawRating, byte[] bytes)
+    {
+        string directory = Path.Combine(downloadsRoot, "booru", id);
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, fileName);
+        await File.WriteAllBytesAsync(path, bytes);
+        var item = new
+        {
+            MediaIdentifier = BooruMediaIdentity.MediaIdentifier(id),
+            Variant = "original",
+            SourceUrl = "https://offline.invalid/booru/" + id,
+            FileName = fileName,
+            OriginalFileName = fileName,
+            Length = bytes.Length,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+            Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+        };
+        await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+            JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [fileName] = item } }));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        catalog.UpsertPost(new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating),
+            DateTimeOffset.UnixEpoch);
+        catalog.LinkLocalAsset("danbooru", id, asset.AssetId, path);
+        return path;
+    }
 
     private static LegacyTrashWindow.Actions ReadOnly(Func<IReadOnlyList<LegacyTrashEntry>> read) => new(
         _ => Task.FromResult(read()),
