@@ -1,0 +1,63 @@
+using Avalonia;
+using Avalonia.Controls;
+
+namespace MeowChan;
+
+/// <summary>
+/// P-008: while the shell is hidden in the tray or minimized nobody sees the download lists, so a published projection
+/// only feeds the tray, its tooltip statistics and urgent notifications. The rows, the counts, the inspector and the
+/// side pages are reconciled once with the newest projection when the window is shown again. Selection, focus and
+/// scroll position survive because the rows are simply not touched in the meantime.
+/// </summary>
+public partial class MainWindow
+{
+    private bool _shellHidden;
+    private bool _sessionDirtyWhileHidden;
+
+    /// <summary>Projections the hidden shell skipped instead of reconciling rows (diagnostics and tests).</summary>
+    internal int HiddenSessionProjectionsSkipped { get; private set; }
+
+    /// <summary>Row reconciliation frames that were begun (diagnostics and tests).</summary>
+    internal int SessionRowFramesBegun { get; private set; }
+
+    internal bool ShellHidden => _shellHidden;
+
+    private void InitializeHiddenShell() => PropertyChanged += OnHiddenShellPropertyChanged;
+
+    private void DisposeHiddenShell() => PropertyChanged -= OnHiddenShellPropertyChanged;
+
+    // A window that has never been opened keeps the earlier behavior: the startup restore and headless callers that
+    // construct the shell without showing it still get their rows.
+    private bool ShellHiddenNow => _hasOpened && (!IsVisible || WindowState == WindowState.Minimized);
+
+    private void OnHiddenShellPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
+        UpdateShellHidden();
+    }
+
+    private void UpdateShellHidden()
+    {
+        bool hidden = ShellHiddenNow;
+        if (hidden == _shellHidden) return;
+        _shellHidden = hidden;
+        if (hidden || _isClosing || !_sessionDirtyWhileHidden) return;
+        // Exactly one reconciliation with whatever projection is newest by then.
+        _sessionDirtyWhileHidden = false;
+        _sessionRefresh.RequestImmediate();
+    }
+
+    /// <summary>
+    /// Called by <see cref="RefreshSession"/> after the tray and the warnings are current. Returns true when the
+    /// hidden shell defers the rest of the frame. A frame that is already being applied finishes (it is bounded and
+    /// row commands must not stay blocked), but no further frame is queued behind it.
+    /// </summary>
+    private bool DeferSessionWhileHidden()
+    {
+        if (!_shellHidden) return false;
+        _sessionDirtyWhileHidden = true;
+        HiddenSessionProjectionsSkipped++;
+        if (_sessionRowsApplying) PostSessionRowSlice();
+        return true;
+    }
+}

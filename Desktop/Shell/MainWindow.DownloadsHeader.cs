@@ -98,14 +98,30 @@ public partial class MainWindow
         RefreshWorkspaceModeSelectionPresentation(modes);
     }
 
-    private void UpdateDownloadsHeaderLayout()
+    private static readonly string[] DownloadsHeaderCommandButtons = ["DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton"];
+    private (WorkView View, object? Languages, object Shortcuts)? _downloadsHeaderLayoutKey;
+
+    /// <summary>Toolbar measure passes that were requested (diagnostics and tests).</summary>
+    internal int DownloadsHeaderLayoutInvalidations { get; private set; }
+
+    /// <summary>
+    /// P-008: a session frame refreshes the workspace many times a second; the toolbar only needs a new measure pass
+    /// when its geometry, its view, its language or its shortcuts changed. Size and language changes pass
+    /// <paramref name="geometryChanged"/>; every other caller is skipped while those inputs are unchanged.
+    /// </summary>
+    private void UpdateDownloadsHeaderLayout(bool geometryChanged = false)
     {
         if (!_workspaceInitialized) return;
+        // Availability follows the rows (Copy URLs needs a URL) and stays live on every refresh.
+        foreach (string name in DownloadsHeaderCommandButtons)
+            CommandBindings.Refresh(WorkspaceControl<Button>(name));
+        var key = (ConfiguredWorkView, (object?)Texts.Languages, (object)ShortcutService.CurrentSection);
+        if (!geometryChanged && _downloadsHeaderLayoutKey == key) return;
+        _downloadsHeaderLayoutKey = key;
+        DownloadsHeaderLayoutInvalidations++;
         // Search, Columns…, Copy URLs and Details follow the view (WorkViewPolicy.Downloads); under "More" their shortcuts keep working.
         ActionToolBar toolbar = WorkspaceListActions;
         WorkViewPresenter.ApplyToolBar(toolbar, ConfiguredWorkView);
-        foreach (string name in new[] { "DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton" })
-            CommandBindings.Refresh(WorkspaceControl<Button>(name));
         AutomationProperties.SetName(toolbar, Texts.T("downloads.title"));
         toolbar.RefreshOverflowLabel();
         toolbar.InvalidateMeasure();
