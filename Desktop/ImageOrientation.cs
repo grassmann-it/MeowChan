@@ -32,6 +32,13 @@ internal static class ImageOrientation
     internal static PixelSize DisplaySize(int storedWidth, int storedHeight, SKEncodedOrigin origin) =>
         SwapsAxes(origin) ? new PixelSize(storedHeight, storedWidth) : new PixelSize(storedWidth, storedHeight);
 
+    /// <summary>
+    /// The orientation filter's name for a shown size: "square", "landscape" or "portrait"; "unknown" for an empty size. Takes the
+    /// shown size, so a quarter-turn EXIF origin (5-8) exchanges the two shapes and a half turn (3) keeps them.
+    /// </summary>
+    internal static string Classify(PixelSize shown) =>
+        shown.Width <= 0 || shown.Height <= 0 ? "unknown" : shown.Width == shown.Height ? "square" : shown.Width > shown.Height ? "landscape" : "portrait";
+
     // The existing gallery inspection ceiling is also a technical allocation guard here: some thumbnail callers do not inspect
     // first. At four bytes per pixel a buffer is at most 320 MB; all stride/index arithmetic then fits in a signed Int32.
     internal const long MaximumPixels = 80_000_000;
