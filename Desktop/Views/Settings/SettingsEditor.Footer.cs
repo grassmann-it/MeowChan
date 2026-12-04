@@ -20,7 +20,6 @@ public partial class SettingsEditor
 
     public string FooterLayoutLabel => Texts.T("settings.footer.title");
     public string FooterLayoutHelp => Texts.T("settings.footer.help");
-    public string FooterLayoutBooruHint => Texts.T("settings.footer.booruHint");
     public string ShowBooruActionsLabel => Texts.T("settings.footer.booruActions");
     public string ShowBooruActionsHint => Texts.T("settings.footer.booruActions.hint");
     public string FooterDisplaysLabel => Texts.T("settings.footer.displays");
@@ -148,7 +147,7 @@ public partial class SettingsEditor
     private void RaiseFooterTextsChanged()
     {
         if (_isClosed) return;
-        foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp), nameof(FooterLayoutBooruHint),
+        foreach (string property in new[] { nameof(FooterLayoutLabel), nameof(FooterLayoutHelp),
             nameof(ShowBooruActionsLabel), nameof(ShowBooruActionsHint), nameof(FooterDisplaysLabel), nameof(FooterNetworkLabel), nameof(FooterDiskLabel), nameof(FooterStatusLabel),
             nameof(FooterNetworkHint), nameof(FooterDiskHint), nameof(FooterStatusHint) })
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
