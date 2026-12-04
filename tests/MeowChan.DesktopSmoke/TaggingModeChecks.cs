@@ -71,7 +71,7 @@ internal static class TaggingModeChecks
             CheckPill(1);
 
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            Require(viewer.IsKeyboardFocused, "The queue opened with focus outside the gallery surface.");
+            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer), "The queue opened with focus outside the gallery surface.");
             await UntilAsync(() => viewer.DecisionRow?.View.Available == true && viewer.TaggingSkipButton.IsEffectivelyEnabled,
                 "The first queue entry was not ready for rating and skips.");
             PressFocused(Key.D3);
