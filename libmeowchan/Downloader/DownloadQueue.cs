@@ -1793,14 +1793,16 @@ public partial class DownloadQueue
                 EnableResume = JournalFor(job.Item) != null,
                 PartialDownload = initialPartial,
                 FullTransferDemand = job.FullTransferDemand,
+                // Falling back to a full transfer re-reads the target itself, never an older overlapping probe.
                 CheckFullTransferSpace = (size, token) => _targets.CheckAsync(target, size, token,
-                    volume: job.Item.ExpectedTargetVolume, profile: expectedLease),
+                    volume: job.Item.ExpectedTargetVolume, profile: expectedLease, freshMeasurement: true),
                 LocalOriginalWorkStore = JournalFor(job.Item) as WorkStateStore,
                 AcquirePublicationFence = token => AcquirePublicationAsync(job.Item, token, producerAdmission)
             };
+            // Directly before the transfer: a remount or volume change after admission must not inherit its permit.
             targetBlocked = !(await _targets.ProbeTargetAsync(target, job.FullTransferDemand ?? initialPartial?.Remaining ?? job.Item.ExpectedSize,
                 cancellation.Token, volume: job.Item.ExpectedTargetVolume, profile: expectedLease,
-                allowSmallerReserveProbe: initialPartial != null).ConfigureAwait(false)).Ready;
+                allowSmallerReserveProbe: initialPartial != null, freshMeasurement: true).ConfigureAwait(false)).Ready;
             if (targetBlocked) return;
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
