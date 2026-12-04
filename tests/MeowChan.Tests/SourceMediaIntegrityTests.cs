@@ -52,6 +52,91 @@ public sealed class SourceMediaIntegrityTests
     }
 
     [Fact]
+    public async Task MissingBoundOriginalKeepsItsPathThroughANewRevisionAndRepair()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] nextBytes = [2, 4, 6, 8];
+        DownloadItem first = Item(board, directory, null, Bytes.Length, sha: Convert.ToHexStringLower(SHA256.HashData(Bytes)));
+        DownloadItem next = Item(board, directory, null, nextBytes.Length, sha: Convert.ToHexStringLower(SHA256.HashData(nextBytes)));
+
+        MediaCommitResult original = await Commit(new MediaStore(), first);
+        Assert.Equal(first.DestinationPath, original.Path);
+        File.Delete(original.Path);
+
+        MediaCommitResult newer = await Commit(new MediaStore(), next, nextBytes);
+        Assert.NotEqual(original.Path, newer.Path);
+        Assert.False(File.Exists(original.Path));
+        MediaCommitResult repaired = await Commit(new MediaStore(), first);
+        Assert.Equal(original.Path, repaired.Path);
+        Assert.Equal(original.AssetId, repaired.AssetId);
+
+        MediaStore reopened = new();
+        MediaCommitResult restoredFirst = Assert.IsType<MediaCommitResult>(await reopened.TryRestoreAsync(first, default));
+        MediaCommitResult restoredNext = Assert.IsType<MediaCommitResult>(await reopened.TryRestoreAsync(next, default));
+        Assert.Equal((original.AssetId, original.Path), (restoredFirst.AssetId, restoredFirst.Path));
+        Assert.Equal((newer.AssetId, newer.Path), (restoredNext.AssetId, restoredNext.Path));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(restoredFirst.Path));
+        Assert.Equal(nextBytes, await File.ReadAllBytesAsync(restoredNext.Path));
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.corrupt-*"));
+    }
+
+    [Fact]
+    public async Task MissingBoundConflictNameIsReservedEvenForAnotherRevisionOfTheSameBytes()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem first = Item(board, directory, null, Bytes.Length);
+        DownloadItem next = Item(board, directory, null, Bytes.Length, posts: ["124"]);
+        await File.WriteAllBytesAsync(first.DestinationPath, [9, 9, 9, 9]);
+
+        MediaCommitResult original = await Commit(new MediaStore(), first);
+        Assert.NotEqual(first.DestinationPath, original.Path);
+        File.Delete(original.Path);
+
+        MediaCommitResult newer = await Commit(new MediaStore(), next);
+        Assert.NotEqual(original.Path, newer.Path);
+        Assert.False(File.Exists(original.Path));
+        Assert.Equal(original.Path, (await Commit(new MediaStore(), first)).Path);
+        Assert.Equal(newer.Path, (await new MediaStore().TryRestoreAsync(next, default))!.Path);
+    }
+
+    [Fact]
+    public async Task RepairRefusesToReplaceBytesClaimedByAnotherBindingInAnExistingManifest()
+    {
+        using TempDirectory directory = new();
+        using TempDirectory otherDirectory = new();
+        using StubImageBoard board = new();
+        byte[] nextBytes = [2, 4, 6, 8];
+        string nextHash = Convert.ToHexStringLower(SHA256.HashData(nextBytes));
+        DownloadItem first = Item(board, directory, null, Bytes.Length, sha: Convert.ToHexStringLower(SHA256.HashData(Bytes)));
+        first = first.WithWorkAuthority(first.Thread.Url, 1);
+        DownloadItem other = Item(board, otherDirectory, null, nextBytes.Length, sha: nextHash);
+        DownloadItem next = Item(board, directory, null, nextBytes.Length, sha: nextHash);
+        MediaCommitResult original = await Commit(new MediaStore(), first);
+        MediaCommitResult newer = await Commit(new MediaStore(), other, nextBytes);
+
+        // Recreate a manifest written when both revisions could claim one path.
+        JsonObject manifest = JsonNode.Parse(await File.ReadAllBytesAsync(Manifest(first)))!.AsObject();
+        JsonObject otherManifest = JsonNode.Parse(await File.ReadAllBytesAsync(Manifest(other)))!.AsObject();
+        manifest["Entries"] = otherManifest["Entries"]!.DeepClone();
+        manifest["Assets"]![newer.AssetId!] = otherManifest["Assets"]![newer.AssetId!]!.DeepClone();
+        string revision = Assert.Single(next.AttachmentReferences).RevisionKey;
+        manifest["AttachmentBindings"]![revision] = otherManifest["AttachmentBindings"]![revision]!.DeepClone();
+        await File.WriteAllTextAsync(Manifest(first), manifest.ToJsonString());
+        await File.WriteAllBytesAsync(original.Path, nextBytes);
+
+        MediaStore reopened = new();
+        Assert.Equal(newer.AssetId, (await reopened.TryRestoreAsync(next, default))!.AssetId);
+        Assert.Null(await reopened.TryRestoreAsync(first, default));
+        InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(() => Commit(reopened, first));
+        Assert.Contains("Another attachment binding", failure.Message);
+        Assert.Equal(nextBytes, await File.ReadAllBytesAsync(original.Path));
+        Assert.Equal(newer.AssetId, (await new MediaStore().TryRestoreAsync(next, default))!.AssetId);
+        Assert.Empty(Directory.GetFiles(directory.Path, "*.corrupt-*"));
+    }
+
+    [Fact]
     public async Task ExplicitPermissionRecordsRawAndActualForEveryReferenceAndSurvivesRevocation()
     {
         using TempDirectory directory = new(); using StubImageBoard board = new();

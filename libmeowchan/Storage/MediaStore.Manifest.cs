@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
+
+namespace MeowChan.Storage;
+
+public sealed partial class MediaStore
+{
+    private static readonly JsonSerializerOptions ManifestReadOptions = new() { AllowDuplicateProperties = false };
+    // Representation inventories require explicit nullable fields in their existing wire contract.
+    private static readonly JsonSerializerOptions RepresentationJsonOptions = new();
+    private static readonly JsonSerializerOptions CompactManifestOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private const int MaximumCachedWriterManifests = 256;
+    private readonly OrderedDictionary<string, ManifestRead> _writerManifests = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly object _writerManifestSync = new();
+    private long _cachedManifestBytes;
+    private readonly ConditionalWeakTable<IThread, Dictionary<string, VerifiedManifestStamp>> _verifiedManifests = new();
+
+    // Receipts outlive eviction of the parsed writer manifest. Keep their generations scoped to the live watch.
+    private VerifiedManifestStamp? GetVerifiedManifest(DownloadItem item, string directory, RegularProfileFileIdentity? identity)
+    {
+        if (item.WorkResourceUrl == null || identity is not { } current || current.Inode == 0 && current.InodeHigh == 0) return null;
+        var manifests = _verifiedManifests.GetValue(item.Thread, static _ => new(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
+        lock (manifests)
+        {
+            if (!manifests.TryGetValue(directory, out VerifiedManifestStamp? stamp) || !stamp.IsCurrent(current))
+                manifests[directory] = stamp = new VerifiedManifestStamp(current);
+            return stamp;
+        }
+    }
+
+    // The directory lease covers these reads and later edits. A caller detaches the
+    // object before mutation and returns it to the cache only after a successful save.
+    private async Task<ManifestRead> ReadCachedWriterManifestAsync(string directory, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(directory, ManifestFileName);
+        RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(path);
+        ManifestRead? cached = FindWriterManifest(directory, identity);
+        if (cached != null) return cached;
+
+        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, token,
+            readHandleIdentity: _readWriterManifestHandleIdentity).ConfigureAwait(false);
+        if (!read.Corrupt) RememberWriterManifest(directory, read);
+        return read;
+    }
+
+    private ManifestRead? FindWriterManifest(string directory, RegularProfileFileIdentity? identity)
+    {
+        lock (_writerManifestSync)
+        {
+            if (!_writerManifests.TryGetValue(directory, out ManifestRead? cached)) return null;
+            RemoveWriterManifest(directory);
+            if (identity is not { } current || cached.Identity != current) return null;
+            _writerManifests.Add(directory, cached);
+            _cachedManifestBytes += current.Size;
+            return cached;
+        }
+    }
+
+    private void DetachWriterManifest(string directory)
+    {
+        lock (_writerManifestSync) RemoveWriterManifest(directory);
+    }
+
+    private void RemoveWriterManifest(string directory)
+    {
+        if (_writerManifests.Remove(directory, out ManifestRead? previous))
+            _cachedManifestBytes -= previous.Identity!.Value.Size;
+    }
+
+    private void RememberWriterManifest(string directory, ManifestRead read)
+    {
+        if (read.Identity is not { } identity || identity.Size > MaximumManifestBytes
+            || identity.Inode == 0 && identity.InodeHigh == 0) return;
+        lock (_writerManifestSync)
+        {
+            RemoveWriterManifest(directory);
+            while (_writerManifests.Count >= MaximumCachedWriterManifests || _cachedManifestBytes + identity.Size > MaximumManifestBytes)
+                RemoveWriterManifest(_writerManifests.GetAt(0).Key);
+            _writerManifests.Add(directory, read);
+            _cachedManifestBytes += identity.Size;
+        }
+    }
+
+    // Called only while the new directory lease is held. The legacy lease spans the entire
+    // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
+    private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, SafeFileHandle? localTargetRoot = null)
+    {
+        RequireTargetVolume(directory, item, localImportTarget);
+        ManifestRead current = localTargetRoot == null
+            ? await ReadCachedWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false)
+            : await ReadLocalWriterManifestAsync(directory, localTargetRoot, cancellationToken).ConfigureAwait(false);
+        if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
+            throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
+        if (!current.Missing) return current;
+        string legacyPath = Path.Combine(directory, LegacyManifestFileName);
+        FileAttributes legacyAttributes;
+        try
+        {
+            legacyAttributes = File.GetAttributes(legacyPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return current;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return current;
+        }
+        if (localTargetRoot != null) throw new LocalOriginalUnavailableException(targetChanged: true);
+        if ((legacyAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new InvalidDataException("The legacy media manifest path is not a regular file.");
+
+        using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
+            LegacyDirectoryLeaseFileName, cancellationToken, item, localImportTarget).ConfigureAwait(false);
+        // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
+        ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
+        if (legacy.Missing) return current;
+        if (legacy.Corrupt)
+            throw new InvalidDataException("The legacy media manifest is invalid and cannot be migrated.");
+        foreach (KeyValuePair<string, MediaManifestEntry> entry in legacy.Manifest.Entries)
+        {
+            if (!IsValidAssetEntry(directory, entry.Key, entry.Value))
+                throw new InvalidDataException("The legacy media manifest contains an invalid media entry.");
+        }
+        foreach (KeyValuePair<string, MediaManifestAsset> asset in legacy.Manifest.Assets)
+        {
+            if (asset.Value == null || !IsValidAssetEntry(directory, asset.Value.RequestedFileName, asset.Value.Entry)
+                || asset.Key != GetAssetId(asset.Value.RequestedFileName, asset.Value.Entry))
+                throw new InvalidDataException("The legacy media manifest contains an invalid asset inventory.");
+        }
+        RegularProfileFileIdentity? stamp = await SaveManifestAsync(directory, legacy, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
+        return legacy with { Identity = stamp, Canonical = true };
+    }
+
+    private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
+        CancellationToken cancellationToken, SafeFileHandle? root = null, bool allowRecall = true,
+        Func<FileStream, RegularProfileFileIdentity?>? readHandleIdentity = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string path = Path.Combine(directory, fileName);
+        byte[] bytes;
+        RegularProfileFileIdentity? identity;
+        try
+        {
+            await using FileStream stream = OpenManifestRead(path, root, allowRecall);
+            readHandleIdentity ??= RegularProfileFile.TryGetIdentity;
+            RegularProfileFileIdentity? opened = readHandleIdentity(stream);
+            bytes = await ReadManifestBytesAsync(stream, cancellationToken).ConfigureAwait(false);
+            identity = opened is { } before && before.Size == bytes.Length
+                && readHandleIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
+                ? before : null;
+        }
+        catch (FileNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
+        catch (DirectoryNotFoundException) { return NewManifestRead(corrupt: false, missing: true); }
+
+        ManifestWire? wire;
+        try
+        {
+            PerformanceDiagnostics.Record("media.manifest.parse", value: bytes.Length);
+            wire = JsonSerializer.Deserialize<ManifestWire>(bytes, ManifestReadOptions);
+        }
+        catch (JsonException)
+        {
+            // Recover only the schema and corruption boundary on invalid input.
+            return ClassifyUnreadableManifest(bytes, cancellationToken);
+        }
+
+        if (wire == null) return NewManifestRead(corrupt: true);
+        int version = wire.Version;
+        RequireSupportedManifestVersion(version);
+        ManifestRead Corrupt() => NewManifestRead(corrupt: true) with
+        {
+            SourceVersion = version,
+            HasRepresentationFields = wire.HasRepresentationFields
+        };
+        if (version < 1 || wire.Entries == null || wire.Assets == null || version >= 3 && wire.AttachmentBindings == null)
+            return Corrupt();
+
+        MediaManifest manifest = new()
+        {
+            Version = version,
+            Entries = wire.Entries,
+            Assets = wire.Assets,
+            AttachmentBindings = wire.AttachmentBindings ?? new(StringComparer.Ordinal)
+        };
+        // Never let the v1/2 legacy projection erase passive evidence under an old schema.
+        if (version < ManifestVersion && manifest.AttachmentBindings.Values.Any(binding =>
+            binding != null && (binding.Acceptance?.Kind == MediaAcceptanceKind.PassiveImport || binding.PassiveImport != null)))
+            return Corrupt();
+
+        try
+        {
+            MediaRepresentationWire.Read(wire.OriginalEvidence, wire.DerivedRepresentations, wire.Supersedes,
+                version == RepresentationManifestVersion, cancellationToken,
+                out MediaOriginalEvidence[]? evidence, out MediaDerivedRepresentation[]? derived, out MediaSupersession[]? supersedes);
+            manifest.OriginalEvidence = evidence;
+            manifest.DerivedRepresentations = derived;
+            manifest.Supersedes = supersedes;
+            if (version < 3) manifest.AttachmentBindings.Clear();
+            if (version == RepresentationManifestVersion)
+            {
+                // Check the entire original inventory before legacy projection could replace a malformed entry.
+                foreach (var pair in manifest.Entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsValidAssetEntry(directory, pair.Key, pair.Value)) throw InvalidRepresentations();
+                }
+                foreach (var pair in manifest.Assets)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    MediaManifestAsset? asset = pair.Value;
+                    if (asset == null || !IsValidAssetEntry(directory, asset.RequestedFileName, asset.Entry)
+                        || pair.Key != GetAssetId(asset.RequestedFileName, asset.Entry)) throw InvalidRepresentations();
+                }
+            }
+
+            // Version 1 names only its current assets. Never infer ownership of other files.
+            if (version == 1) manifest.Assets.Clear();
+            foreach (var pair in manifest.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (pair.Value != null) AddAsset(manifest, pair.Key, pair.Value);
+            }
+            ValidateManifestBindings(manifest);
+            ValidateManifestSupersession(manifest);
+            ValidateManifestRepresentations(manifest, cancellationToken);
+        }
+        catch (Exception failure) when (failure is InvalidDataException or ArgumentException)
+        {
+            return Corrupt();
+        }
+
+        string generation = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        return new ManifestRead(manifest, false, false, generation, version) { Identity = identity };
+    }
+
+    private static ManifestRead ClassifyUnreadableManifest(byte[] bytes, CancellationToken token)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(bytes);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return NewManifestRead(corrupt: true);
+            int? version = root.TryGetProperty("Version", out JsonElement value) && value.ValueKind == JsonValueKind.Number
+                && value.TryGetInt32(out int declared) ? declared : null;
+            RequireSupportedManifestVersion(version ?? 0);
+            return NewManifestRead(corrupt: true) with
+            {
+                SourceVersion = version,
+                HasRepresentationFields = root.TryGetProperty("OriginalEvidence", out _) || root.TryGetProperty("DerivedRepresentations", out _)
+            };
+        }
+        catch (JsonException)
+        {
+            // Syntactically damaged evidence must never be treated as replaceable legacy garbage.
+            return NewManifestRead(corrupt: true) with
+            {
+                HasStructuredCorruption = MediaRepresentationWire.HasReadableProperty(bytes, token)
+            };
+        }
+    }
+
+    private static void RequireSupportedManifestVersion(int version)
+    {
+        if (version > RepresentationManifestVersion)
+            throw new InvalidDataException("This media manifest was written with an unsupported schema version.");
+    }
+
+    private static ManifestRead NewManifestRead(bool corrupt, bool missing = false) =>
+        new(new MediaManifest(), corrupt, missing, null, null);
+
+    private static FileStream OpenManifestRead(string path, SafeFileHandle? root, bool allowRecall) =>
+        root == null
+            ? new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan)
+            : RegularProfileFile.OpenReadRelative(root, Path.GetFileName(path), allowRecall);
+
+    private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken, SafeFileHandle? root = null,
+        bool allowRecall = true)
+    {
+        // Readers need no writer lease and may retain the old complete file across atomic replacement.
+        await using FileStream stream = OpenManifestRead(path, root, allowRecall);
+        return await ReadManifestBytesAsync(stream, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<byte[]> ReadManifestBytesAsync(FileStream stream, CancellationToken cancellationToken)
+    {
+        long length = stream.Length;
+        if (length > MaximumManifestBytes)
+            throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+        byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+        await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        if (stream.Length != length)
+            throw new InvalidDataException("The media manifest changed length while it was being read.");
+        cancellationToken.ThrowIfCancellationRequested();
+        return bytes;
+    }
+
+    private async Task<RegularProfileFileIdentity?> SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, Action? verifyLocalPublication = null,
+        bool changed = true, VerifiedManifestStamp? verifiedManifest = null, string? changedAssetId = null)
+    {
+        RequireTargetVolume(directory, item, localImportTarget);
+        string destination = Path.Combine(directory, ManifestFileName);
+        MediaManifest manifest = manifestRead.Manifest;
+        bool canSkipWrite = !changed && !manifestRead.Corrupt && !manifestRead.Missing;
+        byte[]? bytes = null;
+        if (!canSkipWrite || !manifestRead.Canonical)
+        {
+            DetachWriterManifest(directory);
+            ValidateManifestRepresentations(manifest, cancellationToken);
+            manifest.Version = manifest.OriginalEvidence != null ? RepresentationManifestVersion
+                : manifest.AttachmentBindings.Values.Any(binding => binding.Acceptance.Kind == MediaAcceptanceKind.PassiveImport) ? ManifestVersion : 4;
+            bytes = JsonSerializer.SerializeToUtf8Bytes(manifest,
+                manifest.Version == RepresentationManifestVersion ? RepresentationJsonOptions : CompactManifestOptions);
+            if (bytes.Length > MaximumManifestBytes)
+                throw new InvalidDataException("The media manifest exceeds the supported size limit.");
+        }
+        if (canSkipWrite && (bytes == null || Convert.ToHexStringLower(SHA256.HashData(bytes)) == manifestRead.Generation))
+        {
+            if (verifyLocalPublication != null) item!.ContentProfileLease!.RunExclusive(() =>
+            {
+                verifyLocalPublication();
+                return true;
+            });
+            RegularProfileFileIdentity? current = await ConfirmUnchangedManifestAsync(destination, manifestRead, cancellationToken).ConfigureAwait(false);
+            RememberWriterManifest(directory, manifestRead with { Canonical = true });
+            return current;
+        }
+
+        Directory.CreateDirectory(directory);
+        string temporaryPath = Path.Combine(directory, ".meowchan-manifest-" + Guid.NewGuid().ToString("N") + ".part");
+        bool ownsTemporary = false;
+        RegularProfileFileIdentity? stagedStamp = null;
+        try
+        {
+            RequireTargetVolume(directory, item, localImportTarget);
+            await using (FileStream stream = OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 1, captureIdentity: true))
+            {
+                ownsTemporary = true;
+                await stream.WriteAsync(bytes!, cancellationToken).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
+                stagedStamp = RegularProfileFile.TryGetIdentity(stream);
+            }
+
+            if (manifestRead.Corrupt)
+            {
+                // Preserve the unreadable input before replacing it with a reconstructable manifest.
+                RequireTargetVolume(directory, item, localImportTarget);
+                File.Copy(destination, destination + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
+            }
+
+            RequireTargetVolume(directory, item, localImportTarget);
+            bool canAdvanceVerification = false;
+            if (verifyLocalPublication == null) Publish();
+            else item!.ContentProfileLease!.RunExclusive(() =>
+            {
+                verifyLocalPublication();
+                Publish();
+                return true;
+            });
+            ownsTemporary = false;
+            RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
+            if (canAdvanceVerification && stamp is { } published) verifiedManifest!.Advance(published, changedAssetId);
+            RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, null, manifestRead.Manifest.Version)
+            {
+                Identity = stamp, Canonical = true
+            });
+            PerformanceDiagnostics.Record("media.manifest.write", value: bytes!.Length);
+            return stamp;
+
+            void Publish()
+            {
+                canAdvanceVerification = verifiedManifest != null && RegularProfileFile.TryGetIdentity(destination) == manifestRead.Identity;
+                _moveFile(temporaryPath, destination, true);
+            }
+        }
+        finally
+        {
+            if (ownsTemporary && MatchesTargetVolume(directory, item) && localImportTarget?.Matches(directory) != false)
+                DeleteOwnTemporaryFile(temporaryPath);
+        }
+    }
+
+    private static async Task<RegularProfileFileIdentity?> ConfirmUnchangedManifestAsync(string path, ManifestRead read, CancellationToken token)
+    {
+        const string changed = "The media manifest changed during publication.";
+        if (read.Identity is { } expected && (expected.Inode != 0 || expected.InodeHigh != 0))
+        {
+            if (RegularProfileFile.TryGetIdentity(path) != expected) throw new InvalidDataException(changed);
+            return expected;
+        }
+
+        // A path-only stamp cannot corroborate the open handle. Confirm the original bytes
+        // under the writer lease and leave the manifest uncached on this filesystem.
+        try
+        {
+            byte[] current = await ReadManifestBytesAsync(path, token).ConfigureAwait(false);
+            if (Convert.ToHexStringLower(SHA256.HashData(current)) != read.Generation) throw new InvalidDataException(changed);
+            return null;
+        }
+        catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new InvalidDataException(changed, failure);
+        }
+    }
+
+    private sealed record ManifestRead(MediaManifest Manifest, bool Corrupt, bool Missing, string? Generation, int? SourceVersion)
+    {
+        internal RegularProfileFileIdentity? Identity { get; init; }
+        internal bool Canonical { get; init; }
+        internal bool HasRepresentationFields { get; init; }
+        internal bool HasStructuredCorruption { get; init; }
+    }
+
+    private abstract class ManifestInventory
+    {
+        public int Version { get; set; }
+        public Dictionary<string, MediaManifestEntry> Entries { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, MediaManifestAsset> Assets { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, MediaAttachmentBinding> AttachmentBindings { get; set; } = null!;
+    }
+
+    private sealed class ManifestWire : ManifestInventory
+    {
+        public JsonElement OriginalEvidence { get; set; }
+        public JsonElement DerivedRepresentations { get; set; }
+        public JsonElement Supersedes { get; set; }
+        internal bool HasRepresentationFields => OriginalEvidence.ValueKind != JsonValueKind.Undefined
+            || DerivedRepresentations.ValueKind != JsonValueKind.Undefined || Supersedes.ValueKind != JsonValueKind.Undefined;
+    }
+
+    private sealed class MediaManifest : ManifestInventory
+    {
+        public MediaManifest() => AttachmentBindings = new(StringComparer.Ordinal);
+        internal ILookup<string, MediaManifestAsset>? AssetsByRequestedName { get; set; }
+        internal Dictionary<string, MediaOriginalEvidence>? EvidenceByRevisionKey { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MediaOriginalEvidence[]? OriginalEvidence { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MediaDerivedRepresentation[]? DerivedRepresentations { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public MediaSupersession[]? Supersedes { get; set; }
+    }
+
+    private sealed class MediaManifestAsset
+    {
+        public string RequestedFileName { get; set; } = string.Empty;
+        public MediaManifestEntry Entry { get; set; } = new MediaManifestEntry();
+    }
+
+    private sealed record MediaManifestEntry
+    {
+        public MediaManifestEntry() { }
+        public string MediaIdentifier { get; set; } = string.Empty;
+        public string Variant { get; set; } = "original";
+        public string SourceUrl { get; set; } = string.Empty;
+        public string FileName { get; set; } = string.Empty;
+        public long Length { get; set; }
+        public string Sha256 { get; set; } = string.Empty;
+        public string Md5 { get; set; } = string.Empty;
+        public string? Sha1 { get; set; }
+        public string? ExpectedMd5 { get; set; }
+        public string? OriginalFileName { get; set; }
+    }
+}

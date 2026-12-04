@@ -10,7 +10,7 @@ internal sealed record PerformanceSnapshot(string RunId, string SourceHash, stri
     long StartedAt, long Dropped, PerformanceEvent[] Events);
 
 /// <summary>Opt-in bounded internal PF diagnostic sink. Compile ONCE in libmeowchan; all friends share that sink.
-/// No file IO, callbacks, task scheduling or product locks. A contended write is dropped, never awaited.
+/// No file IO, callbacks, task scheduling or product locks. Benchmark traces may drop contended writes.
 /// IDs are process-monotonic; combine with RunId across processes. Value units are defined by each phase.
 /// Measure emits begin/end and its end Value is elapsed Stopwatch ticks (Frequency is in the snapshot).</summary>
 internal static class PerformanceDiagnostics
@@ -20,10 +20,11 @@ internal static class PerformanceDiagnostics
     internal static long NextId() => Interlocked.Increment(ref _id);
     internal static bool Enabled => Volatile.Read(ref _current) != null;
 
-    internal static DiagnosticRun BeginRun(string runId, string sourceHash, string fixtureHash, int capacity = 16384)
+    internal static DiagnosticRun BeginRun(string runId, string sourceHash, string fixtureHash, int capacity = 16384,
+        bool countEveryEvent = false)
     {
         if (capacity < 16 || capacity > 262144) throw new ArgumentOutOfRangeException(nameof(capacity));
-        DiagnosticRun run = new(runId, sourceHash, fixtureHash, capacity);
+        DiagnosticRun run = new(runId, sourceHash, fixtureHash, capacity, countEveryEvent);
         if (Interlocked.CompareExchange(ref _current, run, null) != null)
             throw new InvalidOperationException("A performance diagnostic run is already active.");
         return run;
@@ -58,19 +59,23 @@ internal static class PerformanceDiagnostics
         private readonly object _sync = new();
         private readonly PerformanceEvent?[] _events;
         private readonly string _run, _source, _fixture;
+        private readonly bool _countEveryEvent;
         private readonly long _start = Stopwatch.GetTimestamp();
         private long _sequence, _dropped;
         private int _count, _next, _disposed;
-        internal DiagnosticRun(string run, string source, string fixture, int capacity)
+        internal DiagnosticRun(string run, string source, string fixture, int capacity, bool countEveryEvent)
         {
             _run = Limit(run) ?? ""; _source = Limit(source) ?? ""; _fixture = Limit(fixture) ?? "";
             _events = new PerformanceEvent[capacity];
+            _countEveryEvent = countEveryEvent;
         }
         private static string? Limit(string? text) => text?.Length > 256 ? text[..256] : text;
         internal void Record(string phase, string outcome, long request, string? watch, string? asset, long epoch, long revision, long value)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
-            if (!Monitor.TryEnter(_sync)) { Interlocked.Increment(ref _dropped); return; }
+            // Correctness tests use lossless collection. Timed traces keep the non-blocking path.
+            if (_countEveryEvent) Monitor.Enter(_sync);
+            else if (!Monitor.TryEnter(_sync)) { Interlocked.Increment(ref _dropped); return; }
             try
             {
                 if (_disposed != 0) return;

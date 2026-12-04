@@ -114,8 +114,7 @@ public sealed partial class PluginSourceImageBoard
         var request = new ThreadReadRequest(new SourceThreadId(Name, board, id!));
         using var history = new PluginHostHttp.MetadataHistory();
         ThreadReadResult result = await ReadArchiveMetadataAsync(canonical!.AbsoluteUri, history,
-            (worker, operation, cancellation) => worker.ReadThreadAsync(request, operation, cancellation), token).ConfigureAwait(false);
-        Validate(SdkValidation.ValidateThreadResult(request, result, Description));
+            (worker, operation, cancellation) => ReadValidatedThreadAsync(worker, request, operation, cancellation), token).ConfigureAwait(false);
         switch (result)
         {
             case PluginSdk.ThreadSnapshot { Snapshot: var snapshot }:

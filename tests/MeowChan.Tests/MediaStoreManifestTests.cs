@@ -1,0 +1,243 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MeowChan.Diagnostics;
+using MeowChan.Downloader;
+using MeowChan.Storage;
+using Xunit.Abstractions;
+
+namespace MeowChan.Tests;
+
+[Collection("PerformanceDiagnostics")]
+public sealed class MediaStoreManifestTests(ITestOutputHelper output)
+{
+    private static readonly byte[] Payload = Enumerable.Range(0, 600_000).Select(i => (byte)i).ToArray();
+    private static readonly string Md5 = Convert.ToBase64String(MD5.HashData(Payload));
+    private static readonly string Sha1 = Convert.ToBase64String(SHA1.HashData(Payload));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneManifestParseServesAWholeThreadAndVerificationHashesOnlySha256(bool bound)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        const int count = 24;
+        DownloadItem[] items = Enumerable.Range(0, count).Select(i => Item(board, directory.Path, i, bound)).ToArray();
+        MediaStore writer = new();
+        foreach (DownloadItem item in items) await Commit(writer, item);
+
+        MediaStore reader = new();
+        using var run = PerformanceDiagnostics.BeginRun("writer-manifest-cache", board.Name, directory.Path, countEveryEvent: true);
+        foreach (DownloadItem item in items) Assert.NotNull(await reader.TryRestoreAsync(item, default));
+        long manifestBytes = new FileInfo(Path.Combine(directory.Path, MediaStore.ManifestFileName)).Length;
+        Assert.Equal(manifestBytes, Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse")).Value);
+        var hashes = run.Snapshot().Events.Where(e => e.Phase == "media.file.hash").ToArray();
+        Assert.Equal(count, hashes.Length);
+        Assert.All(hashes, e => Assert.Equal(0, e.Value));
+        Assert.DoesNotContain(run.Snapshot().Events, e => e.Phase == "media.manifest.write");
+    }
+
+    [Fact]
+    public async Task AnAtomicReplacementWithTheSameLengthAndMtimeInvalidatesTheManifest()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        MediaStore store = new();
+        MediaCommitResult result = await Commit(store, item);
+        Assert.NotNull(await store.TryRestoreAsync(item, default));
+
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        string replacement = path + ".replacement";
+        byte[] bytes = await File.ReadAllBytesAsync(path);
+        string edited = Encoding.UTF8.GetString(bytes).Replace(result.Sha256, new string('0', 64), StringComparison.Ordinal);
+        Assert.Equal(bytes.Length, Encoding.UTF8.GetByteCount(edited));
+        await File.WriteAllTextAsync(replacement, edited);
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
+        File.Move(replacement, path, overwrite: true);
+
+        using var run = PerformanceDiagnostics.BeginRun("writer-manifest-replacement", board.Name, directory.Path, countEveryEvent: true);
+        // No provider hashes: a damaged manifest checksum cannot fall through to orphan recovery.
+        DownloadItem simple = new(item.DownloadUri, item.DestinationPath, board, item.Thread, item.MediaIdentifier);
+        Assert.Null(await store.TryRestoreAsync(simple, default));
+        Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse"));
+    }
+
+    [Fact]
+    public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        board.ThreadFactory = _ => thread;
+        DownloadItem first = Item(board, directory.Path, 0, bound: true);
+        DownloadItem second = Item(board, directory.Path, 1, bound: true);
+        DownloadItem third = Item(board, directory.Path, 2, bound: true);
+        first = first.WithWorkAuthority(thread.Url, 1);
+        second = second.WithWorkAuthority(thread.Url, 1);
+        third = third.WithWorkAuthority(thread.Url, 1);
+        MediaStore store = new();
+
+        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
+        VerifiedOriginalStamp secondProof = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, second)).Verification);
+        Assert.True(previous.Matches());
+        Assert.True(secondProof.Matches());
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(path, "\n");
+        Assert.False(previous.Matches());
+
+        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, third)).Verification);
+        Assert.True(current.Matches());
+        Assert.False(previous.Matches());
+        Assert.False(secondProof.Matches());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdenticalPublicationChecksManifestBytesWhenHandleIdentityIsUnavailable(bool changed)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        await Commit(new MediaStore(), item);
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        byte[] before = await File.ReadAllBytesAsync(path);
+
+        int handleProbes = 0;
+        int publications = 0;
+        MediaStore fallback = new((source, destination, replace) =>
+        {
+            File.Move(source, destination, replace);
+            if (destination == path) publications++;
+        }, readWriterManifestHandleIdentity: _ =>
+        {
+            handleProbes++;
+            return null;
+        });
+
+        // Model the Windows fallback where a probe of the name succeeds but the open handle has no file ID.
+        if (changed)
+        {
+            DownloadItem concurrent = item.WithPublicationAuthorization(() => File.AppendAllText(path, "\n"));
+            await Assert.ThrowsAsync<InvalidDataException>(() => Commit(fallback, concurrent));
+            Assert.Equal(1, handleProbes);
+            Assert.Equal(before.Concat(new byte[] { (byte)'\n' }).ToArray(), await File.ReadAllBytesAsync(path));
+        }
+        else
+        {
+            Assert.True((await Commit(fallback, item)).Reused);
+            Assert.True((await Commit(fallback, item)).Reused);
+            Assert.Equal(2, handleProbes);
+            Assert.Equal(before, await File.ReadAllBytesAsync(path));
+        }
+        Assert.Equal(0, publications);
+    }
+
+    [Fact]
+    public async Task PrettyManifestMigratesOnceAndSubsequentIdenticalCommitsKeepItsIdentity()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem[] items = Enumerable.Range(0, 24).Select(i => Item(board, directory.Path, i, bound: true)).ToArray();
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        int publications = 0;
+        MediaStore store = new((source, destination, replace) =>
+        {
+            File.Move(source, destination, replace);
+            if (destination == path) publications++;
+        });
+        foreach (DownloadItem item in items) await Commit(store, item);
+        Assert.Equal(items.Length, publications);
+
+        JsonObject legacy = JsonNode.Parse(await File.ReadAllBytesAsync(path))!.AsObject();
+        // Recreate the null fields emitted by the former v4 writer, as well as its indentation.
+        foreach (var bindingEntry in legacy["AttachmentBindings"]!.AsObject())
+        {
+            JsonNode binding = bindingEntry.Value!;
+            binding["Provider"]!["ExpectedSha256"] = null;
+            binding["Provider"]!["ExpectedSha1"] = null;
+            binding["Provider"]!["ProviderSizeHint"] = null;
+            binding["Provider"]!["OriginalFileName"] = null;
+            binding["Acceptance"]!["ProfileId"] = null;
+            binding["Acceptance"]!["PluginOwnerId"] = null;
+            binding["Acceptance"]!["SourceId"] = null;
+            binding["Acceptance"]!["PolicyRevision"] = null;
+        }
+        foreach (var entry in legacy["Entries"]!.AsObject()) entry.Value!["OriginalFileName"] = null;
+        foreach (var asset in legacy["Assets"]!.AsObject()) asset.Value!["Entry"]!["OriginalFileName"] = null;
+        byte[] before = JsonSerializer.SerializeToUtf8Bytes(legacy, new JsonSerializerOptions { WriteIndented = true });
+        await File.WriteAllBytesAsync(path, before);
+        MediaAssetSnapshot old = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal(items.Length, old.Count);
+        Assert.Equal(before, await File.ReadAllBytesAsync(path));
+
+        using var run = PerformanceDiagnostics.BeginRun("writer-manifest-compaction", board.Name, directory.Path, countEveryEvent: true);
+        Assert.True((await Commit(store, items[0])).Reused);
+        byte[] after = await File.ReadAllBytesAsync(path);
+        Assert.True(after.Length * 4 < before.Length * 3);
+        output.WriteLine($"24 bound originals, v4 manifest: {before.Length} -> {after.Length} bytes");
+        Assert.DoesNotContain((byte)'\n', after);
+        Assert.Equal(items.Length + 1, publications);
+        foreach (DownloadItem item in items) Assert.True((await Commit(store, item)).Reused);
+        Assert.Equal(items.Length + 1, publications);
+        Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse"));
+        Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.write"));
+        var current = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal(old.GetPage().ToArray(), current.GetPage().ToArray());
+        Assert.Equal(old.AttachmentBindings.OrderBy(p => p.Key), current.AttachmentBindings.OrderBy(p => p.Key));
+    }
+
+    [Fact]
+    public async Task HistoricalBindingStillMeasuresMissingSha1AndRecommitStoresIt()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: true);
+        MediaStore store = new();
+        await Commit(store, item);
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        JsonObject legacy = JsonNode.Parse(await File.ReadAllBytesAsync(path))!.AsObject();
+        legacy["Version"] = 3;
+        foreach (var entry in legacy["Entries"]!.AsObject()) entry.Value!.AsObject().Remove("Sha1");
+        foreach (var asset in legacy["Assets"]!.AsObject()) asset.Value!["Entry"]!.AsObject().Remove("Sha1");
+        string key = item.AttachmentReferences[0].RevisionKey;
+        legacy["AttachmentBindings"]![key]!["Actual"]!.AsObject().Remove("Sha1");
+        await File.WriteAllTextAsync(path, legacy.ToJsonString());
+
+        using var run = PerformanceDiagnostics.BeginRun("writer-manifest-historical-sha1", board.Name, directory.Path, countEveryEvent: true);
+        Assert.NotNull(await store.TryRestoreAsync(item, default));
+        Assert.Equal(2, Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.file.hash")).Value);
+        Assert.True((await Commit(store, item)).Reused);
+        MediaAssetSnapshot snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal(4, snapshot.ManifestVersion);
+        Assert.Equal(Sha1, Assert.Single(snapshot.GetPage()).Sha1);
+        Assert.Null(snapshot.FindAttachmentBinding(key)!.Actual.Sha1);
+    }
+
+    private static DownloadItem Item(StubImageBoard board, string directory, int ordinal, bool bound)
+    {
+        string id = $"m{ordinal}";
+        var thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
+        Uri url = new($"https://stub.test/media/{id}.bin");
+        string path = Path.Combine(directory, id + ".bin");
+        if (!bound) return new(url, path, board, thread, id, expectedSize: Payload.Length, expectedMd5: Md5);
+        MediaProviderMetadata provider = new(id, "original", url.AbsoluteUri, null, Payload.Length, Md5, null);
+        ResourceId resource = new(board.Name, thread.Board.BoardCode, thread.ThreadId);
+        string post = $"p{ordinal}";
+        AttachmentRevisionReference reference = new(resource, post, 0, MediaRevisionKeys.CreateAttachmentKey(resource, post, 0, provider));
+        return new(url, path, board, thread, id, expectedSize: Payload.Length, expectedMd5: Md5)
+        {
+            AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(resource, provider),
+            AttachmentReferences = [reference]
+        };
+    }
+
+    private static async Task<MediaCommitResult> Commit(MediaStore store, DownloadItem item)
+    {
+        using MemoryStream stream = new(Payload, writable: false);
+        return await store.CommitAsync(item, stream, default);
+    }
+}

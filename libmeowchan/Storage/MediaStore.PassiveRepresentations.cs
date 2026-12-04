@@ -99,7 +99,7 @@ public sealed partial class MediaStore
         plan.ValidateSelection(selection);
         NativeMediaCandidateInventory inventory = decoded.Inventory;
         MediaManifest manifest = CreateRepresentationCandidateManifest(inventory, cancellationToken);
-        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions);
+        byte[] manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, RepresentationJsonOptions);
         if (manifestBytes.Length > MaximumManifestBytes)
             throw new InvalidDataException("The candidate manifest exceeds its limit.");
         _ = EncodeRepresentationCandidateJournal(journal);
@@ -310,7 +310,7 @@ public sealed partial class MediaStore
         byte[] actual = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token).ConfigureAwait(false);
         if (Convert.ToHexString(SHA256.HashData(actual)).ToLowerInvariant() != generation)
             throw new InvalidDataException("The candidate manifest changed during inspection.");
-        byte[] expected = JsonSerializer.SerializeToUtf8Bytes(CreateRepresentationCandidateManifest(inventory, token), JsonOptions);
+        byte[] expected = JsonSerializer.SerializeToUtf8Bytes(CreateRepresentationCandidateManifest(inventory, token), RepresentationJsonOptions);
         using JsonDocument actualJson = JsonDocument.Parse(actual, new JsonDocumentOptions { MaxDepth = 16 });
         using JsonDocument expectedJson = JsonDocument.Parse(expected, new JsonDocumentOptions { MaxDepth = 16 });
         ValidateUniqueJson(actualJson.RootElement);
