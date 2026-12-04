@@ -121,7 +121,6 @@ public partial class MainWindow
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
             CacheCountLimits = () => (_session.Config.MediaIndexMaxEntries, _session.Config.MediaIndexMaxThreads),
             AudioCacheLimits = () => new((long)_session.Config.AudioProbeCacheLimitMiB * 1024 * 1024, _session.Config.AudioProbeCacheEntries),
-            OrientationProbeParallelism = () => _session.Config.FolderSourceHashParallelism,
             ExportAllConfirmSource = () => (_session.Config.ExportConfirmFiles, (long)_session.Config.ExportConfirmGiB * 1024 * 1024 * 1024),
             ReadImportCatalog = _session.ReadManualImportCatalog,
             ReadFolderSources = _session.ReadFolderSources,
@@ -134,6 +133,7 @@ public partial class MainWindow
             AddToTagQueueInGroup = AddMediaToTagQueueInGroupAsync,
             RemoveFromTagQueue = keys => TagQueueActions.RemoveAsync(_session, keys),
             TagQueueConfirmAboveSource = () => _session.Config.TagQueueConfirmAbove,
+            OrientationProbeParallelismSource = () => _session.Config.FolderSourceHashParallelism,
             HasFooterNavigation = true,
             // The queue feeds the tiles, the status line and the queue term.
             ReadTagQueue = _session.GetTagQueue,
