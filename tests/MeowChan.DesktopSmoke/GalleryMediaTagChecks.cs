@@ -80,6 +80,9 @@ internal static class GalleryMediaTagChecks
                 && !viewer.TagSurface!.CloseButton.IsVisible, "The tag panel is not the Tags segment of the side panel.");
             // The live counter, both segment buttons and the close button share the header row.
             double panelWidth = viewer.PanelWidth;
+            QuickTagSurface inspector = viewer.TagSurface!;
+            Button editTags = inspector.AdvancedButton;
+            TextBlock editLabel = inspector.FooterTextOf(editTags) ?? throw new InvalidOperationException("The inspector has no Edit tags label.");
             foreach (string counterLanguage in new[] { "en", "de" })
             {
                 Texts.SetLanguage(counterLanguage);
@@ -103,6 +106,11 @@ internal static class GalleryMediaTagChecks
                     Console.WriteLine($"SMOKE gallery counter metrics: language={counterLanguage}, width={width}, counter={position}, visible={counter.Label.Text}, announced={AutomationProperties.GetName(counter)}");
                     Program.CaptureWindow(window, $"smoke-gallery-counter-header-{counterLanguage}-{width}.png");
                 }
+                await UntilAsync(() => editLabel.Text == Texts.T("gallery.post.tags.edit"));
+                Require(editLabel.IsEffectivelyVisible && AutomationProperties.GetName(editTags) == editLabel.Text,
+                    $"The inspector's Edit tags button must announce its visible label in {counterLanguage}.");
+                Require(AutomationProperties.GetHelpText(editTags) == Texts.T("tags.quick.advancedHelp"),
+                    $"The inspector's Edit tags button must retain its help text in {counterLanguage}.");
             }
             MediaPositionPill sharedPill = viewer.SidePanel.Position;
             viewer.PanelWidth = panelWidth;

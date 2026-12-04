@@ -1151,7 +1151,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);
         string advancedName = Texts.T("tags.quick.advancedName");
-        AutomationProperties.SetName(_advanced, advancedName);
+        AutomationProperties.SetName(_advanced, _sidebarSections == null ? advancedName : Texts.T(AdvancedLabelKey));
         ToolTip.SetTip(_advanced, FooterTip(AdvancedLabelKey, advancedName));
         AutomationProperties.SetHelpText(_undo, QuickTagKeys.TextWithKey("tags.quick.undoHelp", QuickTagKeys.UndoGesture(_platform)));
         AutomationProperties.SetHelpText(_stamp, QuickTagKeys.TextWithKey("tags.quick.stamp.help", QuickTagKeys.StampGesture(_platform)));
