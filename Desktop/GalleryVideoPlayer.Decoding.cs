@@ -257,6 +257,36 @@ internal sealed partial class GalleryVideoPlayer
 }
 
 /// <summary>
+/// Creates the native engine, media and player for one attempt. When the automatic engine, its media or its player
+/// cannot be created, the partial attempt is released first and the same verified input is opened once with the
+/// software engine, so the promised CPU path does not depend on a later playback start.
+/// </summary>
+internal static class VideoEngineFallback
+{
+    /// <returns>Whether the automatic engine is in use.</returns>
+    internal static bool Open(bool automatic, Action<bool> create, Action release, Action<Exception> fellBack)
+    {
+        if (!automatic)
+        {
+            create(false);
+            return false;
+        }
+        try
+        {
+            create(true);
+            return true;
+        }
+        catch (Exception exception) when (exception is not (OutOfMemoryException or OperationCanceledException))
+        {
+            release();
+            fellBack(exception);
+            create(false);
+            return false;
+        }
+    }
+}
+
+/// <summary>
 /// The first-frame check of one playback. A seek requested since the last tick moves the opening to another position:
 /// the check then starts over there with a fresh frame baseline and deadline. Everything else that touches the
 /// timeline (focus loss, an ended or cancelled gesture without a seek) leaves the running check and its deadline alone.

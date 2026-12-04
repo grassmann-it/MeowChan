@@ -142,6 +142,58 @@ public sealed class VideoDecodingTests
         Assert.True(unavailableSnapshot.Finished);
     }
 
+    [Fact]
+    public void AutomaticEngineFailureReleasesThePartialAttemptAndOpensTheSameInputOnceWithSoftware()
+    {
+        List<string> steps = new();
+        InvalidOperationException failure = new("libvlc_media_player_new failed");
+        Exception? reported = null;
+        bool automatic = VideoEngineFallback.Open(automatic: true, hardware =>
+        {
+            steps.Add(hardware ? "automatic" : "software");
+            if (hardware) throw failure;
+        }, () => steps.Add("release"), error =>
+        {
+            steps.Add("fell-back");
+            reported = error;
+        });
+
+        Assert.False(automatic);
+        Assert.Equal(new[] { "automatic", "release", "fell-back", "software" }, steps);
+        Assert.Same(failure, reported);
+    }
+
+    [Fact]
+    public void EngineFallbackTriesSoftwareOnlyOnceAndNeverForCancellationOrASoftwareChoice()
+    {
+        int software = 0, releases = 0, fallbacks = 0;
+        void Fail(bool hardware)
+        {
+            if (!hardware) software++;
+            throw new InvalidOperationException(hardware ? "automatic" : "software");
+        }
+        var both = Assert.Throws<InvalidOperationException>(() =>
+            VideoEngineFallback.Open(true, Fail, () => releases++, _ => fallbacks++));
+        Assert.Equal("software", both.Message);
+        Assert.Equal((1, 1, 1), (software, releases, fallbacks));
+
+        Assert.Throws<OperationCanceledException>(() => VideoEngineFallback.Open(true,
+            hardware => { if (!hardware) software++; throw new OperationCanceledException(); },
+            () => releases++, _ => fallbacks++));
+        Assert.Equal((1, 1, 1), (software, releases, fallbacks));
+
+        Assert.Equal("software", Assert.Throws<InvalidOperationException>(() =>
+            VideoEngineFallback.Open(false, Fail, () => releases++, _ => fallbacks++)).Message);
+        Assert.Equal((2, 1, 1), (software, releases, fallbacks));
+
+        bool opened = false;
+        Assert.False(VideoEngineFallback.Open(false, hardware => opened = !hardware, () => releases++, _ => fallbacks++));
+        Assert.True(opened);
+        Assert.True(VideoEngineFallback.Open(true, hardware => opened = hardware, () => releases++, _ => fallbacks++));
+        Assert.True(opened);
+        Assert.Equal((1, 1), (releases, fallbacks));
+    }
+
     private static VideoTimelineInteraction PlayingTimeline()
     {
         VideoTimelineInteraction timeline = new();
