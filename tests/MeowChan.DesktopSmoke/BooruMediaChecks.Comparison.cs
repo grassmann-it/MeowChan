@@ -89,6 +89,7 @@ internal static partial class BooruMediaChecks
                 Require(!pending.IsVisible, "A canceled comparison must stay closed after the decoder is released.");
                 RequireComparisonCleared(pendingPanes, "after releasing the canceled decode");
                 fresh.Close();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
                 MediaComparisonDialog local = await OpenComparisonAsync(shell, page, localOnly: true);
                 ComparisonPane[] localPanes = Panes(local);
