@@ -1112,7 +1112,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
         // Not disabled while a write runs (the session ignores the click), so a focused undo button keeps the focus.
         int extraSteps = _extraUndo?.Steps ?? 0;
-        _undo.IsEnabled = _session.UndoSteps.Count > 0 && _session.Snapshot != null || extraSteps > 0;
+        _undo.IsEnabled = _session.HasUndoTarget || extraSteps > 0;
         AutomationProperties.SetName(_undo, Texts.T("tags.quick.undoName", _session.UndoSteps.Count + extraSteps));
         _stamp.IsEnabled = _session.Snapshot != null && _session.Stamp.Count > 0;
         string stampName = StampName();

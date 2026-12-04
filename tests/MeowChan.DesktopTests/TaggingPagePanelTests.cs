@@ -426,6 +426,42 @@ public sealed class TaggingPagePanelTests
     }, macOS: macOS);
 
     [Fact]
+    public void RatingAloneFromTheTaggingRateAndTagPopoverRefreshesTheQueueRow() => WithPage(false, async fixture =>
+    {
+        Control entry = fixture.Entry(1);
+        fixture.Click(entry);
+        FavoriteAssetKey key = AssetKey(fixture.Items[0]);
+        bool changed = false;
+        fixture.Page.DecisionForEntries = (entries, initialFocus) =>
+        {
+            Assert.Equal(QuickTagInitialFocus.TagInput, initialFocus);
+            Assert.Equal(key, MediaLibraryFilterEngine.AssetKey(Assert.Single(entries)));
+            return new QuickTagPopoverDecision
+            {
+                InitialFocus = initialFocus,
+                View = () => new GalleryDecisionView(1, GalleryDecisionCoverage.None, fixture.Session.GetMediaRating(key), false, true),
+                SetRating = async rating =>
+                {
+                    await fixture.Session.SetMediaRatingAsync(key, rating);
+                    changed = true;
+                },
+                HasChanged = () => changed
+            };
+        };
+
+        Task open = fixture.Page.RateAndTagByKeyAsync(entry);
+        Control popup = await fixture.WaitForPopoverAsync();
+        fixture.Click(fixture.Find<ToggleButton>(popup, "TaggingTagPopoverDecisionRating3"));
+        await fixture.WaitAsync(() => changed, "the star-only write");
+        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        await open;
+
+        await fixture.WaitAsync(() => fixture.Find<TextBlock>(fixture.Entry(1), "TaggingQueueRowRating").Text == "3",
+            "the refreshed rating on the same queue row");
+        Assert.Empty(fixture.StoredTags(1));
+    });
+
+    [Fact]
     public void TheEditorIsDisabledUntilTheSavedFileIsConfirmed()
     {
         TaskCompletionSource available = new(TaskCreationOptions.RunContinuationsAsynchronously);

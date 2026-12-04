@@ -325,9 +325,12 @@ internal sealed class QuickTagSession : IDisposable
     internal PrivateTagStoreSnapshot? Snapshot => _target.Snapshot;
     internal bool Busy => _running || _target.Busy;
     internal bool Ready => !_disposed && Snapshot != null && !Busy;
-    internal bool CanUndo => _undo.Count > 0 && Ready;
+    private StepOrigin? UndoOrigin => _undo.Count > 0 && _origins.TryGetValue(_undo[^1], out StepOrigin? origin) ? origin : null;
+    internal bool HasUndoTarget => UndoOrigin?.Target.Snapshot != null;
+    internal bool CanUndo => !_disposed && !Busy && UndoOrigin?.Target is { Snapshot: not null, Busy: false };
     internal bool IsSelection => _target.IsSelection;
-    internal QuickTagStatus Status => Snapshot == null ? new QuickTagStatus(QuickTagStatusKind.Unavailable) : _status;
+    internal QuickTagStatus Status => Snapshot != null || _status.Kind is QuickTagStatusKind.UndoneAdd or QuickTagStatusKind.UndoneRemove or QuickTagStatusKind.Error
+        ? _status : new QuickTagStatus(QuickTagStatusKind.Unavailable);
     private QuickTagStatus _status = QuickTagStatus.None;
 
     /// <summary>Raised after every state change of the session or its target, on the thread that caused it.</summary>
@@ -655,28 +658,47 @@ internal sealed class QuickTagSession : IDisposable
     /// </summary>
     internal async Task UndoAsync(CancellationToken token = default)
     {
-        if (!CanUndo) return;
+        if (!CanUndo || UndoOrigin is not { } origin || token.IsCancellationRequested) return;
         TagDialogChange change = _undo[^1];
-        IQuickTagTarget target = _target;
-        string? medium = _origins.TryGetValue(change, out StepOrigin? origin) && !ReferenceEquals(origin.Target, target)
-            && !string.IsNullOrWhiteSpace(origin.Label) ? origin.Label : null;
+        IQuickTagTarget target = origin.Target;
+        bool fromAnotherTarget = !ReferenceEquals(target, _target);
+        string? medium = fromAnotherTarget && !string.IsNullOrWhiteSpace(origin.Label) ? origin.Label : null;
         _running = true;
-        Updated?.Invoke();
-        try { await target.RevertAsync(change, token); }
-        finally { _running = false; }
-        if (target.MessageKey is { } key)
+        try
         {
-            _status = new QuickTagStatus(QuickTagStatusKind.Error, change.Name, change.Subjects.Count, key);
-            // A tag that no longer exists has nothing to restore: it leaves the step (an entry's step stays for the others).
-            if (target.Snapshot is { } snapshot) DropGoneTags(change, snapshot);
+            Updated?.Invoke();
+            if (fromAnotherTarget)
+            {
+                // Use the current vocabulary revision, but keep the frozen subjects and the origin's write guards.
+                target.Reload();
+            }
+            if (_disposed || token.IsCancellationRequested || !_undo.Contains(change)) return;
+            if (target.Snapshot == null)
+            {
+                _status = new QuickTagStatus(QuickTagStatusKind.Unavailable);
+                return;
+            }
+            await target.RevertAsync(change, token);
+            if (!_disposed && !ReferenceEquals(target, _target)) _target.Reload();
+            if (_disposed) return;
+            if (target.MessageKey is { } key)
+            {
+                _status = new QuickTagStatus(QuickTagStatusKind.Error, change.Name, change.Subjects.Count, key);
+                // A tag that no longer exists has nothing to restore: it leaves the step (an entry's step stays for the others).
+                if (target.Snapshot is { } snapshot) DropGoneTags(change, snapshot);
+            }
+            else if (!target.Undone) _status = QuickTagStatus.None;
+            else
+            {
+                _undo.Remove(change);
+                _status = new QuickTagStatus(change.Assigned ? QuickTagStatusKind.UndoneAdd : QuickTagStatusKind.UndoneRemove, change.Name, change.Subjects.Count, Medium: medium);
+            }
         }
-        else if (!target.Undone) _status = QuickTagStatus.None;
-        else
+        finally
         {
-            _undo.Remove(change);
-            _status = new QuickTagStatus(change.Assigned ? QuickTagStatusKind.UndoneAdd : QuickTagStatusKind.UndoneRemove, change.Name, change.Subjects.Count, Medium: medium);
+            _running = false;
+            Updated?.Invoke();
         }
-        Updated?.Invoke();
     }
 
     private void DropGoneTags(TagDialogChange change, PrivateTagStoreSnapshot snapshot)
