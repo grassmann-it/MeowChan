@@ -126,7 +126,6 @@ public partial class MainWindow
     {
         bool enabled = _config.SubmitUrlsOnPaste;
         _submitOnPasteItem.IsChecked = enabled;
-        _submitOnPasteItem.Icon = enabled ? _submitOnPasteItem.Icon ?? WorkspaceIcons.Create(WorkspaceIcons.Check) : null;
         UrlInput.PlaceholderText = Texts.T(enabled ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
     }
 

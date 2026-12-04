@@ -16,6 +16,7 @@ using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
@@ -74,6 +75,22 @@ public partial class MainWindow
     private void InitializeDownloadsWatchers()
     {
         DownloadsWatcherCheckReportHost.Content = _downloadsWatcherCheckReport;
+        foreach ((Button button, string command) in new (Button, string)[]
+        {
+            (DownloadsWatcherReload, "watch.check"),
+            (DownloadsWatcherContentRules, "rules.edit-scope"),
+            (DownloadsWatcherBrowse, "booru.search.watch"),
+            (DownloadsWatcherFindingsPrevious, "pagination.previous"),
+            (DownloadsWatcherFindingsNext, "pagination.next"),
+            (DownloadsWatcherCheck, DownloadsWatcherIconCommand(WatcherAction.Check)),
+            (DownloadsWatcherOpenBooru, DownloadsWatcherIconCommand(WatcherAction.OpenBooru)),
+            (DownloadsWatcherOpenLatestLocal, DownloadsWatcherIconCommand(WatcherAction.OpenLatestLocal)),
+            (DownloadsWatcherAccount, DownloadsWatcherIconCommand(WatcherAction.Account)),
+            (DownloadsWatcherOpenPost, DownloadsWatcherIconCommand(WatcherAction.OpenPost)),
+            (DownloadsWatcherOpenMedia, DownloadsWatcherIconCommand(WatcherAction.OpenOriginal))
+        })
+            CommandBindings.EnsureIconBeforeText(button, CommandCatalog.Get(command).Icon);
+
         _downloadsWatcherUpdate = new(() =>
         {
             RenderDownloadsWatchers();
@@ -621,6 +638,8 @@ public partial class MainWindow
             WatcherAction.ResumeNow => "downloads.watcher.resumeNowFor",
             _ => "booru.ui.watcher.pauseFor"
         };
+        string pauseIcon = CommandCatalog.Get(DownloadsWatcherIconCommand(_downloadsWatcherPauseAction)).Icon;
+        if (IconButtons.KeyOf(DownloadsWatcherPause) != pauseIcon) CommandBindings.ShowIconBeforeText(DownloadsWatcherPause, pauseIcon);
         SetDownloadsWatcherButton(DownloadsWatcherPause, DownloadsWatcherActionLabelKey(_downloadsWatcherPauseAction),
             Texts.T(pauseActionName, watcher.Query),
             unavailable ?? DownloadsWatcherActionProblem(source, row, _downloadsWatcherPauseAction));
@@ -746,6 +765,19 @@ public partial class MainWindow
         row.Watcher.Status != BooruWatcherStatus.Paused ? WatcherAction.Pause
         : row.Watcher.PauseUntilUtc is null ? WatcherAction.Resume : WatcherAction.ResumeNow;
 
+    private static string DownloadsWatcherIconCommand(WatcherAction action) => action switch
+    {
+        WatcherAction.Check => "watch.check",
+        WatcherAction.Pause or WatcherAction.PauseForOneHour or WatcherAction.PauseUntilTomorrow => "video.pause",
+        WatcherAction.Resume or WatcherAction.ResumeNow => "video.play",
+        WatcherAction.OpenBooru => "navigation.booru",
+        WatcherAction.Account => "navigation.settings",
+        WatcherAction.OpenPost => "import.open",
+        WatcherAction.OpenLatestLocal => "gallery.open",
+        WatcherAction.OpenOriginal => "thread.show-in-media",
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
+
     private static string DownloadsWatcherActionLabelKey(WatcherAction action) => action switch
     {
         WatcherAction.Pause => "booru.ui.watcher.pause",
@@ -818,7 +850,8 @@ public partial class MainWindow
             string labelKey = DownloadsWatcherActionLabelKey(action);
             string? problem = Problem(action);
             string id = action == WatcherAction.OpenBooru ? "downloads.watcher.openBooru" : labelKey;
-            builder.Item(id, Texts.T(labelKey), () => RunDownloadsWatcherAction(target, action, finding), problem is null, problem);
+            builder.Item(id, Texts.T(labelKey), () => RunDownloadsWatcherAction(target, action, finding), problem is null, problem,
+                icon: CommandCatalog.Get(DownloadsWatcherIconCommand(action)).Icon);
         }
 
         WatcherAction pauseAction = DownloadsWatcherPauseAction(row);

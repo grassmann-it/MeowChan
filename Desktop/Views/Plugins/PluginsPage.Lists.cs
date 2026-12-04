@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
@@ -245,21 +246,24 @@ public partial class PluginsPage
         C<TextBlock>("PluginsEmpty").Text = Texts.T(_catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
         { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
         C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = list == PluginList && _catalog != null && rows.Count == 0;
-        SetLabel("PluginListReset", "plugins.list.reset", filtered);
-        SetLabel("PluginListSelect", _bulkMode ? "plugins.list.done" : "plugins.list.selection");
-        SetLabel("PluginListMatch", "plugins.list.selectMatches", _bulkMode);
+        SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered);
+        string selectionCommand = _bulkMode ? "plugins.list.done" : "plugins.list.selection";
+        SetLabel("PluginListSelect", selectionCommand, selectionCommand);
+        SetLabel("PluginListMatch", "plugins.list.selectMatches", "selection.select-all", _bulkMode);
         int marked = matches.Count(row => row.Marked);
-        SetLabel("PluginListEnable", "plugins.list.enable", _bulkMode && marked > 0, marked);
-        SetLabel("PluginListDisable", "plugins.list.disable", _bulkMode && marked > 0, marked);
+        SetLabel("PluginListEnable", "plugins.list.enable", "plugins.enable", _bulkMode && marked > 0, marked);
+        SetLabel("PluginListDisable", "plugins.list.disable", "plugins.disable", _bulkMode && marked > 0, marked);
         RefreshListToolsWorkView();
         if (list == _sourceList) SourceListProjected?.Invoke(this, EventArgs.Empty);
         return;
 
-        void SetLabel(string name, string key, bool? visible = null, params object?[] args)
+        void SetLabel(string name, string key, string command, bool? visible = null, params object?[] args)
         {
             Button button = C<Button>(name);
             string label = Texts.T(key, args);
             button.Content = label;
+            string icon = CommandCatalog.Get(command).Icon;
+            if (IconButtons.KeyOf(button) != icon) CommandBindings.ShowIconBeforeText(button, icon);
             AutomationProperties.SetName(button, label);
             if (visible is { } show) button.IsVisible = show;
         }

@@ -215,6 +215,7 @@ public sealed class BuiltMenuIconAuditTests
             MenuItem[] intakeCheckboxes = intakeItems.OfType<MenuItem>()
                 .Where(row => row.ToggleType == MenuItemToggleType.CheckBox).ToArray();
             Assert.Equal(2, intakeCheckboxes.Length);
+            Assert.All(intakeCheckboxes, item => Assert.Null(item.Icon));
             MenuItem[] intakeActions = intakeItems.OfType<MenuItem>()
                 .Where(row => row.ToggleType == MenuItemToggleType.None).ToArray();
             Assert.Equal(7, intakeActions.Length);
