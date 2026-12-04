@@ -4,8 +4,15 @@ namespace MeowChan.Desktop.Booru;
 
 internal static class BooruWatcherPresentation
 {
-    internal static bool PausedBySession(BooruWatcherView watcher, bool sessionPaused) =>
-        sessionPaused && watcher.Status is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown;
+    internal static BooruWatcherStatus Status(BooruWatcherStatus status, bool blocked, bool sessionPaused) => status switch
+    {
+        BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown when blocked => BooruWatcherStatus.Error,
+        BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown when sessionPaused => BooruWatcherStatus.Paused,
+        _ => status
+    };
+
+    internal static string? AccountProblem(BooruWatcherView watcher, string? grantProblem) =>
+        grantProblem ?? AccountProblem(status: null, watcher.ErrorCode);
 
     internal static string? AccountProblem(BooruAccountStatus? status, string? errorCode)
     {

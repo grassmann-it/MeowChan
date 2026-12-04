@@ -915,7 +915,7 @@ public sealed class DownloadsBooruWatcherTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void PendingRequiredAccountStatusBlocksOneTimeCheckUntilResolved(bool grantWatcher, bool booruPage) => BooruComponentDispatcher.Run(async () =>
+    public void RequiredAccountStatusControlsWatcherChecksAcrossViews(bool grantWatcher, bool booruPage) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -929,8 +929,13 @@ public sealed class DownloadsBooruWatcherTests
         await using DesktopSessionHost session = new(profile.Path, [],
             updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
 
+        const string watcherId = "w-account";
+        const string checkCall = "check:" + watcherId;
+        const string pauseHelp = "Watchers do not check automatically while the session is paused.";
+        string blocked = Texts.T("downloads.watcher.state.Blocked");
         BooruUiHarness harness = new();
-        harness.Watchers.Seed(BooruUiFixtures.Watcher("w-paused", "gel", BooruWatcherStatus.Paused, harness.Clock));
+        harness.Watchers.Seed(BooruUiFixtures.Watcher(watcherId, "gel",
+            grantWatcher ? BooruWatcherStatus.Paused : BooruWatcherStatus.Active, harness.Clock));
         FakeBooruSearchPort search = new() { ProviderId = "gelbooru", ProviderName = "Gelbooru" };
         BooruWorkbenchServices services = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
         {
@@ -970,34 +975,75 @@ public sealed class DownloadsBooruWatcherTests
         window.Show();
         window.PlatformImpl!.Activated?.Invoke();
         await window.StartupTimingRestoreTask;
+        if (!grantWatcher) await session.SetPausedAsync(true);
 
         Assert.Equal(BooruAccountState.Saved,
             (await binding.SaveAsync(scope, descriptor, new Dictionary<string, string> { ["api_key"] = "token" })).State);
         Assert.Equal(BooruAccountState.Ready,
             (await binding.GrantAsync(scope, descriptor,
                 grantWatcher ? BooruAccountGrant.Watcher : BooruAccountGrant.Foreground)).State);
+        int readsBeforeVisit = secretStore.ReadCalls;
         secretStore.Block();
 
         if (booruPage)
         {
-            Press(window.FindControl<Button>("BooruNavigationButton")!);
+            Button booruNavigation = window.FindControl<Button>("BooruNavigationButton")!;
+            Press(booruNavigation);
             BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
             await page.ActivateAsync();
-            Assert.True(await page.View.ShowWatcherAsync(services.Search, "w-paused", () => true));
-            Button CardButton(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == prefix + "w-paused");
+            Assert.True(await page.View.ShowWatcherAsync(services.Search, watcherId, () => true));
+            Button CardButton(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == prefix + watcherId);
             Button CheckButton() => CardButton(BooruWorkbenchView.CheckPrefix);
+            string? CardStatus() => page.GetVisualDescendants().OfType<Border>().Single(card => card.Name == "BooruWatcher:" + watcherId)
+                .GetVisualDescendants().OfType<Border>().Single(badge => badge.Classes.Contains("workspace-status"))
+                .Child is TextBlock label ? label.Text : null;
             Assert.False(CheckButton().IsEffectivelyEnabled);
             Assert.Equal(Texts.T("booru.ui.watchers.loading"), ToolTip.GetTip(CheckButton()));
 
-            secretStore.Release();
-            if (!grantWatcher)
+            if (grantWatcher)
             {
+                await BooruTestSupport.WaitAsync(() => secretStore.ReadCalls > readsBeforeVisit, "Booru account read in flight");
+                var (list, downloadCheck) = await OpenDownloadsWatchersAsync();
+                Assert.False(downloadCheck.IsEffectivelyEnabled);
+                secretStore.Release();
+                await BooruTestSupport.WaitAsync(() => downloadCheck.IsEffectivelyEnabled, "Downloads using the pending Booru account read");
+                Assert.Equal(readsBeforeVisit + 1, secretStore.ReadCalls);
+
+                secretStore.Locked = true;
+                Press(booruNavigation);
+                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), Texts.T("booru.accounts.locked")),
+                    "Booru re-reading the locked account on entry");
+                Assert.False(CheckButton().IsEffectivelyEnabled);
+                Assert.Equal(readsBeforeVisit + 2, secretStore.ReadCalls);
+
+                secretStore.Locked = false;
+                secretStore.Block();
+                Press(window.FindControl<Button>("DownloadsNavigationButton")!);
+                Assert.False(downloadCheck.IsEffectivelyEnabled);
+                secretStore.Release();
+                await BooruTestSupport.WaitAsync(() => list.IsEffectivelyVisible && downloadCheck.IsEffectivelyEnabled,
+                    "Downloads re-reading the unlocked account on entry");
+                Assert.Equal(readsBeforeVisit + 3, secretStore.ReadCalls);
+                Press(booruNavigation);
+            }
+            else
+            {
+                secretStore.Release();
                 string problem = Texts.T("downloads.watcher.accountRequired");
                 await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), problem), "watcher approval tooltip");
                 Assert.False(CheckButton().IsEffectivelyEnabled);
+                Assert.Equal(blocked, CardStatus());
+                TextBlock banner = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "BooruWatcherSessionPause");
+                Assert.True(banner.IsEffectivelyVisible);
+                Assert.Equal(pauseHelp, banner.Text);
                 Assert.Equal(problem, AutomationProperties.GetHelpText(CheckButton()));
-                Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+                Assert.DoesNotContain(checkCall, harness.Watchers.Calls);
 
+                BooruWatcherListModel watcherList = page.Model.WatchersFor(services.Search).List;
+                harness.Watchers.OnList = () => throw new BooruPortException(BooruCodes.SourceUnavailable);
+                await watcherList.RefreshAsync();
+                await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible
+                    && text.Text == Texts.T("booru.ui.watchers.loadFailed", BooruText.CodeText(BooruCodes.SourceUnavailable))), "failed reload shown above the retained watcher card");
                 Press(CardButton(BooruWorkbenchView.WatcherAccountPrefix));
                 ContentControl settings = window.FindControl<ContentControl>("SettingsPageHost")!;
                 await BooruTestSupport.WaitAsync(() => settings.IsEffectivelyVisible, "Settings opened from the watcher card");
@@ -1015,48 +1061,78 @@ public sealed class DownloadsBooruWatcherTests
                     b => AutomationProperties.GetAutomationId(b) == "BooruAccountGrantWatcher");
                 await BooruTestSupport.WaitAsync(() => grant.IsEffectivelyVisible && grant.IsEffectivelyEnabled, "watcher grant in Settings");
 
-                Assert.Equal(BooruAccountState.Ready, (await binding.GrantAsync(scope, descriptor, BooruAccountGrant.Watcher)).State);
-                Press(window.FindControl<Button>("BooruNavigationButton")!);
+                Press(grant);
+                static bool IsConsent(Window dialog) => AutomationProperties.GetAutomationId(dialog) == "BooruAccountConsent";
+                await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(IsConsent), "watcher grant consent dialog");
+                Window consent = Assert.Single(window.OwnedWindows, IsConsent);
+                Button allow = ById<Button>(consent, "BooruAccountConsent.accept");
+                Press(allow);
+                await BooruTestSupport.WaitAsync(() => picker!.IsEffectivelyEnabled && !grant.IsEffectivelyEnabled,
+                    "watcher grant reflected in Settings after confirmation");
+                harness.Watchers.OnList = null;
+                await watcherList.RefreshAsync();
+                Press(booruNavigation);
             }
             await BooruTestSupport.WaitAsync(() => CheckButton().IsEffectivelyEnabled, "Booru Check once unlocked");
+            Assert.Equal(Texts.T("booru.ui.watcher.status.Paused"), CardStatus());
             Press(CheckButton());
-            await BooruTestSupport.WaitAsync(() => harness.Watchers.Calls.Contains("check:w-paused"), "manual check through the Booru card");
-            Assert.Single(harness.Watchers.Calls, call => call == "check:w-paused");
+            await BooruTestSupport.WaitAsync(() => harness.Watchers.Calls.Contains(checkCall), "manual check through the Booru card");
+            Assert.Single(harness.Watchers.Calls, call => call == checkCall);
             return;
         }
 
-        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
-        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
-        Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
+        var (downloadsList, check) = await OpenDownloadsWatchersAsync();
         TextBlock reason = window.FindControl<TextBlock>("DownloadsWatcherReason")!;
-        await BooruTestSupport.WaitAsync(() => list.ItemCount == 1, "paused required-account watcher");
-        list.SelectedIndex = 0;
-        await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsVisible, "inspector");
 
-        // While StatusAsync is still in flight, Check once must fail closed so a paused watcher cannot be checked.
+        // A pending account read blocks manual checks, including the row keyboard shortcut.
         Assert.False(check.IsEnabled);
-        Control origin = list.ContainerFromIndex(0) ?? list;
-        origin.Focus();
-        origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F5 });
-        Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+        window.UpdateLayout();
+        Assert.True(Assert.IsType<ListBoxItem>(downloadsList.ContainerFromIndex(0)).Focus());
+        PressKey(window, PhysicalKey.F5);
+        Assert.DoesNotContain(checkCall, harness.Watchers.Calls);
 
         secretStore.Release();
         if (grantWatcher)
+        {
             await BooruTestSupport.WaitAsync(() => check.IsEnabled, "Check once unlocked after Watcher grant confirmed");
+            Assert.True(Assert.IsType<ListBoxItem>(downloadsList.ContainerFromIndex(0)).Focus());
+            PressKey(window, PhysicalKey.F5);
+            await BooruTestSupport.WaitAsync(() => harness.Watchers.Calls.Contains(checkCall), "manual check via the Downloads shortcut");
+            Assert.Single(harness.Watchers.Calls, call => call == checkCall);
+        }
         else
         {
             await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(Texts.T("downloads.watcher.accountRequired"), StringComparison.Ordinal),
                 "missing watcher grant explanation after StatusAsync completes");
             Assert.False(check.IsEnabled);
+            Assert.Equal(blocked, AutomationProperties.GetName(window.FindControl<TextBlock>("DownloadsWatcherStatus")!));
+            Assert.Contains(pauseHelp, reason.Text!, StringComparison.Ordinal);
+            Assert.DoesNotContain(checkCall, harness.Watchers.Calls);
         }
-        Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
 
-        void Press(Button button)
+        async Task<(ListBox List, Button Check)> OpenDownloadsWatchersAsync()
         {
-            window.UpdateLayout();
+            if (booruPage) Press(window.FindControl<Button>("DownloadsNavigationButton")!);
+            window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+            ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+            await BooruTestSupport.WaitAsync(() => list.ItemCount == 1, "required-account watcher in Downloads");
+            list.SelectedIndex = 0;
+            await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsEffectivelyVisible, "inspector");
+            return (list, window.FindControl<Button>("DownloadsWatcherCheck")!);
+        }
+
+        static void Press(Button button)
+        {
+            Window target = Assert.IsAssignableFrom<Window>(TopLevel.GetTopLevel(button));
+            target.UpdateLayout();
             Assert.True(button.Focus());
-            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            PressKey(target, PhysicalKey.Space);
+        }
+
+        static void PressKey(Window target, PhysicalKey key)
+        {
+            target.KeyPressQwerty(key, RawInputModifiers.None);
+            target.KeyReleaseQwerty(key, RawInputModifiers.None);
         }
     });
 
@@ -1401,6 +1477,10 @@ public sealed class DownloadsBooruWatcherTests
     {
         private readonly Dictionary<string, byte[]> _values = new(StringComparer.Ordinal);
         private readonly ManualResetEventSlim _gate = new(initialState: false);
+        private int _readCalls;
+
+        public int ReadCalls => Volatile.Read(ref _readCalls);
+        public bool Locked { get; set; }
 
         public void Block() => _gate.Reset();
         public void Release() => _gate.Set();
@@ -1414,7 +1494,9 @@ public sealed class DownloadsBooruWatcherTests
 
         public SecretStoreRead Read(string target, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref _readCalls);
             _gate.Wait(cancellationToken);
+            if (Locked) return new SecretStoreRead(SecretStoreStatus.Locked);
             lock (_values)
                 return _values.TryGetValue(target, out byte[]? bytes)
                     ? new SecretStoreRead(SecretStoreStatus.Available, bytes.ToArray())

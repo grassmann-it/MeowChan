@@ -4601,7 +4601,7 @@
     "booru.watcher.problem.persist_failed": "La modification n’a pas pu être enregistrée dans ce profil. Vérifiez l’espace libre et les droits du dossier, puis réessayez.",
     "booru.watcher.problem.refusal_pending": "La file a refusé l’original, mais le refus n’a pas pu être enregistré. L’original pourrait être téléchargé après le redémarrage. Réessayez d’enregistrer le refus.",
     "booru.watcher.problem.scheduler_stopped": "MeowChan se ferme ; les veilles ne sont plus vérifiées.",
-    "booru.watcher.problem.session_paused": "La session est en pause ; les veilles ne se vérifient pas automatiquement tant que vous ne reprenez pas. « Vérifier maintenant » fonctionne toujours.",
+    "booru.watcher.problem.session_paused": "Les veilles ne se vérifient pas automatiquement pendant la pause de la session.",
     "booru.watcher.problem.profile_suspended": "Le profil est occupé par une étape de maintenance ; les veilles reprennent ensuite.",
     "booru.watcher.problem.scheduler_not_started": "Les veilles démarrent encore. Réessayez dans un instant.",
     "booru.watcher.problem.invalid_query": "Cette recherche ne peut pas être surveillée. Utilisez la syntaxe des étiquettes de la source sélectionnée.",

@@ -30,11 +30,10 @@ internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, 
 internal static class DownloadsWatcherProjection
 {
     internal static DownloadsWatcherFilter State(BooruWatcherView watcher, DateTimeOffset? retry,
-        bool blocked, bool pausedBySession = false) => watcher.Status switch
+        bool blocked, bool sessionPaused = false) => BooruWatcherPresentation.Status(watcher.Status, blocked, sessionPaused) switch
     {
         BooruWatcherStatus.Checking => DownloadsWatcherFilter.Checking,
         BooruWatcherStatus.Paused => DownloadsWatcherFilter.Paused,
-        _ when pausedBySession => DownloadsWatcherFilter.Paused,
         BooruWatcherStatus.Error => DownloadsWatcherFilter.Blocked,
         _ when retry.HasValue || blocked => DownloadsWatcherFilter.Blocked,
         _ => DownloadsWatcherFilter.Waiting

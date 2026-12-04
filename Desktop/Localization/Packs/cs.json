@@ -4361,7 +4361,7 @@
     "booru.watcher.problem.persist_failed": "Změnu se nepodařilo uložit do tohoto profilu. Zkontrolujte volné místo na disku a oprávnění složky a zkuste to znovu.",
     "booru.watcher.problem.refusal_pending": "Fronta odmítla originál, ale odmítnutí se nepodařilo uložit. Po restartu se originál může stáhnout. Zkuste odmítnutí uložit znovu.",
     "booru.watcher.problem.scheduler_stopped": "MeowChan se zavírá; sledování se už nekontrolují.",
-    "booru.watcher.problem.session_paused": "Stahování je v této relaci pozastaveno; sledování se automaticky nekontrolují, dokud ho neobnovíte. „Zkontrolovat teď“ stále funguje.",
+    "booru.watcher.problem.session_paused": "Sledování se během pozastavení relace nekontrolují automaticky.",
     "booru.watcher.problem.profile_suspended": "Profil je zaneprázdněn údržbou; sledování poté pokračují.",
     "booru.watcher.problem.scheduler_not_started": "Sledování se ještě spouštějí. Zkuste to za chvíli znovu.",
     "booru.watcher.problem.invalid_query": "Toto hledání nelze sledovat. Použijte syntaxi štítků vybraného zdroje.",

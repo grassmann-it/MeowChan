@@ -12,14 +12,10 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private sealed class WatcherAccountRead(BooruAccountScope scope)
-    {
-        internal BooruAccountScope Scope { get; } = scope;
-        internal BooruAccountStatus? Status { get; set; }
-    }
-
-    private readonly Dictionary<BooruWorkbenchServices, WatcherAccountRead> _watcherAccountReads = new();
-    private CancellationTokenSource? _watcherAccountVisit;
+    // A null status represents a read in flight, shared by both watcher views.
+    private readonly Dictionary<BooruAccountScope, BooruAccountStatus?> _watcherAccountReads = new();
+    private CancellationTokenSource? _watcherAccountReadsLifetime;
+    private WorkspacePage? _watcherAccountPage;
 
     private BooruAccountManagement? GetWatcherAccount(BooruWorkbenchServices services) =>
         GetBooruAccounts().FirstOrDefault(account => account.Scope.PluginId == services.PluginId
@@ -30,9 +26,9 @@ public partial class MainWindow
     {
         var account = GetWatcherAccount(services);
         if (account is not { Descriptor.Access: BooruAccountAccess.Required }) return (account?.Scope, null, null);
-        if (!_watcherAccountReads.TryGetValue(services, out var read) || read.Scope != account.Scope || read.Status is null)
+        if (_watcherAccountReads.GetValueOrDefault(account.Scope) is not { } status)
             return (account.Scope, null, "booru.ui.watchers.loading");
-        string? grantProblem = BooruWatcherPresentation.AccountProblem(read.Status, errorCode: null);
+        string? grantProblem = BooruWatcherPresentation.AccountProblem(status, errorCode: null);
         return (account.Scope, grantProblem, grantProblem);
     }
 
@@ -44,38 +40,49 @@ public partial class MainWindow
 
     private void RefreshWatcherAccountVisit()
     {
-        if (_isClosing || !(DownloadsWatcherTabShowing || _selectedPage == WorkspacePage.Booru && CanOpenBooru))
+        if (_isClosing)
         {
             EndWatcherAccountVisit();
             return;
         }
 
-        CancellationToken token = (_watcherAccountVisit ??= new()).Token;
-        var active = _session.ActiveBooruServices;
-        foreach (var services in _watcherAccountReads.Keys.Except(active).ToArray()) _watcherAccountReads.Remove(services);
-        foreach (var services in active)
+        WorkspacePage? page = DownloadsWatcherTabShowing ? WorkspacePage.Downloads
+            : _selectedPage == WorkspacePage.Booru && CanOpenBooru && _booruPage?.View.IsWatchersTabSelected == true
+                ? WorkspacePage.Booru : null;
+        bool entering = _watcherAccountPage != page;
+        _watcherAccountPage = page;
+        if (page is null) return;
+
+        var accounts = _session.ActiveBooruServices.Where(services => services.SupportsWatchers)
+            .Select(GetWatcherAccount).OfType<BooruAccountManagement>()
+            .Where(account => account.Descriptor.Access == BooruAccountAccess.Required)
+            .DistinctBy(account => account.Scope).ToArray();
+        foreach (var scope in _watcherAccountReads.Keys.Except(accounts.Select(account => account.Scope)).ToArray())
+            if (_watcherAccountReads[scope] is not null) _watcherAccountReads.Remove(scope);
+
+        CancellationToken token = (_watcherAccountReadsLifetime ??= new()).Token;
+        foreach (var account in accounts)
         {
-            if (!services.SupportsWatchers || GetWatcherAccount(services) is not { Descriptor.Access: BooruAccountAccess.Required } account)
-            {
-                _watcherAccountReads.Remove(services);
-                continue;
-            }
-            if (_watcherAccountReads.GetValueOrDefault(services)?.Scope == account.Scope) continue;
-            WatcherAccountRead read = new(account.Scope);
-            _watcherAccountReads[services] = read;
-            OpenActions.Start(() => ReadWatcherAccountAsync(services, account, read, token), "booru.watcher.account");
+            if (_watcherAccountReads.TryGetValue(account.Scope, out var status) && (status is null || !entering)) continue;
+            _watcherAccountReads[account.Scope] = null;
+            OpenActions.Start(() => ReadWatcherAccountAsync(account, token), "booru.watcher.account");
         }
+        if (page == WorkspacePage.Booru) _booruPage?.View.RefreshWatcherPresentation();
     }
 
-    private async Task ReadWatcherAccountAsync(BooruWorkbenchServices services, BooruAccountManagement account,
-        WatcherAccountRead read, CancellationToken token)
+    private async Task ReadWatcherAccountAsync(BooruAccountManagement account, CancellationToken token)
     {
         BooruAccountStatus status;
         try { status = await account.StatusAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-        if (token.IsCancellationRequested || !ReferenceEquals(_watcherAccountReads.GetValueOrDefault(services), read)
-            || GetWatcherAccount(services)?.Scope != account.Scope) return;
-        read.Status = status;
+        catch
+        {
+            if (!token.IsCancellationRequested) _watcherAccountReads.Remove(account.Scope);
+            throw;
+        }
+        if (token.IsCancellationRequested) return;
+        _watcherAccountReads[account.Scope] = status;
+        if (_watcherAccountPage is null) return;
         _booruPage?.View.RefreshWatcherPresentation();
         RenderDownloadsWatchers();
     }
@@ -83,9 +90,10 @@ public partial class MainWindow
     private void EndWatcherAccountVisit()
     {
         _watcherAccountReads.Clear();
-        if (_watcherAccountVisit is not { } visit) return;
-        _watcherAccountVisit = null;
-        visit.Cancel();
-        visit.Dispose();
+        _watcherAccountPage = null;
+        if (_watcherAccountReadsLifetime is not { } lifetime) return;
+        _watcherAccountReadsLifetime = null;
+        lifetime.Cancel();
+        lifetime.Dispose();
     }
 }

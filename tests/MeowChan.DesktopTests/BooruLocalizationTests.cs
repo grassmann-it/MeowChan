@@ -252,7 +252,7 @@ public sealed class BooruLocalizationTests : IDisposable
             if (BooruText.Load(new BooruResultRowView(post, load, "code")) is { } text) yield return text;
         foreach (BooruWatcherStatus status in Enum.GetValues<BooruWatcherStatus>())
             foreach (bool cooling in new[] { false, true })
-                yield return BooruText.WatcherStatus(new BooruWatcherRowView(BooruUiFixtures.Watcher("w", "cat", status)), cooling);
+                yield return BooruText.WatcherStatus(status, cooling);
         foreach (BooruWatcherBlock block in Enum.GetValues<BooruWatcherBlock>().Where(block => block != BooruWatcherBlock.None))
             yield return BooruText.WatcherBlock(block, now);
         foreach (string code in new[] { "watcher_removed", "watcher_paused", "check_already_running", "cooldown_active",

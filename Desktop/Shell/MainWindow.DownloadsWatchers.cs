@@ -391,9 +391,6 @@ public partial class MainWindow
             : Texts.T("booru.content.prompt");
     }
 
-    private static string? DownloadsWatcherAccountProblem(string? grantProblem, BooruWatcherView watcher) =>
-        grantProblem ?? BooruWatcherPresentation.AccountProblem(null, watcher.ErrorCode);
-
     private void RenderDownloadsWatchers()
     {
         int watcherCount = UpdateDownloadsWatcherCount();
@@ -424,9 +421,9 @@ public partial class MainWindow
                 DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, now);
                 _downloadsWatcherHasRetry |= retry.HasValue;
                 bool blocked = contentBlocked || view.Status == BooruWatcherListStatus.Failed
-                    || DownloadsWatcherAccountProblem(grantProblem, watcher) is not null;
-                bool pausedBySession = !blocked && BooruWatcherPresentation.PausedBySession(watcher, sessionPaused);
-                DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked, pausedBySession);
+                    || BooruWatcherPresentation.AccountProblem(watcher, grantProblem) is not null;
+                DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked, sessionPaused);
+                bool pausedBySession = state == DownloadsWatcherFilter.Paused && watcher.Status != BooruWatcherStatus.Paused;
                 counts[(int)state]++;
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
@@ -647,7 +644,7 @@ public partial class MainWindow
         DownloadsWatcherTiming.Text = string.Join(" · ", new[] { selected.Source, lastCheck, selected.Next }.OfType<string>());
         string? contentProblem = DownloadsWatcherContentProblem();
         var accountState = GetWatcherAccountState(source.Services);
-        string? account = DownloadsWatcherAccountProblem(accountState.GrantProblem, watcher);
+        string? account = BooruWatcherPresentation.AccountProblem(watcher, accountState.GrantProblem);
         DateTimeOffset now = source.Services.Clock.GetUtcNow();
         DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, now);
         List<string> reasons = new();

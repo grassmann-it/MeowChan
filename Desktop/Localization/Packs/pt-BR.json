@@ -4335,7 +4335,7 @@
     "booru.watcher.problem.persist_failed": "Não foi possível salvar a alteração neste perfil. Verifique o espaço livre em disco e as permissões da pasta e tente de novo.",
     "booru.watcher.problem.refusal_pending": "A fila recusou o original, mas não foi possível salvar a recusa. O original pode ser baixado após a reinicialização. Tente salvar a recusa novamente.",
     "booru.watcher.problem.scheduler_stopped": "O MeowChan está fechando; os monitores não são mais verificados.",
-    "booru.watcher.problem.session_paused": "Os downloads estão pausados nesta sessão; os monitores não verificam automaticamente até você retomar. “Verificar agora” continua funcionando.",
+    "booru.watcher.problem.session_paused": "Os monitores não verificam automaticamente enquanto a sessão está pausada.",
     "booru.watcher.problem.profile_suspended": "O perfil está ocupado com uma etapa de manutenção; os monitores continuam depois.",
     "booru.watcher.problem.scheduler_not_started": "Os monitores ainda estão iniciando. Tente de novo em instantes.",
     "booru.watcher.problem.invalid_query": "Esta pesquisa não pode ser monitorada. Use a sintaxe de tags da fonte selecionada.",

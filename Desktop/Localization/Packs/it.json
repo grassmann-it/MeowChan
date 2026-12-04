@@ -4335,7 +4335,7 @@
     "booru.watcher.problem.persist_failed": "Impossibile salvare la modifica in questo profilo. Controlla lo spazio libero su disco e i permessi della cartella, poi riprova.",
     "booru.watcher.problem.refusal_pending": "La coda ha rifiutato l’originale, ma non è stato possibile salvare il rifiuto. L’originale potrebbe essere scaricato dopo il riavvio. Riprova a salvare il rifiuto.",
     "booru.watcher.problem.scheduler_stopped": "MeowChan si sta chiudendo; i monitoraggi non vengono più controllati.",
-    "booru.watcher.problem.session_paused": "La sessione è in pausa; i monitoraggi non vengono controllati automaticamente finché non riprendi. «Controlla ora» continua a funzionare.",
+    "booru.watcher.problem.session_paused": "I monitoraggi non vengono controllati automaticamente mentre la sessione è in pausa.",
     "booru.watcher.problem.profile_suspended": "Il profilo è occupato con un passaggio di manutenzione; i monitoraggi proseguono dopo.",
     "booru.watcher.problem.scheduler_not_started": "I monitoraggi sono ancora in fase di avvio. Riprova tra un momento.",
     "booru.watcher.problem.invalid_query": "Questa ricerca non può essere monitorata. Usa la sintassi dei tag della fonte selezionata.",

@@ -4361,7 +4361,7 @@
     "booru.watcher.problem.persist_failed": "Nie udało się zapisać zmiany w tym profilu. Sprawdź wolne miejsce na dysku i uprawnienia folderu, a następnie spróbuj ponownie.",
     "booru.watcher.problem.refusal_pending": "Kolejka odrzuciła oryginał, ale nie udało się zapisać odmowy. Oryginał może zostać pobrany po ponownym uruchomieniu. Spróbuj ponownie zapisać odmowę.",
     "booru.watcher.problem.scheduler_stopped": "MeowChan jest zamykany; obserwacje nie są już sprawdzane.",
-    "booru.watcher.problem.session_paused": "Pobieranie w tej sesji jest wstrzymane; obserwacje nie są sprawdzane automatycznie do czasu wznowienia. „Sprawdź teraz” nadal działa.",
+    "booru.watcher.problem.session_paused": "Obserwacje nie są sprawdzane automatycznie, gdy sesja jest wstrzymana.",
     "booru.watcher.problem.profile_suspended": "Profil jest zajęty krokiem konserwacji; obserwacje będą kontynuowane potem.",
     "booru.watcher.problem.scheduler_not_started": "Obserwacje jeszcze się uruchamiają. Spróbuj ponownie za chwilę.",
     "booru.watcher.problem.invalid_query": "Tego wyszukiwania nie można obserwować. Użyj składni tagów wybranego źródła.",

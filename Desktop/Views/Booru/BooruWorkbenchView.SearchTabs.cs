@@ -445,6 +445,8 @@ internal sealed partial class BooruWorkbenchView
     private IBooruSearchPort? _watchersSource;
     private BooruWorkbenchModel.WatcherBinding DisplayedWatcherBinding => _model.WatchersFor(_watchersSource);
     private BooruWatcherListModel DisplayedWatchers => DisplayedWatcherBinding.List;
+    internal bool IsWatchersTabSelected => ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+    internal Action? WatchersTabChanged { get; set; }
 
     internal void ShowSearchForWatcherSetup()
     {
@@ -529,11 +531,12 @@ internal sealed partial class BooruWorkbenchView
 
     private void SyncTabContent()
     {
-        bool showWatchers = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        bool showWatchers = IsWatchersTabSelected;
         if (_watchersContent.IsVisible == showWatchers) return;
         if (showWatchers) DismissSearchPopups();
         SearchContent.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
+        WatchersTabChanged?.Invoke();
     }
 
     private void DismissSearchPopups()

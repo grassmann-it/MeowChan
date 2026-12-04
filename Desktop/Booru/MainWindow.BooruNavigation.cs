@@ -101,10 +101,10 @@ public partial class MainWindow
         {
             if (_selectedPage == WorkspacePage.Booru) OpenBooruAccount(scope, stillRequested);
         };
-        page.View.ResolveWatcherAccount = services =>
+        page.View.ResolveWatcherAccount = GetWatcherAccountState;
+        page.View.WatchersTabChanged = () =>
         {
-            var account = GetWatcherAccountState(services);
-            return (account.Scope, account.CheckProblem);
+            if (ReferenceEquals(_booruPage, page)) RefreshWatcherAccountVisit();
         };
         page.View.OpenWatcherAccount = page.View.OpenSearchAccount;
         page.View.SetWatcherSessionPaused(session.Projection.IsPaused);
@@ -194,7 +194,6 @@ public partial class MainWindow
         }
         if (_isClosing) return;
 
-        RefreshWatcherVisits();
         _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
         if (_booruPage is { } page && !page.HasSources(_session.ActiveBooruServices)) DisposeBooruPage();
         if (_selectedPage == WorkspacePage.Booru && CanOpenBooru)
@@ -213,6 +212,7 @@ public partial class MainWindow
             // completed from the normal busy/restore transitions below.
             RequestBooruUnavailableFallback();
         }
+        RefreshWatcherVisits();
         SyncBooruNavigation();
         UpdateInteractionState();
         TryCompleteBooruUnavailableFallback();

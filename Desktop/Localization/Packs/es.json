@@ -4601,7 +4601,7 @@
     "booru.watcher.problem.persist_failed": "No se pudo guardar el cambio en este perfil. Compruebe el espacio libre y los permisos de la carpeta e inténtelo de nuevo.",
     "booru.watcher.problem.refusal_pending": "La cola rechazó el original, pero no se pudo guardar el rechazo. El original podría descargarse tras reiniciar. Intenta guardar el rechazo de nuevo.",
     "booru.watcher.problem.scheduler_stopped": "MeowChan se está cerrando; los vigilantes ya no se comprueban.",
-    "booru.watcher.problem.session_paused": "La sesión está en pausa; los vigilantes no comprueban de forma automática hasta que la reanude. «Comprobar ahora» sigue funcionando.",
+    "booru.watcher.problem.session_paused": "Los vigilantes no comprueban automáticamente mientras la sesión está en pausa.",
     "booru.watcher.problem.profile_suspended": "El perfil está ocupado con un paso de mantenimiento; los vigilantes continúan después.",
     "booru.watcher.problem.scheduler_not_started": "Los vigilantes aún se están iniciando. Inténtelo de nuevo en un momento.",
     "booru.watcher.problem.invalid_query": "Esta búsqueda no se puede vigilar. Use la sintaxis de etiquetas de la fuente seleccionada.",

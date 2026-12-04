@@ -4402,7 +4402,7 @@
     "booru.watcher.problem.persist_failed": "无法在此配置文件中保存更改。请检查可用磁盘空间和文件夹权限，然后重试。",
     "booru.watcher.problem.refusal_pending": "下载队列拒绝了原图，但未能保存拒绝状态。重启后仍可能下载原图。请重试保存拒绝状态。",
     "booru.watcher.problem.scheduler_stopped": "MeowChan 正在关闭；不再检查关注器。",
-    "booru.watcher.problem.session_paused": "本次会话已暂停；恢复之前，关注器不会自动检查。“立即检查”仍然可用。",
+    "booru.watcher.problem.session_paused": "会话暂停期间，关注器不会自动检查。",
     "booru.watcher.problem.profile_suspended": "配置文件正在执行维护步骤；之后关注器会继续运行。",
     "booru.watcher.problem.scheduler_not_started": "关注器仍在启动中。请稍后重试。",
     "booru.watcher.problem.invalid_query": "无法监视此搜索。请使用所选来源的标签语法。",

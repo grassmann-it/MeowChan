@@ -4402,7 +4402,7 @@
     "booru.watcher.problem.persist_failed": "変更をこのプロファイルに保存できませんでした。ディスクの空き容量とフォルダーの権限を確認してから、もう一度お試しください。",
     "booru.watcher.problem.refusal_pending": "キューはオリジナルを拒否しましたが、拒否を保存できませんでした。再起動後にオリジナルがダウンロードされる場合があります。拒否の保存をやり直してください。",
     "booru.watcher.problem.scheduler_stopped": "MeowChanは終了中です。監視はもう確認されません。",
-    "booru.watcher.problem.session_paused": "このセッションは一時停止中です。再開するまで監視は自動では確認されません。「今すぐ確認」は引き続き使えます。",
+    "booru.watcher.problem.session_paused": "セッションの一時停止中は、監視の自動チェックは行われません。",
     "booru.watcher.problem.profile_suspended": "プロファイルはメンテナンス処理中です。終了後に監視が再開されます。",
     "booru.watcher.problem.scheduler_not_started": "監視はまだ起動中です。しばらくしてからもう一度お試しください。",
     "booru.watcher.problem.invalid_query": "この検索は監視できません。選択した情報源のタグ形式を使ってください。",
