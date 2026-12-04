@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -192,10 +193,17 @@ public sealed class UnitsAndTimestampTests : IDisposable
             InterruptedNativeMediaOperation op = new(false, Guid.NewGuid(), "sha256", new ResourceId("s", "b", "1"),
                 NativeMediaImportOperationState.Prepared, importedUtc, 2048);
             InterruptedTransfersDialog dialog = new([op]);
-            StackPanel rows = dialog.FindControl<StackPanel>("InterruptedTransfersRows")!;
-            TextBlock row = Assert.IsType<TextBlock>(Assert.Single(rows.Children));
-            Assert.Contains(TimestampText.Detail(importedUtc, CultureInfo.GetCultureInfo("de")), row.Text);
-            Assert.DoesNotContain("11/12/2026", row.Text, StringComparison.Ordinal);
+            try
+            {
+                dialog.Show();
+                dialog.UpdateLayout();
+                StackPanel rows = Assert.Single(dialog.GetVisualDescendants().OfType<StackPanel>(),
+                    panel => panel.Name == "InterruptedTransfersRows");
+                TextBlock row = Assert.IsType<TextBlock>(Assert.Single(rows.Children));
+                Assert.Contains(TimestampText.Detail(importedUtc, CultureInfo.GetCultureInfo("de")), row.Text);
+                Assert.DoesNotContain("11/12/2026", row.Text, StringComparison.Ordinal);
+            }
+            finally { dialog.Close(); }
         }
         finally
         {

@@ -395,7 +395,7 @@ public sealed class BooruSearchDestinationTests
         BooruNamedContentProfile first = new(BooruContentProfileStore.DefaultProfileId, string.Empty, initialSettings);
         BooruNamedContentProfile second = new(secondId, "Strict Safe Filtering Profile For Shared Narrow Displays", strictSettings);
         BooruContentProfileSnapshot snapshot = new(BooruContentProfileState.Ready, initialSettings,
-            new BooruContentFilter(1, initialSettings), Revision: 1, ActiveProfileId: first.Id, Profiles: [first, second]);
+            new BooruContentFilter(1, initialSettings)) { ActiveProfileId = first.Id, Profiles = [first, second] };
         BooruWorkspaceContent content = new(snapshot);
         BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
         harness.Watchers.CatalogUsage = new(80, 2, 100);
@@ -410,7 +410,6 @@ public sealed class BooruSearchDestinationTests
             {
                 Settings = chosen.Settings,
                 Filter = new BooruContentFilter(nextRevision, chosen.Settings),
-                Revision = nextRevision,
                 ActiveProfileId = chosen.Id
             });
             return Task.CompletedTask;
@@ -504,6 +503,7 @@ public sealed class BooruSearchDestinationTests
             void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
             {
                 window.KeyPressQwerty(key, modifiers);
+                window.KeyReleaseQwerty(key, modifiers);
                 Settle(window);
             }
         }
