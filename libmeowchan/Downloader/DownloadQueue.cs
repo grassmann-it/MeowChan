@@ -1104,8 +1104,8 @@ public partial class DownloadQueue
         // A scheduler retry already has an admitted row. It neither rewrites that
         // row nor releases its schedule while waiting for target/capacity.
         if (expected != null) return WorkStateComparison.Equal(previous, expected);
-        // Only a first acceptance may capture a volume implicitly. Reobservations (including a
-        // provider revision at the same path) inherit the existing binding, even if it is absent.
+        // Reobservations inherit existing bindings. A completed legacy row may recover
+        // a missing binding from its confirmed root and an existing original.
         string? volume = previous == null ? FirstChanVolume(item) : previous.TargetVolume;
         item = item.WithTargetVolume(volume);
         // A pre-revision journal row may acquire host revision evidence on its
@@ -1113,6 +1113,13 @@ public partial class DownloadQueue
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
+        if (previous is { Status: MediaWorkStatus.Succeeded } && string.IsNullOrWhiteSpace(volume)
+            && !newRevision && !legacyEvidenceUpgrade)
+        {
+            volume = previous.CommittedAssetId != null ? FindLegacyCompletedVolume(item) : null;
+            if (volume == null) return false;
+            item = item.WithTargetVolume(volume);
+        }
         DateTimeOffset now = _timeProvider.GetUtcNow();
         MediaWork next = previous == null || newRevision ? new MediaWork
         {
@@ -1124,6 +1131,7 @@ public partial class DownloadQueue
             Status = MediaWorkStatus.Ready
         } : previous with
         {
+            TargetVolume = volume,
             DownloadUrl = item.DownloadUri.AbsoluteUri,
             OriginalFileName = item.OriginalFileName,
             LegacyPath = item.LegacyPath,
@@ -1131,7 +1139,8 @@ public partial class DownloadQueue
             AttachmentReferences = item.AttachmentReferences,
             Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
             CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId,
-            VerificationReceipt = !legacyEvidenceUpgrade && Equals(previous.AttachmentReferences, item.AttachmentReferences)
+            VerificationReceipt = !legacyEvidenceUpgrade && previous.TargetVolume == volume
+                && Equals(previous.AttachmentReferences, item.AttachmentReferences)
                 ? previous.VerificationReceipt : null
         };
         if (next.RequiresTargetConfirmation)
@@ -1203,6 +1212,29 @@ public partial class DownloadQueue
         // A missing root can expose its writable parent. Park work on the confirmed
         // volume so it resumes only when the target directory resolves there again.
         return root.Volume;
+    }
+
+    private string? FindLegacyCompletedVolume(DownloadItem item)
+    {
+        string directory = TargetPath(item);
+        if (item.ConfirmedChanRoot is not { } root || string.IsNullOrWhiteSpace(root.Volume)
+            || !ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, item.Thread), root.Path))
+            return null;
+
+        try
+        {
+            // An empty mountpoint can resolve to its parent's volume. Require a regular original on
+            // the confirmed filesystem before binding, and reject aliases and separate child mounts.
+            if (ProfileSnapshot.FindLinkedEntry(item.DestinationPath) != null
+                || RegularProfileFile.TryGetIdentity(item.DestinationPath) == null
+                || _targets.ReadVolume(root.Path) != root.Volume || _targets.ReadVolume(directory) != root.Volume)
+                return null;
+            return root.Volume;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>True while the thread still owns the same durable resource generation and is not being cancelled.</summary>
