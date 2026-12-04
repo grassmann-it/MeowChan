@@ -35,10 +35,44 @@ public sealed class GalleryFileMetadataStoreTests
             Entry(profile.Path, directory, "image", "photo.jpg", digestDigit: 'B'), CancellationToken.None));
         Assert.Equal(new long[] { 1, 84_012 },
             (await saved.ReadVideoMarksAsync(video, CancellationToken.None)).Select(mark => mark.PositionMs));
-        Assert.Equal("Scene two", Assert.Single(await saved.RemoveVideoMarkAsync(video, firstMark, CancellationToken.None)).Name);
+        Assert.Equal("Scene two", Assert.Single((await saved.RemoveVideoMarkAsync(video, firstMark, CancellationToken.None)).Marks).Name);
         await saved.SetRotationAsync(image, 0, CancellationToken.None);
         Assert.Equal(0, await saved.ReadRotationAsync(image, CancellationToken.None));
         Assert.Single(await saved.ReadVideoMarksAsync(video, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task RemovedVideoMarkUndoRestoresOnlyTheExactMarkAndOriginal()
+    {
+        using TempDirectory profile = new();
+        string directory = Path.Combine(profile.Path, "media");
+        GalleryEntry original = Entry(profile.Path, directory, "video", "clip.webm");
+        GalleryEntry replacement = Entry(profile.Path, directory, "video", "clip.webm", digestDigit: 'B');
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+
+        GalleryVideoMark removed = Assert.Single(await store.AddVideoMarkAsync(original, 1_234, "Opening", default));
+        await store.AddVideoMarkAsync(original, 1_234, "Same time", default);
+        var removal = await store.RemoveVideoMarkAsync(original, removed.Id, default);
+        GalleryVideoMark other = Assert.Single(removal.Marks);
+        var undo = removal.Undo;
+        Assert.NotNull(undo);
+        Assert.Null((await store.RemoveVideoMarkAsync(original, removed.Id, default)).Undo);
+
+        await store.AddVideoMarkAsync(original, 3_000, "Later", default);
+        await store.AddVideoMarkAsync(replacement, 4_000, "Replacement", default);
+        using CancellationTokenSource retired = new();
+        retired.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => undo(retired.Token));
+        Assert.DoesNotContain(await store.ReadVideoMarksAsync(original, default), mark => mark.Id == removed.Id);
+
+        await undo(default);
+        await undo(default);
+        IReadOnlyList<GalleryVideoMark> persisted = await store.ReadVideoMarksAsync(original, default);
+        Assert.Equal(removed, Assert.Single(persisted, mark => mark.Id == removed.Id));
+        Assert.Contains(other, persisted);
+        Assert.Equal(new long[] { 1_234, 1_234, 3_000 }, persisted.Select(mark => mark.PositionMs));
+        Assert.Equal("Replacement", Assert.Single(await store.ReadVideoMarksAsync(replacement, default)).Name);
     }
 
     [Fact]

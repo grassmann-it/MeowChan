@@ -15,6 +15,7 @@ using MeowChan.Storage;
 namespace MeowChan.Gallery;
 
 internal sealed record GalleryVideoMark(Guid Id, long PositionMs, string Name);
+internal delegate Task<IReadOnlyList<GalleryVideoMark>> UndoVideoMarkRemoval(CancellationToken token);
 
 /// <summary>Private viewer settings for a particular verified original in its manifest directory.</summary>
 internal sealed class GalleryFileMetadataStore(ProfileLease lease)
@@ -68,12 +69,32 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         return Array.AsReadOnly(next.Marks);
     }
 
-    internal async Task<IReadOnlyList<GalleryVideoMark>> RemoveVideoMarkAsync(GalleryEntry entry, Guid id, CancellationToken token)
+    internal async Task<(IReadOnlyList<GalleryVideoMark> Marks, UndoVideoMarkRemoval? Undo)>
+        RemoveVideoMarkAsync(GalleryEntry entry, Guid id, CancellationToken token)
     {
-        FileMetadata next = await ChangeAsync(RequireKey(entry, SavedMediaKind.Video), metadata =>
+        FileKey key = RequireKey(entry, SavedMediaKind.Video);
+        GalleryVideoMark? removed = null;
+        FileMetadata next = await ChangeAsync(key, metadata =>
         {
-            GalleryVideoMark[] marks = metadata.Marks.Where(mark => mark.Id != id).ToArray();
-            return marks.Length == metadata.Marks.Length ? metadata : metadata with { Marks = marks };
+            removed = Array.Find(metadata.Marks, mark => mark.Id == id);
+            return removed == null ? metadata : metadata with { Marks = metadata.Marks.Where(mark => mark.Id != id).ToArray() };
+        }, token).ConfigureAwait(false);
+        // The inverse carries the exact original key and the mark read inside the successful write.
+        UndoVideoMarkRemoval? undo = removed is { } deleted ? ct => RestoreVideoMarkAsync(key, deleted, ct) : null;
+        return (Array.AsReadOnly(next.Marks), undo);
+    }
+
+    private async Task<IReadOnlyList<GalleryVideoMark>> RestoreVideoMarkAsync(FileKey key, GalleryVideoMark mark, CancellationToken token)
+    {
+        FileMetadata next = await ChangeAsync(key, metadata =>
+        {
+            if (Array.Find(metadata.Marks, item => item.Id == mark.Id) is { } existing)
+            {
+                if (existing == mark) return metadata;
+                throw new InvalidOperationException("The video mark ID already exists.");
+            }
+            if (metadata.Marks.Length >= MaximumMarksPerFile) throw new InvalidOperationException("The video mark limit is reached.");
+            return metadata with { Marks = metadata.Marks.Append(mark).OrderBy(item => item.PositionMs).ToArray() };
         }, token).ConfigureAwait(false);
         return Array.AsReadOnly(next.Marks);
     }
