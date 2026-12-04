@@ -55,7 +55,7 @@ public sealed partial class MediaPage
     {
         string name = Texts.T("media.managed.open") + "…";
         _managedImages.Content = name;
-        CommandBindings.EnsureIconBeforeText(_managedImages, "image");
+        CommandBindings.EnsureIconBeforeText(_managedImages, "folder"); // "image" already means "Open in gallery" (rule 2.3)
         AutomationProperties.SetName(_managedImages, name);
     }
 
