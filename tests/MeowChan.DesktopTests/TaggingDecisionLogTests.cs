@@ -535,6 +535,7 @@ public sealed class TaggingDecisionLogTests : IDisposable
 
             void Check(string key, bool enabled = true)
             {
+                Assert.Equal(Texts.T(key), Assert.IsType<string>(viewer.TaggingBackButton.Content));
                 Assert.Equal(Texts.T(key), AutomationProperties.GetName(viewer.TaggingBackButton));
                 Assert.StartsWith(Texts.T(key), Assert.IsType<string>(ToolTip.GetTip(viewer.TaggingBackButton)));
                 Assert.Equal(enabled, viewer.TaggingBackButton.IsEnabled);
