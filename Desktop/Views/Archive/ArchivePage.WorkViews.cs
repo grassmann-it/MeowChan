@@ -76,12 +76,13 @@ public partial class ArchivePage
         {
             ActionToolBar toolbar = ArchiveHeaderActions;
             WorkViewPresenter.ApplyToolBar(toolbar, view);
-            IconButtons.WithText(ArchivePostLinkOpen, "link");
+            CommandBindings.Apply(ArchivePostLinkOpen, "archive.post-link", iconWithLabel: true);
             CommandBindings.Apply(RefreshArchiveButton, "archive.refresh", iconOnly: !underMore, iconWithLabel: underMore);
             AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
             toolbar.RefreshOverflowLabel();
         }
-        foreach (Button button in new[] { ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton }) CommandBindings.Refresh(button);
+        foreach (Button button in new[] { ArchivePostLinkOpen, ArchiveTransferPreview, ArchiveTransferExport, ArchiveCleanupOpen, RefreshArchiveButton })
+            CommandBindings.Refresh(button);
     }
 
     // ---- Search scope chip (R6: any scope other than Text is shown, whatever the view) ----

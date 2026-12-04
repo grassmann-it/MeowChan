@@ -12,7 +12,7 @@ public static partial class WorkViewPolicy
     private static IEnumerable<WorkViewEntry> ArchiveEntries() =>
     [
         // Page header: Refresh (F5) is a Simple-and-up tool; cleanup and the transfer import/export are maintenance. Under More in the same bar.
-        new("archive.header.post-link", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.postLink.open", OverflowOrder: 5),
+        new("archive.header.post-link", WorkViewPage.Archive, WorkViewKind.Action, Direct, Direct, Direct, "archive.post-link", OverflowOrder: 5),
         new("archive.header.transfer-preview", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-preview", OverflowOrder: 10),
         new("archive.header.transfer-export", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.transfer-export", OverflowOrder: 15),
         new("archive.header.cleanup", WorkViewPage.Archive, WorkViewKind.Action, Overflow, Overflow, Direct, "archive.cleanup", OverflowOrder: 20),
