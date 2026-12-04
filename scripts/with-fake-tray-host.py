@@ -33,6 +33,19 @@ class Host(dbus.service.Object):
     def StatusNotifierItemRegistered(self, item):
         pass
 
+    # Real watchers announce unregistration; MeowChan watches these signals instead of polling (P-083).
+    @dbus.service.signal(watcher, signature='s')
+    def StatusNotifierItemUnregistered(self, item):
+        pass
+
+    @dbus.service.signal(watcher, signature='')
+    def StatusNotifierHostRegistered(self):
+        pass
+
+    @dbus.service.signal(watcher, signature='')
+    def StatusNotifierHostUnregistered(self):
+        pass
+
     @dbus.service.method('org.freedesktop.DBus.Properties', in_signature='ss', out_signature='v')
     def Get(self, interface, property):
         if property == 'IsStatusNotifierHostRegistered':
@@ -68,16 +81,22 @@ class Host(dbus.service.Object):
         if command == 'hide-own-item':
             self.saved_items = self.items
             self.items = ['org.kde.StatusNotifierItem-999999999-0/StatusNotifierItem']
+            for item in self.saved_items:
+                self.StatusNotifierItemUnregistered(item)
         elif command == 'restore-own-item':
             self.items = self.saved_items
+            for item in self.items:
+                self.StatusNotifierItemRegistered(item)
         elif command == 'lose-host':
             self.hosted = False
+            self.StatusNotifierHostUnregistered()
         elif command == 'drop-watcher':
             bus.release_name(watcher)
             self.items = []
         elif command == 'restart-watcher':
             self.hosted = True
             bus.request_name(watcher)
+            self.StatusNotifierHostRegistered()
         elif command == 'activate':
             self.item_proxy().Activate(dbus.Int32(0), dbus.Int32(0), dbus_interface='org.kde.StatusNotifierItem')
         elif command == 'open-menu-item' or command.startswith('click-menu-item:'):
