@@ -335,13 +335,22 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }
         if (journal.State == StorageRelocationState.Completed)
             return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
+        if (journal.Selection.Directories is not { } confirmedDirectories)
+        {
+            StorageRelocationIssue issue = new(StorageRelocationIssueCode.InventoryChanged, request.DestinationRoot,
+                "This checkpoint has no confirmed directory list. End the transfer, then preview and confirm the remaining files again.");
+            return Save(journal with { State = StorageRelocationState.Blocked, Findings = [..journal.Findings.Except([issue]), issue] }, admission);
+        }
 
         RelocationInventory inventory = initial ?? _inventory.Read(request, request.PreviousRoot, journal.SourceIdentities, token, journal.Selection);
+        StorageRelocationIssue[] findings = inventory.Findings.Concat(journal.Findings.Where(issue =>
+            issue.Code == StorageRelocationIssueCode.LegacyTrashReservation
+            && !confirmedDirectories.Contains(issue.Path, StorageRelocationPaths.Comparer))).Distinct().ToArray();
         if (inventory.Findings.AnyBlocksStart())
-            return Save(journal with { State = StorageRelocationState.Blocked, Findings = inventory.Findings }, admission);
+            return Save(journal with { State = StorageRelocationState.Blocked, Findings = findings }, admission);
         var identities = new Dictionary<string, string>(journal.SourceIdentities, StorageRelocationPaths.Comparer);
         foreach (var pair in inventory.Identities) identities.TryAdd(pair.Key, pair.Value);
-        journal = Save(journal with { SourceIdentities = identities, Findings = inventory.Findings,
+        journal = Save(journal with { SourceIdentities = identities, Findings = findings,
             State = StorageRelocationState.Copying }, admission);
         bool waiting = inventory.Waiting;
         if (journal.Current is { } stage)

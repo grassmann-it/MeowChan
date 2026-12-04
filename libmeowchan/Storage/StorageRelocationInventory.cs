@@ -20,7 +20,8 @@ internal sealed record RelocationPlan(string Directory, string Identity, Resourc
     internal long Bytes => Files.Sum(file => file.Length);
 }
 
-internal sealed record RelocationSelection(ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports);
+internal sealed record RelocationSelection(ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports,
+    string[]? Directories = null, BooruPostKey[]? PendingBooru = null);
 
 internal sealed record RelocationInventory(RelocationPlan[] Plans, string[] Roots, Dictionary<string, string> Identities,
     StorageRelocationIssue[] Findings, RelocationSelection Selection, string? SourceFingerprint)
@@ -62,17 +63,26 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         var workByDir = snapshot.Work.SelectMany(entry => entry.Media.SelectMany(media =>
                 WorkDirectories(media).Select(directory => (Directory: directory, Entry: entry, Media: media))))
             .ToLookup(item => item.Directory, StorageRelocationPaths.Comparer);
+        var confirmedPendingBooru = confirmed?.PendingBooru?.ToHashSet();
+        var pendingBooru = snapshot.Booru.Where(post => post.HasPendingOriginal && selectedBooru.Contains(post.Identity)
+            && (confirmedPendingBooru == null || confirmedPendingBooru.Contains(post.Identity))).ToArray();
+        var pendingBooruByDir = pendingBooru.Where(post => post.OriginalOutputRoot != null)
+            .ToLookup(BoundBooruDirectory, StorageRelocationPaths.Comparer);
 
         candidates.UnionWith(importByDir.Where(pair => pair.Value.Any(batch => selectedImports.Contains(batch.Id))).Select(pair => pair.Key));
         candidates.UnionWith(booruByDir.Where(pair => pair.Value.Any(post => selectedBooru.Contains(post.Identity))).Select(pair => pair.Key));
+        candidates.UnionWith(pendingBooruByDir.Select(group => group.Key));
         foreach (var group in workByDir)
             if (group.Any(item => selectedUrls.Contains(item.Entry.Resource.Url)))
                 candidates.Add(group.Key);
+        if (confirmed?.Directories is { } confirmedDirectories) candidates.IntersectWith(confirmedDirectories);
         if (onlyDirectory != null) candidates.IntersectWith([onlyDirectory]);
 
         LegacyTrashDirectoryReservations trashReservations = LegacyTrashStore.ReadDirectoryReservations(lease.ProfileDirectory);
         List<StorageRelocationIssue> findings = new();
         List<RelocationPlan> plans = new();
+        HashSet<string> allowedDirectories = new(StorageRelocationPaths.Comparer);
+        HashSet<BooruPostKey> allowedPendingBooru = new();
         HashSet<string> roots = new(StorageRelocationPaths.Comparer);
         Dictionary<string, string> identities = new(StorageRelocationPaths.Comparer);
         Dictionary<string, RegularProfileFileIdentity>? fileIdentities = fingerprintSources ? new(StorageRelocationPaths.Comparer) : null;
@@ -126,9 +136,8 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 || workItems.Any(item => item.Media.Status is MediaWorkStatus.Ready or MediaWorkStatus.Waiting || item.Media.ManualAttempt)
                 || snapshot.Work.Any(entry => entry.Resource.CapturePending
                     && archiveOwners.Any(owner => owner.Url == entry.Resource.Url))
-                || importOwners.Any(batch => batch.State == ManualImportBatchState.Copying);
-            if (pending)
-                findings.Add(new(StorageRelocationIssueCode.PendingTransfer, directory, "A transfer or capture is still pending at this directory."));
+                || importOwners.Any(batch => batch.State == ManualImportBatchState.Copying)
+                || pendingBooruByDir.Contains(directory);
             bool SelectedArchive(RelocationArchiveOwner owner) => Selected(owner.Id);
             bool shared = archiveOwners.Any(owner => !SelectedArchive(owner))
                 || importOwners.Any(batch => !selectedImports.Contains(batch.Id))
@@ -143,6 +152,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 {
                     if (expectedIdentities?.ContainsKey(directory) == true)
                         findings.Add(new(StorageRelocationIssueCode.DeviceChanged, directory, "The recorded source directory is absent.", true));
+                    else if (pending && !StorageRelocationPaths.Inside(directory, destination)) AddPending(directory);
                     else if (!pending)
                         findings.Add(new(StorageRelocationIssueCode.MissingMedia, directory, "The referenced media directory is absent."));
                     continue;
@@ -156,6 +166,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                     findings.Add(new(StorageRelocationIssueCode.UnsafePath, directory, "Multiple paths resolve to this source directory.", true));
                     continue;
                 }
+                if (pending) AddPending(directory);
                 roots.Add(declaredRoots.FirstOrDefault() ?? directory);
                 var (files, requested, manifest) = ReadManifest(directory, findings, fileIdentities, token);
                 if (files.Length == 0) continue;
@@ -191,6 +202,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                     booruOwners.Where(post => selectedBooru.Contains(post.Identity)).Select(post => post.Identity).ToArray(),
                     importOwners.Where(batch => selectedImports.Contains(batch.Id)).Select(batch => batch.Id).ToArray(),
                     files, requested, pending, sourceOwnership, shared));
+                allowedDirectories.Add(directory);
             }
             catch (StorageRelocationFileException error) { findings.Add(error.Issue with { BlocksStart = true }); }
             catch (ProfileLinkedEntryException error)
@@ -217,11 +229,16 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                         FormattableString.Invariant($"{unknown} entries at the download root have no managed reference and will stay at the source.")));
             }
         }
-        if (snapshot.Booru.Any(post => selectedBooru.Contains(post.Identity) && post.HasPendingOriginal))
+        BooruPostKey[] unboundBooru = pendingBooru.Where(post => post.OriginalOutputRoot == null).Select(post => post.Identity).ToArray();
+        if (onlyDirectory == null && unboundBooru.Length != 0)
+        {
+            allowedPendingBooru.UnionWith(unboundBooru);
             findings.Add(new(StorageRelocationIssueCode.PendingTransfer, destination, "A selected Booru original is still awaiting publication."));
+        }
         if (snapshot.Booru.Any(post => selectedBooru.Contains(post.Identity) && post.LocalAssetId != null && post.LocalPath == null))
             findings.Add(new(StorageRelocationIssueCode.UnresolvedReference, destination, "A linked Booru original has no recorded file path."));
-        RelocationSelection selection = new(selectedIds.ToArray(), selectedUrls.ToArray(), selectedBooru.ToArray(), selectedImports.ToArray());
+        RelocationSelection selection = new(selectedIds.ToArray(), selectedUrls.ToArray(), selectedBooru.ToArray(), selectedImports.ToArray(),
+            allowedDirectories.ToArray(), allowedPendingBooru.ToArray());
         string? fingerprint = fileIdentities is null ? null : Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Selection = Canonical(selection),
@@ -235,6 +252,13 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
             })
         })));
         return new(plans.ToArray(), roots.Order(StringComparer.Ordinal).ToArray(), identities, findings.Distinct().ToArray(), selection, fingerprint);
+
+        void AddPending(string directory)
+        {
+            findings.Add(new(StorageRelocationIssueCode.PendingTransfer, directory, "A transfer or capture is still pending at this directory."));
+            allowedDirectories.Add(directory);
+            allowedPendingBooru.UnionWith(pendingBooruByDir[directory].Select(post => post.Identity));
+        }
 
         int Priority(string directory)
         {
@@ -276,7 +300,17 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
     }
 
     private static RelocationSelection Canonical(RelocationSelection selection) => new(OrderThreads(selection.Threads),
-        selection.WorkUrls.Order(StringComparer.Ordinal).ToArray(), OrderBooru(selection.Booru), selection.Imports.Order().ToArray());
+        selection.WorkUrls.Order(StringComparer.Ordinal).ToArray(), OrderBooru(selection.Booru), selection.Imports.Order().ToArray(),
+        selection.Directories?.Order(StringComparer.Ordinal).ToArray(), selection.PendingBooru is { } pending ? OrderBooru(pending) : null);
+
+    private static string BoundBooruDirectory(BooruPostRecord post)
+    {
+        BooruMediaKey original = post.OriginalIdentity;
+        string directory = original.UsesLegacyLayout
+            ? Path.Combine(post.OriginalOutputRoot!, BooruOriginalQueue.ProviderDirectoryName, post.PostId)
+            : Path.Combine(post.OriginalOutputRoot!, "booru", original.StorageId);
+        return StorageRelocationPaths.Normalize(directory);
+    }
 
     private static ResourceId[] OrderThreads(ResourceId[] threads) => threads.OrderBy(id => id.Source, StringComparer.Ordinal)
         .ThenBy(id => id.Board, StringComparer.Ordinal).ThenBy(id => id.Thread, StringComparer.Ordinal).ToArray();

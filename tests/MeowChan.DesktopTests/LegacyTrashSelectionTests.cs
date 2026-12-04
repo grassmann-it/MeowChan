@@ -1,5 +1,6 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
@@ -131,8 +132,19 @@ public sealed class LegacyTrashSelectionTests
             }
         }
 
-        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        WorkStateStore? work = null;
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>(),
+            workStoreFactory: (path, lease) => work = new WorkStateStore(path, lease));
         await host.StartAsync();
+        WorkStateStore store = Assert.IsType<WorkStateStore>(work);
+        string transferUrl = "https://offline.invalid/" + other.Thread;
+        store.CommitIntent(new() { Url = transferUrl, OutputRoot = oldRoot, Generation = 1, Intent = WorkIntent.Completed, IsThread = true });
+        MediaWork transfer = new()
+        {
+            ResourceUrl = transferUrl, Generation = 1, MediaIdentifier = "17", DestinationPath = Path.Combine(otherDirectory, name),
+            DownloadUrl = "https://offline.invalid/photo.png", Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UtcNow.AddMinutes(1)
+        };
+        Assert.True(store.CommitMedia(transfer));
         var library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync);
         var indexed = Assert.Single(library.Entries, entry => entry.Thread == first);
         await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(indexed));
@@ -145,22 +157,17 @@ public sealed class LegacyTrashSelectionTests
         StorageRelocationRequest request = new(destination, StorageRelocationScope.SelectedThreads, [first, other], PreviousRoot: oldRoot);
         StorageRelocationPreview preview = await service.PreviewAsync(request);
         Assert.True(preview.CanStart);
-        Assert.Equal(otherDirectory, Assert.Single(preview.Candidates).Directory);
+        StorageRelocationCandidate waiting = Assert.Single(preview.Candidates);
+        Assert.Equal(otherDirectory, waiting.Directory);
+        Assert.True(waiting.WaitingForTransfers);
         Assert.Contains(preview.Findings, finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation
             && finding.Path == firstDirectory && !finding.BlocksStart);
 
-        StorageRelocationStatus result = await service.StartAsync(request, expectedTargetIdentity: preview.TargetIdentity);
-        Assert.Equal(StorageRelocationState.Completed, result.State);
+        StorageRelocationStatus result = await service.StartAsync(request, expectedTargetIdentity: preview.TargetIdentity,
+            expectedSourceFingerprint: preview.SourceFingerprint);
+        Assert.Equal(StorageRelocationState.WaitingForTransfers, result.State);
         Assert.Contains(result.Findings, finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation && finding.Path == firstDirectory);
-        string moved = Assert.Single(Directory.GetDirectories(destination));
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(moved, name)));
-        await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
-        {
-            Assert.Equal(firstDirectory, Assert.Single(await reader.GetMediaDirectoriesAsync(first)));
-            Assert.Equal(moved, Assert.Single(await reader.GetMediaDirectoriesAsync(other)));
-            ArchivedThreadView thread = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(first));
-            Assert.Equal(original, Assert.Single(Assert.Single(thread.Posts).Attachments!).PlannedPath);
-        }
+        Assert.Empty(Directory.GetDirectories(destination));
         Assert.Equal(parked.Id, Assert.Single(await host.ReadLegacyTrashAsync()).Id);
 
         if (replacementFirstByte != 0)
@@ -173,6 +180,21 @@ public sealed class LegacyTrashSelectionTests
         await host.RestoreLegacyTrashAsync(parked);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
         Assert.Empty(await host.ReadLegacyTrashAsync());
+
+        Assert.True(store.CommitMedia(transfer with { Status = MediaWorkStatus.Succeeded, DueAt = null }));
+        await BooruCompositionHostTests.WaitAsync(async () =>
+            (await service.GetStatusAsync())?.State == StorageRelocationState.Completed, "automatic storage relocation follow-up");
+        StorageRelocationStatus completed = Assert.IsType<StorageRelocationStatus>(await service.GetStatusAsync());
+        Assert.Equal(result.OperationId, completed.OperationId);
+        Assert.Contains(completed.Findings, finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation && finding.Path == firstDirectory);
+        string moved = Assert.Single(Directory.GetDirectories(destination));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(moved, name)));
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        Assert.Equal(firstDirectory, Assert.Single(await reader.GetMediaDirectoriesAsync(first)));
+        Assert.Equal(moved, Assert.Single(await reader.GetMediaDirectoriesAsync(other)));
+        ArchivedThreadView thread = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(first));
+        Assert.Equal(original, Assert.Single(Assert.Single(thread.Posts).Attachments!).PlannedPath);
+        Assert.Equal(firstDirectory, Assert.Single((await service.PreviewAsync(request)).Candidates).Directory);
     }
 
     [Fact]

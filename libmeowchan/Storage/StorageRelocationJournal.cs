@@ -159,9 +159,14 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
             || journal.Completed == null || journal.Findings == null || journal.SourceIdentities == null
             || journal.Selection == null || journal.Selection.Threads == null || journal.Selection.WorkUrls == null
             || journal.Selection.Booru == null || journal.Selection.Imports == null
+            || (journal.Selection.Directories == null) != (journal.Selection.PendingBooru == null)
+            || journal.Selection.Directories?.Any(path => !CanonicalPath(path)
+                || StorageRelocationPaths.Inside(path, journal.Request.DestinationRoot)
+                || StorageRelocationPaths.Inside(journal.Request.DestinationRoot, path)) == true
             || journal.SourceIdentities.Any(pair => !CanonicalPath(pair.Key) || !Identity(pair.Value))
             || journal.Findings.Any(item => item == null || !Enum.IsDefined(item.Code)))
             throw Invalid();
+        var directories = journal.Selection.Directories?.ToHashSet(StorageRelocationPaths.Comparer);
         HashSet<Guid> stages = new();
         foreach (RelocationStage stage in journal.Completed) ValidateStage(stage, true);
         if (journal.Current is { } current) ValidateStage(current, false);
@@ -169,6 +174,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         void ValidateStage(RelocationStage stage, bool completed)
         {
             if (stage == null || stage.Id == Guid.Empty || !stages.Add(stage.Id) || !CanonicalPath(stage.Source)
+                || directories?.Contains(stage.Source) == false
                 || !Identity(stage.SourceIdentity) || !Identity(stage.TargetIdentity)
                 || StorageRelocationPaths.Inside(stage.Source, journal.Request.DestinationRoot)
                 || StorageRelocationPaths.Inside(journal.Request.DestinationRoot, stage.Source)
