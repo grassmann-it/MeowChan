@@ -145,6 +145,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
             ManagedMediaDatabase.PrepareProfileCopy(source.ProfileDirectory, recover: true);
             LegacyTrashStore.PrepareProfileCopy(source.ProfileDirectory);
+            // Open WAL sessions are checkpointed and closed: the copy sees single files with every commit. Store
+            // operations wait on this lease monitor, so nothing reopens them before the copy is taken.
+            ProfileSqliteMaintenance.PrepareProfileCopy(source.ProfileDirectory, recover: true, active: source);
             new StorageRelocationOwnership(source).RevokeForProfileCopy();
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
@@ -172,6 +175,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         verifySource();
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
         LegacyTrashStore.PrepareProfileCopy(root);
+        // The upgrade source is never changed: a write-ahead log left in it is refused, not folded in.
+        ProfileSqliteMaintenance.PrepareProfileCopy(root, recover: false);
         // A current owner with a missing manifest is not a legacy source.
         // Copying its references without revocation could leave them releasable.
         if (StorageRelocationOwnership.ReadOwnerEpoch(root) is not null)
@@ -342,6 +347,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     ? BooruWatcherPauseFile.ReadPortable(stagedCatalog) : null;
             ManagedMediaDatabase.PrepareProfileCopy(staging, recover: false);
             LegacyTrashStore.PrepareProfileCopy(staging);
+            // Snapshots hold single files; a log copied from elsewhere is folded in before anything opens the copy.
+            ProfileSqliteMaintenance.PrepareProfileCopy(staging, recover: true);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
             operation.Token.ThrowIfCancellationRequested();

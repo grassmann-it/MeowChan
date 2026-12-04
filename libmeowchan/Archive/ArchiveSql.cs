@@ -65,7 +65,9 @@ internal static partial class ArchiveSql
             throw new InvalidDataException("Unsupported archive target schema.");
         using SqliteCommand journal = Command(connection, transaction, "");
         journal.CommandText = "PRAGMA journal_mode";
-        if (!string.Equals(Convert.ToString(journal.ExecuteScalar(), CultureInfo.InvariantCulture), "delete", StringComparison.OrdinalIgnoreCase))
+        // At rest the catalog is a rollback-journal file; while its owner has it open it may use the write-ahead log.
+        string? mode = Convert.ToString(journal.ExecuteScalar(), CultureInfo.InvariantCulture);
+        if (!string.Equals(mode, "delete", StringComparison.OrdinalIgnoreCase) && !string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The archive database must use its supported local rollback-journal mode.");
         string attachmentColumns = version >= 13 ? ",width,height,is_deleted" : ",is_deleted";
         using SqliteCommand columns = Command(connection, transaction, "");

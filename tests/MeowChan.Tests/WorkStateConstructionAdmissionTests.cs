@@ -497,7 +497,10 @@ public sealed class WorkStateConstructionAdmissionTests
 
     private static string DatabasePath(string directory) => Path.Combine(directory, "work-state.sqlite");
 
+    // While the journal is open in WAL mode, -shm is SQLite's shared-memory index: readers record their read marks in it
+    // and it is removed when the session closes. It holds no journal data; the database and its log are compared in full.
     private static string[] Inventory(string directory) => Directory.EnumerateFiles(directory, "work-state.sqlite*")
+        .Where(path => !path.EndsWith("-shm", StringComparison.Ordinal))
         .OrderBy(path => path, StringComparer.Ordinal)
         .Select(path => Path.GetFileName(path) + ":" + Convert.ToBase64String(File.ReadAllBytes(path))).ToArray();
 }
