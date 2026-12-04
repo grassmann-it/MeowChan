@@ -381,6 +381,41 @@ public sealed class GalleryRatingKeyTests : IDisposable
         Assert.Empty(session.UndoSteps);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APartialUndoRetriesOnlyTheUnrestoredMedia(bool revokeSecondTarget)
+    {
+        (FakeDecisions owner, GalleryEntry[] entries) = Three();
+        bool revoke = false;
+        using GalleryDecisionSession session = new(owner, allowsTarget: entry => !revoke || entry != entries[1]);
+        await session.SetRatingAsync(entries[..2], 4);
+        long stamp = session.NewestStamp;
+        if (revokeSecondTarget) revoke = true;
+        else owner.Refuse.Add("b");
+
+        GalleryDecisionStatus partial = await session.UndoAsync();
+
+        Assert.Equal(revokeSecondTarget ? GalleryDecisionStatusKind.None : GalleryDecisionStatusKind.Failed, partial.Kind);
+        Assert.Null(owner.States["a"].Rating);
+        Assert.Equal(4, owner.States["b"].Rating);
+        GalleryDecisionStep remaining = Assert.Single(session.UndoSteps);
+        Assert.Equal(stamp, remaining.Stamp);
+        Assert.Same(entries[1], Assert.Single(remaining.Changes).Entry);
+
+        await owner.SetRatingAsync(entries[0], 5, CancellationToken.None);
+        owner.Refuse.Clear();
+        revoke = false;
+        owner.Writes.Clear();
+        GalleryDecisionStatus retried = await session.UndoAsync();
+
+        Assert.Equal(GalleryDecisionStatusKind.UndoneRating, retried.Kind);
+        Assert.Equal(5, owner.States["a"].Rating);
+        Assert.Equal(2, owner.States["b"].Rating);
+        Assert.Equal(new[] { "rating b=2" }, owner.Writes);
+        Assert.Empty(session.UndoSteps);
+    }
+
     [Fact]
     public async Task TheStackKeepsAtMostTheUndoDepthAndRequestsRunOneAfterTheOther()
     {

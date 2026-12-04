@@ -253,8 +253,7 @@ internal sealed class GalleryDecisionSession : IDisposable
     }
 
     /// <summary>
-    /// Undoes the newest step: the old values go back for exactly the media it changed. A medium that refuses keeps no step of its own;
-    /// when every medium of the step refuses, the step stays for another try.
+    /// Undoes the newest step for exactly the media it changed. Entries still awaiting restoration stay in the same step for a retry.
     /// </summary>
     internal async Task<GalleryDecisionStatus> UndoAsync(CancellationToken token = default)
     {
@@ -270,34 +269,45 @@ internal sealed class GalleryDecisionSession : IDisposable
             Updated?.Invoke();
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
             await _gate.WaitAsync(linked.Token).ConfigureAwait(true);
+            List<GalleryDecisionChange> remaining = new(step.Changes);
             try
             {
-                int restored = 0, failed = 0;
                 foreach (GalleryDecisionChange change in step.Changes)
                 {
                     if (linked.IsCancellationRequested || _allowsTarget?.Invoke(change.Entry) == false) return GalleryDecisionStatus.None;
-                    GalleryDecisionState? now = Read(change.Entry);
-                    if (now is null) { failed++; continue; }
-                    GalleryDecisionState back = step.Kind == GalleryDecisionKind.Rating ? now.Value with { Rating = change.Before.Rating }
-                        : now.Value with { Favorite = change.Before.Favorite };
-                    if (back == now) { restored++; continue; }
+                    if (Read(change.Entry) is not { } now) continue;
+                    GalleryDecisionState back = step.Kind == GalleryDecisionKind.Rating ? now with { Rating = change.Before.Rating }
+                        : now with { Favorite = change.Before.Favorite };
+                    if (back == now)
+                    {
+                        remaining.Remove(change);
+                        continue;
+                    }
                     try
                     {
                         if (step.Kind == GalleryDecisionKind.Rating) await _owner.SetRatingAsync(change.Entry, change.Before.Rating, linked.Token).ConfigureAwait(true);
                         else await _owner.SetFavoriteAsync(change.Entry, change.Before.Favorite, linked.Token).ConfigureAwait(true);
                     }
-                    catch (OperationCanceledException) { break; }
+                    catch (OperationCanceledException) { return GalleryDecisionStatus.None; }
                     catch (Exception error) when (error is not OutOfMemoryException) { }
-                    if (Read(change.Entry) == back) restored++; else failed++;
+                    if (Read(change.Entry) == back) remaining.Remove(change);
                 }
                 if (linked.IsCancellationRequested) return GalleryDecisionStatus.None;
-                if (restored > 0 || failed == 0) _undo.Remove(step);
-                Status = failed > 0
-                    ? new GalleryDecisionStatus(GalleryDecisionStatusKind.Failed, Files: step.Changes.Count, Skipped: failed)
-                    : new GalleryDecisionStatus(step.Kind == GalleryDecisionKind.Rating ? GalleryDecisionStatusKind.UndoneRating : GalleryDecisionStatusKind.UndoneFavorite, Files: restored);
+                Status = remaining.Count > 0
+                    ? new GalleryDecisionStatus(GalleryDecisionStatusKind.Failed, Files: step.Changes.Count, Skipped: remaining.Count)
+                    : new GalleryDecisionStatus(step.Kind == GalleryDecisionKind.Rating ? GalleryDecisionStatusKind.UndoneRating : GalleryDecisionStatusKind.UndoneFavorite, Files: step.Changes.Count);
                 return Status;
             }
-            finally { _gate.Release(); }
+            finally
+            {
+                int index = _undo.IndexOf(step);
+                if (index >= 0 && remaining.Count < step.Changes.Count)
+                {
+                    if (remaining.Count == 0) _undo.RemoveAt(index);
+                    else _undo[index] = step with { Changes = remaining };
+                }
+                _gate.Release();
+            }
         }
         catch (OperationCanceledException) { return GalleryDecisionStatus.None; }
         finally { EndRun(); }
