@@ -11,8 +11,8 @@ using MeowChan.Storage;
 public partial class DownloadQueue
 {
     internal const int CompletedMediaVerificationMinHours = 1;
-    internal const int CompletedMediaVerificationDefaultHours = 24;
-    internal const int CompletedMediaVerificationMaxHours = 168;
+    internal const int CompletedMediaVerificationDefaultHours = 72;
+    internal const int CompletedMediaVerificationMaxHours = 30 * 24;
     internal const int CompletedMediaVerificationsDefaultPerMinute = 60;
     internal const int CompletedMediaVerificationsMaxPerMinute = 600;
 

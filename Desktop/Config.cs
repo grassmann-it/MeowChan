@@ -130,12 +130,13 @@ namespace MeowChan
         public Desktop.Commands.ShortcutBindingsSection ShortcutBindings { get; set; } = new();
         public int SchemaVersion { get; set; } = 1;
         /// <summary>
-        /// Revision of the one-shot migrations of view-preference defaults (1: archive list width 270 to 330, 2: Booru tag count 12 to automatic).
+        /// Revision of the one-shot preference-default migrations (1: archive list width 270 to 330,
+        /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours).
         /// A new profile starts at the current value; a file without the field is read as 0 (see OnDeserializing), so an old value is
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 2;
+        internal const int CurrentPreferenceDefaultsRevision = 3;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1311,6 +1312,8 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 2 && BooruResultTagsShown == 12)
                 BooruResultTagsShown = BooruResultTagsShownDefault;
+            if (PreferenceDefaultsRevision < 3 && CompletedMediaVerificationHours == 24)
+                CompletedMediaVerificationHours = DownloadQueue.CompletedMediaVerificationDefaultHours;
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
 
