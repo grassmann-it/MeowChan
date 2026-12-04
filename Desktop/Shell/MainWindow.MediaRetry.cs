@@ -59,22 +59,42 @@ public partial class MainWindow
         return Texts.T("work.retryFailed");
     }
 
+    private const int MaximumRetryTargetProbeGroups = 8;
+
     private async Task<int> RetryMissingMediaWithTargetConfirmationAsync(long watch)
     {
-        MediaWork[] pending = _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
-            .Snapshot.Work?.Media.Where(media => media.RequiresTargetConfirmation).ToArray() ?? Array.Empty<MediaWork>();
+        MediaWork[] journal = _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
+            .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>();
+        MediaWork[] pending = journal.Where(media => media.RequiresTargetConfirmation).ToArray();
+        Dictionary<MediaWork, string>? confirmed = await ConfirmRetryTargetsAsync(pending,
+            directory => Task.Run(() => DownloadVolumeIdentity.Read(directory)),
+            directory => DialogPrompt.ConfirmAsync(this, Texts.T("work.retryTargetTitle"),
+                Texts.T("work.retryTargetHint", directory), Texts.T("work.retryTargetConfirm"), Texts.T("action.cancel"), danger: false),
+            () => _isClosing,
+            () => _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
+                .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>(), journal);
+        return _isClosing || confirmed == null ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
+    }
+
+    // A historical journal can contain arbitrarily many unresolved roots. Never turn one click into
+    // an unbounded native-volume/device scan or an unbounded series of modal prompts.
+    internal static async Task<Dictionary<MediaWork, string>?> ConfirmRetryTargetsAsync(MediaWork[] pending,
+        Func<string, Task<string?>> readVolume, Func<string, Task<bool>> confirm, Func<bool> closing,
+        Func<MediaWork[]> readJournal, MediaWork[] expectedJournal)
+    {
         Dictionary<MediaWork, string> confirmed = new();
-        foreach (var group in pending.GroupBy(media => Path.GetDirectoryName(media.DestinationPath)!))
+        foreach (var group in pending.GroupBy(media => Path.GetDirectoryName(media.DestinationPath)!)
+                     .Take(MaximumRetryTargetProbeGroups))
         {
-            string directory = group.Key;
-            string? volume = await Task.Run(() => DownloadVolumeIdentity.Read(directory));
-            if (_isClosing) return 0;
+            string? volume = await readVolume(group.Key);
+            if (closing()) return null;
             if (volume == null) continue;
-            if (await DialogPrompt.ConfirmAsync(this, Texts.T("work.retryTargetTitle"),
-                Texts.T("work.retryTargetHint", directory), Texts.T("work.retryTargetConfirm"), Texts.T("action.cancel"), danger: false))
+            if (await confirm(group.Key))
                 foreach (MediaWork media in group) confirmed.Add(media, volume);
         }
-        return _isClosing ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
+        // The prompt may outlive the projected journal row. Queue admission also fences each exact row;
+        // this precheck prevents knowingly offering confirmations captured for a superseded generation.
+        return closing() || !readJournal().SequenceEqual(expectedJournal) ? null : confirmed;
     }
 
     private void RefreshMediaRetryControls()

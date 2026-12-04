@@ -813,11 +813,42 @@ public sealed partial class Registry : IAsyncDisposable
                 _workResources[resource.Key] = state;
             }
             if (state.Intent != WorkIntent.Completed || ArchiveCleanupWait(resource, state.OutputRoot) != null) return 0;
-            WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
-            if (repairing == null) return 0;
-            _workResources[resource.Key] = repairing;
-            await AdmitAsync(resource, repairing.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
-            return _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission);
+            bool admitted = false;
+            try
+            {
+                // Bind the still-completed authority first: an empty/rejected selection is only a passive
+                // eligibility probe and must not persist a Repairing watch that no accepted attempt owns.
+                await AdmitAsync(resource, state.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+                admitted = true;
+                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission);
+                if (accepted == 0) return 0;
+                WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
+                if (repairing == null) return 0;
+                _workResources[resource.Key] = repairing;
+                _queue.UpdateWorkOwner(resource.Thread, repairing);
+                return accepted;
+            }
+            finally
+            {
+                // If no durable Repairing authority was published, retire the temporary completed watch.
+                // This also cancels any tentatively accepted rows if the subsequent intent commit failed.
+                if (admitted && (!_workResources.TryGetValue(resource.Key, out WorkResource? current)
+                        || current.Intent != WorkIntent.Repairing))
+                {
+                    lock (_state) _watches.TryGetValue(resource.Key, out Watch? watch);
+                    if (watch != null)
+                    {
+                        DetachObservers(watch);
+                        await StopWatchAsync(watch).ConfigureAwait(false);
+                        watch.OwnerRegistration?.Dispose();
+                        lock (_state)
+                        {
+                            _watches.Remove(resource.Key);
+                            watch.Stopped.TrySetResult();
+                        }
+                    }
+                }
+            }
         }
         finally { _gate.Release(); }
     }

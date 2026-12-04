@@ -103,4 +103,46 @@ public sealed class InspectorMediaRetryTests
         Assert.True(check.IsEnabled);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public async Task LegacyTargetConfirmationBoundsNativeVolumeProbes()
+    {
+        using TempDirectory folder = new();
+        MediaWork[] journal = Enumerable.Range(0, 12).Select(index => new MediaWork
+        {
+            ResourceUrl = "https://downloads.invalid/thread/1", Generation = index + 1,
+            MediaIdentifier = "media-" + index, DestinationPath = Path.Combine(folder.Path, "root-" + index, "media.bin"),
+            DownloadUrl = "https://downloads.invalid/media-" + index, Status = MediaWorkStatus.NeedsIntervention
+        }).ToArray();
+        int probes = 0;
+        int prompts = 0;
+
+        Dictionary<MediaWork, string>? confirmed = await MainWindow.ConfirmRetryTargetsAsync(journal,
+            _ => { probes++; return Task.FromResult<string?>("volume"); },
+            _ => { prompts++; return Task.FromResult(true); }, () => false, () => journal, journal);
+
+        Assert.Equal(8, probes);
+        Assert.Equal(8, prompts);
+        Assert.Equal(8, confirmed!.Count);
+    }
+
+    [Fact]
+    public async Task LegacyTargetConfirmationRejectsAChangedJournalRevision()
+    {
+        using TempDirectory folder = new();
+        MediaWork original = new()
+        {
+            ResourceUrl = "https://downloads.invalid/thread/1", Generation = 1, MediaIdentifier = "media",
+            DestinationPath = Path.Combine(folder.Path, "media.bin"), DownloadUrl = "https://downloads.invalid/media",
+            Status = MediaWorkStatus.NeedsIntervention
+        };
+        MediaWork[] current = [original];
+
+        Dictionary<MediaWork, string>? confirmed = await MainWindow.ConfirmRetryTargetsAsync([original],
+            _ => Task.FromResult<string?>("volume"),
+            _ => { current = [original with { Generation = 2 }]; return Task.FromResult(true); },
+            () => false, () => current, [original]);
+
+        Assert.Null(confirmed);
+    }
 }

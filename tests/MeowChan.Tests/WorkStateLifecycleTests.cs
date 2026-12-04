@@ -354,6 +354,34 @@ public sealed class WorkStateLifecycleTests
     }
 
     [Fact]
+    public async Task CompletedRepairWithoutAnAcceptedAttemptDoesNotPersistRepairing()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        SeedCompletedMissing(work, directory.Path);
+        MediaWork alreadyAttempted = work.LoadMedia(ThreadUrl, 1).Single();
+        Assert.True(work.CommitMedia(alreadyAttempted with { ManualAttempt = true }));
+        SessionStore sessions = new(directory.Path, lease);
+        int requests = 0;
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+        {
+            Interlocked.Increment(ref requests);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
+            directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
+        await registry.StartAsync(lease);
+
+        Assert.Equal(0, await registry.RetryCompletedMediaAsync(ThreadUrl));
+
+        Assert.Equal(WorkIntent.Completed, work.LoadResources().Single().Intent);
+        Assert.Equal(alreadyAttempted with { ManualAttempt = true }, work.LoadMedia(ThreadUrl, 1).Single());
+        Assert.Empty(registry.Threads);
+        Assert.Equal(0, Volatile.Read(ref requests));
+    }
+
+    [Fact]
     public async Task PausedCompletedRepairResumesAfterRestartWithoutEndpoint()
     {
         using TempDirectory directory = new();
