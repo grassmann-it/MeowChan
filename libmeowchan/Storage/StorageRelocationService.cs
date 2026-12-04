@@ -679,12 +679,9 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (replaying && !StorageRelocationPaths.Exists(path)) continue;
             RelocationReleaseEvidence expected = verified[file.Name];
             string targetPath = Path.Combine(target, file.Name);
-            FileStream? sourceFile = null;
-            FileStream? targetFile = null;
-            try
+            using (FileStream sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true))
+            using (FileStream targetFile = OpenReleaseFile(targetDirectory, targetPath))
             {
-                sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true);
-                targetFile = OpenReleaseFile(targetDirectory, targetPath);
                 if (VerifyFileIdentity(operation, targetPath, targetFile, file) != expected.Target) throw VerifiedFileChanged(targetPath);
                 if (VerifyFileIdentity(operation, path, sourceFile, file) != expected.Source) throw VerifiedFileChanged(path);
                 StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
@@ -695,11 +692,6 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 if (RegularProfileFile.TryGetIdentity(targetFile) != expected.Target) throw VerifiedFileChanged(targetPath);
                 if (RegularProfileFile.TryGetIdentity(sourceFile) != expected.Source) throw VerifiedFileChanged(path);
                 LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle);
-            }
-            finally
-            {
-                try { targetFile?.Dispose(); }
-                finally { sourceFile?.Dispose(); }
             }
             if (firstRemoval) AfterFirstSourceRemovalForTests?.Invoke();
             firstRemoval = false;
