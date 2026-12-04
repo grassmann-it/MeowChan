@@ -15,7 +15,11 @@ is not the same as [importing your own files](#importing-your-own-files).
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
-Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
+upgrading your profile and setting up Booru. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
+
+**There is no downgrade from 1.2.0 to 1.1.3:** back up your profile and media
+folders before you first start 1.2.0. · **Kein Downgrade von 1.2.0 auf 1.1.3:**
+Sichere Profil und Medienordner, bevor du 1.2.0 zum ersten Mal startest.
 
 For local images and downloaded originals, see
 [Managed images and recycle bins](#managed-images-and-recycle-bins).
@@ -78,7 +82,9 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
    backup of the profile and its media folders, especially media stored outside
-   the profile. Start 1.2.0 with the existing profile.
+   the profile. 1.2.0 has no downgrade path: 1.1.3 cannot continue with a profile
+   that 1.2.0 has used, so keep this backup for as long as you might need 1.1.3.
+   Start 1.2.0 with the existing profile.
 2. The **Migrating to MeowChan 1.2.0…** window stays open while MeowChan copies
    profile files such as settings, databases, catalogs and tags. For an old
    folder named `MyProfile`, the verified snapshot is in
@@ -149,6 +155,11 @@ The dialog can show source tags for a verified matching Booru original, subject
 to the current content rules.
 
 ### Return to 1.1.3
+
+**No downgrade.** MeowChan 1.2.0 cannot convert its profile back for 1.1.3, and
+1.1.3 cannot open a profile that 1.2.0 has used. The only way back is the state
+before the upgrade: your own backup, or the snapshot restored as described below.
+Everything you changed in 1.2.0 stays behind.
 
 1. In **Settings → Profile backups**, find **Before upgrade** and choose
    **Return to 1.1.3…**. You can also use **Profile → Return to MeowChan 1.1.3…**
@@ -225,7 +236,10 @@ Zum Importieren, Verschieben und Sichern von Dateien siehe
 
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere Profil und Medienordner separat, besonders extern gespeicherte
-   Medien. Starte dann 1.2.0 mit dem bestehenden Profil.
+   Medien. Einen Downgrade-Pfad gibt es nicht: 1.1.3 kann ein Profil, das 1.2.0
+   verwendet hat, nicht weiterverwenden. Bewahre die Sicherung deshalb auf,
+   solange du 1.1.3 eventuell noch brauchst. Starte dann 1.2.0 mit dem
+   bestehenden Profil.
 2. Während MeowChan Profildateien wie Einstellungen, Datenbanken, Kataloge und
    Tags kopiert, siehst du das Fenster **Migration auf MeowChan 1.2.0…**. Heißt der bisherige Ordner
    `MyProfile`, liegt die geprüfte Sicherung daneben unter
@@ -313,6 +327,12 @@ Bei verifizierten Booru-Originalen gelten für sichtbare Quell-Tags die
 aktuellen Inhaltsregeln.
 
 ### Zu 1.1.3 zurückkehren
+
+**Kein Downgrade.** MeowChan 1.2.0 kann sein Profil nicht für 1.1.3
+zurückwandeln, und 1.1.3 kann ein Profil, das 1.2.0 verwendet hat, nicht öffnen.
+Zurück geht es nur zum Stand vor dem Upgrade: mit deiner eigenen Sicherung oder
+mit der unten beschriebenen Wiederherstellung der Upgrade-Sicherung. Alles, was du
+in 1.2.0 geändert hast, bleibt dabei zurück.
 
 1. Öffne **Einstellungen → Profilsicherungen** und wähle beim Eintrag
    **Vor dem Upgrade** die Aktion **Zu 1.1.3 zurückkehren…**. Dieselbe Funktion
@@ -4328,9 +4348,13 @@ still apply only to the current results page.
 
 ## Upgrading and backups
 
-For a 1.1.3 profile, [follow the 1.2.0 upgrade and restore steps](#upgrade-a-113-profile).
-Use the verified pre-upgrade snapshot to restore a separate copy for 1.1.3.
-Back up external media folders separately before starting the upgrade.
+For a 1.1.3 profile, [follow the 1.2.0 upgrade steps](#upgrade-a-113-profile).
+Before the first start of 1.2.0, close every writer and back up the profile and
+all media folders separately, including external media folders. There is no
+supported downgrade of a profile used by 1.2.0 to 1.1.3. To run 1.1.3 again,
+use your own pre-upgrade backup or restore the verified pre-upgrade snapshot into
+a separate folder as described under [Return to 1.1.3](#return-to-113); changes
+made in 1.2.0 are not carried back.
 
 Close every older application and library writer before upgrading. Back up the
 complete profile and media directories, including manifests and any network-share
