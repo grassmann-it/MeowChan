@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,10 @@ internal sealed class IdleTimeoutReadStream : Stream
     private readonly Stream _inner;
     private readonly TimeSpan _idleTimeout;
     private readonly TimeProvider _timeProvider;
+    private readonly object _gate = new();
+    private readonly List<ReadDeadline> _active = new();
+    private ReadDeadline? _idle;
+    private bool _disposed;
 
     public IdleTimeoutReadStream(Stream inner, TimeSpan idleTimeout, TimeProvider timeProvider)
     {
@@ -49,33 +54,77 @@ internal sealed class IdleTimeoutReadStream : Stream
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using CancellationTokenSource deadline = new CancellationTokenSource(_idleTimeout, _timeProvider);
-        using AsyncCancellationLink linked = new AsyncCancellationLink(cancellationToken, deadline.Token);
-        Task<int>? read = null;
+        ReadDeadline deadline;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            deadline = _idle ?? new ReadDeadline(this);
+            _idle = null;
+            deadline.Arm();
+            _active.Add(deadline);
+        }
+
         try
         {
-            ValueTask<int> pending = _inner.ReadAsync(buffer, linked.Token);
-            if (pending.IsCompletedSuccessfully)
-                return pending.Result;
-
-            read = pending.AsTask();
-            // Request caller cancellation in the underlying operation, then let
-            // its cooperative cleanup finish. Only our own deadline detaches a
-            // read that will not drain; callers can await a meaningful stop.
-            return await read.WaitAsync(deadline.Token).ConfigureAwait(false);
+            using AsyncCancellationLink linked = new AsyncCancellationLink(cancellationToken, deadline.Token);
+            Task<int>? read = null;
+            try
+            {
+                ValueTask<int> pending = _inner.ReadAsync(buffer, linked.Token);
+                int count;
+                if (pending.IsCompletedSuccessfully) count = pending.Result;
+                else
+                {
+                    read = pending.AsTask();
+                    // Caller cancellation waits for cooperative cleanup. The idle
+                    // deadline can detach a read that will not drain.
+                    count = await read.WaitAsync(deadline.Token).ConfigureAwait(false);
+                }
+                deadline.Token.ThrowIfCancellationRequested();
+                return count;
+            }
+            catch (OperationCanceledException exception)
+            {
+                // WaitAsync can win before the deadline's forwarding callback.
+                linked.RequestCancellation();
+                if (read != null)
+                    _ = ObserveLateReadAsync(read);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (deadline.Expired)
+                    throw new TimeoutException("The media body did not supply data within the idle timeout.", exception);
+                throw;
+            }
         }
-        catch (OperationCanceledException exception)
+        finally
         {
-            // WaitAsync can win before the deadline's forwarding callback.
-            // Request cancellation explicitly before this link is disposed.
-            linked.RequestCancellation();
-            if (read != null)
-                _ = ObserveLateReadAsync(read);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (deadline.IsCancellationRequested)
-                throw new TimeoutException("The media body did not supply data within the idle timeout.", exception);
-            throw;
+            lock (_gate)
+            {
+                _active.Remove(deadline);
+                if (_disposed || deadline.Expired || _idle != null)
+                    deadline.Dispose();
+                else
+                {
+                    deadline.Disarm();
+                    _idle = deadline;
+                }
+            }
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            lock (_gate)
+            {
+                _disposed = true;
+                _idle?.Dispose();
+                _idle = null;
+                foreach (ReadDeadline deadline in _active)
+                    deadline.Cancel();
+            }
+        }
+        base.Dispose(disposing);
     }
 
     private static async Task ObserveLateReadAsync(Task read)
@@ -84,6 +133,103 @@ internal sealed class IdleTimeoutReadStream : Stream
         // response after our bounded wait; observe any subsequently reported error.
         try { await read.ConfigureAwait(false); }
         catch (Exception) { }
+    }
+
+    // All timer changes and callbacks use the stream gate. A cancelled source
+    // is retired, so a detached read can only retain its own cancelled token.
+    private sealed class ReadDeadline(IdleTimeoutReadStream owner) : IDisposable
+    {
+        private readonly CancellationTokenSource _source = new();
+        private ITimer? _timer;
+        private Task? _cancellation;
+        private bool _armed;
+        private bool _rearmed;
+        private long _started;
+        private volatile bool _expired;
+
+        internal CancellationToken Token => _source.Token;
+        internal bool Expired => _expired;
+
+        internal void Arm()
+        {
+            _started = owner._timeProvider.GetTimestamp();
+            _armed = true;
+            if (_timer == null)
+            {
+                try
+                {
+                    _timer = owner._timeProvider.CreateTimer(OnElapsed, _source, owner._idleTimeout, Timeout.InfiniteTimeSpan);
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+            else
+            {
+                _rearmed = true;
+                _timer.Change(owner._idleTimeout, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        internal void Disarm()
+        {
+            _armed = false;
+            _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+
+        private void OnElapsed(object? state)
+        {
+            lock (owner._gate)
+            {
+                if (!_armed) return;
+                if (_rearmed)
+                {
+                    // A callback queued for an earlier read may arrive after
+                    // Change. Recheck the active read's monotonic deadline.
+                    TimeSpan remaining = owner._idleTimeout - owner._timeProvider.GetElapsedTime(_started);
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        _timer!.Change(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), Timeout.InfiniteTimeSpan);
+                        return;
+                    }
+                }
+
+                _armed = false;
+                _expired = true;
+                _cancellation = ((CancellationTokenSource)state!).CancelAsync();
+            }
+        }
+
+        internal void Cancel()
+        {
+            StopTimer();
+            _cancellation ??= _source.CancelAsync();
+        }
+
+        public void Dispose()
+        {
+            StopTimer();
+            if (_cancellation is { } cancellation && !cancellation.IsCompletedSuccessfully)
+                _ = DisposeAfterCancellationAsync(cancellation);
+            else
+                _source.Dispose();
+        }
+
+        private void StopTimer()
+        {
+            _armed = false;
+            _timer?.Dispose();
+            _timer = null;
+        }
+
+        private async Task DisposeAfterCancellationAsync(Task cancellation)
+        {
+            try { await cancellation.ConfigureAwait(false); }
+            catch (Exception) { } // Observe callback failures independently of the read result.
+            finally { _source.Dispose(); }
+        }
     }
 
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Use asynchronous reads.");

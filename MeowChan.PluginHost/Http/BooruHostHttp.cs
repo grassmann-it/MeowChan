@@ -811,12 +811,14 @@ public sealed partial class BooruHostHttp : IDisposable
     private async Task<byte[]> ReadBodyAsync(HttpContent content, AttemptWindow window,
         CancellationToken abort)
     {
-        if (content.Headers.ContentLength is long length && length > MaximumWireBytes)
+        long length = content.Headers.ContentLength.GetValueOrDefault();
+        if (length > MaximumWireBytes)
             throw new BooruBodyTooLargeException();
 
         await using Stream raw = await content.ReadAsStreamAsync(window.Token).ConfigureAwait(false);
-        using MemoryStream wire = new();
         byte[] chunk = new byte[64 * 1024];
+        // A declared length is a capacity hint; actual bytes enforce the limits.
+        using MemoryStream wire = new((int)Math.Clamp(length, 0, 4L * chunk.Length));
         while (true)
         {
             int read;
@@ -828,7 +830,15 @@ public sealed partial class BooruHostHttp : IDisposable
             await wire.WriteAsync(chunk.AsMemory(0, read), window.Token).ConfigureAwait(false);
         }
 
-        Stream decoded = CreateDecoder(new MemoryStream(wire.ToArray(), writable: false), content.Headers.ContentEncoding);
+        ICollection<string> encodings = content.Headers.ContentEncoding;
+        if (encodings.Count <= 2 && encodings.All(static encoding =>
+            string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (wire.Length > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
+            return wire.ToArray();
+        }
+
+        Stream decoded = CreateDecoder(new MemoryStream(wire.ToArray(), writable: false), encodings);
         try
         {
             using (MemoryStream output = new())
