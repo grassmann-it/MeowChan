@@ -510,8 +510,13 @@ internal sealed partial class PrivateTagStore
 
     internal PrivateTagStoreSnapshot ReadSnapshot() => _lease.RunExclusive(() =>
     {
+        // P-062: a primary with an unchanged identity shares the snapshot any instance validated for it.
+        RegularProfileFileIdentity? before = ValidatedProfileDocuments.Capture(_path);
+        if (ValidatedProfileDocuments.TryGetSnapshot(_path, before, out PrivateTagStoreSnapshot cached)) return cached;
         (Model model, byte[] bytes) = Read();
-        return model.Snapshot(bytes);
+        PrivateTagStoreSnapshot snapshot = model.Snapshot(bytes);
+        ValidatedProfileDocuments.RememberSnapshot(_path, before, snapshot);
+        return snapshot;
     });
 
     /// <summary>Creates a tag, or returns the existing tag with the same comparison key unchanged.</summary>
@@ -1207,10 +1212,14 @@ internal sealed partial class PrivateTagStore
         if (upgradesV1) KeepV1Backup(prior, token);
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
         // One atomic replace publishes registrations together with the assignments that name them.
-        AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(next), backupCurrentFile: true, token,
-            allowEquivalentWindowsAcl: true);
+        // The serialized bytes are written as UTF-8 directly, without a string round trip (P-062).
+        AtomicJsonFile.WriteAllUtf8(_path, next, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
-        if (prior.Length > 0) _validatedDigest = SHA256.HashData(prior);
+        if (prior.Length > 0)
+        {
+            _validatedDigest = SHA256.HashData(prior);
+            ValidatedProfileDocuments.RememberRotatedBackup(_path + ".bak", prior.Length);
+        }
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.AfterReplace);
         return model.Snapshot(next);
     }
@@ -1329,11 +1338,16 @@ internal sealed partial class PrivateTagStore
     private void CheckBackup()
     {
         string path = _path + ".bak";
+        // P-062: a backup validated in full by any instance in exactly its current state is not read again.
+        if (ValidatedProfileDocuments.IsBackupValidated(path, out RegularProfileFileIdentity? before)) return;
         byte[] bytes = ReadDocumentBytes(path);
         byte[] digest = SHA256.HashData(bytes);
-        if (_validatedDigest is { } known && digest.AsSpan().SequenceEqual(known)) return;
-        ParseFile(path, bytes);
-        _validatedDigest = digest;
+        if (_validatedDigest is not { } known || !digest.AsSpan().SequenceEqual(known))
+        {
+            ParseFile(path, bytes);
+            _validatedDigest = digest;
+        }
+        ValidatedProfileDocuments.RememberBackupValidated(path, before);
     }
 
     private (Model Model, byte[] Bytes) ReadDocument(string path)
