@@ -109,7 +109,7 @@ public partial class MainWindow
             : null;
         InspectorHtmlExport.IsVisible = single;
         InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = InspectorSourceDetails.IsVisible;
-        InspectorRetryMenu.IsVisible = hasThreads && (!single || !rows[0].NeedsIntervention);
+        InspectorRetryMenu.IsVisible = hasThreads && (!single || !InspectorMediaRetryButton.IsEffectivelyVisible);
         RefreshMediaRetryControls();
     }
 }

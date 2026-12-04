@@ -544,13 +544,14 @@ public partial class MainWindow
 
         InspectorContext.Text = context;
         InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
-        bool needsRetry = single && selected is ThreadRow { NeedsIntervention: true };
         InspectorError.Text = error;
         InspectorError.IsVisible = !string.IsNullOrWhiteSpace(error);
-        InspectorErrorSection.IsVisible = InspectorError.IsVisible || needsRetry;
-        InspectorMediaRetryButton.IsVisible = needsRetry && selected is ThreadRow { CanRetryMedia: true };
-        InspectorNextStep.IsVisible = needsRetry;
-        InspectorNextStep.Text = needsRetry ? WorkNextStep.Text(CommandCatalog.Label("watch.retry-media"),
+        bool showRetry = single && selected is ThreadRow { CanRetryMedia: true } retryThread
+            && (retryThread.NeedsIntervention || retryThread.HasExceptionHint);
+        InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry;
+        InspectorMediaRetryButton.IsVisible = showRetry;
+        InspectorNextStep.IsVisible = showRetry;
+        InspectorNextStep.Text = showRetry ? WorkNextStep.Text(CommandCatalog.Label("watch.retry-media"),
             CommandCatalog.ShortcutDisplay("watch.retry-media")) : string.Empty;
 
         InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");

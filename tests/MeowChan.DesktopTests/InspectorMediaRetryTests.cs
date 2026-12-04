@@ -10,6 +10,35 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMediaRetryTests
 {
+    [Theory]
+    [InlineData(MediaWorkStatus.Waiting, 503)]
+    [InlineData(MediaWorkStatus.Expired, 404)]
+    public void RetryIsAvailableBesideTheFailureOutsideIntervention(MediaWorkStatus status, int httpStatus) => Run(fixture =>
+    {
+        DesktopThreadEntry entry = Thread(1, status: status);
+        ThreadWorkSnapshot work = entry.Snapshot.Work!;
+        entry = entry with { Snapshot = entry.Snapshot with
+        {
+            Work = work with { Media = [work.Media[0] with { HttpStatus = httpStatus }] }
+        } };
+        fixture.ShowThreads([entry], 1);
+        fixture.Select(1);
+        fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.Layout();
+
+        SelectableTextBlock error = fixture.Find<SelectableTextBlock>("InspectorError");
+        Button retry = fixture.Find<Button>("InspectorMediaRetryButton");
+        Assert.True(error.IsEffectivelyVisible);
+        Assert.Contains(httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Text);
+        Assert.True(retry.IsEffectivelyVisible && retry.IsEnabled);
+
+        fixture.ShowThreads([Thread(1, status: MediaWorkStatus.Ready)], 1);
+        fixture.Layout();
+        Assert.False(error.IsEffectivelyVisible);
+        Assert.False(retry.IsEffectivelyVisible);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void RetryKeepsTheDisplayedWatchWhileRowsAreUpdatingAndRechecksTheSelection() => Run(fixture =>
     {
