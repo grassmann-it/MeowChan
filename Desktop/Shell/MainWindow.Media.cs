@@ -94,6 +94,7 @@ public partial class MainWindow
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),
             OpenSelectionGallery = (entries, start) => OpenMediaLibraryGalleryAsync(entries, start, useThreadCount: false),
             ResolveComparisonAsync = ResolveMediaComparisonAsync,
+            ReadComparisonContentGeneration = GalleryContentGeneration,
             ShowInThread = ShowMediaLibraryEntryInThreadAsync,
             EditThreadRules = entry => EditFrozenRules(entry.Thread),
             EditTags = EditMediaLibraryTagsAsync,
@@ -343,7 +344,7 @@ public partial class MainWindow
         // Keep the exact occurrence from each selected tile, including when both files have the same digest.
         if (!current() || token.IsCancellationRequested || resolved.Count != 2
             || !MediaMenuIdentity.Matches(selected[0], resolved[0]) || !MediaMenuIdentity.Matches(selected[1], resolved[1])) return [];
-        if (selected.Any(entry => entry.BooruPostId != null))
+        if (resolved.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread)))
         {
             GalleryContentSnapshot? content = await LoadGalleryContentAsync(() => current() && !token.IsCancellationRequested);
             if (content == null || content.Generation != GalleryContentGeneration()

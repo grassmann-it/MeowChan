@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -19,9 +20,16 @@ public sealed partial class MediaPage
     private const string CompareAction = "media.selection.compare";
     private const string CompareIcon = "columns";
     private readonly Button _selCompare = new() { Name = "MediaSelectionCompare" };
-    private bool _comparisonOpen;
+    private MediaComparisonDialog? _comparisonDialog;
 
     internal Func<IReadOnlyList<MediaLibraryEntry>, CancellationToken, Task<IReadOnlyList<GalleryEntry>>>? ResolveComparisonAsync { get; set; }
+
+    internal Func<long>? ReadComparisonContentGeneration { get; set; }
+
+    private void CloseSelectionComparison()
+    {
+        if (_comparisonDialog is { IsVisible: true } dialog) dialog.Close();
+    }
 
     private void WireSelectionCompare()
     {
@@ -50,23 +58,26 @@ public sealed partial class MediaPage
 
     private async Task OpenSelectionComparisonAsync(Control? origin = null)
     {
-        if (!_selCompare.IsEnabled || _comparisonOpen || _grid.Selection.Count != 2
+        if (!_selCompare.IsEnabled || _comparisonDialog != null || _grid.Selection.Count != 2
             || ResolveComparisonAsync is not { } resolve || TopLevel.GetTopLevel(this) is not Window owner) return;
         MediaLibraryEntry[] selected = SelectedTiles.Select(tile => tile.Entry).ToArray();
         if (selected.Length != 2 || !selected.All(CanCompare)) return;
 
-        _comparisonOpen = true;
+        Func<long>? generation = selected.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Thread)) ? ReadComparisonContentGeneration : null;
+        long? admittedGeneration = generation?.Invoke();
+        bool Current() => !_lifetime.IsCancellationRequested && generation?.Invoke() == admittedGeneration;
+        MediaComparisonDialog dialog = new(selected, token => resolve(selected, token), Current);
+        _comparisonDialog = dialog;
         try
         {
             _ = PausePanelVideo();
-            MediaComparisonDialog dialog = new(selected, token => resolve(selected, token));
             using CancellationTokenRegistration end = _lifetime.Register(() =>
                 Dispatcher.UIThread.Post(() => { if (dialog.IsVisible) dialog.Close(); }));
             await DialogWindow.ShowActiveDialogAsync<object?>(dialog, owner);
         }
         finally
         {
-            _comparisonOpen = false;
+            _comparisonDialog = null;
             if (!_lifetime.IsCancellationRequested && IsEffectivelyVisible && !OwnedWindowOpen())
             {
                 if (origin != null)
