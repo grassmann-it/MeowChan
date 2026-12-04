@@ -91,7 +91,8 @@ internal static partial class MediaPageChecks
                 menu.ShowAt(more);
                 try
                 {
-                    await UntilAsync(() => menu.IsOpen);
+                    await UntilAsync(() => menu.IsOpen && menu.Items.OfType<MenuItem>()
+                        .Any(item => item.IsEffectivelyVisible && item.Bounds.Width > 0 && item.Bounds.Height > 0));
                     MenuItem[] visible = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).ToArray();
                     Require(visible.Length == overflow.Count, $"The {stage} More popup must show every overflow action exactly once.");
                     int previousIndex = -1;
