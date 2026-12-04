@@ -3685,6 +3685,27 @@ changes volume by five percentage points. Right-click the speed for choices from
 several, saving a frame, repeat and rotation. These controls affect playback/view,
 not the original file.
 
+**New in 1.2.0:** **Hardware video decoding** under **Settings → Reading & media →
+Gallery & playback** is **Automatic** by default: VLC uses the GPU when possible.
+If a video does not start properly with it (decoder error, no first frame, or only
+black frames while the CPU shows a picture), MeowChan restarts that video on the
+CPU and keeps the CPU for that file and codec for the rest of the session. **Off**
+always decodes on the CPU. A change applies when the next video opens. If the
+previous session ended during playback with automatic hardware decoding, the next
+session decodes on the CPU and says so once; the setting itself stays unchanged.
+Still previews and timeline previews always decode on the CPU.
+
+**Neu in 1.2.0:** **Hardware-Videodekodierung** unter **Einstellungen → Lesen &
+Medien → Galerie & Wiedergabe** steht standardmäßig auf **Automatisch**: VLC nutzt
+nach Möglichkeit die GPU. Startet ein Video damit nicht richtig (Decoderfehler,
+kein erstes Bild oder nur schwarze Bilder, während die CPU ein Bild zeigt), startet
+MeowChan dieses Video auf der CPU neu und bleibt für diese Datei und diesen Codec
+bis zum Ende der Sitzung bei der CPU. **Aus** dekodiert immer auf der CPU. Eine
+Änderung gilt ab dem nächsten geöffneten Video. Endete die vorige Sitzung während
+einer Wiedergabe mit automatischer Hardware-Dekodierung, dekodiert die nächste
+Sitzung auf der CPU und weist einmal darauf hin; die Einstellung selbst bleibt
+unverändert. Standbild- und Zeitleistenvorschauen dekodieren immer auf der CPU.
+
 Linux uses either the selected private bundled VLC or the supported system VLC
 runtime, checked before startup as described above. Windows/macOS use official
 VideoLAN native assets. All desktop variants include .NET; bundled Linux archives
