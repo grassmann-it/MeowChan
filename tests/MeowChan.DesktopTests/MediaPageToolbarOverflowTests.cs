@@ -50,7 +50,9 @@ public sealed class MediaPageToolbarOverflowTests
                 else groups[^1].Add(Assert.IsType<MenuItem>(item));
             }
             Assert.Equal(3, groups.Count);
-            Assert.Equal(new[] { "MediaCollectionsOverflow", "MediaAlbumsOverflow", "MediaQueueWalk" }, groups[0].Select(item => item.Name));
+            Assert.Equal(new[] { "media.toolbar.collections", "media.toolbar.albums", "media.toolbar.queue-walk" },
+                groups[0].Select(item => Assert.IsType<string>(item.Tag)));
+            Assert.Equal(Texts.T("command.media.queue.open"), groups[0][2].Header);
             Assert.Equal("layers", MenuIcons.KeyOf(groups[0][0]));
             Assert.Equal("book-open", MenuIcons.KeyOf(groups[0][1]));
             Assert.Equal(4, groups[1].Count);

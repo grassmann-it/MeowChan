@@ -102,7 +102,9 @@ public sealed class TagToggleListTests : IDisposable
         Assert.Equal(new[] { "#Assigned", "blue_sky+", "#Matching", "Blur-" }, Shown(list));
         Assert.Equal("Uses", list.Rows[0].UsesText);
 
-        Assert.Equal(1, list.Apply(snapshot, On(1, (blue, 1), (sky, 1))));
+        Assert.Equal(0, list.Apply(snapshot, On(1, (blue, 1), (sky, 1))));
+        Assert.Equal(TagToggleState.All, list.Coverage.StateOf(sky.Id));
+        Assert.Equal(new[] { "#Assigned", "blue_sky+", "#Matching", "Blur-" }, Shown(list));
         Assert.Equal((1, 0), list.Counts());
         list.Build(snapshot, On(1, (blue, 1), (sky, 1)), "sky");
         Assert.Equal((2, 0), list.Counts());

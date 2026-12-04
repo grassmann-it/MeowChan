@@ -37,14 +37,12 @@
                 <StackPanel Spacing="{StaticResource Workspace.Space.8}" Margin="16,4,16,16">
                     <StackPanel x:Name="SetupFields" Spacing="{StaticResource Workspace.Space.8}">
                         <TextBlock x:Name="SetupFolderLabel" Classes="workspace-field-label" />
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                             <TextBox x:Name="SetupFolderInput" TextChanged="OnDraftChanged" AutomationProperties.LabeledBy="{Binding ElementName=SetupFolderLabel}" />
                             <Button x:Name="SetupBrowseButton" Grid.Column="1" Click="OnBrowseClick" />
+                            <Button x:Name="SetupCheckButton" Grid.Column="2" Click="OnCheckClick" />
                         </Grid>
-                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
-                            <Button x:Name="SetupCheckButton" Click="OnCheckClick" />
-                            <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" IsVisible="False" />
-                        </WrapPanel>
+                        <Button x:Name="SetupCancelCheckButton" Click="OnCancelCheckClick" HorizontalAlignment="Right" IsVisible="False" />
                         <TextBlock x:Name="SetupFolderStatus" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"
                                    IsVisible="{Binding !#SetupPathError.IsVisible}" />
                         <TextBlock x:Name="SetupPathError" Classes="workspace-error" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
