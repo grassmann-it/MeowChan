@@ -72,9 +72,6 @@ public sealed partial class TaggingPage
         return _selectionBar;
     }
 
-    internal static string ClearSelectionTooltip(ShortcutPlatform platform) =>
-        Texts.T("media.selection.clear") + " · " + ShortcutGesture.Parse("Escape").Display(platform);
-
     private void LocalizeSelection()
     {
         AutomationProperties.SetName(_selectionBar, Texts.T("tagging.page.selection.name"));
@@ -89,7 +86,7 @@ public sealed partial class TaggingPage
         AutomationProperties.SetHelpText(_selMore, Texts.T("tagging.page.selection.name"));
         string clear = Texts.T("media.selection.clear");
         WorkspaceIcons.MakeSquare(_selClear, WorkspaceIcons.CloseSmall, clear);
-        string tip = ClearSelectionTooltip(EffectiveShortcutBindings.CurrentPlatform);
+        string tip = clear + " · Esc";
         AutomationProperties.SetHelpText(_selClear, tip);
         ToolTip.SetTip(_selClear, tip);
         UpdateSelectionBar();
