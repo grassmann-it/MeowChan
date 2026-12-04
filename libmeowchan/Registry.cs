@@ -355,6 +355,8 @@ public sealed partial class Registry : IAsyncDisposable
     internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission)
     {
         ValidateRegistryAdmission(admission);
+        // P-029: prune, restore and BindWork share one parse/validation per identical journal payload.
+        using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads();
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
         await _gate.WaitAsync().ConfigureAwait(false);
