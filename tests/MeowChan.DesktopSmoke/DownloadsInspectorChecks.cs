@@ -280,9 +280,11 @@ internal static class DownloadsInspectorChecks
             var entry = (GalleryEntry)tiles.SelectedItem!;
             Require(AutomationProperties.GetName(tile)?.Contains(entry.Asset.OriginalFileName!, StringComparison.Ordinal) == true,
                 "The tile lacked a file-specific accessible name.");
-            Require(Math.Abs(tile.Bounds.Width - tile.Bounds.Height) < 1, "The preview cells were not square.");
             tile.Focus();
             await Program.WaitUntilAsync(() => HasBitmap(tile), Details);
+            window.UpdateLayout();
+            CheckSquarePreview(window, tile);
+            Program.CaptureWindow(window, "smoke-downloads-inspector-media-88.png");
             ShowBorrowedPreview(tile);
             window.ArchivePage.ReaderView.HideMedia = true;
             Require(Overlay(tile) == null, "Hiding Reader media left a full inspector preview open.");
@@ -465,6 +467,26 @@ internal static class DownloadsInspectorChecks
 
     private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
         .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+    private static void CheckSquarePreview(MainWindow window, ListBoxItem tile)
+    {
+        var panel = tile.FindAncestorOfType<MediaTilePanel>()
+            ?? throw new InvalidOperationException("The selected preview tile is detached from its layout panel.");
+        Border frame = tile.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("inspector-preview-tile"));
+        Image image = frame.GetVisualDescendants().OfType<Image>().Single(candidate => candidate.Source is Bitmap);
+        double scale = window.RenderScaling;
+        string dimensions = $"scale={scale}, columns={panel.Columns}, layout={panel.ItemWidth:F6}×{panel.ItemHeight:F6} DIP, "
+            + $"container={tile.Bounds.Size} DIP, frame={frame.Bounds.Size} DIP, image slot={image.Bounds.Size} DIP";
+        Console.WriteLine("SMOKE inspector square preview: " + dimensions);
+
+        // Shared pixel edges divide a remainder among columns and rows. Any arranged side may differ by one device pixel.
+        const double precision = 0.000001;
+        bool Square(Size size) => size.Width > 0 && size.Height > 0
+            && Math.Abs(size.Width - size.Height) * scale <= 1 + precision;
+        Require(Math.Abs(panel.ItemWidth - panel.ItemHeight) <= precision
+            && Square(tile.Bounds.Size) && Square(frame.Bounds.Size) && Square(image.Bounds.Size),
+            "The preview was not square to device-pixel precision. " + dimensions);
+    }
 
     private static void ShowBorrowedPreview(ListBoxItem tile)
     {

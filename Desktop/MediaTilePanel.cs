@@ -234,8 +234,9 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
     private Rect CellRect(int index)
     {
         int column = index % Columns;
-        double left = column * ItemWidth;
-        double width = ItemWidth;
+        int row = index / Columns;
+        double left = column * ItemWidth, width = ItemWidth;
+        double top = row * ItemHeight, height = ItemHeight;
         if ((FillColumns || FitSquareCells) && UseLayoutRounding && VisualRoot is not null)
         {
             // Round shared edges before Avalonia rounds each container's origin and size.
@@ -244,8 +245,16 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
             double rightPixel = Math.Round((column + 1) * ItemWidth * scale);
             left = leftPixel / scale;
             width = (rightPixel - leftPixel) / scale;
+            if (FitSquareCells)
+            {
+                // Adjacent rows share their pixel boundary even when the viewport width leaves a remainder.
+                double topPixel = Math.Round(top * scale);
+                double bottomPixel = Math.Round((row + 1) * ItemHeight * scale);
+                top = topPixel / scale;
+                height = (bottomPixel - topPixel) / scale;
+            }
         }
-        return new Rect(left, index / Columns * ItemHeight, width, ItemHeight);
+        return new Rect(left, top, width, height);
     }
 
     protected override Control? ScrollIntoView(int index)
