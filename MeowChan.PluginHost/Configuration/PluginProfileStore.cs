@@ -116,8 +116,11 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             throw new ArgumentException("Startup inventory contains duplicate candidate identities.");
         // Logged only after the profile write succeeded, so no line claims an update that was not saved.
         List<(string PluginId, string From, string To, string Path, string Carried, string? PinnedVersion)> carryOvers = new();
-        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async (document, original) =>
+        return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async (document, startupOriginal) =>
         {
+            // The binding in the envelope that this startup update is replacing.
+            string? boundReselectionBackup = document.ReselectionBackupSha256;
+            Task<string?>? reselectionBackupCheck = null;
             if (proofs is not null)
             {
                 if (proofs.Select(p => p.CandidateId).Distinct(StringComparer.Ordinal).Count() != proofs.Length ||
@@ -356,6 +359,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 sdkUpgrade = false;
                                 automaticUpdateProblem = "Bundled update authority changed during integrity verification.";
                             }
+                            // Check the retained backup before choosing the release. A damaged backup
+                            // blocks this family and leaves the rest of the profile free to start.
+                            else if (booruUpdate is not null && await (reselectionBackupCheck ??= AutomaticUpdateReselectionBackupProblemAsync(
+                                startupOriginal, boundReselectionBackup, cancellationToken)).ConfigureAwait(false) is { } backupProblem)
+                            {
+                                automaticBundleUpdate = false;
+                                automaticUpdateProblem = backupProblem;
+                            }
                             else
                             {
                                 if (booruUpdate is not null) bindingMatches = true;
@@ -453,7 +464,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     {
                         if (booruUpdate is not null)
                         {
-                            byte[] backupSource = original ?? throw new InvalidOperationException("Missing established plugin profile.");
+                            byte[] backupSource = startupOriginal ?? throw new InvalidOperationException("Missing established plugin profile.");
                             string backupHash = document.ReselectionBackupSha256
                                 ?? Convert.ToHexStringLower(SHA256.HashData(backupSource));
                             try

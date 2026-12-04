@@ -15,6 +15,10 @@ public static class PluginActivationProblems
     public const string ExecutableChanged = "Bundled executable changed; explicit repair review is required.";
     public const string InheritedGrantsBlocked = "Bundled replacement is blocked: existing grants cannot be inherited.";
 
+    /// <summary>An automatic bundled family update was refused because the retained original new-selection backup it
+    /// would bind could not be verified. The backup files stay exactly as found; the other plugins start normally.</summary>
+    public const string ReselectionBackupUnverified = "Bundled family update is blocked: the retained original new-selection backup could not be verified. The backup files were kept unchanged.";
+
     /// <summary>Not a problem and never a repair-review state: the one-start note after a pinned bundled release was
     /// updated in place to the current build of the same version (#130). The plugin runs; the next start clears it.</summary>
     public const string PinnedReleaseUpdatedInPlace = "Pinned release updated in place to the current bundled build of the same version; the previous build is kept for rollback.";

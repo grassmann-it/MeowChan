@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
@@ -56,6 +58,56 @@ public sealed partial class PluginProfileStoreTests
             Assert.Equal(current, await File.ReadAllBytesAsync(store.StorePath));
             previous = active;
         }
+    }
+
+    [Fact]
+    public async Task ADamagedReselectionBackupDigestBlocksOnlyTheAutomaticBooruUpdateAndKeepsBothBackupFiles()
+    {
+        var release = await BooruDelivery("Release", "release");
+        var debug = await BooruDelivery("Debug", "debug");
+        var store = Store();
+        var state = await store.ApplyBundledStartupAsync([release.Candidate], [release.Proof], [], 0);
+        state = await store.SelectCandidateAsync(DanbooruPlugin, release.Candidate.CandidateId, state.Revision);
+        state = await store.ApplyBundledStartupAsync([release.Candidate], [release.Proof], [], state.Revision);
+        byte[] before = await File.ReadAllBytesAsync(store.StorePath);
+        // The earlier automatic family update bound and wrote the original backup.
+        state = await store.ApplyBundledStartupAsync([debug.Candidate], [debug.Proof], [], state.Revision);
+        Assert.Equal(debug.Proof.ExecutionRevision, Active(state).ExecutionRevision);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
+        string digestPath = store.PreReselectionBackupPath + ".sha256";
+        // Main state and backup stay intact; only the companion digest is wrong.
+        byte[] damagedDigest = Encoding.ASCII.GetBytes(new string('0', 64) + "\n");
+        await File.WriteAllBytesAsync(digestPath, damagedDigest);
+        byte[] established = await File.ReadAllBytesAsync(store.StorePath);
+        Assert.NotEqual(before, established);
+        // An independent plugin first seen at the blocked start still activates in the same write.
+        PluginCandidateObservation independent = Candidate("independent");
+
+        for (int start = 0; start < 2; start++)
+        {
+            state = await Store().ApplyBundledStartupAsync([release.Candidate, independent], [release.Proof], [], state.Revision);
+            var family = Assert.Single(state.Plugins, plugin => plugin.PluginId == DanbooruPlugin);
+            Assert.Null(family.Active);
+            Assert.Null(family.Pending);
+            Assert.Equal(PluginActivationProblems.ReselectionBackupUnverified, family.Problem);
+            Assert.False(PluginActivationProblems.RequiresRepairReview(family.Problem));
+            Assert.Equal(debug.Candidate.CandidateId, family.SelectedCandidateId);
+            Assert.Equal(debug.Proof.ExecutionRevision, family.LastGood!.ExecutionRevision);
+            Assert.Equal(DanbooruPlugin, state.SelectedSourceOwners["danbooru"]);
+            Assert.NotNull(Assert.Single(state.Plugins, plugin => plugin.PluginId == independent.PluginId).Active);
+            Assert.Equal(before, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
+            Assert.Equal(damagedDigest, await File.ReadAllBytesAsync(digestPath));
+            Assert.Equal(state.Revision, (await Store().ReadAsync()).Revision);
+        }
+
+        // The same start proceeds once the exact digest of the retained backup is back.
+        await File.WriteAllBytesAsync(digestPath, Encoding.ASCII.GetBytes(Convert.ToHexString(SHA256.HashData(before)) + "\n"));
+        state = await Store().ApplyBundledStartupAsync([release.Candidate, independent], [release.Proof], [], state.Revision);
+        var updated = Assert.Single(state.Plugins, plugin => plugin.PluginId == DanbooruPlugin);
+        Assert.Equal(release.Proof.ExecutionRevision, updated.Active!.ExecutionRevision);
+        Assert.Equal(release.Candidate.CandidateId, updated.SelectedCandidateId);
+        Assert.Null(updated.Problem);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
     }
 
     [Fact]
