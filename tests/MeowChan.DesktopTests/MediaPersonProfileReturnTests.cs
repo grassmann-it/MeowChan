@@ -200,8 +200,19 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
             else Assert.False(File.Exists(personFile));
 
             foreach (bool firstOpen in new[] { true, false })
+                await CheckRestoredHostAsync(restored, containsPersons, mixedSources, firstOpen);
+            Assert.Equal(expectedCatalog, await File.ReadAllBytesAsync(catalogFile));
+            snapshot.VerifyData(backup);
+        }
+        Assert.Equal(sourceCatalog, await File.ReadAllBytesAsync(Path.Combine(source, BooruCatalogStore.FileName)));
+        Assert.Equal(sourceTabs, await File.ReadAllBytesAsync(Path.Combine(source, BooruTabDocument.FileName)));
+        Assert.Equal(mixedCatalog, await File.ReadAllBytesAsync(Path.Combine(working, BooruCatalogStore.FileName)));
+
+        async Task CheckRestoredHostAsync(string restored, bool containsPersons, bool mixedSources, bool firstOpen)
+        {
+            DesktopSessionHost host = new(restored, providers: []);
+            try
             {
-                await using DesktopSessionHost host = new(restored, providers: []);
                 await host.StartAsync();
                 Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
                 Assert.Equal(restored, host.ProfileDirectory);
@@ -235,12 +246,11 @@ public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
                 else Assert.Empty(people.Persons);
                 await BooruSearchTabPersistenceTests.CheckVisibleLegacyPageAsync(host.CreateBooruSearchTabStore(), restored, firstOpen);
             }
-            Assert.Equal(expectedCatalog, await File.ReadAllBytesAsync(catalogFile));
-            snapshot.VerifyData(backup);
+            finally
+            {
+                await host.DisposeAsync();
+            }
         }
-        Assert.Equal(sourceCatalog, await File.ReadAllBytesAsync(Path.Combine(source, BooruCatalogStore.FileName)));
-        Assert.Equal(sourceTabs, await File.ReadAllBytesAsync(Path.Combine(source, BooruTabDocument.FileName)));
-        Assert.Equal(mixedCatalog, await File.ReadAllBytesAsync(Path.Combine(working, BooruCatalogStore.FileName)));
     }
 
     private static async Task VerifyImageAsync(GalleryEntry entry, byte[] expected)
