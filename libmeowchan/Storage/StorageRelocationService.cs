@@ -679,8 +679,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (replaying && !StorageRelocationPaths.Exists(path)) continue;
             RelocationReleaseEvidence expected = verified[file.Name];
             string targetPath = Path.Combine(target, file.Name);
+#pragma warning disable CA2000 // Each using owns its stream, including if opening the second stream fails.
             using (FileStream sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true))
             using (FileStream targetFile = OpenReleaseFile(targetDirectory, targetPath))
+#pragma warning restore CA2000
             {
                 if (VerifyFileIdentity(operation, targetPath, targetFile, file) != expected.Target) throw VerifiedFileChanged(targetPath);
                 if (VerifyFileIdentity(operation, path, sourceFile, file) != expected.Source) throw VerifiedFileChanged(path);
