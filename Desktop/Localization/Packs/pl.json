@@ -656,7 +656,7 @@
     "booru.crossLinks.missingLocal": "Zapisany oryginał postu #{0} nie jest już dostępny w lokalnej bibliotece multimediów.",
     "booru.crossLinks.navigationFailed": "Nie udało się wyświetlić postu #{0} w sekcji Media. Spróbuj ponownie.",
     "media.toolbar.booru": "Otwórz Booru",
-    "media.toolbar.booruTip": "Otwórz Danbooru bez zmiany biblioteki multimediów i bez wysyłania żądania.",
+    "media.toolbar.booruTip": "Otwórz Booru bez zmiany biblioteki multimediów i bez wysyłania żądania.",
     "nav.booru": "Booru",
     "command.navigation.booru": "Booru",
     "command.navigation.booru.tip": "Przeszukuj Danbooru i zarządzaj obserwowanymi zapytaniami",
