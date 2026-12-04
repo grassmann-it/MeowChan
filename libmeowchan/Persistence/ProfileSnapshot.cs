@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -117,7 +118,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0,
     Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null,
     string[]? ExcludedMediaLinks = null, Dictionary<string, string>? ExcludedMediaReferences = null,
-    Dictionary<string, string>? MediaRootAliases = null, string? LegacyWindowsWriterSid = null)
+    Dictionary<string, string>? MediaRootAliases = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LegacyWindowsWriterSid = null)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -156,10 +158,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
             ProfileSnapshotFile[] copied = CaptureProfileTree(root, Path.Combine(destination, DataName), tree, excluded, settingsValues,
                 legacyDownloads, operation, excludeRequestMetadata: true);
-            string? legacyWriterSid = CaptureLegacyWriterSid(root, tree.Directories, copied);
             source.EnsureDirectoryIdentity();
-            return new ProfileSnapshot(ManualVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied,
-                LegacyWindowsWriterSid: legacyWriterSid);
+            return new ProfileSnapshot(ManualVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied);
         });
     }
 
@@ -190,16 +190,16 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
         ProfileSnapshotFile[] copied = CaptureProfileTree(root, Path.Combine(destination, DataName), tree, excluded, settingsValues,
             legacyDownloads, operation);
-        string? legacyWriterSid = CaptureLegacyWriterSid(root, tree.Directories, copied);
+        string? legacyWriterSid = OperatingSystem.IsWindows()
+            ? CaptureLegacyWriterSid(root, tree.Directories, copied, operation.Token) : null;
         verifySource();
         return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied,
             LegacyDownloads: legacyDownloads, ManagedMedia: [], LegacyWindowsWriterSid: legacyWriterSid);
     }
 
-    private static string? CaptureLegacyWriterSid(string source, string[] directories, ProfileSnapshotFile[] files) =>
-        OperatingSystem.IsWindows()
-            ? WindowsProfileCopyAccess.CaptureLegacyWriterSid(source, directories.Concat(files.Select(file => file.Name)))
-            : null;
+    [SupportedOSPlatform("windows")]
+    private static string CaptureLegacyWriterSid(string source, string[] directories, ProfileSnapshotFile[] files, CancellationToken token) =>
+        WindowsProfileCopyAccess.CaptureLegacyWriterSid(source, directories.Concat(files.Select(file => file.Name)), token);
 
     private static ProfileSnapshotFile[] CaptureProfileTree(string root, string destination,
         (string[] Directories, List<InventoryFile> Files) tree, HashSet<string> excludedDirectories,
@@ -344,7 +344,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 // Snapshot storage intentionally lacks WRITE_DAC. Use the access captured
                 // from the original profile, or verify the source for older snapshots.
-                string sid = LegacyWindowsWriterSid ?? CaptureLegacyWriterSid(SourceDirectory, Directories, Files)!;
+                string sid = LegacyWindowsWriterSid
+                    ?? CaptureLegacyWriterSid(SourceDirectory, Directories, Files, operation.Token);
                 WindowsProfileCopyAccess.CreateLegacyWriterDirectory(staging, sid);
             }
             else CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);

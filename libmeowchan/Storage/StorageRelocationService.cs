@@ -11,6 +11,7 @@ using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Storage;
 
@@ -632,10 +633,13 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             foreach (RelocationFile file in stage.Files)
             {
                 string path = Path.Combine(stage.Source, file.Name);
-                using FileStream sourceFile = RegularProfileFile.OpenReadRelative(sourceDirectory, file.Name, pinName: true);
-                using FileStream targetFile = RegularProfileFile.OpenReadRelative(targetDirectory, file.Name, pinName: true);
-                verified.Add(file.Name, new(VerifyReleaseFile(operation, path, sourceFile, file),
-                    VerifyReleaseFile(operation, Path.Combine(target, file.Name), targetFile, file)));
+                string targetPath = Path.Combine(target, file.Name);
+                RegularProfileFileIdentity sourceVersion, targetVersion;
+                using (FileStream sourceFile = OpenReleaseFile(sourceDirectory, path))
+                    sourceVersion = VerifyReleaseFile(operation, path, sourceFile, file);
+                using (FileStream targetFile = OpenReleaseFile(targetDirectory, targetPath))
+                    targetVersion = VerifyReleaseFile(operation, targetPath, targetFile, file);
+                verified.Add(file.Name, new(sourceVersion, targetVersion));
             }
             token.ThrowIfCancellationRequested();
             stage = stage with { Releasing = true, ReleaseEvidence = verified };
@@ -650,10 +654,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             string path = Path.Combine(stage.Source, file.Name);
             if (replaying && !StorageRelocationPaths.Exists(path)) continue;
             RelocationReleaseEvidence expected = verified[file.Name];
-            using (FileStream sourceFile = RegularProfileFile.OpenReadRelative(sourceDirectory, file.Name, forRename: true))
-            using (FileStream targetFile = RegularProfileFile.OpenReadRelative(targetDirectory, file.Name, pinName: true))
+            string targetPath = Path.Combine(target, file.Name);
+            using (FileStream sourceFile = OpenReleaseFile(sourceDirectory, path, forDeletion: true))
+            using (FileStream targetFile = OpenReleaseFile(targetDirectory, targetPath))
             {
-                string targetPath = Path.Combine(target, file.Name);
                 if (VerifyReleaseFile(operation, targetPath, targetFile, file) != expected.Target) throw ReleaseFileChanged(targetPath);
                 if (VerifyReleaseFile(operation, path, sourceFile, file) != expected.Source) throw ReleaseFileChanged(path);
                 StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
@@ -669,6 +673,13 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             firstRemoval = false;
         }
         return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
+    }
+
+    private static FileStream OpenReleaseFile(SafeFileHandle directory, string path, bool forDeletion = false)
+    {
+        try { return RegularProfileFile.OpenReadRelative(directory, Path.GetFileName(path), forRename: forDeletion, pinName: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { throw new IOException($"The file '{path}' could not be opened for source release.", error); }
     }
 
     private static RegularProfileFileIdentity VerifyReleaseFile(ProfileCopyOperation operation, string path, FileStream input, RelocationFile file)

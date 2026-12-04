@@ -157,7 +157,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                     continue;
                 }
                 roots.Add(declaredRoots.FirstOrDefault() ?? directory);
-                var (files, requested, manifest) = ReadManifest(directory, findings, token, fileIdentities);
+                var (files, requested, manifest) = ReadManifest(directory, findings, fileIdentities, token);
                 if (files.Length == 0) continue;
                 if (archiveOwners.All(owner => !SelectedArchive(owner))
                     && booruOwners.All(post => !selectedBooru.Contains(post.Identity))
@@ -286,7 +286,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         .ThenBy(post => post.PostId, StringComparer.Ordinal).ToArray();
 
     private static (RelocationFile[] Files, string[] Requested, MediaAssetSnapshot? Manifest) ReadManifest(string directory,
-        List<StorageRelocationIssue> findings, CancellationToken token, Dictionary<string, RegularProfileFileIdentity>? fileIdentities)
+        List<StorageRelocationIssue> findings, Dictionary<string, RegularProfileFileIdentity>? fileIdentities, CancellationToken token)
     {
         const string legacy = ".ochan-manifest.json";
         string current = Path.Combine(directory, MediaStore.ManifestFileName);

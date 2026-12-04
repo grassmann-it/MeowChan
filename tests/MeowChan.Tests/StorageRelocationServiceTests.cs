@@ -227,8 +227,10 @@ public sealed class StorageRelocationServiceTests
         Assert.Single((await MediaAssetReader.OpenAsync(newDirectory)).GetPage());
     }
 
-    [WindowsRelocationReleaseFact]
-    public async Task ReplacingSecondSourceAfterFirstRemovalKeepsItsNewBytesAcrossResume()
+    [WindowsRelocationReleaseTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacingSecondSourceOrTargetAfterFirstRemovalKeepsTheRemainingSource(bool replaceTarget)
     {
         using TempDirectory temp = new();
         string targetRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
@@ -243,35 +245,36 @@ public sealed class StorageRelocationServiceTests
             StorageRelocationStatus copied = await f.Service.StartAsync(new(targetRoot, StorageRelocationScope.AllManaged, PreviousRoot: f.Target));
             Assert.True(copied.CanReleaseSources);
             secondTarget = Path.Combine(await f.DirectoryOfAsync(First), Path.GetFileName(secondSource));
+            string replacedPath = replaceTarget ? secondTarget : secondSource;
             bool replaced = false;
             f.Service.AfterFirstSourceRemovalForTests = () =>
             {
                 Assert.False(File.Exists(firstSource));
-                string incoming = secondSource + ".incoming";
+                string incoming = replacedPath + ".incoming";
                 File.WriteAllBytes(incoming, replacement);
-                File.Move(incoming, secondSource, overwrite: true);
+                File.Move(incoming, replacedPath, overwrite: true);
                 replaced = true;
             };
 
             StorageRelocationStatus result = await f.Service.ReleaseSourcesAsync();
             Assert.True(replaced);
             Assert.Contains(result.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
-                && issue.Detail.Contains(secondSource, StringComparison.Ordinal));
-            Assert.Equal(replacement, File.ReadAllBytes(secondSource));
-            Assert.Equal(Bytes, File.ReadAllBytes(secondTarget));
+                && issue.Detail.Contains(replacedPath, StringComparison.Ordinal));
+            Assert.Equal(replaceTarget ? Bytes : replacement, File.ReadAllBytes(secondSource));
+            Assert.Equal(replaceTarget ? replacement : Bytes, File.ReadAllBytes(secondTarget));
         }
 
         await using Fixture reopened = await Fixture.OpenAsync(temp.Path);
         reopened.CurrentRoot = targetRoot;
         StorageRelocationStatus resumed = await reopened.Service.ResumeAsync();
         Assert.Equal(0, resumed.ReleasedBytes);
-        Assert.Equal(replacement, File.ReadAllBytes(secondSource));
-        Assert.Equal(Bytes, File.ReadAllBytes(secondTarget));
+        Assert.Equal(replaceTarget ? Bytes : replacement, File.ReadAllBytes(secondSource));
+        Assert.Equal(replaceTarget ? replacement : Bytes, File.ReadAllBytes(secondTarget));
     }
 
-    private sealed class WindowsRelocationReleaseFactAttribute : FactAttribute
+    private sealed class WindowsRelocationReleaseTheoryAttribute : TheoryAttribute
     {
-        public WindowsRelocationReleaseFactAttribute()
+        public WindowsRelocationReleaseTheoryAttribute()
         {
             if (!OperatingSystem.IsWindows()) Skip = "Verified source deletion requires an NTFS or ReFS file handle.";
         }

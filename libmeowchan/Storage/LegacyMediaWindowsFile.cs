@@ -176,18 +176,17 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
 
     internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity)
     {
-        SafeFileHandle directory = OpenDirectory(path, 0, expectedToken: null, captureIdentity: true);
+        SafeFileHandle? directory = null;
         try
         {
+            directory = OpenDirectory(path, 0, expectedToken: null, captureIdentity: true);
             if (ProfileDirectoryIdentity.Capture(directory).RelocationToken != expectedIdentity)
                 throw new InvalidDataException("The verified relocation directory changed.");
-            return directory;
+            SafeFileHandle verified = directory;
+            directory = null;
+            return verified;
         }
-        catch
-        {
-            directory.Dispose();
-            throw;
-        }
+        finally { directory?.Dispose(); }
     }
 
     // The caller holds a verified handle opened with DELETE access and denying writes and renames.

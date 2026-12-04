@@ -277,6 +277,7 @@
     "booru.rating.badge": "来源分级：{0}",
     "about.licenseEmpty": "没有与此搜索匹配的许可。",
     "about.licenseLoading": "正在加载本地许可文本…",
+    "profile.upgrade.restoreLegacyAccess": "当前 Windows 权限不足，无法创建可供 MeowChan 1.1.3 保存更改的副本。备份已保留。",
     "profile.upgrade.restoreOverlap": "请选择原始档案、工作档案及其受管理的媒体文件夹之外的目标位置。",
     "profile.upgrade.restoreLaunch": "要打开此副本，请启动 MeowChan 1.1.3，在 --profile 后加上以引号括起的上述文件夹路径。",
     "profile.copy.insufficientSpace": "空间不足，无法复制配置档案。需要 {0}，可用 {1}。",

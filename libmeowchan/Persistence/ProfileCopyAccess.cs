@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -74,16 +75,19 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
 
     public void CreateProtectedDirectory(string path) => CreateProtectedDirectory(path, CopyRights);
 
-    internal static string CaptureLegacyWriterSid(string source, IEnumerable<string> entries)
+    internal static string CaptureLegacyWriterSid(string source, IEnumerable<string> entries, CancellationToken token)
     {
-        using WindowsIdentity identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
         try
         {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
+            token.ThrowIfCancellationRequested();
             ProfileSnapshot.CheckProfileEntry(source);
             if (!AllowsLegacyWriter(new DirectoryInfo(source), identity)) return string.Empty;
             foreach (string entry in entries)
             {
+                token.ThrowIfCancellationRequested();
                 string path = ProfileSnapshot.Child(source, entry);
+                ProfileSnapshot.CheckProfileEntry(path);
                 FileSystemInfo info = (File.GetAttributes(path) & FileAttributes.Directory) != 0
                     ? new DirectoryInfo(path) : new FileInfo(path);
                 if (!AllowsLegacyWriter(info, identity)) return string.Empty;

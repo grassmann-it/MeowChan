@@ -43,7 +43,8 @@ public sealed class StorageRelocationStartupHostTests
         if (interruptedLegacySwitch)
         {
             using ProfileLease lease = ProfileLease.Acquire(profile);
-            expectedDirectory = SeedLegacySwitch(lease, request, thread, source, Guid.NewGuid(), name);
+            expectedDirectory = SeedLegacySwitch(lease, request, thread, source, Guid.NewGuid(), name,
+                failureDetail: "The gallery metadata store is full.");
         }
         else
         {
@@ -460,7 +461,7 @@ public sealed class StorageRelocationStartupHostTests
     }
 
     private static string SeedLegacySwitch(ProfileLease lease, StorageRelocationRequest request, ResourceId thread,
-        string source, Guid operation, string name)
+        string source, Guid operation, string name, string failureDetail = "The relocated tagging queue entry is invalid: directory.")
     {
         string targetRoot = request.DestinationRoot;
         var stage = new RelocationStage(Guid.NewGuid(), source, StorageRelocationPaths.DirectoryIdentity(source).RelocationToken,
@@ -472,12 +473,12 @@ public sealed class StorageRelocationStartupHostTests
         RelocationJournal journal = new(1, operation, request, ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken,
             StorageRelocationPaths.DirectoryIdentity(targetRoot).RelocationToken, new() { [source] = stage.SourceIdentity },
             new([thread], [], [], []), [], stage, StorageRelocationState.Blocked, false,
-            [new(StorageRelocationIssueCode.IoFailure, targetRoot, "The relocated tagging queue entry is invalid: directory.")]);
+            [new(StorageRelocationIssueCode.IoFailure, targetRoot, failureDetail)]);
         using ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter();
         new StorageRelocationJournal(lease).Write(journal, startup);
         File.Move(Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.FileName),
             Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.LegacyFileName));
-        // The legacy implementation had already committed the archive before refusing the queue entry.
+        // The legacy implementation had already committed the archive before the later store refused its update.
         using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(lease.ProfileDirectory, "archive.db"), SqliteOpenMode.ReadWrite);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
         ArchiveCatalog.SwitchStorageDirectory(connection, transaction, thread, stage, target, stage.Files.Select(file => file.Name).ToHashSet());
