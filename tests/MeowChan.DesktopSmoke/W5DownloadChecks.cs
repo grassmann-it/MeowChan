@@ -173,10 +173,19 @@ internal static class W5DownloadChecks
         var review = await OpenReviewAsync();
         var list = ById<ListBox>(review, "DownloadsLinkCollectionRows");
         Button submit = ById<Button>(review, "DownloadsLinkCollectionSubmit");
-        IClipboard clipboard = window.Clipboard ?? throw new InvalidOperationException("The private clipboard is unavailable.");
-        await clipboard.SetTextAsync(WatchAlias + Environment.NewLine + "not from a source");
-        await pointer.ClickButtonAsync(ById<Button>(review, "DownloadsLinkCollectionClipboard"));
-        await Program.WaitUntilAsync(() => list.Items.Count == 6);
+        Button collectClipboard = ById<Button>(review, "DownloadsLinkCollectionClipboard");
+        string clipboardText = WatchAlias + Environment.NewLine + "not from a source";
+        bool fixtureRead = await ClipboardChecks.ReadFixtureTextAsync(window, clipboardText,
+            () => pointer.ClickButtonAsync(collectClipboard));
+        if (!fixtureRead)
+        {
+            IClipboard clipboard = window.Clipboard ?? throw new InvalidOperationException("The private clipboard is unavailable.");
+            await clipboard.SetTextAsync(clipboardText);
+            await pointer.ClickButtonAsync(collectClipboard);
+        }
+        await Program.WaitUntilAsync(() => list.Items.Count == 6,
+            () => $"Expected six review rows after reading the clipboard, found {list.Items.Count} (fixture: {fixtureRead}).");
+        Console.WriteLine($"SMOKE W5: one native clipboard-button click added both review rows (fixture: {fixtureRead}).");
 
         using DataTransfer drop = new();
         drop.Add(DataTransferItem.CreateText(WatchUrl + Environment.NewLine + "nor a dropped URL"));
