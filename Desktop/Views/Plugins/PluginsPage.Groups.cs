@@ -8,15 +8,17 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Activation;
 
 namespace MeowChan;
 
 public partial class PluginsPage
 {
     // One plugin can come from several files (candidates), each its own catalog entry. The list shows ONE card per plugin;
-    // the detail lists its files. Selection, drafts, actions and approvals all stay per entry (file): a card only stands for
-    // the group, and the entry shown in the detail is the one chosen in the list of files.
+    // the detail lists its builds. Selection, drafts, actions and approvals all stay per entry (file): a card only stands for
+    // the group, and the entry shown in the detail is the one chosen in the list of builds.
     private string? _filesSignature;
+    private string? _olderBuildsGroup;
     private bool _focusFileChoice;
 
     private ILookup<string, PluginCatalogEntry> _groups = Array.Empty<PluginCatalogEntry>().ToLookup(GroupId, StringComparer.Ordinal);
@@ -34,65 +36,128 @@ public partial class PluginsPage
             ?? enabled[0];
     }
 
-    private static bool HasProblem(PluginEntryPresentation presentation) => presentation.CandidateMissing || presentation.HasWorkerProblem
-        || presentation.HasSdkMismatch || !string.IsNullOrEmpty(presentation.CandidateProblem) || !string.IsNullOrEmpty(presentation.VisibleActivationProblem);
-
-    private bool GroupNeedsAttention(PluginCatalogEntry entry)
+    /// <summary>The one entry whose lifecycle decides the row and the card (running build, else selected, else a stable member).</summary>
+    private PluginCatalogEntry RepresentativeOrSelf(PluginCatalogEntry entry)
     {
-        var members = GroupMembers(entry);
-        bool anyPresent = members.Any(member => member.Candidate?.IsPresent == true);
-        return members.Where(member => !(anyPresent && member.Candidate is { IsPresent: false } && !IsChosen(member)))
-            .Any(member => HasProblem(ListPresentation(member)) || member.Diagnostics.Count > 0);
+        PluginCatalogEntry[] members = GroupMembers(entry).Where(Included).ToArray();
+        return members.Length == 0 ? entry : Representative(members);
     }
 
-    // The file selected for the next start or the one in use; its absence is a real problem.
-    private static bool IsChosen(PluginCatalogEntry member) => member.CandidateId is { } id
-        && (member.Activation?.SelectedCandidateId == id || member.Activation?.Active?.CandidateId == id);
+    /// <summary>
+    /// The short row reason, only when the representative build really asks for a step. A newer file lying next to a running
+    /// build is not an alarm; an older candidate alone is even less one. Disabled sources stay quiet (the switch says "off").
+    /// </summary>
+    private string? RowActionStatus(PluginCatalogEntry entry, PluginEntryPresentation view, out string? details)
+    {
+        details = null;
+        if (entry.Activation?.Enabled == false) return null;
+        PluginNextAction next = PluginLifecycleSteps.Create(entry, view).Next;
+        if (next is PluginNextAction.None or PluginNextAction.Enable) return null;
+        details = LifecycleNextText(entry, view);
+        return next switch
+        {
+            PluginNextAction.ReviewRepair or PluginNextAction.ApproveSdkTransition => Texts.T("plugins.list.review"),
+            PluginNextAction.SelectBuild => Texts.T("plugins.list.chooseBuild"),
+            PluginNextAction.FileMissing or PluginNextAction.FixProblem => Texts.T("plugins.problem"),
+            _ => Texts.T("plugins.list.updateRestart")
+        };
+    }
 
-    /// <summary>The "Files (n)" part of the detail: shown only when the plugin has several files; choosing one shows that file's details.</summary>
+    /// <summary>The row status of the representative build, with the concrete next sentence for the tooltip.</summary>
+    private string? GroupActionStatus(PluginCatalogEntry entry, out string? details)
+    {
+        PluginCatalogEntry actionEntry = RepresentativeOrSelf(entry);
+        return RowActionStatus(actionEntry, ListPresentation(actionEntry), out details);
+    }
+
+    /// <summary>
+    /// "Builds (n)": the running/selected build first; older candidates are folded under "Older builds (n)". A row names the
+    /// short build hash, version, date and origin instead of repeating the same manifest filename eleven times.
+    /// </summary>
     private void RenderFileChoices(PluginCatalogEntry entry)
     {
         PluginCatalogEntry[] members = GroupMembers(entry).Where(Included).ToArray();
         StackPanel panel = C<StackPanel>("PluginFilesPanel");
         panel.IsVisible = members.Length > 1;
         if (members.Length <= 1) { _filesSignature = null; return; }
-        var rows = members.Select(member =>
-        {
-            PluginEntryPresentation view = ListPresentation(member);
-            string file = Path.GetFileName(member.LoaderPath) ?? member.CandidateId ?? member.Key;
-            string[] facts = new[]
-            {
-                view.CandidateVersion is { } version ? Texts.T("plugins.fileVersion", version) : null,
-                view.IsActiveCandidate ? Texts.T("plugins.candidate.current") : view.IsSelectedCandidate ? Texts.T("plugins.candidate.selected") : null,
-                HasProblem(view) ? Texts.T("plugins.problem") : null,
-                _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true ? Texts.T("plugins.draft") : null
-            }.Where(value => value != null).Select(value => value!).ToArray();
-            return (member.Key, Label: file + (facts.Length > 0 ? " · " + string.Join(" · ", facts) : string.Empty), Path: member.LoaderPath);
-        }).ToArray();
-        string signature = Texts.Language + "|" + entry.Key + "|" + string.Join("|", rows.Select(row => row.Key + "=" + row.Label));
+        // "Older builds" opens collapsed for each plugin group; expanding it is a choice inside one detail, not a page default.
+        Expander olderExpander = C<Expander>("PluginOlderBuildsExpander");
+        if (_olderBuildsGroup != GroupId(entry)) { _olderBuildsGroup = GroupId(entry); olderExpander.IsExpanded = false; }
+
+        PluginEntryPresentation view = ListPresentation(entry);
+        PluginReleaseSnapshot? active = view.Active;
+        PluginCatalogEntry? currentMember = active is null ? null : members.FirstOrDefault(member => member.CandidateId == active.CandidateId);
+        PluginCatalogEntry? topMember = currentMember ?? members.FirstOrDefault(member => member.Key == entry.Key) ?? members[0];
+        bool topIsCurrent = currentMember != null || active != null;
+        string topLabel = BuildRowText(active, topMember, topIsCurrent, topMember.Key == entry.Key);
+        BuildChoice top = new(topMember.Key, topLabel, topMember.LoaderPath, topMember, topIsCurrent);
+        BuildChoice[] older = members.Where(member => !ReferenceEquals(member, topMember))
+            .Select(member => new BuildChoice(member.Key, BuildRowText(null, member, false, member.Key == entry.Key), member.LoaderPath, member, false))
+            .OrderByDescending(choice => BuildTimestamp(choice.Entry))
+            .ThenBy(choice => choice.Label, StringComparer.CurrentCulture)
+            .ToArray();
+
+        string signature = Texts.Language + "|" + entry.Key + "|" + top.Key + "|" + topLabel + "|"
+            + string.Join("|", older.Select(choice => choice.Key + "=" + choice.Label));
         C<TextBlock>("PluginFilesHeading").Text = Texts.T("plugins.files", members.Length);
-        C<TextBlock>("PluginFilesHint").Text = Texts.T("plugins.filesHint", MeowChan.Desktop.Commands.CommandCatalog.Label("plugins.select-candidate"));
+        C<TextBlock>("PluginFilesHint").Text = Texts.T("plugins.filesHint");
+        C<Expander>("PluginOlderBuildsExpander").IsVisible = older.Length > 0;
+        C<TextBlock>("PluginOlderBuildsHeading").Text = Texts.T("plugins.build.older", older.Length);
         if (signature == _filesSignature) return;
         _filesSignature = signature;
+
         StackPanel choices = C<StackPanel>("PluginFileChoices");
         choices.Children.Clear();
-        Button? shown = null;
-        foreach (var row in rows)
-        {
-            bool isShown = row.Key == entry.Key;
-            var button = new Button { Content = row.Label, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left, Tag = row.Key };
-            if (isShown) { button.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { MeowChan.Desktop.Commands.CommandBindings.NamedIcon("arrow-right"), new TextBlock { Text = row.Label } } }; button.Classes.Add("primary"); shown = button; }
-            ToolTip.SetTip(button, row.Path ?? row.Key);
-            AutomationProperties.SetName(button, isShown ? row.Label + " (" + Texts.T("plugins.fileShown") + ")" : row.Label);
-            string key = row.Key;
-            button.Click += (_, _) => { if (!_busy && key != _selectedKey) { _focusFileChoice = true; Select(key); } };
-            choices.Children.Add(button);
-        }
-        if (_focusFileChoice && shown != null)
+        choices.Children.Add(BuildButton(top));
+        StackPanel previous = C<StackPanel>("PluginOlderBuilds");
+        previous.Children.Clear();
+        foreach (BuildChoice choice in older) previous.Children.Add(BuildButton(choice));
+
+        if (_focusFileChoice && choices.Children.OfType<Button>().FirstOrDefault(button => (string?)button.Tag == entry.Key) is { } shown)
         {
             _focusFileChoice = false;
             Dispatcher.UIThread.Post(() => { if (!_ended && shown.IsAttachedToVisualTree()) shown.Focus(); }, DispatcherPriority.Loaded);
         }
+    }
+
+    private sealed record BuildChoice(string Key, string Label, string? Path, PluginCatalogEntry Entry, bool IsCurrent);
+
+    private Button BuildButton(BuildChoice choice)
+    {
+        var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        if (choice.IsCurrent) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("check"));
+        else if (choice.Entry.Key == _selectedKey) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("arrow-right"));
+        var label = new TextBlock { Text = choice.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
+        var button = new Button { Content = content, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left, Tag = choice.Key };
+        ToolTip.SetTip(button, choice.Path ?? choice.Key);
+        AutomationProperties.SetName(button, choice.Label);
+        string key = choice.Key;
+        button.Click += (_, _) => { if (!_busy && key != _selectedKey) { _focusFileChoice = true; Select(key); } };
+        return button;
+    }
+
+    private string BuildRowText(PluginReleaseSnapshot? release, PluginCatalogEntry? member, bool current, bool selected)
+    {
+        var artifact = release?.Artifact ?? member?.Candidate?.Artifact ?? member?.EditableRelease?.Artifact;
+        string? version = release?.Description.PluginVersion ?? member?.Candidate?.Description?.PluginVersion
+            ?? member?.EditableRelease?.Description.PluginVersion;
+        string? execution = artifact?.ExecutionRevision;
+        string? path = member?.LoaderPath ?? artifact?.AssemblyPath;
+        string facts = execution is null ? Texts.T("plugins.build.none")
+            : Texts.T("plugins.build.facts", ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"),
+                BuildDateText(path), BuildOriginText(path));
+        string? state = current ? Texts.T("plugins.candidate.current") : selected ? Texts.T("plugins.candidate.selected") : null;
+        return state is null ? facts : state + " · " + facts;
+    }
+
+    private DateTime BuildTimestamp(PluginCatalogEntry entry)
+    {
+        string? path = entry.LoaderPath ?? entry.Candidate?.Artifact?.AssemblyPath ?? entry.EditableRelease?.Artifact.AssemblyPath;
+        try { if (path != null && File.Exists(path)) return File.GetLastWriteTime(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return DateTime.MinValue;
     }
 }

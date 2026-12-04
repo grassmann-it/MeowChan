@@ -167,9 +167,8 @@ public partial class PluginsPage
         var sites = members.Where(member => member.Description != null).SelectMany(member => member.Description!.Sources).ToArray();
         var group = PluginListRow.Classify(sites.Select(source => source.Capabilities), members.Any(member => member.Description?.Taggers?.Count > 0));
         var view = ListPresentation(entry);
-        bool problem = GroupNeedsAttention(entry);
+        string? status = GroupActionStatus(entry, out string? statusDetails);
         bool dirty = members.Any(member => _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true);
-        string? status = ExceptionalStatus(view, problem);
         string[] warnings = view.SourceClassifications.SelectMany(classification => SourceWording.Badges(classification, true, false))
             .Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
             .OrderByDescending(badge => badge.Warning).Select(badge => badge.ChipText).Distinct().ToArray();
@@ -180,23 +179,20 @@ public partial class PluginsPage
             status ?? (view.HasExperimentalSources ? Texts.T("sources.maturity.experimental") : string.Empty),
             view.Availability == PluginAvailability.Active, status != null, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
             entry.Activation?.Enabled, entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
-            Details: warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null,
-            Warning: status != null, Dirty: dirty, Repair: view.NeedsRepairReview);
+            Details: statusDetails ?? (warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null),
+            Warning: status != null, Dirty: dirty, Repair: status != null && view.NeedsRepairReview);
     }
-
-    internal static string? ExceptionalStatus(PluginEntryPresentation view, bool problem) => view.NeedsRepairReview || view.HasAutomaticSdkTransition
-        ? Texts.T("plugins.list.review") : view.PendingKind != PluginPendingKind.None ? Texts.T("plugins.list.restart")
-        : problem ? Texts.T("plugins.problem") : null;
 
     internal bool HasPluginInventory => _catalog != null;
 
-    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool dirty, out bool repair)
+    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool dirty, out bool repair, out string? details)
     {
-        bool problem = GroupNeedsAttention(entry);
         dirty = GroupMembers(entry).Any(member => _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true);
-        var view = ListPresentation(entry);
-        repair = view.NeedsRepairReview;
-        return ExceptionalStatus(view, problem);
+        PluginCatalogEntry actionEntry = RepresentativeOrSelf(entry);
+        PluginEntryPresentation view = ListPresentation(actionEntry);
+        string? status = RowActionStatus(actionEntry, view, out details);
+        repair = status != null && view.NeedsRepairReview;
+        return status;
     }
 
     private void InvalidatePluginRows(IEnumerable<string> owners)
