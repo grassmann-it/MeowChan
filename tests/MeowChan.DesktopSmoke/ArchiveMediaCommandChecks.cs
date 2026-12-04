@@ -144,14 +144,22 @@ internal static class ArchiveMediaCommandChecks
             ContextMenu postMenu = page.BuildPostMenu(post, posts);
             MenuItem[] postItems = postMenu.Items.OfType<MenuItem>().ToArray();
             string link = PostMenuText.Link(page.CurrentThread!.Summary.Id, page.CurrentThread.Summary.Url, post.Id) ?? "";
-            string[] copyHeaders = new[] { "post.copy-text", "post.copy-number" }
-                .Concat(link.Length > 0 ? new[] { "post.copy-link" } : Array.Empty<string>())
-                .Select(CommandCatalog.Label).ToArray();
-            string[] expectedHeaders = [.. copyHeaders, Texts.T("reader.replyDraft.quote"), Texts.T("reader.replyDraft.open"),
-                CommandCatalog.Label("post-bookmarks.edit-post"), CommandCatalog.Label("post.hide"), Texts.T("postFilter.hideWithReplies")];
-            int copyCount = copyHeaders.Length;
-            Require(postItems.Select(item => item.Header?.ToString()).SequenceEqual(expectedHeaders),
-                "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => item.Header)));
+            string[] copyIds = link.Length > 0
+                ? ["post.copy-text", "post.copy-number", "post.copy-link"]
+                : ["post.copy-text", "post.copy-number"];
+            (string Id, string Label)[] expectedItems =
+            [
+                .. copyIds.Select(id => (id, CommandCatalog.Label(id))),
+                ("post.pin-reference", Texts.T("reader.reference.pin")),
+                ("post.quote-in-draft", Texts.T("reader.replyDraft.quote")),
+                ("post.open-reply-draft", Texts.T("reader.replyDraft.open")),
+                ("post-bookmarks.edit-post", CommandCatalog.Label("post-bookmarks.edit-post")),
+                ("post.hide", CommandCatalog.Label("post.hide")),
+                ("post.hide-replies", Texts.T("postFilter.hideWithReplies"))
+            ];
+            int copyCount = copyIds.Length;
+            Require(postItems.Select(item => (item.Tag as string ?? string.Empty, item.Header as string ?? string.Empty)).SequenceEqual(expectedItems),
+                "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => $"{item.Tag}: {item.Header}")));
             foreach (MenuItem item in postItems.Take(copyCount))
                 Require(item.IsEnabled && item.Command!.CanExecute(null), "A post copy action is disabled: " + item.Header);
             foreach (MenuItem item in postItems.Take(copyCount)) item.Command!.Execute(null);
