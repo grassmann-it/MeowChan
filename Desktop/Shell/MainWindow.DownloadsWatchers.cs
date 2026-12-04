@@ -28,7 +28,8 @@ public partial class MainWindow
         internal BooruWorkbenchServices Services { get; } = services;
         internal BooruWatcherListModel Model { get; } = model;
     }
-    private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status, string? Next);
+    private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status,
+        string? Next, DownloadsWatcherFilter State);
     private enum WatcherAction
     {
         Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, Remove, OpenBooru, Account, OpenPost, OpenOriginal, OpenLatestLocal
@@ -428,7 +429,7 @@ public partial class MainWindow
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(source, DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
                     Texts.T("downloads.watcher.state." + state),
-                    DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession)));
+                    DownloadsWatcherNextCheck(watcher, retry, blocked || sessionPaused, pausedBySession), state));
             }
         }
         ReplaceDownloadsWatcherRows(rows);
@@ -640,6 +641,10 @@ public partial class MainWindow
         ToolTip.SetTip(DownloadsWatcherQuery, watcher.Query);
         DownloadsWatcherStatus.Text = "● " + selected.Status;
         AutomationProperties.SetName(DownloadsWatcherStatus, selected.Status);
+        DownloadsWatcherStatusChip.Classes.Set("workspace-status-active",
+            selected.State is DownloadsWatcherFilter.Waiting or DownloadsWatcherFilter.Checking);
+        DownloadsWatcherStatusChip.Classes.Set("workspace-status-warning", selected.State == DownloadsWatcherFilter.Paused);
+        DownloadsWatcherStatusChip.Classes.Set("workspace-status-error", selected.State == DownloadsWatcherFilter.Blocked);
         string lastCheck = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"));
         DownloadsWatcherTiming.Text = string.Join(" · ", new[] { selected.Source, lastCheck, selected.Next }.OfType<string>());
         string? contentProblem = DownloadsWatcherContentProblem();
