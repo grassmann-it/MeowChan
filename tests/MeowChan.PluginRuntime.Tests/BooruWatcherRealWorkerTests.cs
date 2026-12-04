@@ -1,5 +1,4 @@
 using MeowChan.TestSupport;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -20,7 +19,7 @@ namespace MeowChan.PluginRuntime.Tests;
 /// <summary>
 /// B5 end-to-end with the real Danbooru plugin in the real worker process against a loopback stub
 /// (same preconditions as <see cref="BooruRealWorkerTests"/>: plugin and worker are built in the test configuration by project references).
-/// Real time, interval 1 s; no request leaves 127.0.0.1.
+/// A manual clock controls the 1 s host pacing while requests cross a real TCP connection on 127.0.0.1.
 /// </summary>
 public sealed class BooruWatcherRealWorkerTests
 {
@@ -39,7 +38,9 @@ public sealed class BooruWatcherRealWorkerTests
             .Single(post => (long)post!["id"]! == 1001)!;
         List<long> ids = [100, 99];
         object idsGate = new();
-        await using Loopback server = new(target =>
+        ManualClock clock = new();
+        TimeSpan interval = TimeSpan.FromSeconds(1);
+        await using Loopback server = new(clock, target =>
         {
             // Danbooru semantics: page=<n> counts pages from the newest post, page=b<id> lists the posts below <id>.
             Dictionary<string, string> query = target[(target.IndexOf('?') + 1)..].Split('&')
@@ -64,7 +65,7 @@ public sealed class BooruWatcherRealWorkerTests
             SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews, [],
             [new("danbooru.donmai.us", HttpHostPurpose.Metadata), new("cdn.donmai.us", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)],
             new("1", []), PostOrderKind.DecimalPostId);
-        using BooruHostHttp booruHttp = new(transport, new RequestPolicyState(), [source], productVersion: "1.1.0");
+        using BooruHostHttp booruHttp = new(transport, new RequestPolicyState(clock), [source], productVersion: "1.1.0");
         BooruHostServices services = new(new NoInner(), booruHttp);
         string workspace = Path.Combine(Path.GetTempPath(), "meowchan-b5-real-" + Guid.NewGuid().ToString("N"));
         string profile = Path.Combine(workspace, "profile");
@@ -84,16 +85,21 @@ public sealed class BooruWatcherRealWorkerTests
             lease.Admission.CompleteStartup();
             BooruWatcherSchedulerHostTests.RecordingAdmission admission = new();
             BooruWatcherSearchPort port = new(new BooruSearchService(services), services,
-                _ => Task.FromResult<IPluginWorkerClient?>(worker));
-            await using DanbooruWatcherScheduler scheduler = new(catalog, port, admission, TimeProvider.System,
-                new DanbooruWatcherSchedulerOptions { Interval = TimeSpan.FromSeconds(1), CheckStartSpacing = TimeSpan.Zero });
+                _ => Task.FromResult<IPluginWorkerClient?>(worker), clock);
+            await using DanbooruWatcherScheduler scheduler = new(catalog, port, admission, clock,
+                new DanbooruWatcherSchedulerOptions { Interval = interval, CheckStartSpacing = TimeSpan.Zero });
+            using CancellationTokenSource guard = new(TimeSpan.FromSeconds(30));
             scheduler.Load();
             string watcher = scheduler.AddWatcher("cat_ears").Watcher!.WatcherId;
 
-            Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+            DanbooruWatcherCheckSummary baseline = Assert.IsType<DanbooruWatcherCheckSummary>(
+                await scheduler.RunNextAsync(guard.Token).WaitAsync(guard.Token));
+            Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, baseline.Kind);
             lock (idsGate) ids.Add(101);
-            await Task.Delay(1100);
-            DanbooruWatcherCheckSummary check = (await scheduler.RunNextAsync())!;
+            Assert.Null(await scheduler.RunNextAsync(guard.Token));
+            clock.Advance(interval);
+            DanbooruWatcherCheckSummary check = Assert.IsType<DanbooruWatcherCheckSummary>(
+                await scheduler.RunNextAsync(guard.Token).WaitAsync(guard.Token));
             Assert.Equal(DanbooruWatcherCheckKind.Completed, check.Kind);
             Assert.Equal(1, check.Queued);
             Assert.Equal(1, admission.PerPost["101"]);
@@ -103,8 +109,16 @@ public sealed class BooruWatcherRealWorkerTests
             // More new posts than one page: the real plugin continues with a before-id page through the real
             // worker, the host allowlist and the bounded transport.
             lock (idsGate) ids.AddRange(Enumerable.Range(102, 24).Select(value => (long)value));
-            await Task.Delay(1100);
-            DanbooruWatcherCheckSummary catchUp = (await scheduler.RunNextAsync())!;
+            clock.Advance(interval);
+            Task<DanbooruWatcherCheckSummary?> pending = scheduler.RunNextAsync(guard.Token);
+            // Observe the cursor page's pacing timer before advancing to its exact deadline.
+            await clock.WaitForTimerAsync(interval, tolerance: TimeSpan.Zero);
+            TimeSpan tick = TimeSpan.FromTicks(1);
+            clock.Advance(interval - tick);
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(3, server.Requests.Count);
+            clock.Advance(tick);
+            DanbooruWatcherCheckSummary catchUp = Assert.IsType<DanbooruWatcherCheckSummary>(await pending.WaitAsync(guard.Token));
             Assert.Equal(DanbooruWatcherCheckKind.Completed, catchUp.Kind);
             Assert.Equal(2, catchUp.PagesRead);
             Assert.Equal(24, catchUp.Queued);
@@ -112,21 +126,19 @@ public sealed class BooruWatcherRealWorkerTests
             Assert.All(admission.PerPost.Values, count => Assert.Equal(1, count));
             Assert.Equal("125", catalog.Read().Watchers.Single(w => w.WatcherId == watcher).HighWaterMark);
 
-            Assert.Equal(4, server.Requests.Count);
+            IReadOnlyList<Request> requests = server.Requests;
+            Assert.Equal(4, requests.Count);
             Assert.Equal(["/posts.json?tags=cat_ears&page=1&limit=20", "/posts.json?tags=cat_ears&page=1&limit=20",
                 "/posts.json?tags=cat_ears&page=1&limit=20", "/posts.json?tags=cat_ears&page=b106&limit=20"],
-                server.Requests.Select(request => request.Target).ToArray());
-            Assert.All(server.Requests, request =>
+                requests.Select(request => request.Target).ToArray());
+            Assert.All(requests, request =>
             {
                 Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)", request.Headers["user-agent"]);
                 Assert.False(request.Headers.ContainsKey("authorization"));
                 Assert.False(request.Headers.ContainsKey("cookie"));
             });
-            for (int index = 1; index < server.Requests.Count; index++)
-                // The 1 s start spacing is enforced by the client; both stamps are taken when the loopback server reads the request,
-                // so a loaded machine can shorten the observed gap by its scheduling delay. Half a second still proves that
-                // the catch-up page waited (an unspaced page arrives within milliseconds).
-                Assert.True(server.Requests[index].At - server.Requests[index - 1].At >= TimeSpan.FromMilliseconds(500));
+            for (int index = 1; index < requests.Count; index++)
+                Assert.Equal(interval, requests[index].At - requests[index - 1].At);
         }
         finally
         {
@@ -165,7 +177,7 @@ public sealed class BooruWatcherRealWorkerTests
         protected override void Dispose(bool disposing) { if (disposing) _client.Dispose(); base.Dispose(disposing); }
     }
 
-    private sealed record Request(string Target, Dictionary<string, string> Headers, TimeSpan At);
+    private sealed record Request(string Target, Dictionary<string, string> Headers, DateTimeOffset At);
 
     /// <summary>Minimal HTTP/1.1 loopback server answering every request with a JSON body.</summary>
     private sealed class Loopback : IAsyncDisposable
@@ -173,13 +185,14 @@ public sealed class BooruWatcherRealWorkerTests
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _lifetime = new();
         private readonly Func<string, string> _body;
-        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private readonly TimeProvider _clock;
         private readonly object _gate = new();
         private readonly List<Request> _requests = new();
         private readonly Task _loop;
 
-        internal Loopback(Func<string, string> body)
+        internal Loopback(TimeProvider clock, Func<string, string> body)
         {
+            _clock = clock;
             _body = body;
             _listener.Start();
             _loop = RunAsync();
@@ -210,7 +223,7 @@ public sealed class BooruWatcherRealWorkerTests
             {
                 string? line = await reader.ReadLineAsync(_lifetime.Token);
                 if (line is null) return;
-                TimeSpan at = _clock.Elapsed;
+                DateTimeOffset at = _clock.GetUtcNow();
                 string target = line.Split(' ', 3) is { Length: >= 2 } parts ? parts[1] : string.Empty;
                 Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
                 while ((line = await reader.ReadLineAsync(_lifetime.Token)) is { Length: > 0 })
