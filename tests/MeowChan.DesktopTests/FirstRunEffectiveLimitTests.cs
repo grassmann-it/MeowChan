@@ -123,8 +123,7 @@ public sealed class FirstRunEffectiveLimitTests : IDisposable
         Dictionary<string, string> pack = new();
         if (code is "es" or "fr" or "ru")
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument document = JsonDocument.Parse(stream);
             pack = document.RootElement.GetProperty("strings").EnumerateObject()

@@ -118,6 +118,8 @@ internal static class VideoPosterDecoder
                 throw new InvalidOperationException("Video poster decoding is unavailable after a native cleanup failure.");
             NativeVideoRuntime.EnsureInitialized();
             MarkPhase("create LibVLC engine");
+            // One small still is copied back for PNG encoding. Keep cold preview requests
+            // independent of GPU setup and driver availability. Scrub cache hits skip decoding.
             _engine = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
             if (VideoNativeInput.UsesFileInput)
             {

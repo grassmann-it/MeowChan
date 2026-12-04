@@ -900,6 +900,56 @@ public sealed class DownloadsBooruWatcherTests
         Assert.DoesNotContain(Texts.T("booru.ui.watcher.msg.checked", 5, 3), counts.Text);
     });
 
+    [Fact]
+    public void AWithheldSourceKeepsItsWatcherBlockedWithTheReasonAndRefusesEveryCommand() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+
+        BooruUiHarness harness = new();
+        harness.Watchers.IsWithheld = true;
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w-gel", "scenery", BooruWatcherStatus.Active, harness.Clock));
+        session.BooruServices = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        {
+            PluginId = "meowchan.official.gelbooru02", WatchersWithheld = true
+        };
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 1, "the stored watcher of the withheld source stays listed");
+        list.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => window.FindControl<ScrollViewer>("DownloadsWatcherInspector")!.IsVisible, "inspector");
+        TextBlock reason = window.FindControl<TextBlock>("DownloadsWatcherReason")!;
+        string why = Texts.T("booru.ui.watcher.why.SourceWithheld");
+        await BooruTestSupport.WaitAsync(() => reason.Text!.Contains(why, StringComparison.Ordinal), "the withheld reason");
+        Assert.Contains(Texts.T("downloads.watcher.state.Blocked"), window.FindControl<TextBlock>("DownloadsWatcherTiming")!.Text);
+        Assert.DoesNotContain(Texts.T("downloads.watcher.state.Waiting"), window.FindControl<TextBlock>("DownloadsWatcherTiming")!.Text);
+
+        Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
+        Assert.False(check.IsEnabled);
+        Control origin = list.ContainerFromIndex(0) ?? list;
+        origin.Focus();
+        origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F5 });
+        Dispatcher.UIThread.RunJobs();
+        // Nothing but the stored list was ever read: no check, pause, resume or removal reached the scheduler.
+        Assert.All(harness.Watchers.Calls, call => Assert.Equal("list", call));
+        Assert.Equal(0, harness.Watchers.Checks);
+        Assert.Single(harness.Watchers.Snapshot);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

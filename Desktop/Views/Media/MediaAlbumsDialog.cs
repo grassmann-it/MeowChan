@@ -81,8 +81,8 @@ internal sealed class MediaAlbumsDialog : Window
         DialogWindow.Configure(this, DialogSize.L, modal: true);
         Identify(_albums, "List", Texts.T("media.albums.list"));
         Identify(_members, "Members", Texts.T("media.albums.members"));
-        Identify(_status, "Status", Title);
-        Identify(_memberStatus, "MemberStatus", Texts.T("media.albums.members"));
+        Identify(_status, "Status", string.Empty);
+        Identify(_memberStatus, "MemberStatus", string.Empty);
         Identify(_name, "Name", Texts.T("media.albums.name"));
         _name.Watermark = Texts.T("media.albums.name");
         _open.Classes.Add("primary");
@@ -134,7 +134,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
         e.Handled = true;
-        OpenGallery();
+        if (SelectedMember is { } member && CanPlay(member)) OpenGallery();
     }
 
     private Control BuildBody()
@@ -486,12 +486,14 @@ internal sealed class MediaAlbumsDialog : Window
     private void SetStatus(string? text)
     {
         _status.Text = text;
+        AutomationProperties.SetName(_status, text);
         _status.IsVisible = !string.IsNullOrEmpty(text);
     }
 
     private void SetMemberStatus(string? text)
     {
         _memberStatus.Text = text;
+        AutomationProperties.SetName(_memberStatus, text);
         _memberStatus.IsVisible = !string.IsNullOrEmpty(text);
     }
 }

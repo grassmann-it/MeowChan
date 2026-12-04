@@ -107,14 +107,17 @@ public sealed class TaggingPageMenuTests : IDisposable
     }
 
     [Fact]
-    public void AProviderMediumHasNoOwnTagTargetButTheRestOfTheSelectionStillIsTagged()
+    public void AProviderMediumNeedsALocalSlotForTagActions()
     {
-        TagQueueSnapshot queue = Queue(Item(1, booru: "991"), Item(2), Item(3, booru: "992"));
+        TagQueueSnapshot queue = Queue(Item(1, booru: "991"), Item(2), Item(3, booru: "992"),
+            Item(4, booru: "993") with { Thread = BooruMediaIdentity.Thread("993"), LocalSlot = "original.png" });
         Assert.False(State("media.tags.edit", Context(queue, [0])).Available);
         Assert.Equal(Texts.T("booru.media.tags.unavailable"), State("media.tags.edit", Context(queue, [0])).Reason);
         Assert.False(State("tagging.tag-together", Context(queue, [0, 2])).Available);
         Assert.True(State("tagging.tag-together", Context(queue, [0, 1])).Available);
-        Assert.Equal([1], TaggingRowCommands.Taggable(TaggingQueueView.Rows(queue, TaggingQueueFilter.All)).Select(row => row.Index));
+        Assert.True(State("media.tags.edit", Context(queue, [3])).Available);
+        Assert.True(State("tagging.tag-together", Context(queue, [0, 3])).Available);
+        Assert.Equal([1, 3], TaggingRowCommands.Taggable(TaggingQueueView.Rows(queue, TaggingQueueFilter.All)).Select(row => row.Index));
     }
 
     [Fact]

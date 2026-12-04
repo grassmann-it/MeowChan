@@ -1133,6 +1133,20 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="VideoHardwareDecodingFieldLabel" Text="{Binding VideoDecodingLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding VideoDecodingHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="VideoHardwareDecodingInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                      ItemsSource="{Binding VideoDecodingChoices}" SelectedItem="{Binding SelectedVideoDecoding, Mode=TwoWay}"
+                                      ToolTip.Tip="{Binding VideoDecodingHint}" AutomationProperties.HelpText="{Binding VideoDecodingHint}"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=VideoHardwareDecodingFieldLabel}" AutomationProperties.Name="{Binding VideoDecodingLabel}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="VideoAutoplayFieldLabel" Text="{Binding VideoAutoplayLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ToggleSwitch IsChecked="{Binding VideoAutoplay, Mode=TwoWay}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=VideoAutoplayFieldLabel}" AutomationProperties.Name="{Binding VideoAutoplayLabel}" />

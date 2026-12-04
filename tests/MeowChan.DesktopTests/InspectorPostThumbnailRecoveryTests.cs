@@ -1,0 +1,112 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Persistence;
+using Semi.Avalonia.DataGrid;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class InspectorPostThumbnailRecoveryTests
+{
+    [Fact]
+    public void ReplyThumbnailReturnsAfterItsMediaDirectoryReappears() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1,
+            DownloadsPaused = true, WorkspaceMode = "Advanced", Language = "en", SaveUrlsOnExit = false,
+            WindowWidth = 1440, WindowHeight = 920
+        }.SaveConfig(profile.Path);
+
+        const string url = "https://boards.4chan.org/g/thread/43";
+        const string title = "Saved thread";
+        ResourceId thread = new("4chan", "g", "43");
+        using var opening = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false, resource: thread);
+        using var reply = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false, fileName: "reply.png");
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(profile.Path, lease);
+            // The opening post has an explicit binding. The legacy reply matches its manifest by URL.
+            CapturedPost first = new("43", 0, PostFieldPresence.All, Html: "Opening post", Attachments: [opening.Attachment]);
+            CapturedPost second = new("44", 1, PostFieldPresence.All, Html: "Reply",
+                Attachments: [reply.Attachment with { ExpectedSize = null, ExpectedMd5 = null }]);
+            await archive.CapturePreservingRevisionsAsync(new(thread, url, title, ThreadSourceState.Archived,
+                DateTimeOffset.UnixEpoch, opening.Directory, [first, second]));
+            await archive.RegisterThreadAsync(new(thread, url, title, reply.Directory, true, ThreadSourceState.Archived));
+        }
+
+        string offline = reply.Directory + "-offline";
+        Directory.Move(reply.Directory, offline);
+        try
+        {
+            using HttpClient client = new(new OfflineTransport());
+            await using DesktopSessionHost host = new(profile.Path, [new FourChanImageBoard(client)],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            await using MainWindow window = new(host) { Classes = { MotionPolicy.OffClass } };
+            DownloadWindowFixture downloads = new(window, host);
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask;
+            Assert.True(host.IsPaused);
+            long watch = Assert.IsType<long>((await host.AddAsync(url)).WatchId);
+            await BooruTestSupport.WaitAsync(() => window.VisibleThreads.Any(row => row.WatchId == watch), "the watched thread");
+            downloads.Select(watch);
+            if (!downloads.Find<Border>("WorkspaceInspector").IsVisible)
+            {
+                Button details = downloads.Find<Button>("DetailsToggleButton");
+                Point point = details.TranslatePoint(new Rect(details.Bounds.Size).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+            }
+
+            InspectorMediaGrid openingMedia = downloads.Find<InspectorMediaGrid>("InspectorOpeningMedia");
+            ListBox recent = downloads.Find<ListBox>("InspectorRecentList");
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                downloads.Layout();
+                return openingMedia.ItemCount == 1 && recent.ContainerFromIndex(0) != null;
+            }, "the inspector to apply the available opening thumbnail and show the reply");
+            Assert.False(HasBitmap(recent));
+            object? posts = recent.ItemsSource;
+            ThreadRow before = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
+            var media = (before.Snapshot.DownloadDirectory, before.CompletedMedia, before.Snapshot.CompletedMedia);
+
+            Directory.Move(offline, reply.Directory);
+            await BooruTestSupport.WaitAsync(() =>
+            {
+                downloads.Layout();
+                return HasBitmap(recent) && HasBitmap(openingMedia);
+            }, "the inspector to display the recovered reply bitmap on the same selection");
+            Assert.Same(posts, recent.ItemsSource);
+            ThreadRow after = Assert.IsType<ThreadRow>(downloads.Threads.SelectedItem);
+            Assert.Equal(watch, after.WatchId);
+            Assert.Equal(media, (after.Snapshot.DownloadDirectory, after.CompletedMedia, after.Snapshot.CompletedMedia));
+        }
+        finally
+        {
+            if (Directory.Exists(offline)) Directory.Move(offline, reply.Directory);
+        }
+    });
+
+    private static bool HasBitmap(Control control) =>
+        control.GetVisualDescendants().OfType<Image>().Any(image => image.IsEffectivelyVisible && image.Source is Bitmap);
+
+    private sealed class OfflineTransport : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The paused inspector fixture requested network access.");
+    }
+}

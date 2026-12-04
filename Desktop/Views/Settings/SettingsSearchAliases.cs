@@ -36,6 +36,7 @@ internal static class SettingsSearchAliases
         ["MediaBadgeCollapseBelow"] = "badge badges marks flags dot dots collapse thumbnail size markierungen punkte abzeichen vorschau",
         ["MediaBadgeHideBelow"] = "badge badges marks flags hide thumbnail size markierungen ausblenden abzeichen vorschau",
         ["MediaBadgeMaxPerCorner"] = "badge badges marks flags corner thumbnail markierungen ecke abzeichen vorschau",
+        ["VideoHardwareDecoding"] = "gpu cpu acceleration hardware decoding vlc hardwarebeschleunigung videodekodierung",
         ["VideoVolume"] = "audio sound volume lautstärke ton",
         ["RememberReadingPosition"] = "resume continue bookmark position weiterlesen lesestand",
         ["ReadingHistoryLimit"] = "history recent threads continue resume earlier places verlauf zuletzt gelesen weiterlesen frühere stellen",

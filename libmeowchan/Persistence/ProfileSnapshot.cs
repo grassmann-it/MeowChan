@@ -145,6 +145,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // a partially published switch before the host can replay it.
             if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
+            var cleanupMetadata = ArchiveCleanupJournal.CheckManualBackup(source.ProfileDirectory, operation.Token);
             ManagedMediaDatabase.PrepareProfileCopy(source.ProfileDirectory, recover: true);
             LegacyTrashStore.PrepareProfileCopy(source.ProfileDirectory);
             new StorageRelocationOwnership(source).RevokeForProfileCopy();
@@ -152,12 +153,12 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
             var tree = Inventory(root, operation, excludeRequestMetadata: true, excludedDirectories: excluded,
-                excludeAccounts: true, excludeTabResidue: true, excludeRelocationOwnership: true);
+                excludeAccounts: true, excludeTabResidue: true, excludeRelocationOwnership: true, cleanupMetadata: cleanupMetadata);
             if ((availableBytes ?? FreeSpace)(destination) / 2 < tree.Files.Sum(file => file.Length))
                 throw new IOException("There is insufficient space for the profile snapshot and its trial restore.");
 
             ProfileSnapshotFile[] copied = CaptureProfileTree(root, Path.Combine(destination, DataName), tree, excluded, settingsValues,
-                legacyDownloads, operation, excludeRequestMetadata: true);
+                legacyDownloads, operation, excludeRequestMetadata: true, cleanupMetadata: cleanupMetadata);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(ManualVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied);
         });
@@ -204,7 +205,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static ProfileSnapshotFile[] CaptureProfileTree(string root, string destination,
         (string[] Directories, List<InventoryFile> Files) tree, HashSet<string> excludedDirectories,
         Dictionary<string, JsonElement> settingsValues, string legacyDownloads, ProfileCopyOperation operation,
-        bool excludeRequestMetadata = false)
+        bool excludeRequestMetadata = false, IReadOnlySet<string>? cleanupMetadata = null)
     {
         VerifyExclusions();
         Directory.CreateDirectory(destination);
@@ -248,7 +249,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         VerifyFiles(root, originals, operation);
         VerifyExclusions();
         VerifyInventory(root, tree.Directories, originals, operation, excludeRequestMetadata, excludedDirectories,
-            excludeAccounts: true, excludeTabResidue: true, excludeRelocationOwnership: excludeRequestMetadata);
+            excludeAccounts: true, excludeTabResidue: true, excludeRelocationOwnership: excludeRequestMetadata, cleanupMetadata: cleanupMetadata);
         return copied;
 
         void VerifyExclusions()
@@ -467,10 +468,11 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static void VerifyInventory(string directory, string[] directories, ProfileSnapshotFile[] files,
         ProfileCopyOperation operation, bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null,
-        bool excludeAccounts = false, bool excludeTabResidue = false, bool excludeRelocationOwnership = false)
+        bool excludeAccounts = false, bool excludeTabResidue = false, bool excludeRelocationOwnership = false,
+        IReadOnlySet<string>? cleanupMetadata = null)
     {
         var inventory = Inventory(directory, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts,
-            excludeTabResidue, excludeRelocationOwnership);
+            excludeTabResidue, excludeRelocationOwnership, cleanupMetadata);
         if (!directories.SequenceEqual(inventory.Directories)
             || !files.Select(file => (file.Name, file.Length)).SequenceEqual(inventory.Files.Select(file => (file.Name, file.Length))))
             throw new InvalidDataException("The profile snapshot inventory changed during verification.");
@@ -522,7 +524,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
         bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,
-        bool excludeTabResidue = false, bool excludeRelocationOwnership = false)
+        bool excludeTabResidue = false, bool excludeRelocationOwnership = false, IReadOnlySet<string>? cleanupMetadata = null)
     {
         List<string> directories = new();
         List<InventoryFile> files = new();
@@ -531,7 +533,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             string name = Path.GetRelativePath(root, entry);
             if ((attributes & FileAttributes.Directory) != 0)
                 directories.Add(name);
-            else if (!(excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)))
+            else if (!(excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)) && cleanupMetadata?.Contains(name) != true)
             {
                 try
                 {

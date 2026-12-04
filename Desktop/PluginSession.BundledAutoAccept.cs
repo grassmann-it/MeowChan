@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Plugins;
@@ -17,8 +19,9 @@ internal sealed partial class PluginSession
         IReadOnlyList<PluginCandidateObservation> observations, IReadOnlyList<DeliveredCandidateProvenance> delivered,
         PluginProfileSnapshot activated, CancellationToken token)
     {
-        _logger.Warning("--accept-bundled-plugins is active. Eligible bundled plugin changes will be accepted for this start.");
+        _logger.Warning("--accept-bundled-plugins is active. Eligible bundled plugin changes will be accepted and persisted to the profile for this and future starts.");
         var verified = delivered.Select(proof => (proof.PluginId, proof.CandidateId, proof.ExecutionRevision)).ToHashSet();
+        PluginProfileSnapshot current = activated;
         long revision = activated.Revision;
         bool saved = false;
         for (int round = 0; round < 2; round++)
@@ -31,7 +34,15 @@ internal sealed partial class PluginSession
                 foreach (var row in repairs.Rows)
                 {
                     if (!IsVerified(row.PluginId, row.NewCandidateId, row.NewExecutionRevision)) continue;
-                    await SaveAsync(row.PluginId, () => ConfirmBundledRepairAtStartupAsync(row, revision, token)).ConfigureAwait(false);
+                    BundledRepairPermissions? reauthorized = null;
+                    await SaveAsync(row.PluginId, async () =>
+                    {
+                        var outcome = await ConfirmBundledRepairAtStartupAsync(row, revision, token).ConfigureAwait(false);
+                        reauthorized = outcome.Reauthorized;
+                        return outcome.Snapshot;
+                    }, _ => _logger.Warning(
+                        "--accept-bundled-plugins accepted bundled repair for {PluginId} (build {ExecutionRevision}; reauthorized existing rights: {ReauthorizedRights}).",
+                        row.PluginId, row.NewExecutionRevision, DescribeReauthorizedRights(reauthorized))).ConfigureAwait(false);
                 }
 
                 var reselections = await ProfileStore.PreviewBundledReselectionsAsync(token).ConfigureAwait(false);
@@ -39,16 +50,35 @@ internal sealed partial class PluginSession
                 foreach (var row in reselections.Rows)
                 {
                     if (!row.CanConfirm || !IsVerified(row.PluginId, row.NewCandidateId, row.NewExecutionRevision)) continue;
+                    PluginReleaseSnapshot? priorPin = current.Plugins.FirstOrDefault(plugin => plugin.PluginId == row.PluginId)?.Pinned;
                     await SaveAsync(row.PluginId, async () =>
-                        await ProfileStore.ConfirmBundledReselectionAsync(row, revision, token).ConfigureAwait(false)).ConfigureAwait(false);
+                        await ProfileStore.ConfirmBundledReselectionAsync(row, revision, token).ConfigureAwait(false),
+                        result =>
+                        {
+                            bool clearedPin = priorPin is not null
+                                && result.Plugins.FirstOrDefault(plugin => plugin.PluginId == row.PluginId)?.Pinned is null;
+                            if (clearedPin)
+                            {
+                                _logger.Warning(
+                                    "--accept-bundled-plugins accepted bundled replacement for {PluginId} (build {ExecutionRevision}; rollback pin cleared from {PinnedExecutionRevision}).",
+                                    row.PluginId, row.NewExecutionRevision, priorPin!.ExecutionRevision);
+                            }
+                            else
+                            {
+                                _logger.Warning(
+                                    "--accept-bundled-plugins accepted bundled replacement for {PluginId} (build {ExecutionRevision}; rollback pin cleared: false).",
+                                    row.PluginId, row.NewExecutionRevision);
+                            }
+                        }).ConfigureAwait(false);
                 }
                 if (revision == initialRevision) break;
             }
             catch (PluginProfileConflictException error)
             {
                 _logger.Warning(error, "The plugin profile changed while accepting bundled plugins. Refreshing the profile revision.");
-                activated = await ProfileStore.ReadAsync(token).ConfigureAwait(false);
-                revision = activated.Revision;
+                current = await ProfileStore.ReadAsync(token).ConfigureAwait(false);
+                activated = current;
+                revision = current.Revision;
             }
         }
 
@@ -63,8 +93,9 @@ internal sealed partial class PluginSession
             catch (PluginProfileConflictException error)
             {
                 _logger.Warning(error, "The plugin profile changed before the accepted bundled plugins could be activated.");
-                activated = await ProfileStore.ReadAsync(token).ConfigureAwait(false);
-                revision = activated.Revision;
+                current = await ProfileStore.ReadAsync(token).ConfigureAwait(false);
+                activated = current;
+                revision = current.Revision;
             }
         }
         return activated;
@@ -77,13 +108,15 @@ internal sealed partial class PluginSession
             if (actual != revision) throw new PluginProfileConflictException(revision, actual);
         }
 
-        async Task SaveAsync(string pluginId, Func<Task<PluginProfileSnapshot?>> confirm)
+        async Task SaveAsync(string pluginId, Func<Task<PluginProfileSnapshot?>> confirm, Action<PluginProfileSnapshot> onSaved)
         {
             try
             {
                 if (await confirm().ConfigureAwait(false) is not { } result) return;
+                current = result;
                 revision = result.Revision;
                 saved = true;
+                onSaved(result);
             }
             catch (Exception error) when (error is not PluginProfileConflictException &&
                 error is InvalidOperationException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -93,21 +126,44 @@ internal sealed partial class PluginSession
         }
     }
 
-    private async Task<PluginProfileSnapshot?> ConfirmBundledRepairAtStartupAsync(BundledCandidateRepair row, long revision,
-        CancellationToken token)
+    private async Task<(PluginProfileSnapshot? Snapshot, BundledRepairPermissions? Reauthorized)> ConfirmBundledRepairAtStartupAsync(
+        BundledCandidateRepair row, long revision, CancellationToken token)
     {
         if (row.CanConfirm)
-            return await ProfileStore.ConfirmBundledRepairAsync(row, revision, token).ConfigureAwait(false);
+            return (await ProfileStore.ConfirmBundledRepairAsync(row, revision, token).ConfigureAwait(false), null);
         if (row.CanReauthorize)
-            return await ProfileStore.ReauthorizeBundledRepairAsync(row, revision, token).ConfigureAwait(false);
-        if (!PluginsPage.TryReadBundledChangeReview(row, out BundledPluginChangeReview review)) return null;
+        {
+            BundledRepairPermissions? permissions = TryReadRepairPermissions(row.PermissionReviewJson);
+            return (await ProfileStore.ReauthorizeBundledRepairAsync(row, revision, token).ConfigureAwait(false), permissions);
+        }
+        if (!PluginsPage.TryReadBundledChangeReview(row, out BundledPluginChangeReview review)) return (null, null);
 
         BundledPluginChangeDraft draft = new(review);
         PluginConfiguration configuration = draft.Configuration(out var errors);
-        if (errors.Count != 0) return null;
+        if (errors.Count != 0) return (null, null);
         // Same consent as the dialog for this verified executable and its existing rights.
         // An added source still requires its own site switch; this is not account or watcher consent.
-        return await ProfileStore.ConfirmBundledChangeAsync(row, configuration,
-            acknowledgeChanges: true, authorizePermissions: true, revision, token).ConfigureAwait(false);
+        return (await ProfileStore.ConfirmBundledChangeAsync(row, configuration,
+            acknowledgeChanges: true, authorizePermissions: true, revision, token).ConfigureAwait(false), review.Permissions);
+    }
+
+    private static BundledRepairPermissions? TryReadRepairPermissions(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return SdkJson.Deserialize<BundledRepairPermissions>(Encoding.UTF8.GetBytes(json)); }
+        catch (JsonException) { return null; }
+    }
+
+    private static string DescribeReauthorizedRights(BundledRepairPermissions? permissions)
+    {
+        if (permissions is null) return "none";
+        List<string> kinds = [];
+        if (permissions.SourceIds is { Count: > 0 })
+            kinds.Add("media-integrity-exceptions(" + string.Join(",", permissions.SourceIds) + ")");
+        if (permissions.FilterGrants is { Count: > 0 })
+            kinds.Add("filter-data-grants(" + string.Join(",", permissions.FilterGrants
+                .Select(grant => grant.FilterKey + ":" + grant.Access)
+                .Distinct(StringComparer.Ordinal)) + ")");
+        return kinds.Count == 0 ? "none" : string.Join("; ", kinds);
     }
 }

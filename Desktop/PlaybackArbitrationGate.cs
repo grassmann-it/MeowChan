@@ -11,6 +11,8 @@ internal sealed class PlaybackArbitrationGate
     private bool _galleryOwnsPlayback;
     private long _galleryClaim;
 
+    internal VideoDecodingSession? VideoDecoding { get; init; }
+
     internal bool GalleryOwnsPlayback
     {
         get { lock (_sync) return _galleryOwnsPlayback; }

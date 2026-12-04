@@ -908,6 +908,62 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         }
     });
 
+    [Fact]
+    public void RowContextMenuForAnotherPluginWhileDetailIsOpenDoesNotReportWatchesAsTargetChanged() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        PluginManagementServices services = await TwoSourcePluginAsync(temp.Path, includeOneSource: true);
+        SourcesPage page = new();
+        PluginsPage plugins = page.PluginManagement;
+        List<string> opened = [];
+        plugins.OpenSourceWatches = opened.Add;
+        plugins.Attach(services);
+        plugins.ApplyWorkView(WorkView.Advanced, true);
+        Window window = Show(page, 1280);
+        try
+        {
+            await page.ActivateAsync();
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            plugins.Select(TwoSourcePluginKey);
+            Layout(window);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+
+            PluginSelectionList list = Find<PluginSelectionList>(window, "PluginList");
+            ListBoxItem rowB = Assert.IsType<ListBoxItem>(list.Realized("plugin:toggle.one-source"));
+            Point point = rowB.TranslatePoint(new Rect(rowB.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            Layout(window);
+
+            ContextMenu menu = Assert.IsType<ContextMenu>(plugins.PluginActionMenu);
+            Assert.True(menu.IsOpen);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+            MenuItem watches = Assert.Single(menu.Items.OfType<MenuItem>(),
+                item => AutomationProperties.GetAutomationId(item) == "plugins.watches");
+            Assert.True(watches.IsEnabled);
+
+            string targetChanged = Texts.T("plugins.reason.targetChanged");
+            Assert.DoesNotContain(targetChanged, AutomationProperties.GetHelpText(menu) ?? string.Empty, StringComparison.Ordinal);
+            foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+            {
+                Assert.DoesNotContain(targetChanged, item.Header?.ToString() ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(targetChanged, AutomationProperties.GetName(item) ?? string.Empty, StringComparison.Ordinal);
+                Assert.DoesNotContain(targetChanged, AutomationProperties.GetHelpText(item) ?? string.Empty, StringComparison.Ordinal);
+            }
+
+            Assert.NotNull(watches.Command);
+            watches.Command!.Execute(watches.CommandParameter);
+            Layout(window);
+            Assert.Equal(TwoSourcePluginSource + "-c", Assert.Single(opened));
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
     [Theory]
     [InlineData(850d, false, false)]
     [InlineData(880d, true, false)]

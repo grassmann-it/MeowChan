@@ -50,20 +50,41 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
             throw new InvalidDataException("A legacy trash stage needs a reserved stage name.");
         using SafeFileHandle parent = OpenMatchingDirectory(parentDirectory, parentDirectoryToken);
         FlushDirectory(parent);
-        if (MakeDirectoryAt(parent, stageName, PrivateDirectoryMode) != 0)
-            throw NativeFailure("The legacy trash stage could not be created exclusively.", Marshal.GetLastPInvokeError());
-
-        using SafeFileHandle child = CheckedHandle(OpenAt(parent, stageName, DirectoryFlags, 0));
-        PosixStatus opened = RequirePrivateStage(child);
-        if (opened.Identity.VolumeId != ReadHandle(parent).Identity.VolumeId
-            || !SameEntry(ReadAt(parent, stageName), opened))
-            throw new InvalidDataException("The legacy trash stage directory changed.");
+        using SafeFileHandle child = CreatePrivateChild(parent, stageName);
         string token = ProfileDirectoryIdentity.Capture(child).RelocationToken;
         FlushDirectory(child);
         FlushDirectory(parent);
         EnsureDirectoryName(new(parentDirectory, parentDirectoryToken, stageName));
         using SafeFileHandle resolved = OpenMatchingDirectory(Path.Combine(parentDirectory, stageName), token);
         return token;
+    }
+
+    internal static SafeFileHandle CreatePrivateChild(SafeFileHandle parent, string name)
+    {
+        RequireName(name);
+        if (MakeDirectoryAt(parent, name, PrivateDirectoryMode) != 0)
+            throw NativeFailure("The private stage could not be created exclusively.", Marshal.GetLastPInvokeError());
+        return TryOpenPrivateChild(parent, name) ?? throw new InvalidDataException("The private stage directory changed.");
+    }
+
+    internal static SafeFileHandle? TryOpenPrivateChild(SafeFileHandle parent, string name)
+    {
+        RequireName(name);
+        int descriptor = OpenAt(parent, name, DirectoryFlags, 0);
+        if (descriptor < 0 && Marshal.GetLastPInvokeError() == NoEntry) return null;
+        SafeFileHandle child = CheckedHandle(descriptor);
+        try
+        {
+            PosixStatus opened = RequirePrivateStage(child);
+            if (opened.Identity.VolumeId != ReadHandle(parent).Identity.VolumeId || !SameEntry(ReadAt(parent, name), opened))
+                throw new InvalidDataException("The private stage directory changed.");
+            return child;
+        }
+        catch
+        {
+            child.Dispose();
+            throw;
+        }
     }
 
     internal static LegacyTrashEntryObservation Inspect(LegacyTrashLocation location)
@@ -350,10 +371,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         PosixExclusiveRename.Move(source, sourceName, target, targetName) == 0;
 
     private static void FlushDirectory(SafeFileHandle directory)
-    {
-        if (Sync(directory) != 0)
-            throw NativeFailure("The legacy trash directory could not be flushed.", Marshal.GetLastPInvokeError());
-    }
+        => ProfileDirectoryIdentity.FlushPosixDirectory(directory);
 
     private static IOException NativeFailure(string message, int error) => new($"{message} (native error {error})");
 
@@ -381,6 +399,8 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     private static PosixStatus ReadHandle(SafeFileHandle file) =>
         ReadStatus(file, null) ?? throw new InvalidDataException("The held legacy trash object could not be identified.");
+
+    internal static bool HasSingleLink(SafeFileHandle file) => ReadHandle(file).Links == 1;
 
     private static PosixStatus? ReadAt(SafeFileHandle directory, string name) => ReadStatus(directory, name);
 
@@ -511,9 +531,6 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     [DllImport("System.Native", EntryPoint = "SystemNative_CloseDir")]
     private static extern int CloseDirectoryStream(IntPtr directory);
-
-    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static extern int Sync(SafeFileHandle directory);
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint EffectiveUserId();

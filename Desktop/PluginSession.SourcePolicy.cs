@@ -26,12 +26,19 @@ internal sealed partial class PluginSession
             return Array.AsReadOnly(Sources.Select(source =>
             {
                 string owner = _sourceOwners[source];
-                PluginReleaseSnapshot? active = _active.TryGetValue(owner, out PluginActivationSnapshot? activation)
-                    ? activation.Active : null;
-                SourceWordingClassification? classification = active is { } release &&
-                    release.Description.Sources.Contains(source.Description)
-                        ? SourceWordingEvidence.Classify(release.Description, source.Description, release.ExecutionRevision)
-                        : null;
+                SourceWordingClassification? classification = null;
+                if (_active.TryGetValue(owner, out PluginActivationSnapshot? activation)
+                    && activation.Active is { } release && release.Description.Sources.Contains(source.Description))
+                {
+                    IReadOnlyList<SourceWordingClassification> classifications =
+                        SourceWordingEvidence.DisplayClassifications(release.Description, release.ExecutionRevision);
+                    for (int i = 0; i < classifications.Count; i++)
+                    {
+                        if (classifications[i].SourceId != source.Name) continue;
+                        classification = classifications[i];
+                        break;
+                    }
+                }
                 return new PluginSourcePolicyAuthority(owner, source.Name, source.Description.Maturity,
                     IsSourceMediaIntegrityActive(source), classification);
             }).ToArray());

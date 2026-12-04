@@ -32,7 +32,7 @@ public sealed class InlineTextCatalogTests : IDisposable
     [InlineData("ru")]
     public void BundledPacksTranslateEveryKeyAndKeepFormatContracts(string language)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument pack = JsonDocument.Parse(stream);
         JsonElement strings = pack.RootElement.GetProperty("strings");
         Dictionary<string, string> approved = IdenticalLocalizationStringsAuditTests.ReadExactEnglishAllowlist(language);

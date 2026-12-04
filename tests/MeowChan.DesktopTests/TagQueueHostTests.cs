@@ -331,23 +331,30 @@ public sealed class TagQueueHostTests
     }
 
     [Fact]
-    public void OnlySavedNonProviderMediaBecomeQueueEntries()
+    public void SavedMediaWithLocalTagTargetsBecomeQueueEntries()
     {
         MediaLibraryEntry present = Item(1).ToLibraryEntry();
         MediaLibraryEntry missing = present with { Presence = MediaLibraryPresence.Missing };
-        MediaLibraryEntry provider = Item(2).ToLibraryEntry() with { BooruPostId = "99" };
-        (IReadOnlyList<TagQueueItem> items, int skipped) = TagQueueActions.ItemsOf(new[] { present, missing, provider }, T0);
-        Assert.Equal((1, 2), (items.Count, skipped));
+        MediaLibraryEntry provider = Item(2).ToLibraryEntry() with
+        {
+            Thread = BooruMediaIdentity.Thread("99"), PostId = null, Unassigned = true, BooruPostId = "99"
+        };
+        MediaLibraryEntry savedProvider = provider with { LocalSlot = "original.png" };
+        (IReadOnlyList<TagQueueItem> items, int skipped) = TagQueueActions.ItemsOf(new[] { present, missing, provider, savedProvider }, T0);
+        Assert.Equal((2, 2), (items.Count, skipped));
         Assert.Equal(Item(1).Key, items[0].Key);
         Assert.Equal(TagQueueState.Open, items[0].State);
+        Assert.Equal(TagQueueItem.From(savedProvider, T0)!.Key, items[1].Key);
+        Assert.Equal(savedProvider.LocalSlot, items[1].LocalSlot);
+        Assert.Null(TagQueueActions.BlockedReason(savedProvider));
     }
 
     [Fact]
     public void TheMenuReasonNamesTheCauseAndIsNullForQueueableMedia()
     {
-        Assert.Null(TagQueueActions.BlockedReason(saved: true, providerMedia: false));
-        Assert.Equal(Texts.T("media.menu.reason.notSaved"), TagQueueActions.BlockedReason(saved: false, providerMedia: false));
-        Assert.Equal(Texts.T("booru.media.tags.unavailable"), TagQueueActions.BlockedReason(saved: true, providerMedia: true));
+        Assert.Null(TagQueueActions.BlockedReason(saved: true, providerWithoutLocalTarget: false));
+        Assert.Equal(Texts.T("media.menu.reason.notSaved"), TagQueueActions.BlockedReason(saved: false, providerWithoutLocalTarget: false));
+        Assert.Equal(Texts.T("booru.media.tags.unavailable"), TagQueueActions.BlockedReason(saved: true, providerWithoutLocalTarget: true));
     }
 
     [Fact]

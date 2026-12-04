@@ -45,9 +45,7 @@ public partial class ArchivePage
         if (_readerReference is not { } target) return;
         // The ordinary reload temporarily removes the view before installing its replacement.
         if (_thread == null && _busy && _selectedThread == target.Thread) return;
-        if (_thread is not { } current || current.Summary.Id != target.Thread
-            || (_postFilter.IsActive(target.Thread) && !_revealedPosts.Contains(target.Post)
-                && _postFilter.VerdictOf(current, target.Post) is not { Visibility: ReaderPostVisibility.Shown }))
+        if (_thread is not { } current || current.Summary.Id != target.Thread)
         {
             ClearReaderReference();
             return;
@@ -58,6 +56,20 @@ public partial class ArchivePage
         {
             ClearReaderReference();
             return;
+        }
+        if (_postFilter.IsActive(target.Thread) && !_revealedPosts.Contains(target.Post))
+        {
+            ReaderPostVerdict? verdict = _postFilter.VerdictOf(current, target.Post);
+            if (verdict == null)
+            {
+                HideReaderReferenceContent();
+                return;
+            }
+            if (verdict.Value.Visibility != ReaderPostVisibility.Shown)
+            {
+                ClearReaderReference();
+                return;
+            }
         }
         CapturedPost post = current.Posts[index];
         ReaderReferenceTitle.Text = Texts.T("reader.reference.title", PostMenuText.Number(post.PostId));
@@ -85,12 +97,17 @@ public partial class ArchivePage
     private void ClearReaderReference()
     {
         if (_readerReference == null) return;
+        _readerReference = null;
+        _showCompactReaderReference = false;
+        HideReaderReferenceContent();
+    }
+
+    private void HideReaderReferenceContent()
+    {
         object? focused = TopLevel.GetTopLevel(ReaderReferenceLayout)?.FocusManager?.GetFocusedElement();
         bool restoreFocus = IsReaderReferenceSource(focused);
-        _readerReference = null;
         _readerReferencePost = null;
         _readerReferenceDisplayLimit = null;
-        _showCompactReaderReference = false;
         ReaderReferenceBody.Document = null;
         ReaderReferenceSubject.Text = null;
         LayoutReaderReference();
@@ -101,7 +118,7 @@ public partial class ArchivePage
     private void LayoutReaderReference()
     {
         if (ReaderReferencePane is not { } pane) return;
-        bool pinned = _readerReference != null;
+        bool pinned = _readerReferencePost != null;
         bool wide = pinned && ReaderReferenceLayout.Bounds.Width >= ReaderReferenceWideWidth;
         object? focused = TopLevel.GetTopLevel(ReaderReferenceLayout)?.FocusManager?.GetFocusedElement();
         if (wide) _showCompactReaderReference = false;
@@ -130,7 +147,7 @@ public partial class ArchivePage
 
     private void OnReaderReferenceToggle(object? sender, RoutedEventArgs e)
     {
-        if (_ended || IsReaderDialogOpen || _readerReference == null) return;
+        if (_ended || IsReaderDialogOpen || _readerReferencePost == null) return;
         _showCompactReaderReference = !_showCompactReaderReference;
         LayoutReaderReference();
     }

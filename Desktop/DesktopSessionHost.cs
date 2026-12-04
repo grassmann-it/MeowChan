@@ -68,6 +68,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
+    internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
     public DesktopSessionState State => _state;
     public string? StartupError => Volatile.Read(ref _startupError);
@@ -93,9 +94,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
-        StartupProfile? startupProfile = null, bool acceptBundledPlugins = false, TimeProvider? downloadClock = null)
+        bool acceptBundledPlugins = false, TimeProvider? downloadClock = null)
     {
-        _admitProfileUpgrade = admitProfileUpgrade || startupProfile.HasValue;
+        _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
         _ioStats = ioStats ?? Stats.IoStatsHub.Shared;
         DownloadQueue? queue = null;
@@ -103,7 +104,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             if (_admitProfileUpgrade)
             {
-                StartupProfile opened = startupProfile ?? OpenProfileForStartup(profileDirectory, _logger, temporaryProfile,
+                StartupProfile opened = OpenProfileForStartup(profileDirectory, _logger, temporaryProfile,
                     upgradeProgress, upgradeCancellation);
                 _profileLease = opened.Lease;
                 LegacyProfileSourceChanged = opened.LegacySourceChanged;
@@ -119,6 +120,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
             ApplyArchivePersistenceLimits();
             _boardAdmission = OpenBoardAdmissionStore();
             _confirmedConfig = Config.Clone();
@@ -315,10 +317,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (AfterCatalogReadableForTests is { } readableHold) await readableHold(_startupCancellation.Token).ConfigureAwait(false);
             if (Plugins != null)
             {
-                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "begin");
+                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "begin", Plugins.Runtime);
                 using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.plugins", epoch: _epoch))
                     await Plugins.StartAsync(_startupCancellation.Token).ConfigureAwait(false);
-                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "end");
+                PluginStartupDiagnostics.RecordResources("host.startup.plugins", "end", Plugins.Runtime);
                 await PluginRegistryAdapter.RegisterBeforeRestoreAsync(_registry, Plugins.Sources, _startupCancellation.Token).ConfigureAwait(false);
             }
             Plugins?.AttachContent(_content);

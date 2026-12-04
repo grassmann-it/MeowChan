@@ -19,7 +19,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
     internal T Find<T>(string name) where T : Control => Window.FindControl<T>(name)!;
 
     internal static void Run(Func<DownloadWindowFixture, Task> exercise, Action? preparePlatform = null,
-        string workspaceMode = "Advanced") =>
+        string workspaceMode = "Advanced", string language = "en") =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -28,7 +28,7 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
             new Config
             {
                 DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, WorkspaceMode = workspaceMode,
-                Language = "en", WindowWidth = 1240, WindowHeight = 900, SaveUrlsOnExit = false
+                Language = language, WindowWidth = 1240, WindowHeight = 900, SaveUrlsOnExit = false
             }.SaveConfig(profile.Path);
             BooruComponentDispatcher.Wait(RunAsync());
 

@@ -27,6 +27,10 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private MediaPage? _mediaPage;
+    private volatile bool _mediaWorkspaceSelected;
+    private int _mediaRefreshPending;
+    private volatile MediaPersonSnapshot? _mediaPeopleSeen;
+    private volatile object? _mediaQueueSeen;
     internal MediaPage? MediaPageForTests => _mediaPage;
 
     private void RegisterMediaSidebarInfoCommands()
@@ -202,13 +206,27 @@ public partial class MainWindow
         AttachBooruOverflow(_mediaPage);
     }
 
-    private void OnMediaSessionChanged() => Dispatcher.UIThread.Post(() =>
+    private void RememberMediaProjection()
     {
-        if (_isClosing) return;
-        if (_mediaPage is not { } page) return;
-        page.RefreshPeopleIfChanged(_session.GetPublishedMediaPersonSnapshot());
-        page.RefreshTagQueue();
-    });
+        _mediaPeopleSeen = _session.GetPublishedMediaPersonSnapshot();
+        _mediaQueueSeen = _session.PublishedTagQueueState;
+    }
+
+    private void OnMediaSessionChanged()
+    {
+        if (!_mediaWorkspaceSelected
+            || (ReferenceEquals(_mediaPeopleSeen, _session.GetPublishedMediaPersonSnapshot())
+                && ReferenceEquals(_mediaQueueSeen, _session.PublishedTagQueueState))
+            || Interlocked.Exchange(ref _mediaRefreshPending, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _mediaRefreshPending, 0);
+            if (_isClosing || !_mediaWorkspaceSelected || _mediaPage is not { } page) return;
+            RememberMediaProjection();
+            page.RefreshPeopleIfChanged(_mediaPeopleSeen);
+            page.RefreshTagQueue();
+        });
+    }
 
     private void OnLocalMediaContentChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: false);
 

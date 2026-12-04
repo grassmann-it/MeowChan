@@ -48,7 +48,7 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
     [InlineData("zh-Hans")]
     public void EveryOmittedSingularUsesTheTranslatedBaseForAllCounts(string code)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         JsonElement strings = document.RootElement.GetProperty("strings");
         Texts.SetLanguage(code);
@@ -86,7 +86,7 @@ public sealed class LanguagePackAuditRegressionTests : IDisposable
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
     public void NoEditSentinelsRemainEmptyInEveryLanguageWithoutInvalidPackEntries(string code)
     {
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         using JsonDocument document = JsonDocument.Parse(stream);
         Texts.SetLanguage(code);
         foreach (string key in new[] { "savedSearch.confirm.None", "savedSearch.prompt.None" })

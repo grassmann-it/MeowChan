@@ -155,10 +155,12 @@ public sealed class GalleryFileMetadataStoreTests
         GalleryFileMetadataStore store = new(lease);
         GalleryEntry image = Entry(profile.Path, source, "image", "photo.jpg");
         GalleryEntry video = Entry(profile.Path, source, "video", "clip.webm");
+        GalleryEntry targetVideo = Entry(profile.Path, target, "video", "clip.webm");
         GalleryEntry unrelated = Entry(profile.Path, source, "equal-copy", "copy.jpg");
         await store.SetRotationAsync(image, 90, CancellationToken.None);
         await store.SetRotationAsync(unrelated, 180, CancellationToken.None);
-        await store.AddVideoMarkAsync(video, 333, "Opening", CancellationToken.None);
+        GalleryVideoMark opening = Assert.Single(await store.AddVideoMarkAsync(video, 333, "Opening", CancellationToken.None));
+        GalleryVideoMark ending = Assert.Single(await store.AddVideoMarkAsync(targetVideo, 900, "Ending", CancellationToken.None));
         RelocationFile[] files = [
             new("photo.jpg", 42, image.Asset.Sha256),
             new("clip.webm", 42, video.Asset.Sha256),
@@ -168,7 +170,7 @@ public sealed class GalleryFileMetadataStoreTests
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
         lease.RunStoreWrite(admission, () =>
         {
-            var threads = new HashSet<ResourceId> { image.Key.Thread };
+            HashSet<ResourceId> threads = [image.Key.Thread];
             Assert.IsType<Action>(store.PrepareStorageDirectorySwitch(source, target, threads, files))();
             Assert.Null(store.PrepareStorageDirectorySwitch(source, target, threads, files));
             return true;
@@ -178,8 +180,44 @@ public sealed class GalleryFileMetadataStoreTests
         Assert.Equal(90, await store.ReadRotationAsync(Entry(profile.Path, target, "image", "photo.jpg"), CancellationToken.None));
         Assert.Equal(180, await store.ReadRotationAsync(unrelated, CancellationToken.None));
         Assert.Equal(0, await store.ReadRotationAsync(Entry(profile.Path, target, "equal-copy", "copy.jpg"), CancellationToken.None));
-        Assert.Equal(333L, Assert.Single(await store.ReadVideoMarksAsync(Entry(profile.Path, target, "video", "clip.webm"),
-            CancellationToken.None)).PositionMs);
+        Assert.Empty(await store.ReadVideoMarksAsync(video, CancellationToken.None));
+        Assert.Equal(new[] { opening, ending }, await store.ReadVideoMarksAsync(targetVideo, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StorageSwitchReportsConflictingMetadataBeforeEitherStandChanges(bool rotation)
+    {
+        using TempDirectory profile = new();
+        string source = Path.Combine(profile.Path, "source");
+        string target = Path.Combine(profile.Path, "target");
+        string name = rotation ? "photo.jpg" : "clip.webm";
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+        GalleryEntry from = Entry(profile.Path, source, "original", name);
+        GalleryEntry to = Entry(profile.Path, target, "original", name);
+        string document = Path.Combine(profile.Path, ProfileSnapshot.GalleryFileMetadataName);
+        if (rotation)
+        {
+            await store.SetRotationAsync(from, 90, CancellationToken.None);
+            await store.SetRotationAsync(to, 180, CancellationToken.None);
+        }
+        else
+        {
+            var oldMark = Assert.Single(await store.AddVideoMarkAsync(from, 333, "Opening", CancellationToken.None));
+            var changedMark = Assert.Single(await store.AddVideoMarkAsync(to, 900, "Ending", CancellationToken.None));
+            // Both restored stores have the same mark ID, with a different value.
+            string json = await File.ReadAllTextAsync(document);
+            await File.WriteAllTextAsync(document, json.Replace(changedMark.Id.ToString(), oldMark.Id.ToString(), StringComparison.Ordinal));
+        }
+        byte[] before = await File.ReadAllBytesAsync(document);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        var error = Assert.Throws<GalleryMetadataRelocationException>(() => lease.RunStoreWrite(admission, () =>
+            store.PrepareStorageDirectorySwitch(source, target, new HashSet<ResourceId> { from.Key.Thread },
+                [new(name, from.Asset.Length, from.Asset.Sha256)])));
+        Assert.Contains(rotation ? "conflicting gallery rotations" : "conflicting video marks", error.Message);
+        Assert.Equal(before, await File.ReadAllBytesAsync(document));
     }
 
     [Fact]

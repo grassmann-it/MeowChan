@@ -62,6 +62,7 @@ public static class GallerySelection
                     .Select(asset => (snapshot, asset)));
             }
         }
+        MediaAttachmentResolver.SnapshotSet resolver = new(snapshots, token);
         List<GalleryEntry> entries = new();
         HashSet<GalleryAssetKey> represented = new();
         foreach (CapturedPost post in thread.GetPosts(0, Math.Min(500, Math.Max(1, thread.PostCount))))
@@ -116,8 +117,8 @@ public static class GallerySelection
                 .OrderBy(value => value.Position))
             {
                 if (!ThreadMediaPositions.Includes(attachment)) continue;
-                ResolvedMediaAttachment? match = MediaAttachmentResolver.Resolve(snapshots, thread.Summary.Id, post.PostId, attachment);
-                if (match == null || !images.Any(pair => ReferenceEquals(pair.Manifest, match.Snapshot) && pair.Asset.AssetId == match.Asset.AssetId)) continue;
+                ResolvedMediaAttachment? match = resolver.Resolve(thread.Summary.Id, post.PostId, attachment);
+                if (match == null || !includeOtherMedia && !IsImage(match.Asset)) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 represented.Add(key);
                 // The same bytes may have several exact post bindings; retain each binding's provenance.

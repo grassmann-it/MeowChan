@@ -10,6 +10,7 @@ using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.PluginSdk;
@@ -127,17 +128,25 @@ internal static class PluginStartupDiagnostics
         PerformanceDiagnostics.Enabled ? PerformanceDiagnostics.Measure("plugin.startup." + phase, asset: candidate) : default;
 
     /// <summary>
-    /// Process CPU (own threads, and reaped child processes such as describe workers) and the 1-minute load average
-    /// at a phase boundary, as separate "phase.*" events. Only with an active diagnostic run; never affects startup.
-    /// Children and load are Linux-only (/proc, USER_HZ 100); a failed sample is simply absent.
+    /// RSS and cumulative CPU for the host and live workers at a phase boundary.
+    /// On Linux also records reaped child CPU and the one-minute load average.
+    /// Samples are opt-in and may be absent if a process exits while being measured.
     /// </summary>
-    internal static void RecordResources(string phase, string outcome)
+    internal static void RecordResources(string phase, string outcome, PluginWorkerManager? workers)
     {
         if (!PerformanceDiagnostics.Enabled) return;
         try
         {
-            using (Process self = Process.GetCurrentProcess())
-                PerformanceDiagnostics.Record(phase + ".cpu-self-ms", outcome, value: (long)self.TotalProcessorTime.TotalMilliseconds);
+            using Process self = Process.GetCurrentProcess();
+            long selfCpu = (long)self.TotalProcessorTime.TotalMilliseconds;
+            long selfRss = self.WorkingSet64;
+            var worker = workers?.SampleResources() ?? default;
+            PerformanceDiagnostics.Record(phase + ".cpu-self-ms", outcome, value: selfCpu);
+            PerformanceDiagnostics.Record(phase + ".rss-self-bytes", outcome, value: selfRss);
+            PerformanceDiagnostics.Record(phase + ".cpu-workers-ms", outcome, value: worker.CpuMs);
+            PerformanceDiagnostics.Record(phase + ".rss-workers-bytes", outcome, value: worker.RssBytes);
+            PerformanceDiagnostics.Record(phase + ".cpu-live-total-ms", outcome, value: selfCpu + worker.CpuMs);
+            PerformanceDiagnostics.Record(phase + ".rss-total-bytes", outcome, value: selfRss + worker.RssBytes);
             if (!OperatingSystem.IsLinux()) return;
             string stat = File.ReadAllText("/proc/self/stat");
             // Fields after the parenthesized command start at field 3 (state); cutime/cstime are fields 16/17.
@@ -150,6 +159,7 @@ internal static class PluginStartupDiagnostics
                 value: (long)(double.Parse(load, System.Globalization.CultureInfo.InvariantCulture) * 1000));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FormatException
-            or IndexOutOfRangeException or ArgumentOutOfRangeException or InvalidOperationException or OverflowException) { }
+            or IndexOutOfRangeException or ArgumentOutOfRangeException or InvalidOperationException or OverflowException
+            or System.ComponentModel.Win32Exception or NotSupportedException) { }
     }
 }

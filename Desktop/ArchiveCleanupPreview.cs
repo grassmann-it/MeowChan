@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MeowChan.Archive;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -28,6 +29,17 @@ internal sealed record ArchiveCleanupDirectoryEvidence(string Directory, string?
     // Generation and verified asset fields already participate in the cleanup evidence token.
     [System.Text.Json.Serialization.JsonIgnore]
     public MediaAssetSnapshot? Manifest { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal ArchiveCleanupJournal? Journal { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal IReadOnlySet<string>? RemovedPaths { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal RegularProfileFileIdentity? StagedIdentity { get; init; }
+
+    internal bool IsPresent(string path) => RemovedPaths?.Contains(path) != true;
 }
 
 internal sealed record ArchiveCleanupMediaEvidence(int? SavedAssetCount, long VerifiedBytes,

@@ -433,7 +433,7 @@ public sealed class MediaSortToolbarContractTests
         Assert.NotEqual(english, BuiltInCatalog.German["media.filter.missingChip"]);
         foreach (string code in new[] { "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" })
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             string? text = document.RootElement.GetProperty("strings").GetProperty("media.filter.missingChip").GetString();
             Assert.False(string.IsNullOrWhiteSpace(text), code);
@@ -450,7 +450,7 @@ public sealed class MediaSortToolbarContractTests
         Dictionary<string, string> tips = new() { ["en"] = BuiltInCatalog.English["media.query.tip"], ["de"] = BuiltInCatalog.German["media.query.tip"] };
         foreach (string code in new[] { "es", "fr", "ru", "zh-Hans", "ja", "ko", "pt-BR", "cs", "it", "pl" })
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             tips[code] = document.RootElement.GetProperty("strings").GetProperty("media.query.tip").GetString()!;
         }

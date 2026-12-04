@@ -28,6 +28,7 @@ internal sealed class PollingTrigger
     {
         lock (_gate)
         {
+            if (!_pending) return;
             _pending = false;
             _requested = NewSignal();
         }

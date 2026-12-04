@@ -278,9 +278,7 @@ public sealed class IconButtonConversionTests
 
     private static IReadOnlyDictionary<string, string> ReadBundledStrings(string language)
     {
-        string resource = Texts.BundledPackResourcePrefix + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing embedded pack: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         return document.RootElement.GetProperty("strings").EnumerateObject()
             .ToDictionary(property => property.Name, property => property.Value.GetString()!, StringComparer.Ordinal);

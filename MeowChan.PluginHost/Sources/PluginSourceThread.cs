@@ -4,6 +4,7 @@ using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
@@ -14,7 +15,6 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
 {
     private readonly Dictionary<string, DownloadItem> _knownMedia = new(StringComparer.Ordinal);
     private readonly Channel<byte> _readGate = CreateReadGate();
-    private SourceValidators? _validators;
 
     private static Channel<byte> CreateReadGate()
     {
@@ -22,7 +22,6 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         gate.Writer.TryWrite(0);
         return gate;
     }
-    private bool _hasSnapshot;
     private DateTimeOffset? _retryAt;
     private SourceCheckDeferredException? _deferredHistory;
     private Exception? _retryFailure;
@@ -100,11 +99,19 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         });
         var operation = new PluginOperationContext(Url, WatchGeneration);
         history.Bind(operation);
-        ThreadReadRequest request = new(new SourceThreadId(Source.Name, Board.BoardCode, ThreadId), _validators, _hasSnapshot);
+        ThreadReadRequest request;
         ThreadReadResult result;
         using (IDisposable admission = await queue.AcquireMetadataAsync(Source.Name, queue.GetThreadPriority(this), token).ConfigureAwait(false))
-            result = await Source.InvokeAsync((worker, cancellation) => worker.ReadThreadAsync(request,
-                operation, cancellation), token).ConfigureAwait(false);
+            (request, result) = await Source.InvokeAsync(async (worker, cancellation) =>
+            {
+                var identity = worker.Identity;
+                var (saved, hasSnapshot) = await GetWatchValidatorsAsync(
+                    System.Text.Json.JsonSerializer.Serialize(new[] { identity.ExecutionRevision, identity.ConfigurationRevision }),
+                    cancellation).ConfigureAwait(false);
+                SourceValidators? validators = saved == null ? null : new(saved.EntityTag, saved.LastModified, saved.ProviderRevision);
+                ThreadReadRequest sent = new(new SourceThreadId(Source.Name, Board.BoardCode, ThreadId), validators, hasSnapshot);
+                return (sent, await worker.ReadThreadAsync(sent, operation, cancellation).ConfigureAwait(false));
+            }, token).ConfigureAwait(false);
         PluginSourceImageBoard.Validate(SdkValidation.ValidateThreadResult(request, result, Source.Description));
         token.ThrowIfCancellationRequested();
         switch (result)
@@ -116,7 +123,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 _retryAt = null;
                 _deferredHistory = null;
                 _retryFailure = null;
-                _validators = unchanged.Validators;
+                await RememberWatchValidatorsAsync(ToHttpValidators(unchanged.Validators), notModified: true,
+                    capturedAt: null, token, contentScope).ConfigureAwait(false);
                 await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
                 return;
             case ThreadNotFound:
@@ -142,6 +150,9 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
             default: throw new PluginWorkerException("invalid_source_result", "Unsupported thread result.");
         }
     }
+
+    private static WatchHttpValidators? ToHttpValidators(SourceValidators? validators)
+        => validators == null ? null : new(validators.EntityTag, validators.LastModified, validators.Revision);
 
     private static MediaProviderSizeHint? Hint(SourceSizeHint? hint) => hint == null ? null
         : new(hint.RawValue, hint.UnitLabel, (MediaSizePrecision)(int)hint.Precision);
@@ -234,12 +245,12 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
             { DecimalPostOrder = Source.Description.PostOrder == PostOrderKind.DecimalPostId };
         IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, observedMedia,
             capture, state == ThreadSourceState.Archived, token, contentScope).ConfigureAwait(false);
-        _validators = snapshot.Validators;
-        _hasSnapshot = true;
         _retryAt = null;
         _deferredHistory = null;
         _retryFailure = null;
         await EnqueueSelectedMediaAsync(queue, selected, token).ConfigureAwait(false);
+        await RememberWatchValidatorsAsync(ToHttpValidators(snapshot.Validators), notModified: false,
+            selected == null ? null : capture.CapturedAt, token, contentScope).ConfigureAwait(false);
         if (state != ThreadSourceState.Active) await SettleTerminalWorkAsync().ConfigureAwait(false);
     }
 

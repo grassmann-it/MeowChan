@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
+using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Updates;
 
 namespace MeowChan.DesktopTests;
 
@@ -21,6 +24,39 @@ public sealed class StatusNavigationTests : IDisposable
 
     public StatusNavigationTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
+
+    [Fact]
+    public void FirstStatusVisitAndReturnUseTheKeyboardRoutes() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"),
+            StatusPageSegment = Config.StatusPageSegmentDiagnostics,
+            AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(session);
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        window.UpdateLayout();
+        Assert.True(window.FindControl<Button>("DownloadsNavigationButton")!.Focus());
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.status");
+        Assert.True(window.DiagnosticsSegmentShown);
+        DiagnosticsPage diagnostics = Assert.IsType<DiagnosticsPage>(window.DiagnosticsPageHost.Content);
+        Assert.True(diagnostics.IsEffectivelyVisible);
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.downloads");
+        Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
+        Assert.False(diagnostics.IsEffectivelyVisible);
+
+        WorkspacePopupToggleTests.PressCommand(window, "navigation.status");
+        Assert.Same(diagnostics, window.DiagnosticsPageHost.Content);
+        Assert.True(diagnostics.IsEffectivelyVisible);
+    });
 
     [Fact]
     public void StatusIsTheLastMainPageAndTheEarlierPagesFollowTheFooterGroups()

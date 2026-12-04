@@ -14,6 +14,83 @@ namespace MeowChan.Tests;
 public sealed partial class ArchiveCollectionHtmlExportTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TextExportWithEqualPostCountKeepsBackupWhenRestoredProfileLacksPost101(bool collection)
+    {
+        using TempDirectory dir = new();
+        ResourceId thread = new("4chan", "g", "100");
+        ResourceId[] members = [thread];
+        string destination = Path.Combine(dir.Path, "export");
+        string media = Path.Combine(dir.Path, "originals");
+        string originalProfile = Path.Combine(dir.Path, "original-profile");
+        string restoredProfile = Path.Combine(dir.Path, "restored-profile");
+        string relativePage = collection ? ArchiveCollectionHtmlExporter.PagePath(thread) : "index.html";
+        string page = Path.Combine(destination, relativePage);
+        await CaptureAsync(originalProfile, "101");
+        Guid exportId;
+        await using (ArchiveReader original = await ArchiveReader.OpenAsync(originalProfile))
+        {
+            if (collection)
+            {
+                var result = await ArchiveCollectionHtmlExporter.ExportAsync(original, members, destination);
+                Assert.Equal(0, result.FileCount);
+                Assert.Equal(2, result.PostCount);
+                exportId = result.Metadata!.ExportId;
+            }
+            else
+            {
+                var result = await ArchiveHtmlExporter.ExportAsync(original, thread, destination);
+                Assert.Equal(0, result.FileCount);
+                Assert.Equal(2, result.PostCount);
+                exportId = result.Metadata!.ExportId;
+            }
+        }
+        byte[] oldPage = await File.ReadAllBytesAsync(page);
+        Assert.Contains("Text of post 100", Encoding.UTF8.GetString(oldPage));
+        Assert.Contains("Text of post 101", Encoding.UTF8.GetString(oldPage));
+        await CaptureAsync(restoredProfile, "102");
+        await using ArchiveReader restored = await ArchiveReader.OpenAsync(restoredProfile);
+
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => UpdateAsync(false));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(page));
+
+        string backup = Assert.IsType<string>(await UpdateAsync(true));
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(backup, relativePage)));
+        string updated = await File.ReadAllTextAsync(page);
+        Assert.Contains("Text of post 100", updated);
+        Assert.Contains("Text of post 102", updated);
+        Assert.DoesNotContain("Text of post 101", updated);
+
+        async Task<string?> UpdateAsync(bool confirm)
+        {
+            if (collection)
+            {
+                var before = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
+                return (await ArchiveCollectionHtmlExporter.UpdateAsync(restored, members, destination, exportId, 1,
+                    before.ObservedFingerprint, confirmPreserveBackup: confirm)).BackupDirectory;
+            }
+            return (await ArchiveHtmlExporter.UpdateAsync(restored, thread, destination, exportId, 1,
+                confirmPreserveBackup: confirm)).BackupDirectory;
+        }
+
+        async Task CaptureAsync(string profile, string reply)
+        {
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+            await catalog.CaptureAsync(Snapshot(thread, media) with
+            {
+                Posts =
+                [
+                    new("100", 0, PostFieldPresence.Html, Html: "Text of post 100"),
+                    new(reply, 1, PostFieldPresence.Html, Html: "Text of post " + reply)
+                ]
+            });
+        }
+    }
+
+    [Theory]
     [InlineData(false, "unchanged")]
     [InlineData(false, "directory")]
     [InlineData(false, "same-key")]

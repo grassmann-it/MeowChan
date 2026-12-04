@@ -403,9 +403,11 @@ public sealed class MediaPageContentBoundaryTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MediaQueueOfferStartsOnlyFromItsOriginalVisit(bool revisit) => BooruComponentDispatcher.Run(async () =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void MediaQueueOfferStartsOnlyFromItsOriginalVisit(bool revisit, bool queueBooru) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temporary = new();
@@ -417,6 +419,8 @@ public sealed class MediaPageContentBoundaryTests
             new ArchiveCleanupFixtures.Asset("media-a", "original", "a.png", "a.png", BooruUiFixtures.Png(41)),
             new ArchiveCleanupFixtures.Asset("media-b", "original", "b.png", "b.png", BooruUiFixtures.Png(42)));
         await ArchiveCleanupFixtures.RegisterAsync(temporary.Path, downloads, thread);
+        if (queueBooru)
+            await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -429,15 +433,20 @@ public sealed class MediaPageContentBoundaryTests
         MediaLibraryEntry outside = Assert.Single(page.ShownEntries, entry => entry.Thread == thread && entry.Name == "b.png");
         TagQueueItem outsideGroup = Assert.IsType<TagQueueItem>(TagQueueItem.From(outside, DateTimeOffset.UnixEpoch));
         await session.EnqueueTagQueueAsync([outsideGroup]);
-        MediaLibraryEntry selected = Assert.Single(page.ShownEntries, entry => entry.Thread == thread && entry.Name == "a.png");
-        TagQueueItem expected = Assert.IsType<TagQueueItem>(TagQueueItem.From(selected, DateTimeOffset.UnixEpoch));
-        await page.AddEntriesToQueueInGroupAsync([selected], group);
-        TagQueueItem added = Assert.Single(session.GetTagQueue()!.Items, item => item.GroupId == group);
-        Assert.Equal(expected.Key, added.Key);
+        MediaLibraryEntry selected = queueBooru
+            ? Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "102")
+            : Assert.Single(page.ShownEntries, entry => entry.Thread == thread && entry.Name == "a.png");
+        Assert.Equal(MediaLibraryPresence.Present, selected.Presence);
+        if (queueBooru) Assert.Equal("fixture.png", selected.LocalSlot);
 
         string walkLabel = Texts.T("media.queue.walkNow");
         IEnumerable<FeedbackToastContent> Offers() => window.GetVisualDescendants().OfType<FeedbackToastContent>()
             .Where(toast => toast.ActionButton is { } action && AutomationProperties.GetName(action) == walkLabel);
+
+        TagQueueItem expected = Assert.IsType<TagQueueItem>(TagQueueItem.From(selected, DateTimeOffset.UnixEpoch));
+        await page.AddEntriesToQueueInGroupAsync([selected], group);
+        TagQueueItem added = Assert.Single(session.GetTagQueue()!.Items, item => item.GroupId == group);
+        Assert.Equal(expected.Key, added.Key);
         await BooruTestSupport.WaitAsync(() => Offers().Any(), "the media queue walk offer");
         FeedbackToastContent offer = Assert.Single(Offers());
 
@@ -459,7 +468,15 @@ public sealed class MediaPageContentBoundaryTests
         else
         {
             TaggingWalk walk = Assert.IsType<TaggingWalk>(window.GalleryTagging);
-            Assert.Equal(added.Key, Assert.Single(walk.Items).Key);
+            TaggingWalkItem item = Assert.Single(walk.Items);
+            Assert.Equal(added.Key, item.Key);
+            if (queueBooru)
+            {
+                GalleryViewer viewer = Assert.IsType<GalleryViewer>(gallery.Content);
+                GalleryEntry resolved = Assert.IsType<GalleryEntry>(viewer.Filmstrip.EntryAt(0));
+                Assert.Equal(item.Entry, resolved.EntryKey);
+                Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(resolved));
+            }
         }
         Assert.Equal(2, session.GetTagQueue()!.Count);
     });

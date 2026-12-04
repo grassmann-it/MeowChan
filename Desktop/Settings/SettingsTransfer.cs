@@ -335,6 +335,7 @@ public static class SettingsTransfer
             VideoAutoplay = source.VideoAutoplay,
             VideoStartMuted = source.VideoStartMuted,
             VideoVolume = source.VideoVolume,
+            VideoHardwareDecoding = source.VideoHardwareDecoding,
             GalleryPlaybackMode = source.GalleryPlaybackMode,
             GallerySlideshowSeconds = source.GallerySlideshowSeconds,
             GalleryVideoRepeat = source.GalleryVideoRepeat,

@@ -47,8 +47,7 @@ public sealed class ReaderGroupNoticeLocalizationTests : IDisposable
         {
             if (language is "es" or "fr" or "ru")
             {
-                using var stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                    "MeowChan.Desktop.Localization.Packs." + language + ".json");
+                using var stream = Texts.OpenBundledPack(language);
                 Assert.NotNull(stream);
                 using var document = JsonDocument.Parse(stream!);
                 Assert.True(document.RootElement.GetProperty("strings").TryGetProperty(Key, out var bundled));

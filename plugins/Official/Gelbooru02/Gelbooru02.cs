@@ -2,6 +2,11 @@
 // anonymous. Gelbooru.com uses a host-managed account; the plugin only constructs credential-free requests.
 // The host owns pacing, retries and media access.
 //
+// Gelbooru.com offers NO automatic watcher in 1.2.0: the operator's approval for hourly authenticated requests
+// with automatic intake is still open, so the account descriptor declares Search and ReadPost only (no Watcher
+// operation). The host derives from that gap that this source withholds watchers: manual search, previews,
+// downloads and local findings stay, stored watchers are kept but never scheduled or checked.
+//
 // What this software family does NOT offer (so these sources are marked experimental):
 //  - no file size: the original has an unknown size (ExpectedSize null) and is verified by MD5 only where
 //    the provider supplies a usable hash. A missing or malformed hash is a missing claim, never an error;
@@ -56,7 +61,8 @@ internal static class Gelbooru02Instances
         new("gelbooru", "Gelbooru (gelbooru.com)", "gelbooru.com",
             ["img3.gelbooru.com", "img4.gelbooru.com", "simg3.gelbooru.com", "video-cdn1.gelbooru.com"], [],
             PostTemplate, Experimental: true, DefaultEnabled: false,
-            ContentNote: "Gelbooru has mixed ratings. Use Settings → Sources / Accounts to approve account use for search and single posts or separately for watchers.",
+            ContentNote: "Gelbooru has mixed ratings. Use Settings → Sources / Accounts to approve account use for search and single posts. " +
+                "Automatic watchers are not available for this source in 1.2.0.",
             UsesGelbooruAccount: true)
     };
 
@@ -91,7 +97,7 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
     private static readonly BooruAccountDescriptor GelbooruAccount = new(BooruAccountAccess.Required, BooruAccountScheme.Query,
         [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "api_key"),
             new("user_id", BooruAccountFieldKind.UserId, "User ID", true, "user_id")],
-        BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+        BooruAccountOperations.Search | BooruAccountOperations.ReadPost,
         new Uri("https://gelbooru.com/index.php?page=account&s=options"));
     private static readonly PluginDescription Description = BuildDescription();
 
@@ -107,7 +113,8 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
             {
                 "The DAPI omits file size. MeowChan requires size and MD5 before queuing an original.",
                 "Both sources support numbered pages and single posts. Gelbooru.com also supports an exclusive post-ID cursor.",
-                "A site may refuse deep pages or answer slowly; an overloaded answer is reported as a wait, not as an empty page."
+                "A site may refuse deep pages or answer slowly; an overloaded answer is reported as a wait, not as an empty page.",
+                "Gelbooru.com has no automatic watcher in 1.2.0 (the operator's approval for hourly authenticated checks is pending). Manual search, previews, downloads and local findings are unaffected."
             })
         };
         foreach (Gelbooru02Instance instance in Gelbooru02Instances.All)

@@ -14,7 +14,10 @@ public partial class MainWindow
 {
     private async Task ReviewStartupPluginRepairsAsync()
     {
-        if (_isClosing || _sourcesPage is not { } sources || _pluginsPage is not { } plugins) return;
+        if (_isClosing) return;
+        EnsureSourcesPage();
+        SourcesPage sources = _sourcesPage!;
+        PluginsPage plugins = _pluginsPage!;
         string? reason = plugins.BundledReviewBlockReasonKey();
         if (reason is null && NavigateWorkspace(WorkspacePage.Sources))
         {
@@ -46,7 +49,7 @@ public partial class MainWindow
         _pluginsPage.OpenBooruAccount = OpenBooruAccount;
         _sourcesPage.GetSourceSiteEnabled = _session.GetSourceSiteEnabled;
         _sourcesPage.SetSourceSiteEnabled = _session.SetSourceSiteEnabledAsync;
-        AttachPluginServices();
+        if (CreatePluginManagementServices() is { } services) _pluginsPage.Attach(services);
     }
     private BooruAccountScope? ResolveBooruAccountScope(string owner, string sourceId) =>
         _session.Plugins?.GetBooruAccounts().FirstOrDefault(entry => entry.Scope.PluginId == owner && entry.Scope.SourceId == sourceId)?.Scope;
@@ -69,15 +72,10 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private void AttachPluginServices()
+    private PluginManagementServices? CreatePluginManagementServices()
     {
-        if (_diagnosticsPage != null)
-        {
-            _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
-            _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
-        }
-        if (_session.Plugins is not { } plugins || _pluginsPage == null) return;
-        PluginManagementServices services = new(plugins.ProfileStore, plugins.CompilationService, plugins.Inventory,
+        if (_session.Plugins is not { } plugins) return null;
+        return new PluginManagementServices(plugins.ProfileStore, plugins.CompilationService, plugins.Inventory,
             plugins.PluginDirectory, plugins.DescribeTestAsync, plugins.StartTestWorkerAsync, PluginProbe.ReadAsync)
         {
             Marketplace = DesktopFeatureFlags.MarketplaceEnabled ? plugins.Marketplace : null,
@@ -90,7 +88,5 @@ public partial class MainWindow
             GetSourceSiteEnabled = _session.GetSourceSiteEnabled,
             GetRuleScopes = () => _session.MediaRules.Rules.Select(rule => rule.Scope).ToArray()
         };
-        _pluginsPage.Attach(services);
-        _rulesPage?.AttachPluginServices(services);
     }
 }

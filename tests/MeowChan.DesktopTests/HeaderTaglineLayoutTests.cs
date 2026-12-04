@@ -23,6 +23,64 @@ public sealed class HeaderTaglineLayoutTests
 {
     private static readonly double[] WindowWidths = [760, 900, 1100, 1400, 1800];
 
+    [Fact]
+    public void FailedReleaseTaglineWriteRetriesOnTheNextFlushWithoutAnotherSelection() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        const string previousVersion = "1.0.0";
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, Language = "en",
+            HeaderTagline = TaglinePicker.ModeDaily, LastTaglineVersion = previousVersion
+        }.SaveConfig(profile.Path);
+        BooruComponentDispatcher.Wait(Exercise());
+
+        async Task Exercise()
+        {
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            await using MainWindow window = new(session) { Height = 600, Classes = { MotionPolicy.OffClass } };
+            Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
+            host.Width = 0;
+            window.Show();
+            await window.StartupTimingRestoreTask;
+            BooruReviewTestPlatform.Resize(window, 1800);
+            Assert.Equal(HeaderTaglineStage.None, window.TaglineStage);
+
+            string settings = Path.Combine(profile.Path, "settings.json");
+            string saved = settings + ".held";
+            File.Move(settings, saved);
+            Directory.CreateDirectory(settings);
+            string? displayed;
+            var subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
+            try
+            {
+                host.ClearValue(Layoutable.WidthProperty);
+                ContextGestures.Settle(window);
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+                while (session.PreferenceWriteCounts.Failed == 0) await Task.Delay(10, timeout.Token);
+                Assert.Equal(previousVersion, session.Config.LastTaglineVersion);
+                Assert.Empty(session.Config.HeaderTaglineHistory);
+                displayed = subtitle.Text;
+                Assert.NotEqual(HeaderTaglineStage.None, window.TaglineStage);
+            }
+            finally
+            {
+                Directory.Delete(settings);
+                File.Move(saved, settings);
+            }
+
+            await window.FlushTaglineHistoryAsync();
+            Config persisted = Config.LoadConfig(profile.Path);
+            Version current = TaglineCatalog.ParseVersion(typeof(MainWindow).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion)!;
+            Assert.Equal(current.ToString(3), persisted.LastTaglineVersion);
+            Assert.NotEmpty(persisted.HeaderTaglineHistory);
+            Assert.Equal(displayed, subtitle.Text);
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

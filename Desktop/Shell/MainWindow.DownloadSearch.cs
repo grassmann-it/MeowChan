@@ -88,8 +88,11 @@ public partial class MainWindow
     }
     private void OnDownloadSearchClear(object? sender, RoutedEventArgs e)
     {
+        // The clear button of a folded search disappears with the text it clears; the keyboard goes back to the search toggle.
+        bool fromFoldedButton = !_downloadSearchOpen && DownloadSearchClear.IsKeyboardFocusWithin;
         DownloadSearchInput.Text = string.Empty;
         if (_downloadSearchOpen) DownloadSearchInput.Focus();
+        else if (fromFoldedButton) DownloadSearchButton.Focus();
     }
 
     private void OnDownloadSearchEmptyAction(object? sender, RoutedEventArgs e)

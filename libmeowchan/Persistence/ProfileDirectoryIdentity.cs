@@ -152,6 +152,21 @@ internal sealed class ProfileDirectoryIdentity
         }
     }
 
+    internal static void FlushPosixDirectory(SafeFileHandle handle)
+    {
+        int error;
+        do
+        {
+            if (UnixSync(handle) == 0) return;
+            error = Marshal.GetLastPInvokeError();
+        }
+        while (error == 4 /* EINTR */);
+        throw new IOException($"A directory could not be flushed to disk (native error {error}).");
+    }
+
+    [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
+    private static extern int UnixSync(SafeFileHandle directory);
+
     internal FileStream OpenRegularFile(string path, string name)
     {
         using SafeFileHandle directory = OpenMatchingDirectory(path);

@@ -2,17 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Storage;
 using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Desktop;
 
-internal sealed record ArchiveCleanupFile(string Path, long Length, string Sha256, bool Manifest);
 internal sealed record ArchiveCleanupDirectoryFiles(ArchiveCleanupDirectoryEvidence Evidence,
-    IReadOnlyList<ArchiveCleanupFile> Files);
+    IReadOnlyList<ArchiveCleanupFile> Files, string? DirectoryIdentity = null);
 
 // Cleanup deliberately does not use the manual deletion helper's missing-directory/temporary-file rules.
 internal static class ArchiveCleanupExecutionFiles
@@ -35,6 +36,7 @@ internal static class ArchiveCleanupExecutionFiles
             token.ThrowIfCancellationRequested();
             EnsureSafeDirectory(evidence.Directory, profile);
             List<ArchiveCleanupFile> files = new();
+            string? directoryIdentity = null;
             if (evidence.Missing)
             {
                 if (Directory.Exists(evidence.Directory) || File.Exists(evidence.Directory) || evidence.StorageAnchor == null)
@@ -43,26 +45,44 @@ internal static class ArchiveCleanupExecutionFiles
             else
             {
                 if (!Directory.Exists(evidence.Directory)) throw new InvalidDataException("A media directory is unavailable.");
-                foreach (MediaAssetReference asset in evidence.Assets)
+                directoryIdentity = ProfileDirectoryIdentity.Capture(evidence.Directory).RelocationToken;
+                if (evidence.Journal is { } journal)
                 {
-                    if (!PathComparer.Equals(Path.GetDirectoryName(Path.GetFullPath(asset.Path)), Path.GetFullPath(evidence.Directory)))
-                        throw new InvalidDataException("An asset path is outside its owned media directory.");
-                    ArchiveCleanupFile file = new(asset.Path, asset.Length, asset.Sha256, false);
-                    ArchiveCleanupFile? previous = files.FirstOrDefault(item => PathComparer.Equals(item.Path, file.Path));
-                    if (previous != null && previous != file) throw new InvalidDataException("Conflicting physical asset ownership.");
-                    if (previous == null) files.Add(file);
+                    if (journal.DirectoryIdentity != directoryIdentity)
+                        throw new InvalidDataException("The media directory changed since cleanup began.");
+                    files.AddRange(journal.Files.Where(file => evidence.IsPresent(file.Path)));
                 }
-                if (evidence.ManifestGeneration != null)
+                else
                 {
-                    string[] manifests = new[] { Path.Combine(evidence.Directory, Manifest), Path.Combine(evidence.Directory, LegacyManifest) }
-                        .Where(File.Exists).ToArray();
-                    if (manifests.Length != 1) throw new InvalidDataException("The media manifest ownership changed.");
-                    files.Add(new(manifests[0], new FileInfo(manifests[0]).Length, evidence.ManifestGeneration, true));
+                    foreach (MediaAssetReference asset in evidence.Assets)
+                    {
+                        if (!PathComparer.Equals(Path.GetDirectoryName(Path.GetFullPath(asset.Path)), Path.GetFullPath(evidence.Directory)))
+                            throw new InvalidDataException("An asset path is outside its owned media directory.");
+                        ArchiveCleanupFile file = new(asset.Path, asset.Length, asset.Sha256, false);
+                        ArchiveCleanupFile? previous = files.FirstOrDefault(item => PathComparer.Equals(item.Path, file.Path));
+                        if (previous != null && previous != file) throw new InvalidDataException("Conflicting physical asset ownership.");
+                        if (previous == null) files.Add(file);
+                    }
+                    if (evidence.ManifestGeneration != null)
+                    {
+                        string[] manifests = new[] { Path.Combine(evidence.Directory, Manifest), Path.Combine(evidence.Directory, LegacyManifest) }
+                            .Where(File.Exists).ToArray();
+                        if (manifests.Length != 1) throw new InvalidDataException("The media manifest ownership changed.");
+                        files.Add(new(manifests[0], new FileInfo(manifests[0]).Length, evidence.ManifestGeneration, true));
+                    }
                 }
-                ValidateEntries(evidence.Directory, files);
-                foreach (ArchiveCleanupFile file in files) await VerifyAsync(file, token).ConfigureAwait(false);
+                ValidateEntries(evidence.Directory, files, evidence.Journal?.StageName, StagedFile(evidence));
+                for (int i = 0; i < files.Count; i++)
+                {
+                    ArchiveCleanupFile file = files[i];
+                    string? stagedPath = StagedPath(evidence, file);
+                    if (stagedPath == null)
+                        files[i] = file with { Identity = await VerifyAsync(file, token).ConfigureAwait(false) };
+                    else
+                        await VerifyAsync(file, token, stagedPath, evidence.StagedIdentity).ConfigureAwait(false);
+                }
             }
-            plans.Add(new(evidence, Array.AsReadOnly(files.ToArray())));
+            plans.Add(new(evidence, Array.AsReadOnly(files.ToArray()), directoryIdentity));
         }
         return Array.AsReadOnly(plans.ToArray());
     }
@@ -101,8 +121,15 @@ internal static class ArchiveCleanupExecutionFiles
         catch { foreach (FileStream handle in handles) handle.Dispose(); throw; }
     }
 
+    internal static Task DeleteAsync(IReadOnlyList<ArchiveCleanupDirectoryFiles> directories,
+        string profile, Func<Task> revalidate, Action<long> committed, CancellationToken token) =>
+        DeleteAsync(directories, profile, revalidate, committed, null, null, null, token);
+
     internal static async Task DeleteAsync(IReadOnlyList<ArchiveCleanupDirectoryFiles> directories,
-        string profile, Func<Task> revalidate, Action<long> committed, CancellationToken token, Action<Action>? commitFile = null)
+        string profile, Func<Task> revalidate, Action<long> committed, Action<Action>? commitFile,
+        string? journalBinding, Action? checkAuthority, CancellationToken token,
+        Action? atDeletionBoundaryForTests = null, Action? afterStagingForTests = null,
+        Action? beforeJournalFlushForTests = null, Action? afterUnlinkForTests = null)
     {
         var reservations = LegacyTrashStore.ReadDirectoryReservations(profile);
         foreach (ArchiveCleanupDirectoryFiles directory in directories)
@@ -116,43 +143,161 @@ internal static class ArchiveCleanupExecutionFiles
                     throw new InvalidDataException("The previously missing media directory changed.");
                 continue;
             }
+            ArchiveCleanupJournal? journal = directory.Evidence.Journal;
+            bool resuming = journal != null;
+            if (journal == null && journalBinding != null && directory.Files.Count != 0)
+            {
+                MediaAssetSnapshot manifest = directory.Evidence.Manifest
+                    ?? throw new InvalidDataException("The cleanup journal requires a verified media manifest.");
+                journal = new(1, journalBinding, ProfileDirectoryIdentity.Capture(profile).RelocationToken,
+                    directory.DirectoryIdentity!, directory.Files.OrderBy(file => file.Manifest).ToArray(), 0, manifest.ManifestVersion,
+                    directory.Evidence.Assets.ToArray(), manifest.AttachmentBindings, manifest.Supersedes.ToArray());
+            }
+            string? stagedFile = StagedFile(directory.Evidence);
             List<ArchiveCleanupFile> remaining = directory.Files.OrderBy(file => file.Manifest).ToList();
-            foreach (ArchiveCleanupFile file in directory.Files.OrderBy(file => file.Manifest))
+            foreach (ArchiveCleanupFile file in remaining.ToArray())
             {
                 token.ThrowIfCancellationRequested();
                 await revalidate().ConfigureAwait(false);
-                EnsureSafeDirectory(directory.Evidence.Directory, profile);
-                ValidateEntries(directory.Evidence.Directory, remaining);
-                if (!file.Manifest && directory.Evidence.ManifestGeneration != null)
+                ProfileDirectoryIdentity parent = RequireDirectoryIdentity(directory, profile);
+                using SafeFileHandle media = parent.OpenMatchingDirectory(directory.Evidence.Directory);
+                ValidateEntries(directory.Evidence.Directory, remaining, journal?.StageName, stagedFile);
+                ArchiveCleanupFile? manifest = file.Manifest ? null : remaining.SingleOrDefault(item => item.Manifest);
+                if (manifest != null)
                 {
-                    ArchiveCleanupFile manifest = directory.Files.Single(item => item.Manifest);
                     await VerifyAsync(manifest, token).ConfigureAwait(false);
                 }
-                await VerifyAsync(file, token).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                if (commitFile is null) File.Delete(file.Path);
-                else commitFile(() => File.Delete(file.Path));
-                committed(file.Length);
+                bool alreadyStaged = PathComparer.Equals(stagedFile, file.Path);
+                using SafeFileHandle? staged = alreadyStaged
+                    ? LegacyMediaPosixFile.TryOpenPrivateChild(media, journal!.StageName!)
+                        ?? throw new InvalidDataException("The recorded cleanup stage is missing.") : null;
+                using FileStream held = staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
+                    : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(file.Path), forDelete: OperatingSystem.IsWindows());
+                string path = alreadyStaged ? StagedPath(directory.Evidence, file)! : file.Path;
+                RegularProfileFileIdentity identity = await VerifyAsync(file, held, path,
+                    alreadyStaged ? directory.Evidence.StagedIdentity : file.Identity, token).ConfigureAwait(false);
+                bool removed = false;
+                void RequireCurrentFiles()
+                {
+                    RequireDirectoryIdentity(directory, profile);
+                    ValidateEntries(directory.Evidence.Directory, remaining, journal?.StageName, stagedFile);
+                    if (RegularProfileFile.TryGetIdentity(held) != identity || RegularProfileFile.TryGetIdentity(path) != identity
+                        || manifest != null && RegularProfileFile.TryGetIdentity(manifest.Path) != manifest.Identity)
+                        throw new InvalidDataException("Owned media changed before deletion.");
+                }
+                void DeleteFile()
+                {
+                    token.ThrowIfCancellationRequested();
+                    RequireCurrentFiles();
+                    if (journal != null)
+                    {
+                        // A prior run may have unlinked its staged file and stopped before the
+                        // directory flush. Make that removal durable while the old step still owns it.
+                        if (resuming && journal.PendingFile != file && !OperatingSystem.IsWindows())
+                            ArchiveCleanupPosixStage.Finish(media, journal.StageName);
+                        journal = journal.StartDeletion(file);
+                        journal.Write(profile, directory.Evidence.Directory, checkAuthority!, token, beforeJournalFlushForTests);
+                        RequireCurrentFiles();
+                    }
+                    if (OperatingSystem.IsWindows())
+                    {
+                        atDeletionBoundaryForTests?.Invoke();
+                        checkAuthority?.Invoke();
+                        if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
+                            throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                        byte delete = 1;
+                        if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                            throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
+                        held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
+                        removed = true;
+                    }
+                    else
+                    {
+                        string stageName = journal?.StageName ?? ".meowchan-cleanup-" + Guid.NewGuid().ToString("N");
+                        ArchiveCleanupPosixStage.Delete(media, stageName, file, held, identity, alreadyStaged,
+                            atDeletionBoundaryForTests, afterStagingForTests, checkAuthority, afterUnlinkForTests, ref removed);
+                    }
+                }
+                try
+                {
+                    if (commitFile is null) DeleteFile();
+                    else commitFile(DeleteFile);
+                }
+                finally
+                {
+                    if (removed) committed(file.Length);
+                }
                 remaining.Remove(file);
+                stagedFile = null;
+                resuming = false;
+            }
+            if (!OperatingSystem.IsWindows() && directory.Files.Count == 0 && journal != null)
+            {
+                void Finish()
+                {
+                    using SafeFileHandle media = RequireDirectoryIdentity(directory, profile).OpenMatchingDirectory(directory.Evidence.Directory);
+                    ArchiveCleanupPosixStage.Finish(media, journal.StageName);
+                }
+                if (commitFile is null) Finish();
+                else commitFile(Finish);
             }
         }
     }
 
-    // Called inside the profile write fence just before committing any deletion that relies on these copies.
-    internal static void RequireAlbumCopies(IReadOnlyList<ArchiveCleanupAlbumWitness> witnesses, string profile,
-        CancellationToken token)
+    internal static class VerifiedAlbumCopies
     {
-        foreach (ArchiveCleanupAlbumWitness witness in witnesses)
+        private sealed record Copy(ArchiveCleanupAlbumWitness Witness, FileStream Stream,
+            RegularProfileFileIdentity Identity, ProfileDirectoryIdentity Directory);
+
+        internal static async Task RunAsync(IReadOnlyList<ArchiveCleanupAlbumWitness> witnesses,
+            string profile, Action<string>? assetHashed, Func<Action, Task> execute, CancellationToken token)
         {
-            token.ThrowIfCancellationRequested();
-            EnsureSafeDirectory(witness.Directory, profile);
-            if (!PathComparer.Equals(Path.GetDirectoryName(witness.Path), witness.Directory)
-                || LegacyTrashStore.IsOriginalReserved(profile, witness.Path))
-                throw new InvalidDataException("A verified saved album copy is no longer available.");
-            using FileStream stream = RegularProfileFile.OpenRead(witness.Path);
-            if (stream.Length != witness.Key.Length || !string.Equals(
-                Convert.ToHexString(SHA256.HashDataAsync(stream, token).AsTask().GetAwaiter().GetResult()),
-                witness.Key.Sha256, StringComparison.OrdinalIgnoreCase))
+            List<Copy> copies = new();
+            try
+            {
+                foreach (ArchiveCleanupAlbumWitness witness in witnesses)
+                {
+                    token.ThrowIfCancellationRequested();
+                    EnsureSafeDirectory(witness.Directory, profile);
+                    if (!PathComparer.Equals(Path.GetDirectoryName(witness.Path), witness.Directory)
+                        || LegacyTrashStore.IsOriginalReserved(profile, witness.Path))
+                        throw new InvalidDataException("A verified saved album copy is no longer available.");
+                    ProfileDirectoryIdentity directory = ProfileDirectoryIdentity.Capture(witness.Directory);
+                    FileStream? stream = null;
+                    try
+                    {
+                        stream = directory.OpenRegularFile(witness.Directory, Path.GetFileName(witness.Path));
+                        if (RegularProfileFile.TryGetIdentity(stream) is not { } identity || identity.Size != witness.Key.Length
+                            || !string.Equals(Convert.ToHexString(await MediaAssetSnapshot.HashAssetAsync(witness.Path, stream, token, assetHashed).ConfigureAwait(false)),
+                                witness.Key.Sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("A verified saved album copy changed.");
+                        Copy copy = new(witness, stream, identity, directory);
+                        RequireCurrent(copy, profile);
+                        copies.Add(copy);
+                        stream = null;
+                    }
+                    finally { stream?.Dispose(); }
+                }
+
+                // The commit fence checks that each hashed object still owns its name.
+                await execute(() =>
+                {
+                    foreach (Copy copy in copies) RequireCurrent(copy, profile);
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                foreach (Copy copy in copies) copy.Stream.Dispose();
+            }
+        }
+
+        private static void RequireCurrent(Copy copy, string profile)
+        {
+            EnsureSafeDirectory(copy.Witness.Directory, profile);
+            copy.Directory.EnsureMatches(copy.Witness.Directory);
+            if (LegacyTrashStore.IsOriginalReserved(profile, copy.Witness.Path)
+                || RegularProfileFile.TryGetIdentity(copy.Stream) != copy.Identity
+                || RegularProfileFile.TryGetIdentity(copy.Witness.Path) != copy.Identity)
                 throw new InvalidDataException("A verified saved album copy changed.");
         }
     }
@@ -167,36 +312,80 @@ internal static class ArchiveCleanupExecutionFiles
                 if (Directory.Exists(directory.Evidence.Directory) || File.Exists(directory.Evidence.Directory))
                     throw new InvalidDataException("The missing media directory changed before the catalog commit.");
             }
-            else ValidateEntries(directory.Evidence.Directory, Array.Empty<ArchiveCleanupFile>());
+            else
+            {
+                RequireDirectoryIdentity(directory, profile);
+                ValidateEntries(directory.Evidence.Directory, Array.Empty<ArchiveCleanupFile>());
+            }
         }
     }
 
-    private static void ValidateEntries(string directory, IReadOnlyList<ArchiveCleanupFile> owned)
+    private static string? StagedFile(ArchiveCleanupDirectoryEvidence evidence) =>
+        evidence.StagedIdentity != null ? evidence.Journal!.PendingFile.Path : null;
+
+    private static string? StagedPath(ArchiveCleanupDirectoryEvidence evidence, ArchiveCleanupFile file) =>
+        PathComparer.Equals(StagedFile(evidence), file.Path)
+            ? Path.Combine(evidence.Directory, evidence.Journal!.StageName!, ArchiveCleanupJournal.StageEntryName) : null;
+
+    private static void ValidateEntries(string directory, IReadOnlyList<ArchiveCleanupFile> owned, string? stageName = null,
+        string? stagedFile = null)
     {
         string[] entries = Directory.GetFileSystemEntries(directory);
         foreach (string path in entries)
         {
+            if (PathComparer.Equals(path, stagedFile))
+                throw new InvalidDataException("A media path was occupied again during cleanup.");
             FileAttributes attributes = File.GetAttributes(path);
+            if (Path.GetFileName(path) == stageName && (attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == FileAttributes.Directory)
+                continue;
             if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 throw new InvalidDataException("A media directory contains a link or foreign subdirectory.");
             if (Path.GetFileName(path) is Lease or LegacyLease) continue;
             if (!owned.Any(file => PathComparer.Equals(file.Path, path)))
                 throw new InvalidDataException("A media directory contains a foreign or staged file.");
         }
-        if (owned.Any(file => !entries.Contains(file.Path, PathComparer)))
+        if (owned.Any(file => !PathComparer.Equals(file.Path, stagedFile) && !entries.Contains(file.Path, PathComparer)))
             throw new InvalidDataException("An owned media file is no longer available.");
     }
 
-    private static async Task VerifyAsync(ArchiveCleanupFile file, CancellationToken token)
+    internal static async Task<RegularProfileFileIdentity> VerifyAsync(ArchiveCleanupFile file, CancellationToken token,
+        string? stagedPath = null, RegularProfileFileIdentity? stagedIdentity = null)
     {
-        if ((File.GetAttributes(file.Path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-            throw new InvalidDataException("An owned media file is a link or directory.");
-        await using FileStream stream = new(file.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (stream.Length != file.Length || !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, token)
-            .ConfigureAwait(false)), file.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Owned media bytes changed after confirmation.");
+        string path = stagedPath ?? file.Path;
+        await using FileStream stream = RegularProfileFile.OpenRead(path);
+        return await VerifyAsync(file, stream, path, stagedIdentity ?? file.Identity, token).ConfigureAwait(false);
     }
+
+    private static async Task<RegularProfileFileIdentity> VerifyAsync(ArchiveCleanupFile file, FileStream stream, string path,
+        RegularProfileFileIdentity? expected, CancellationToken token)
+    {
+        bool singleLink = OperatingSystem.IsWindows()
+            ? RegularProfileFile.WindowsGetStandardInfo(stream.SafeFileHandle, 1 /* FileStandardInfo */, out var information,
+                (uint)Marshal.SizeOf<RegularProfileFile.WindowsFileStandardInfo>()) && information.NumberOfLinks == 1
+            : LegacyMediaPosixFile.HasSingleLink(stream.SafeFileHandle);
+        if (!singleLink) throw new InvalidDataException("Archive cleanup requires owned media files without hardlinks.");
+        if (RegularProfileFile.TryGetIdentity(stream) is not { } identity || identity.Size != file.Length
+            || expected is { } required && identity != required
+            || !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)),
+                file.Sha256, StringComparison.OrdinalIgnoreCase)
+            || RegularProfileFile.TryGetIdentity(stream) != identity || RegularProfileFile.TryGetIdentity(path) != identity)
+            throw new InvalidDataException("Owned media bytes changed after confirmation.");
+        return identity;
+    }
+
+    private static ProfileDirectoryIdentity RequireDirectoryIdentity(ArchiveCleanupDirectoryFiles directory, string profile)
+    {
+        string path = directory.Evidence.Directory;
+        EnsureSafeDirectory(path, profile);
+        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(path);
+        if (identity.RelocationToken != directory.DirectoryIdentity)
+            throw new InvalidDataException("The owned media directory changed after confirmation.");
+        return identity;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileInformationByHandle", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetDisposition(SafeFileHandle file, int informationClass, ref byte delete, uint size);
 
     private static void EnsureSafeDirectory(string directory, string profile)
     {

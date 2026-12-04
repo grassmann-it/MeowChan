@@ -207,6 +207,12 @@ internal interface IBooruWatcherPort
     long FindingsRevision => 0;
 
     /// <summary>
+    /// The source's plugin withholds automatic watchers. Stored watchers are listed read-only; creating, checking,
+    /// pausing, resuming, restarting and removing them is refused with a stated reason.
+    /// </summary>
+    bool IsWithheld => false;
+
+    /// <summary>
     /// Raised once per finished automatic check that queued at least one new original. Checks the user started with
     /// "Check now" report in the window itself and are not raised. May come from any thread; ports without it never raise.
     /// </summary>
@@ -273,5 +279,11 @@ internal sealed class BooruWorkbenchServices
     internal SourceDescription? Source { get; init; }
     internal string? PluginId { get; init; }
     internal bool SupportsWatchers { get; init; } = true;
+
+    /// <summary>Watchers are structurally possible but withheld by the source's plugin (see <see cref="BooruProviderBinding.WatchersWithheld"/>).</summary>
+    internal bool WatchersWithheld { get; init; }
+
+    /// <summary>A new watcher can be created for this source.</summary>
+    internal bool CanCreateWatchers => SupportsWatchers && !WatchersWithheld;
     internal BooruWorkspaceContent? Content { get; init; }
 }

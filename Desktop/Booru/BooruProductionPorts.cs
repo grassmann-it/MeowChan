@@ -399,8 +399,10 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 
     internal BooruSchedulerWatcherPort(DanbooruWatcherScheduler scheduler, BooruCatalogStore? catalog = null,
         string sourceId = DanbooruPostReference.ProviderId, BooruPortAvailabilityGate? availability = null,
-        Func<BooruHostHttp.CooldownReset?>? beginTransportCooldownReset = null, BooruWorkspaceContent? content = null)
+        Func<BooruHostHttp.CooldownReset?>? beginTransportCooldownReset = null, BooruWorkspaceContent? content = null,
+        bool withheld = false)
     {
+        IsWithheld = withheld;
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _availability = availability ?? new BooruPortAvailabilityGate();
         _catalog = catalog;
@@ -415,6 +417,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     public event Action? Changed;
     public event Action? FindingsChanged;
     public long FindingsRevision => Volatile.Read(ref _findingsRevision);
+    public bool IsWithheld { get; }
 
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 

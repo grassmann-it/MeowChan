@@ -219,9 +219,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> ReadBundledStrings(string language)
     {
-        string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException("Missing embedded pack: " + resource);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         Assert.EndsWith(" (Untested)", document.RootElement.GetProperty("nativeName").GetString());

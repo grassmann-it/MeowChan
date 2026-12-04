@@ -176,7 +176,7 @@ public sealed class BooruStatusCatalogTests : IDisposable
         const string key = "booru.failure.invalid_limit";
         foreach (string language in Texts.BundledPackCodes())
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + language + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(language);
             using JsonDocument document = JsonDocument.Parse(stream);
             Assert.True(document.RootElement.GetProperty("strings").TryGetProperty(key, out JsonElement text), language);
             Assert.False(string.IsNullOrWhiteSpace(text.GetString()), language);

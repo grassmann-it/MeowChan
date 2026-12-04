@@ -342,8 +342,7 @@ internal static class LocalSearchLanguageRefreshChecks
         }
         else
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")
-                ?? throw new InvalidOperationException(Marker + "missing embedded pack " + code);
+            using Stream stream = Texts.OpenBundledPack(code);
             using JsonDocument document = JsonDocument.Parse(stream);
             template = document.RootElement.GetProperty("strings").GetProperty(key).GetString()!;
         }

@@ -30,6 +30,8 @@ VLC_PLUGIN_CACHE = "lib/vlc/plugins/plugins.dat"
 MINIMUM_MACOS_VERSION = "15.0"
 DEFAULT_ICON = Path(__file__).resolve().parents[1] / "Assets" / "meowchan.ico"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+THIN_LIBRARIES = ("libAvaloniaNative.dylib", "libHarfBuzzSharp.dylib", "libSkiaSharp.dylib")
+UNIVERSAL_MACHO_MAGICS = {bytes.fromhex(magic) for magic in ("cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
 
 
 class PackagingError(ValueError):
@@ -261,6 +263,34 @@ def write_zip(bundle: Path, archive: Path, runtime: str) -> None:
         signing_module().validate(extracted, runtime)
 
 
+def thin_native_libraries(payload: Path, runtime: str) -> None:
+    """Keep the selected slice of each bundled UI library before signing."""
+    expected = {"osx-arm64": "arm64", "osx-x64": "x86_64"}[runtime]
+    for name in THIN_LIBRARIES:
+        library = payload / name
+        if not path_present(library):
+            continue
+        if library.is_symlink() or not library.is_file():
+            raise PackagingError(f"Expected regular native library: {library}")
+        with library.open("rb") as binary:
+            if binary.read(4) not in UNIVERSAL_MACHO_MAGICS:
+                # The native signature/architecture check also covers already-thin binaries.
+                continue
+        lipo = "/usr/bin/lipo" if sys.platform == "darwin" else shutil.which("llvm-lipo")
+        if lipo is None:
+            raise PackagingError("llvm-lipo is required for cross-platform macOS slice selection.")
+        arches = subprocess.check_output([lipo, "-archs", library], text=True).split()
+        if expected not in arches:
+            raise PackagingError(f"{name} has no {expected} slice: {arches}")
+        with tempfile.TemporaryDirectory(prefix=".thin-", dir=payload) as temporary:
+            thinned = Path(temporary) / name
+            subprocess.run([lipo, library, "-thin", expected, "-output", thinned], check=True)
+            if subprocess.check_output([lipo, "-archs", thinned], text=True).split() != [expected]:
+                raise PackagingError(f"{name} must contain only {expected} after thinning.")
+            thinned.chmod(stat.S_IMODE(library.stat().st_mode))
+            thinned.replace(library)
+
+
 def package_macos(
     publish_directory: Path,
     output_directory: Path,
@@ -274,6 +304,8 @@ def package_macos(
     if replacement_vlc and not (sign_adhoc and runtime == "osx-x64"):
         raise PackagingError("--replacement-vlc requires an ad-hoc signed Intel build.")
     metadata = bundle_metadata(version)
+    if runtime is not None and runtime not in {"osx-arm64", "osx-x64"}:
+        raise PackagingError(f"Unsupported macOS runtime: {runtime}")
     if sign_adhoc and runtime not in {"osx-arm64", "osx-x64"}:
         raise PackagingError("Ad-hoc signing requires --runtime osx-arm64 or osx-x64.")
     if sign_adhoc and sys.platform != "darwin":
@@ -338,7 +370,10 @@ def package_macos(
                             target_is_directory=entry.is_dir(),
                         )
             else:
-                shutil.copytree(source, contents / "MacOS", symlinks=True)
+                payload = contents / "MacOS"
+                shutil.copytree(source, payload, symlinks=True)
+            if runtime is not None:
+                thin_native_libraries(payload, runtime)
             (resources / "meowchan.icns").write_bytes(make_icns(original_png))
             (contents / "Info.plist").write_bytes(plistlib.dumps(metadata, fmt=plistlib.FMT_XML, sort_keys=True))
             executable = contents / "MacOS" / "MeowChan"

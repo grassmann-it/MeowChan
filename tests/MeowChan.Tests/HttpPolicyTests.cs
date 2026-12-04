@@ -8,7 +8,7 @@ namespace MeowChan.Tests;
 public sealed class HttpPolicyTests
 {
     [Fact]
-    public async Task DeferredModeReturnsExactCooldownWithoutWaitingAndRemovesAdmission()
+    public async Task DeferredModeReturnsCooldownThenReservesNextSlotWithoutHoldingAdmission()
     {
         ManualPolicyTime clock = new();
         RecordingTransport handler = new(clock, (_, _, _) =>
@@ -28,7 +28,7 @@ public sealed class HttpPolicyTests
         Assert.Equal(1, handler.Count);
         using HttpRequestMessage second = new(HttpMethod.Get, "https://a.4cdn.org/a/catalog.json");
         second.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
-        Assert.Equal(deferred.RetryAt, (await Assert.ThrowsAsync<RequestPolicyDeferredException>(
+        Assert.Equal(deferred.RetryAt.AddSeconds(1), (await Assert.ThrowsAsync<RequestPolicyDeferredException>(
             () => client.SendAsync(second))).RetryAt);
         Assert.Equal(1, handler.Count);
     }
@@ -50,6 +50,30 @@ public sealed class HttpPolicyTests
         clock.Advance(TimeSpan.FromSeconds(1));
         using HttpResponseMessage next = await client.GetAsync("https://a.4cdn.org/b/catalog.json").WaitAsync(TestWait.Timeout);
         Assert.Equal(2, handler.Count);
+    }
+
+    [Fact]
+    public async Task DeferredThreadIntervalDoesNotReserveOtherEndpoints()
+    {
+        ManualPolicyTime clock = new();
+        RecordingTransport handler = new(clock, (_, _, _) => Task.FromResult(Response(HttpStatusCode.OK)));
+        using HttpClient transport = new(handler);
+        using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock));
+        const string endpoint = "https://a.4cdn.org/g/thread/123.json";
+        using HttpResponseMessage first = await client.GetAsync(endpoint);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using HttpRequestMessage same = new(HttpMethod.Get, endpoint);
+        same.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        RequestPolicyDeferredException held = await Assert.ThrowsAsync<RequestPolicyDeferredException>(
+            () => client.SendAsync(same));
+        Assert.Equal(clock.GetUtcNow().AddSeconds(9), held.RetryAt);
+
+        using HttpRequestMessage different = new(HttpMethod.Get, "https://a.4cdn.org/g/thread/124.json");
+        different.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        using HttpResponseMessage second = await client.SendAsync(different);
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.Equal(new[] { 0d, 1d }, handler.Starts.Select(start => start.TotalSeconds));
     }
 
     [Theory]

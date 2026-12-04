@@ -1,0 +1,207 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
+
+namespace MeowChan.DesktopTests;
+
+// Post filters: refreshing the two lists keeps the lines (and so the keyboard focus) a user is working in, and when a line goes away the
+// focus lands on the same action of the neighbouring line. Everything is driven with real Tab, Space and Enter key events on the dialog.
+[Collection("Localization")]
+public sealed class PostFilterDialogFocusTests
+{
+    private static readonly ResourceId Thread = new("4chan", "g", "100");
+
+    private sealed class Keys(PostFilterDialog dialog)
+    {
+        internal void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            dialog.KeyPress(key, modifiers, physical, null);
+            dialog.KeyRelease(key, modifiers, physical, null);
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+        }
+
+        internal IInputElement? Focused => dialog.FocusManager!.GetFocusedElement();
+
+        // Tab (or Shift+Tab) until the control has the focus; fails if it is not reachable by keyboard.
+        internal void TabTo(Control target, bool back = false)
+        {
+            for (int step = 0; step < 60; step++)
+            {
+                if (ReferenceEquals(Focused, target)) return;
+                Press(Key.Tab, PhysicalKey.Tab, back ? RawInputModifiers.Shift : RawInputModifiers.None);
+            }
+            Assert.Fail("The keyboard never reached " + (AutomationProperties.GetName(target) ?? target.GetType().Name) + "; focused " + Focused);
+        }
+    }
+
+    private static List<Button> Buttons(PostFilterDialog dialog, string key) =>
+        dialog.GetVisualDescendants().OfType<Button>().Where(button => AutomationProperties.GetName(button).StartsWith(Texts.T(key) + ": ", StringComparison.Ordinal)).ToList();
+
+    private static List<CheckBox> Checks(PostFilterDialog dialog) =>
+        dialog.GetVisualDescendants().OfType<CheckBox>().Where(box => AutomationProperties.GetName(box).StartsWith(Texts.T("postFilter.enabled") + ": ", StringComparison.Ordinal)).ToList();
+
+    private static async Task<PostFilterDialogModel> Open(TempDirectory directory, ProfileLease lease, string[] rules, string[] posts)
+    {
+        (PostFilterSession session, _) = PostFilterDialogModelTests.Open(lease, directory.Path);
+        await session.LoadAsync();
+        PostFilterDialogModel model = new(session, Thread);
+        foreach (string pattern in rules)
+        {
+            model.Pattern = pattern;
+            Assert.True(await model.AddAsync());
+        }
+        foreach (string post in posts) await session.HidePostAsync(Thread, post, replies: false);
+        return model;
+    }
+
+    [Fact]
+    public void SwitchingARuleKeepsItsCheckBoxAndTheFocusOnIt() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize(); Texts.SetLanguage("en");
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        PostFilterDialogModel model = await Open(directory, lease, ["alpha", "bravo", "charlie"], []);
+        PostFilterDialog dialog = new(model);
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+            Keys keys = new(dialog);
+            List<CheckBox> before = Checks(dialog);
+            Assert.Equal(3, before.Count);
+            CheckBox second = before[1];
+            Guid id = model.Rules[1].Rule.Id;
+            bool enabled = model.Rules[1].Rule.Enabled;
+
+            keys.TabTo(second);
+            keys.Press(Key.Space, PhysicalKey.Space);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Single(row => row.Rule.Id == id).Rule.Enabled != enabled && !model.IsBusy, "the rule to switch");
+            Dispatcher.UIThread.RunJobs();
+
+            List<CheckBox> after = Checks(dialog);
+            Assert.Equal(before, after); // same controls, none rebuilt
+            Assert.Same(second, keys.Focused);
+            Assert.Equal(!enabled, second.IsChecked);
+
+            // The same key again toggles it back from where the keyboard still is.
+            keys.Press(Key.Space, PhysicalKey.Space);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Single(row => row.Rule.Id == id).Rule.Enabled == enabled && !model.IsBusy, "the rule to switch back");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(second, keys.Focused);
+            Assert.Equal(enabled, second.IsChecked);
+
+            // A changed draft or language refresh does not rebuild the lines either.
+            dialog.Refresh();
+            Assert.Equal(before, Checks(dialog));
+            Assert.Same(second, keys.Focused);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void RemovingARuleMovesTheFocusToTheSameActionOfTheNextThenPreviousLineThenTheTab() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize(); Texts.SetLanguage("en");
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        PostFilterDialogModel model = await Open(directory, lease, ["alpha", "bravo", "charlie"], []);
+        PostFilterDialog dialog = new(model);
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+            Keys keys = new(dialog);
+            List<Button> removes = Buttons(dialog, "postFilter.remove");
+            List<Button> edits = Buttons(dialog, "postFilter.edit");
+            Assert.Equal(3, removes.Count);
+
+            // Middle line: its "Remove" goes, the next line's "Remove" takes the focus (and is the very same control as before).
+            keys.TabTo(removes[1]);
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Count == 2 && !model.IsBusy, "the rule to go");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            List<Button> now = Buttons(dialog, "postFilter.remove");
+            Assert.Equal(new[] { removes[0], removes[2] }, now);
+            Assert.Same(removes[2], keys.Focused);
+
+            // Last line: the previous line's "Remove" takes the focus.
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Count == 1 && !model.IsBusy, "the last-but-one rule to go");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Equal(new[] { removes[0] }, Buttons(dialog, "postFilter.remove"));
+            Assert.Same(removes[0], keys.Focused);
+
+            // No line left: the tab itself.
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.Rules.Count == 0 && !model.IsBusy, "the last rule to go");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Empty(Buttons(dialog, "postFilter.remove"));
+            TabItem tab = dialog.GetVisualDescendants().OfType<TabItem>().Single(item => item.Name == "PostFilterRulesTab");
+            Assert.Same(tab, keys.Focused);
+            Assert.Equal(3, edits.Count);
+        }
+        finally { dialog.Close(); }
+    });
+
+    [Fact]
+    public void ShowingAHiddenPostAgainMovesTheFocusToTheNeighbouringShowButtonThenTheTab() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize(); Texts.SetLanguage("en");
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        PostFilterDialogModel model = await Open(directory, lease, [], ["101", "102", "103"]);
+        PostFilterDialog dialog = new(model);
+        try
+        {
+            dialog.Show();
+            dialog.PlatformImpl!.Activated?.Invoke();
+            dialog.UpdateLayout();
+            Keys keys = new(dialog);
+            TabItem rules = dialog.GetVisualDescendants().OfType<TabItem>().Single(item => item.Name == "PostFilterRulesTab");
+            TabItem posts = dialog.GetVisualDescendants().OfType<TabItem>().Single(item => item.Name == "PostFilterPostsTab");
+            // The keyboard switches the tab: onto the tab strip, then the arrow key.
+            keys.TabTo(rules);
+            keys.Press(Key.Right, PhysicalKey.ArrowRight);
+            Assert.True(posts.IsSelected);
+            dialog.UpdateLayout();
+
+            List<Button> shows = Buttons(dialog, "command.post.unhide");
+            Assert.Equal(3, shows.Count);
+            // Rows are newest first; take the first one from the keyboard.
+            keys.TabTo(shows[0]);
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.HiddenPosts.Count == 2 && !model.IsBusy, "the first post to show again");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            List<Button> left = Buttons(dialog, "command.post.unhide");
+            Assert.Equal(new[] { shows[1], shows[2] }, left);
+            Assert.Same(shows[1], keys.Focused); // the next line took the place
+
+            keys.TabTo(shows[2]);
+            keys.Press(Key.Space, PhysicalKey.Space);
+            await BooruTestSupport.WaitAsync(() => model.HiddenPosts.Count == 1 && !model.IsBusy, "the last line to show again");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Equal(new[] { shows[1] }, Buttons(dialog, "command.post.unhide"));
+            Assert.Same(shows[1], keys.Focused); // last line: the previous one
+
+            keys.Press(Key.Enter, PhysicalKey.Enter);
+            await BooruTestSupport.WaitAsync(() => model.HiddenPosts.Count == 0 && !model.IsBusy, "the last post to show again");
+            Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
+            Assert.Empty(Buttons(dialog, "command.post.unhide"));
+            Assert.Same(posts, keys.Focused); // nothing left: the tab
+        }
+        finally { dialog.Close(); }
+    });
+}

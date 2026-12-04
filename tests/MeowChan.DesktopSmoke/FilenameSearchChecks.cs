@@ -442,9 +442,7 @@ internal static class FilenameSearchChecks
         }
         else if (language == "es")
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs.es.json")
-                ?? throw new InvalidOperationException("Missing shipped Spanish pack.");
+            using Stream stream = Texts.OpenBundledPack("es");
             using var pack = System.Text.Json.JsonDocument.Parse(stream);
             format = pack.RootElement.GetProperty("strings").GetProperty(key).GetString()
                 ?? throw new InvalidOperationException("Missing shipped Spanish filename value.");

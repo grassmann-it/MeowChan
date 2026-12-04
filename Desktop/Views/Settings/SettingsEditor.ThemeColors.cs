@@ -8,7 +8,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
-using Avalonia.Styling;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
@@ -94,11 +93,7 @@ public partial class SettingsEditor
         }
 
         ThemeConfiguratorModel model = new(_config.ThemeOverrides, BuiltInPalette);
-        ThemeTokenTheme shown = SelectedBase(owner);
-        bool forceTrialVariant = owner.ActualThemeVariant == ThemePreference.SepiaVariant || _config.ActiveUserTheme != null
-            || shown != ThemeRuntime.Base(owner.ActualThemeVariant);
-        ThemeColorsDialog dialog = new(model, shown, CommitThemeColorsAsync, ApplyTrialOverrides,
-            forceTrialVariant ? ApplyTrialVariant : null);
+        ThemeColorsDialog dialog = new(model, SelectedBase(owner), CommitThemeColorsAsync, ApplyTrialOverrides, ApplyTrialVariant);
         await ShowThemeDialogAsync(owner, dialog);
     }
 

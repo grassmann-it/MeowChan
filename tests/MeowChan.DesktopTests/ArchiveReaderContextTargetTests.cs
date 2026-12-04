@@ -8,12 +8,83 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class ArchiveReaderContextTargetTests
 {
+    [Fact]
+    public async Task PinnedReferenceSurvivesFilteringAnotherPostAndClearsWhenItIsHidden()
+    {
+        using ReaderArchiveTestFixture archive = new();
+        using TempDirectory settings = new();
+        using ProfileLease lease = ProfileLease.Acquire(settings.Path);
+        var (filters, _) = PostFilterDialogModelTests.Open(lease, settings.Path);
+        await filters.LoadAsync();
+        ResourceId thread = new("4chan", "g", "100");
+        var view = await archive.CaptureAsync(thread, "Reference post",
+            [new("100", 0, PostFieldPresence.All, Html: "Pinned content"),
+             new("101", 1, PostFieldPresence.All, Html: "Unrelated content")]);
+
+        archive.Run(page =>
+        {
+            page.IsAvailable = true;
+            page.PostFilters = filters;
+            Window window = new() { Width = 1700, Height = 920, Content = page };
+            window.Show();
+            try
+            {
+                ReaderArchiveTestFixture.Load(page, view);
+                ContextGestures.Settle(window);
+                ListBox list = page.FindControl<ListBox>("ArchivePosts")!;
+                ListBoxItem post = Assert.Single(list.GetVisualDescendants().OfType<ListBoxItem>(),
+                    item => item.IsEffectivelyVisible && item.DataContext is ArchivePostRow { Id: "100" });
+                var body = post.GetVisualDescendants().OfType<ReaderBodyTextBlock>().First();
+                ContextGestures.RightClick(body);
+                ContextMenu menu = Assert.IsType<ContextMenu>(page.PostMenu);
+                Assert.True(menu.IsOpen);
+                Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "post.pin-reference").Activate();
+                var pane = page.FindControl<Border>("ReaderReferencePane")!;
+                var reference = page.FindControl<ReaderBodyTextBlock>("ReaderReferenceBody")!;
+                Assert.True(pane.IsEffectivelyVisible);
+                Assert.Equal("Pinned content", reference.Document?.Text.Trim());
+
+                ApplyFilter("Unrelated content");
+                Assert.True(pane.IsEffectivelyVisible);
+                Assert.Equal("Pinned content", reference.Document?.Text.Trim());
+                Assert.Equal("100", Assert.Single(list.ItemsSource!.Cast<ArchivePostRow>()).Id);
+
+                PostFilterSnapshot hidden = ApplyFilter("Pinned content");
+                Assert.False(pane.IsEffectivelyVisible);
+                Assert.Null(reference.Document);
+                Guid rule = Assert.Single(hidden.Rules, item => item.Pattern == "Pinned content").Id;
+                BooruComponentDispatcher.Wait(filters.RemoveRuleAsync(rule));
+                SettleProjection();
+                Assert.Equal("100", Assert.Single(list.ItemsSource!.Cast<ArchivePostRow>()).Id);
+                Assert.Null(reference.Document);
+
+                PostFilterSnapshot ApplyFilter(string text)
+                {
+                    var result = BooruComponentDispatcher.Wait(filters.AddRuleAsync(
+                        new(PostFilterField.Text, PostFilterMatch.Contains, text, PostFilterAction.Hide, false)));
+                    Assert.Null(reference.Document);
+                    SettleProjection();
+                    return result;
+                }
+
+                void SettleProjection()
+                {
+                    BooruComponentDispatcher.Wait(page.WaitForReaderViewAsync());
+                    ContextGestures.Settle(window);
+                }
+            }
+            finally { window.Close(); }
+        }, hosted: true);
+    }
+
     [Fact]
     public async Task ListContextTargetsItsRowWhileTheReaderGalleryTargetsTheOpenThread()
     {

@@ -596,7 +596,7 @@ public sealed partial class TaggingPage
 
     private string? PanelTagBlocked(MediaLibraryEntry entry)
     {
-        if (entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread))
+        if (entry.LocalSlot == null && (entry.BooruPostId != null || BooruMediaIdentity.IsBooruThread(entry.Thread)))
             return Texts.T("booru.media.tags.unavailable");
         if (_panelFileAvailable != true)
             return _panelFileAvailable == false ? MediaMenuReasons.NotSaved : Texts.T("reader.sidebar.loading");

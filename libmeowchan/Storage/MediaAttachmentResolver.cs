@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 using MeowChan.Archive;
 
 namespace MeowChan.Storage;
@@ -38,8 +39,7 @@ public static class MediaAttachmentResolver
 
         // Legacy data has no host revision. Check every available provider expectation
         // and require an unambiguous existing manifest identity; never adopt loose files.
-        if (attachment.ExpectedSize == null && attachment.ExpectedMd5 == null && attachment.ExpectedSha256 == null && attachment.ExpectedSha1 == null
-            && attachment.Url == null) return null;
+        if (!HasLegacyEvidence(attachment)) return null;
         List<MediaAssetReference> matches = new();
         for (int offset = 0; offset < snapshot.Count; offset += 500)
             foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
@@ -49,35 +49,71 @@ public static class MediaAttachmentResolver
 
     public static ResolvedMediaAttachment? Resolve(IEnumerable<MediaAssetSnapshot> snapshots, ResourceId resource,
         string postId, CapturedAttachment attachment)
+        => new SnapshotSet(snapshots, CancellationToken.None).Resolve(resource, postId, attachment, indexLegacy: false);
+
+    internal sealed class SnapshotSet
     {
-        ArgumentNullException.ThrowIfNull(snapshots);
-        MediaAssetSnapshot[] ordered = snapshots.OrderBy(value => value.Directory, StringComparer.Ordinal).ToArray();
-        if (ordered.Any(snapshot => snapshot.Status == MediaManifestStatus.Corrupt)) return null;
-        if (attachment.AttachmentRevisionKey == null)
+        private readonly MediaAssetSnapshot[] _ordered;
+        private readonly bool _corrupt;
+        private readonly CancellationToken _token;
+        private ILookup<(string MediaId, string Variant), (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)>? _legacy;
+
+        internal SnapshotSet(IEnumerable<MediaAssetSnapshot> snapshots, CancellationToken token)
         {
-            if (attachment.ExpectedSize == null && attachment.ExpectedMd5 == null && attachment.ExpectedSha256 == null && attachment.ExpectedSha1 == null
-                && attachment.Url == null) return null;
-            ResolvedMediaAttachment? legacy = null;
-            foreach (MediaAssetSnapshot snapshot in ordered)
-                for (int offset = 0; offset < snapshot.Count; offset += 500)
-                    foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
-                    {
-                        if (!LegacyMatches(attachment, asset)) continue;
-                        if (legacy != null && (legacy.Asset.AssetId != asset.AssetId
-                            || legacy.Asset.Length != asset.Length || legacy.Asset.Sha256 != asset.Sha256)) return null;
-                        legacy ??= new(snapshot, asset, null, true);
-                    }
-            return legacy;
+            ArgumentNullException.ThrowIfNull(snapshots);
+            _ordered = snapshots.OrderBy(value => value.Directory, StringComparer.Ordinal).ToArray();
+            _corrupt = _ordered.Any(snapshot => snapshot.Status == MediaManifestStatus.Corrupt);
+            _token = token;
         }
+
+        internal ResolvedMediaAttachment? Resolve(ResourceId resource, string postId, CapturedAttachment attachment,
+            bool indexLegacy = true)
+        {
+            if (_corrupt) return null;
+            if (attachment.AttachmentRevisionKey != null) return ResolveExact(_ordered, resource, postId, attachment);
+            if (!HasLegacyEvidence(attachment)) return null;
+
+            var candidates = indexLegacy
+                ? (_legacy ??= EnumerateAssets().ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant)))
+                    [(attachment.MediaId!, attachment.Variant)]
+                : EnumerateAssets();
+            (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)? first = null;
+            bool ambiguous = false;
+            foreach (var candidate in candidates)
+            {
+                if (!LegacyMatches(attachment, candidate.Asset)) continue;
+                if (first is not { } selected)
+                    first = candidate;
+                else if (selected.Asset.AssetId != candidate.Asset.AssetId
+                    || selected.Asset.Length != candidate.Asset.Length || selected.Asset.Sha256 != candidate.Asset.Sha256)
+                    ambiguous = true;
+            }
+            return !ambiguous && first is { } match ? new(match.Snapshot, match.Asset, null, true) : null;
+        }
+
+        private IEnumerable<(MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> EnumerateAssets()
+        {
+            foreach (MediaAssetSnapshot snapshot in _ordered)
+                for (int offset = 0; offset < snapshot.Count; offset += 500)
+                {
+                    _token.ThrowIfCancellationRequested();
+                    foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
+                        yield return (snapshot, asset);
+                }
+        }
+    }
+
+    private static ResolvedMediaAttachment? ResolveExact(MediaAssetSnapshot[] ordered, ResourceId resource,
+        string postId, CapturedAttachment attachment)
+    {
+        string key = attachment.AttachmentRevisionKey!;
         List<ResolvedMediaAttachment> matches = new();
         foreach (MediaAssetSnapshot snapshot in ordered)
         {
-            if (snapshot.Status == MediaManifestStatus.Corrupt) return null;
             ResolvedMediaAttachment? match = Resolve(snapshot, resource, postId, attachment);
             if (match == null)
             {
-                if (attachment.AttachmentRevisionKey != null && snapshot.FindAttachmentBinding(attachment.AttachmentRevisionKey) != null)
-                    return null;
+                if (snapshot.FindAttachmentBinding(key) != null) return null;
                 continue;
             }
             matches.Add(match);
@@ -85,7 +121,6 @@ public static class MediaAttachmentResolver
         if (matches.Count == 0) return null;
         // A promote root replaces exactly the older binding it names (key + replaced bytes); older roots
         // stay untouched. Without such an explicit declaration, differing bindings remain ambiguous.
-        string key = attachment.AttachmentRevisionKey!;
         matches = matches.Where(candidate => !matches.Any(other => !ReferenceEquals(other, candidate)
             && other.Snapshot.Supersedes.Any(item => item.RevisionKey == key
                 && string.Equals(item.SupersededSha256, candidate.Asset.Sha256, StringComparison.OrdinalIgnoreCase)))).ToList();
@@ -97,6 +132,10 @@ public static class MediaAttachmentResolver
                 || selected.Binding != match.Binding) return null;
         return selected;
     }
+
+    private static bool HasLegacyEvidence(CapturedAttachment attachment)
+        => attachment.ExpectedSize != null || attachment.ExpectedMd5 != null || attachment.ExpectedSha256 != null
+            || attachment.ExpectedSha1 != null || attachment.Url != null;
 
     internal static bool BindingMatchesAsset(MediaAttachmentBinding binding, MediaAssetReference asset)
     {

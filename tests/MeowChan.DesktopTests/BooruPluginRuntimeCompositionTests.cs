@@ -359,30 +359,25 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             Assert.Equal(6, network.Requests.Count);
 
             clock.Advance(BooruHostHttp.MinimumCooldown);
-            Assert.Equal(BooruAccountGrant.Foreground | BooruAccountGrant.Watcher,
-                (await account.GrantAsync(BooruAccountGrant.Watcher, default)).Grants);
-            network.NextStatus = HttpStatusCode.ServiceUnavailable;
-            Task retryWaiting = clock.ObserveDelay(retry);
-            Task<DanbooruWatcherSearchOutcome> checking = watcher.SearchAsync("scenery", "103", default);
-            await retryWaiting.WaitAsync(bound);
-            var cursor = network.Requests.Last();
-            Assert.Equal("scenery id:<103", GelbooruTransport.Field(cursor.Url, "tags"));
-            Assert.Equal("0", GelbooruTransport.Field(cursor.Url, "pid"));
+            // 1.2.0: gelbooru.com offers no automatic watcher. The descriptor declares no Watcher operation, so the
+            // host refuses the watcher grant and every watcher check, and the composition reports the source as withheld.
+            Assert.True(binding.SupportsWatchers);
+            Assert.True(binding.WatchersWithheld);
+            Assert.False(binding.RunsWatchers);
+            Assert.Equal(BooruAccountState.ConfirmationRequired, (await account.GrantAsync(BooruAccountGrant.Watcher, default)).State);
+            Assert.Equal(BooruAccountGrant.Foreground, (await account.StatusAsync(default)).Grants);
+            Assert.Equal("account_required", Assert.IsType<DanbooruWatcherSearchFailed>(await watcher.SearchAsync("scenery", "103", default)).Code);
+            Assert.Equal(6, network.Requests.Count);
             Assert.Equal(BooruAccountState.Anonymous, (await account.RevokeAsync().WaitAsync(bound)).State);
-            Assert.Equal("source_unavailable", Assert.IsType<DanbooruWatcherSearchUnavailable>(await checking.WaitAsync(bound)).Code);
-            clock.Advance(retry);
-            Assert.Equal(7, network.Requests.Count);
 
             Assert.Equal(BooruAccountState.Saved, (await account.SaveAsync(Fields(userId), default)).State);
-            Assert.Equal(BooruAccountGrant.Watcher, (await account.GrantAsync(BooruAccountGrant.Watcher, default)).Grants);
             Assert.Equal("account_required", Assert.IsType<BooruPostFailure>(await search.ReadPostAsync(worker, id)).Failure.Code);
-            using IDanbooruWatcherSearchSession approved = ((IDanbooruWatcherSearchPort)watcherPort).OpenCheck();
-            var result = Assert.IsType<DanbooruWatcherSearchSnapshot>(await approved.SearchAsync("scenery", "103", default).WaitAsync(bound));
-            Assert.Equal("102", Assert.Single(result.Posts).PostId);
-            Assert.True(result.IsEnd);
+            Assert.Equal(BooruAccountGrant.Foreground, (await account.GrantAsync(BooruAccountGrant.Foreground, default)).Grants);
+            clock.Advance(spacing);
+            Assert.Equal("103", Assert.IsType<BooruPostSnapshot>(await search.ReadPostAsync(worker, id).WaitAsync(bound)).Post.Id.PostId);
 
             var sent = network.Requests.ToArray();
-            Assert.Equal(8, sent.Length);
+            Assert.Equal(7, sent.Length);
             Assert.All(sent, request =>
             {
                 Assert.StartsWith("MeowChan/", request.UserAgent);

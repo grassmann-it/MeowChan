@@ -200,6 +200,7 @@ internal static class BooruUiCatalog
         ("booru.ui.watcher.duplicate", "A watcher for “{0}” already exists.", "Eine Suchbeobachtung für „{0}“ existiert bereits."),
         ("booru.ui.watcher.createNeedsTags", "A single post cannot be watched. Switch to tag search with valid tags to create a watcher.", "Ein einzelner Post kann nicht beobachtet werden. Zur Tag-Suche mit gültigen Tags wechseln, um eine Suchbeobachtung anzulegen."),
         ("booru.ui.watcher.createInvalidTags", "Enter valid tags to create a watcher.", "Gib gültige Tags ein, um eine Suchbeobachtung anzulegen."),
+        ("booru.ui.watcher.createWithheld", "Not available for this source in 1.2.0: automatic watching of this source is not offered yet. Manual search, preview, download and local findings still work.", "Für diese Quelle in 1.2.0 nicht verfügbar: Eine automatische Suchbeobachtung wird für diese Quelle noch nicht angeboten. Manuelle Suche, Vorschau, Download und lokale Funde funktionieren weiter."),
         ("booru.ui.watcher.creating", "Creating watcher…", "Suchbeobachtung wird angelegt…"),
         ("booru.ui.watcher.createFailed", "The watcher could not be created ({0}).", "Die Suchbeobachtung konnte nicht angelegt werden ({0})."),
 
@@ -246,6 +247,7 @@ internal static class BooruUiCatalog
         ("booru.ui.watcher.why.Busy", "Working…", "Wird ausgeführt…"),
         ("booru.ui.watcher.why.Removed", "This watcher was removed.", "Diese Suchbeobachtung wurde entfernt."),
         ("booru.ui.watcher.why.NotPaused", "The watcher is not paused.", "Die Suchbeobachtung ist nicht pausiert."),
+        ("booru.ui.watcher.why.SourceWithheld", "Not available for this source in 1.2.0. This watcher is kept but is not checked automatically or manually.", "Für diese Quelle in 1.2.0 nicht verfügbar. Diese Suchbeobachtung bleibt erhalten, wird aber weder automatisch noch manuell geprüft."),
         ("booru.ui.watcher.removeAsk", "Remove the watcher for “{0}”? It stops watching. Downloaded files, source tags and your own tags are not deleted.", "Suchbeobachtung für „{0}“ entfernen? Sie beendet das Beobachten. Geladene Dateien, Quelltags und deine eigenen Tags werden nicht gelöscht."),
         ("booru.ui.watcher.removeConfirm", "Remove watcher", "Suchbeobachtung entfernen"),
         ("booru.ui.watcher.msg.checked", "Check finished: new posts: {0}, added to the download queue: {1}.", "Prüfung beendet: neue Posts: {0}, in die Downloadwarteschlange gelegt: {1}."),

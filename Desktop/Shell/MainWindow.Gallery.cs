@@ -27,7 +27,7 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private readonly PlaybackArbitrationGate _playbackGate = new();
+    private readonly PlaybackArbitrationGate _playbackGate;
     private GalleryViewer? _gallery;
     private Task _galleryCleanupTask = Task.CompletedTask;
     // Only actual stop/detach drains own native input/drawable lifetime; preference failures do not.
@@ -249,6 +249,7 @@ public partial class MainWindow
         {
             ReturnTarget = GalleryReturnTargetFor(origin, readerOrigin, originPage),
             FileMetadata = _session.GalleryFileMetadata,
+            VideoDecoding = _session.VideoDecoding,
             ProviderContext = BooruGalleryContext,
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),

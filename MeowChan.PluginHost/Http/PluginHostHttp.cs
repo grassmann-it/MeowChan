@@ -132,7 +132,7 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                 HostHttpRequest hop = request with { Url = uri };
                 issues = SdkValidation.ValidateHttpRequest(hop, source);
                 if (issues.Count > 0) return Failure("http-redirect", "Redirect destination is outside the declared metadata hosts.");
-                using HttpResponseMessage response = await SendHopAsync(client, hop, cancellationToken).ConfigureAwait(false);
+                using HttpResponseMessage response = await SendHopAsync(client, hop, operation, cancellationToken).ConfigureAwait(false);
                 if ((int)response.StatusCode is >= 400 and <= 599) responseFailureStatus = response.StatusCode;
                 Uri actual = response.RequestMessage?.RequestUri ?? uri;
                 if (actual != uri) return Failure("http-transport", "The supplied metadata transport followed a redirect automatically.", responseStatus: responseFailureStatus);
@@ -167,7 +167,10 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     bytes = buffer.ToArray();
                 }
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
-                HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, validators);
+                SourceValidators effective = status == 304 && request.Validators is { } sent
+                    ? new(validators.EntityTag ?? sent.EntityTag, validators.LastModified ?? sent.LastModified)
+                    : validators;
+                HostHttpResult result = new HostHttpResponse(status, uri, headers, bytes, effective);
                 issues = SdkValidation.ValidateHttpResult(request, result, source);
                 if (issues.Count != 0) return Failure("http-response", issues[0].Message, responseStatus: responseFailureStatus);
                 observation?.RecordCatalogResponse(request, uri, status, bytes, validators, cancellationToken);
@@ -195,11 +198,13 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
         catch (IOException exception) { return Failure("http-network", exception.Message, exception, responseFailureStatus); }
     }
     private static async Task<HttpResponseMessage> SendHopAsync(HttpClient client, HostHttpRequest request,
-        CancellationToken cancellationToken)
+        Contracts.PluginOperationContext? operation, CancellationToken cancellationToken)
     {
         HttpMethod method = request.Method == HostHttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
         using HttpRequestMessage message = new(method, request.Url);
         message.Options.Set(RequestPolicyHandler.DeferWhenWaitingKey, true);
+        if (operation != null)
+            message.Options.Set(RequestPolicyHandler.DeferredWatchKey, (operation.ResourceId, operation.Generation));
         message.Options.Set(CallerCancellationKey, cancellationToken);
         // Retain the correlated operation when the policy reports progress.
         if (MetadataHistory.Current is MetadataHistory history)

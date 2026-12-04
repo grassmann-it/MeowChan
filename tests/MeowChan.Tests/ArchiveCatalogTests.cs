@@ -10,6 +10,64 @@ public sealed class ArchiveCatalogTests
     private static readonly ResourceId ThreadId = new ResourceId("4chan", "g", "123");
     private static readonly DateTimeOffset CapturedAt = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
+    [Fact]
+    public async Task RecheckWritesOnlyChangedPostAndAttachmentRows()
+    {
+        await using Harness fixture = await Harness.OpenAsync();
+        CapturedPost[] initial = Enumerable.Range(1, 500).Select(index => Post(index.ToString(), index, "original") with
+        {
+            Attachments = [Attachment(0, "a"), Attachment(1, "b")]
+        }).ToArray();
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot(initial));
+        string path = fixture.Catalog.DatabasePath;
+        Execute(path, """
+            CREATE TABLE test_writes(kind TEXT NOT NULL);
+            CREATE TRIGGER test_post_insert AFTER INSERT ON archive_posts BEGIN INSERT INTO test_writes VALUES('post.insert'); END;
+            CREATE TRIGGER test_post_update AFTER UPDATE ON archive_posts BEGIN INSERT INTO test_writes VALUES('post.update'); END;
+            CREATE TRIGGER test_attachment_delete AFTER DELETE ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.delete'); END;
+            CREATE TRIGGER test_attachment_update AFTER UPDATE ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.update'); END;
+            CREATE TRIGGER test_attachment_insert AFTER INSERT ON archive_attachments BEGIN INSERT INTO test_writes VALUES('attachment.insert'); END;
+            """);
+
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot(initial) with { CapturedAt = CapturedAt.AddSeconds(1) });
+        Assert.Empty(ReadWrites());
+
+        CapturedPost[] edit = (CapturedPost[])initial.Clone();
+        edit[0] = edit[0] with { Html = "edited" };
+        edit[1] = edit[1] with { Attachments = [new CapturedAttachment(1, null, IsDeleted: true)] };
+        CapturedPost added = Post("501", 501, "new") with { Attachments = [Attachment(0, "c")] };
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot([.. edit, added]) with { CapturedAt = CapturedAt.AddSeconds(2) });
+        Assert.Equal(new[] { "attachment.insert", "attachment.update", "post.insert", "post.update" }, ReadWrites());
+
+        ArchivedThreadView archived = (await fixture.Reader.ReadThreadAsync(ThreadId))!;
+        CapturedPost[] posts = archived.GetPosts(0, 500).Concat(archived.GetPosts(500, 1)).ToArray();
+        Assert.Equal(501, posts.Length);
+        Assert.Equal("edited", posts[0].Html);
+        Assert.All(posts[0].Attachments!, attachment => Assert.False(attachment.IsDeleted));
+        Assert.False(posts[1].Attachments![0].IsDeleted);
+        Assert.True(posts[1].Attachments![1].IsDeleted);
+        Assert.Equal("b", posts[1].Attachments![1].MediaId);
+        Assert.Equal("c", Assert.Single(posts[^1].Attachments!).MediaId);
+
+        await fixture.Catalog.CaptureAsync(fixture.Snapshot([.. edit, added]) with { CapturedAt = CapturedAt.AddSeconds(3) });
+        Assert.Equal(4, ReadWrites().Count);
+        Assert.Equal(CapturedAt.AddSeconds(3), (await fixture.Reader.ReadThreadAsync(ThreadId))!.Summary.LastCapturedAt);
+
+        CapturedAttachment Attachment(int position, string name) =>
+            new(position, name, Url: $"https://i.4cdn.org/g/{name}.png", PlannedPath: Path.Combine(fixture.MediaDirectory, name + ".png"));
+
+        List<string> ReadWrites()
+        {
+            using SqliteConnection connection = OpenSqlite(path);
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "SELECT kind FROM test_writes ORDER BY kind";
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<string> result = [];
+            while (reader.Read()) result.Add(reader.GetString(0));
+            return result;
+        }
+    }
+
     [Theory]
     [InlineData("4chan")]
     [InlineData("8kun")]

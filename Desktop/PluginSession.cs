@@ -263,12 +263,12 @@ internal sealed partial class PluginSession : IAsyncDisposable
             if (observation.Problem is not null) warnings.Add(observation.Problem);
         }
         provenance.Dispose();
-        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin", Runtime);
         PluginProfileSnapshot activated = await MeasureStartupAsync("activation", null,
             () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds), previous.Revision, token)).ConfigureAwait(false);
         if (_acceptBundledPlugins)
             activated = await AutoAcceptBundledPluginsAsync(observations, delivered, activated, token).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end", Runtime);
         // A replaced single-site chan plugin whose site switch holds its state leaves the profile (backup kept) and its
         // cached builds go through the cache cleanup; its record would only show a stale state and keep files alive.
         activated = await RetireReplacedSingleSitePluginsAsync(activated, token).ConfigureAwait(false);
@@ -434,9 +434,9 @@ internal sealed partial class PluginSession : IAsyncDisposable
         // Before the first worker of this session: what a forced exit of an earlier run left in plugin-workers is stale (the profile lease is ours).
         if (Interlocked.Exchange(ref _workspaceSweepStarted, 1) == 0)
             await Task.Run(() => PluginWorkerWorkspaceSweep.Sweep(_workerWorkspaceRoot, _logger), CancellationToken.None).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "begin");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "begin", Runtime);
         StartupProbe probe = await MeasureStartupAsync("probe", null, () => ProbeCoreAsync(token)).ConfigureAwait(false);
-        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "end");
+        PluginStartupDiagnostics.RecordResources("plugin.startup.probe", "end", Runtime);
         return probe;
     }
 

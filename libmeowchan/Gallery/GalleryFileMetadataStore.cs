@@ -171,7 +171,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         });
     }
 
-    // Called under the profile write lease after the relocation service has verified the staged files.
+    // Prepare from verified files before switching references. Both preparation and publication hold the profile write lease.
     internal Action? PrepareStorageDirectorySwitch(string source, string destination, IReadOnlySet<ResourceId> threads,
         IReadOnlyList<RelocationFile> verifiedFiles)
     {
@@ -187,7 +187,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         Dictionary<string, RelocationFile> files = verifiedFiles.ToDictionary(file => file.Name, ProfileSnapshot.PathComparer);
         var existing = entries.ToDictionary(entry => entry.File.ComparisonKey);
         bool changed = false;
-        foreach (FileMetadata entry in entries.ToArray())
+        foreach (FileMetadata entry in entries)
         {
             FileKey key = entry.File;
             if (!threads.Contains(key.Thread) || !ProfileSnapshot.PathComparer.Equals(source, key.Directory)

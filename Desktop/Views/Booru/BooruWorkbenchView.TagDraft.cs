@@ -35,7 +35,7 @@ internal sealed partial class BooruWorkbenchView
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(tag)
             .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus")
             .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus");
-        if (target is not null && _model.Search.SupportsWatchers(_model.Search.View))
+        if (target is not null && _model.Search.SupportsWatchers(_model.Search.View) && !_model.Search.WatchersWithheld(_model.Search.View))
         {
             bool CanFollow() => Available() && _model.CanFollowTag(tag, target);
             menu.Item(MenuTagFollow, Texts.T("booru.ui.tags.follow"), () =>

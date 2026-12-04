@@ -44,7 +44,7 @@ public sealed partial class MediaPage
         if (CommandBindings.Matches(e, "media.queue.add"))
         {
             e.Handled = true;
-            if (_building == null && TagQueueActions.BlockedReason(entry.Presence == MediaLibraryPresence.Present, entry.BooruPostId != null) == null)
+            if (_building == null && TagQueueActions.BlockedReason(entry) == null)
                 OpenActions.Start(() => AddEntryToQueueAsync(entry), "media.panel.queue");
             return true;
         }

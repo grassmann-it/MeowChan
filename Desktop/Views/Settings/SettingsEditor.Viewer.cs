@@ -17,6 +17,31 @@ namespace MeowChan;
 /// </summary>
 public partial class SettingsEditor
 {
+    private SettingsChoice? _selectedVideoDecoding;
+    public IReadOnlyList<SettingsChoice> VideoDecodingChoices { get; private set; } = Array.Empty<SettingsChoice>();
+    public SettingsChoice? SelectedVideoDecoding
+    {
+        get => _selectedVideoDecoding;
+        set => SetField(ref _selectedVideoDecoding, value, nameof(SelectedVideoDecoding));
+    }
+    public string VideoDecodingLabel => Texts.T("settings.videoDecoding.label");
+    public string VideoDecodingHint => Texts.T("settings.videoDecoding.hint");
+
+    private void SelectVideoDecoding(string value) =>
+        SelectedVideoDecoding = Choice(VideoDecodingChoices, value);
+
+    private void RefreshVideoDecodingChoices()
+    {
+        string selected = SelectedVideoDecoding?.Value ?? _config.VideoHardwareDecoding;
+        VideoDecodingChoices =
+        [
+            new(Config.VideoDecodingAutomatic, Texts.T("settings.videoDecoding.automatic")),
+            new(Config.VideoDecodingOff, Texts.T("settings.videoDecoding.off"))
+        ];
+        Raise([nameof(VideoDecodingChoices)]);
+        SelectVideoDecoding(selected);
+    }
+
     private bool _galleryVideoRepeat;
     private SettingsChoice? _selectedGallerySlideshowVideoRule;
     private decimal? _gallerySlideshowVideoSeconds = Config.GallerySlideshowVideoSecondsDefault;
