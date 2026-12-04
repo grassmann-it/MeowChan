@@ -248,7 +248,7 @@ internal static class BooruUiCatalog
         ("booru.ui.watcher.why.Removed", "This watcher was removed.", "Diese Suchbeobachtung wurde entfernt."),
         ("booru.ui.watcher.why.NotPaused", "The watcher is not paused.", "Die Suchbeobachtung ist nicht pausiert."),
         ("booru.ui.watcher.why.SourceWithheld", "Not available for this source in 1.2.0. This watcher is kept but is not checked automatically or manually.", "Für diese Quelle in 1.2.0 nicht verfügbar. Diese Suchbeobachtung bleibt erhalten, wird aber weder automatisch noch manuell geprüft."),
-        ("booru.ui.watcher.removeAsk", "Remove the watcher for “{0}”?", "Watcher für „{0}“ entfernen?"),
+        ("booru.ui.watcher.removeAsk", "Remove the watcher for “{0}”?", "Suchbeobachtung für „{0}“ entfernen?"),
         ("booru.ui.watcher.removeConfirm", "Remove watcher", "Suchbeobachtung entfernen"),
         ("booru.ui.watcher.msg.checked", "Check finished: new posts: {0}, added to the download queue: {1}.", "Prüfung beendet: neue Posts: {0}, in die Downloadwarteschlange gelegt: {1}."),
         ("booru.ui.watcher.msg.checkedNone", "Check finished: no new posts.", "Prüfung beendet: keine neuen Posts."),
