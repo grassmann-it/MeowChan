@@ -76,6 +76,24 @@ public sealed class GallerySpreadPlanTests
         Assert.Equal(1, GallerySpreadPlan.TurnDelta(entries, 0, singleCover: true, direction: 1));
     }
 
+    [Fact]
+    public void DetachedViewersKeepIndependentPageLayoutSelections() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            await using GalleryViewer first = new();
+            RadioButton firstSingle = SinglePageChoice(first);
+            Assert.True(firstSingle.IsChecked);
+
+            await using GalleryViewer second = new();
+            Assert.True(SinglePageChoice(second).IsChecked);
+            Assert.True(firstSingle.IsChecked);
+
+            static RadioButton SinglePageChoice(GalleryViewer viewer) =>
+                Assert.Single(viewer.OverflowItems.OfType<RadioButton>(),
+                    option => AutomationProperties.GetAutomationId(option) == "gallery.spread.single");
+        });
+
     [Theory]
     [InlineData(true, Key.Left, Key.Right, 1)]
     [InlineData(false, Key.Right, Key.Left, 0)]
