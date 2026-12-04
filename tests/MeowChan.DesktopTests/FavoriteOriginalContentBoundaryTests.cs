@@ -20,7 +20,8 @@ public sealed class FavoriteOriginalContentBoundaryTests
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget)
+    [InlineData(false, true, false, true)]
+    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget, bool blacklist = false)
     {
         using TempDirectory fixture = new();
         string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
@@ -61,6 +62,7 @@ public sealed class FavoriteOriginalContentBoundaryTests
         void Revoke()
         {
             if (changeCatalog) catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), initial.AddMinutes(1));
+            else if (blacklist) WriteCeiling("explicit", 2, "blocked_tag");
             else WriteCeiling("general", 2);
             Assert.False(session.AllowsMediaSidecar(laterBlocked.Key.Thread));
             revoked = true;
@@ -112,16 +114,17 @@ public sealed class FavoriteOriginalContentBoundaryTests
         Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
 
-        void WriteCeiling(string maximum, long revision) => File.WriteAllText(rulesPath, JsonSerializer.Serialize(new
+        void WriteCeiling(string maximum, long revision, string blacklistRule = "") => File.WriteAllText(rulesPath, JsonSerializer.Serialize(new
         {
             schemaVersion = 1,
             revision,
-            settings = new { maximumRating = maximum, globalBlacklist = string.Empty, sourceBlacklists = Array.Empty<string>() }
+            settings = new { maximumRating = maximum, globalBlacklist = blacklistRule, sourceBlacklists = Array.Empty<string>() }
         }));
     }
 
     private static BooruPostClaim Claim(string id, BooruPostClaimRating rating) =>
-        new("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating);
+        new("danbooru", id, BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags, Rating: rating,
+            Tags: id == "42" ? [new("blocked_tag", BooruPostClaimTagCategory.General)] : []);
 
     private static FavoriteExportAsset MakeOriginal(string profile, string post, byte[] bytes)
     {

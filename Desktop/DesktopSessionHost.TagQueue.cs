@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 
@@ -37,6 +38,13 @@ internal sealed partial class DesktopSessionHost
             if (_tagQueueError != null) throw new InvalidDataException("The tagging queue is unavailable: " + _tagQueueError.Message, _tagQueueError);
             return _tagQueueSnapshot;
         }
+    }
+
+    internal TagQueueSnapshot VisibleTagQueue(TagQueueSnapshot stored)
+    {
+        if (!stored.Items.Any(item => item.BooruPost != null || BooruMediaIdentity.IsBooruThread(item.Thread))) return stored;
+        MediaContentBoundary boundary = ReadLocalMediaBoundary();
+        return stored.Project(item => boundary.Allows(item.ToLibraryEntry()));
     }
 
     /// <summary>The error that makes the queue unreadable, or null. It is cleared by a successful load or by clearing the queue.</summary>
@@ -131,6 +139,14 @@ internal sealed partial class DesktopSessionHost
 
     internal Task<TagQueueSnapshot> MoveInTagQueueAsync(TagQueueKey key, int index, CancellationToken token = default)
         => TagQueueCommandAsync(nameof(MoveInTagQueueAsync), store => store.Move(key, index, token), token);
+
+    internal Task<TagQueueSnapshot> MoveInTagQueueAsync(TagQueueKey key, TagQueueKey neighbor) =>
+        TagQueueCommandAsync(nameof(MoveInTagQueueAsync), store =>
+        {
+            TagQueueSnapshot stored = store.Read();
+            int target = stored.IndexOf(neighbor);
+            return target < 0 ? stored : store.Move(key, target);
+        }, CancellationToken.None);
 
     /// <summary>Removes queue entries. An unreadable queue can be replaced only with explicit reset confirmation.</summary>
     internal Task<TagQueueSnapshot> ClearTagQueueAsync(bool finishedOnly = false, CancellationToken token = default, bool resetDamaged = false)

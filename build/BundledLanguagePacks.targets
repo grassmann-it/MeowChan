@@ -21,9 +21,12 @@
   </Target>
   <Target Name="ValidateBundledLanguagePacks" AfterTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'"
           Inputs="@(IntermediateAssembly)" Outputs="$(IntermediateOutputPath)bundled-languages.validated">
+    <PropertyGroup>
+      <_LanguagePackDesktopAssembly>@(IntermediateAssembly->'%(FullPath)')</_LanguagePackDesktopAssembly>
+    </PropertyGroup>
     <MSBuild Projects="$(_LanguagePackTaskProject)" Targets="ValidateLanguagePackResources"
              RemoveProperties="$(_LanguagePackTaskRemoveProperties)"
-             Properties="LanguagePackDesktopAssembly=@(IntermediateAssembly->'%(FullPath)')" />
+             Properties="LanguagePackDesktopAssembly=$(_LanguagePackDesktopAssembly)" />
     <Touch Files="$(IntermediateOutputPath)bundled-languages.validated" AlwaysCreate="true" />
   </Target>
 </Project>

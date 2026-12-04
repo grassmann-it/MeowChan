@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Interactivity;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
@@ -36,7 +38,10 @@ public partial class MainWindow
         return new(PreviewAsync, ReadStatusAsync,
             token => RunDownloadStorageCommandAsync(service.ResumeAsync, token), PauseAsync,
             (operation, token) => RunDownloadStorageCommandAsync(current => ReleaseAsync(operation, current), token),
-            token => RunDownloadStorageCommandAsync(service.EndAsync, token));
+            token => RunDownloadStorageCommandAsync(service.EndAsync, token))
+        {
+            SubscribeToContentChanges = SubscribeToStorageContentChanges
+        };
 
         async Task<DownloadStoragePreview> PreviewAsync(DownloadStorageRequest selection, CancellationToken token)
         {
@@ -57,13 +62,14 @@ public partial class MainWindow
                 return new([], [], 0, 0, null, 0, [], null);
             StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes, verifiedRoot);
             DownloadStorageThread[] candidates = discovering ? DiscoverStorageThreads(active.Values, preview) : [];
-            string[] findings = await DescribeStorageFindingsAsync(preview.Findings, token);
+            var (roots, findings) = await DescribeStorageInventoryAsync(preview.SourceRoots, preview.Findings,
+                preview.BooruDirectories, preview.BooruPosts, historical: false, token: token);
             bool eligible = all || selection.Threads.All(active.ContainsKey);
             bool hasWork = preview.Candidates.Count > 0 ||
                 preview.Findings.Any(finding => finding.Code == StorageRelocationIssueCode.PendingTransfer);
             if (!eligible) findings = [.. findings, Texts.T("downloadStorage.selectionChanged")];
             if (!discovering && !hasWork) findings = [.. findings, Texts.T("downloadStorage.noFiles")];
-            var result = new DownloadStoragePreview(candidates, preview.SourceRoots,
+            var result = new DownloadStoragePreview(candidates, roots,
                 preview.Candidates.Sum(candidate => candidate.FileCount), preview.Bytes, preview.AvailableBytes, preview.ReserveBytes,
                 Findings: findings, Start: null, CanMove: preview.Candidates.Any(candidate => candidate.MayRelease));
             return !discovering && eligible && preview.CanStart && hasWork
@@ -107,9 +113,11 @@ public partial class MainWindow
             string scope = status.Request.Scope == StorageRelocationScope.AllManaged
                 ? Texts.T(status.Request.IncludeBooru ? "downloadStorage.allWithBooru" : "downloadStorage.all")
                 : Texts.T("downloadStorage.selectedCount", status.Request.Threads?.Count ?? 0);
+            var (_, findings) = await DescribeStorageInventoryAsync([], status.Findings, status.BooruDirectories,
+                status.BooruPosts, historical: true, token: token);
             return new(status.OperationId, phase, status.Request.DestinationRoot, scope,
                 status.CopiedBytes, status.SwitchedBytes, status.ReleasedBytes, status.ProtectedBytes, status.ReleaseRequested,
-                await DescribeStorageFindingsAsync(status.Findings, token), BlocksNewOperation: !completed || running,
+                findings, BlocksNewOperation: !completed || running,
                 CanResume: !running && (recoverable || retryRelease),
                 CanPause: _activeDownloadStorageCommand is { IsCancellationRequested: false } ||
                     !running && status.State == StorageRelocationState.WaitingForTransfers,
@@ -164,13 +172,60 @@ public partial class MainWindow
             pair.First.IncludesBooru == pair.Second.IncludesBooru && pair.First.MayRelease == pair.Second.MayRelease &&
             pair.First.Threads.SequenceEqual(pair.Second.Threads));
 
-    private async Task<string[]> DescribeStorageFindingsAsync(IReadOnlyList<StorageRelocationIssue> findings, CancellationToken token)
+    private Action SubscribeToStorageContentChanges(Action changed)
     {
+        var content = _session.LocalMediaContent;
+        var catalog = _session.LocalMediaCatalog;
+        content.Changed += changed;
+        if (catalog != null) catalog.LocalRatingChanged += changed;
+        return () =>
+        {
+            content.Changed -= changed;
+            if (catalog != null) catalog.LocalRatingChanged -= changed;
+        };
+    }
+
+    private async Task<(string[] Roots, string[] Findings)> DescribeStorageInventoryAsync(IReadOnlyList<string> roots,
+        IReadOnlyList<StorageRelocationIssue> findings, IReadOnlyList<StorageRelocationBooruDirectory>? directories,
+        IReadOnlyList<BooruPostKey> selected, bool historical, CancellationToken token)
+    {
+        if (roots.Count == 0 && findings.Count == 0) return ([], []);
+        var visibility = await _session.ReadStorageBooruVisibilityAsync(directories, selected, token);
         string[] reservations = findings.Where(finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation)
             .Select(finding => finding.Path).Distinct(LegacyTrashStore.DirectoryComparer).ToArray();
         IReadOnlySet<string>? visible = reservations.Length == 0 ? null
             : await _session.ReadVisibleTrashReservationDirectoriesAsync(reservations, token);
-        return findings.Select(finding => DescribeStorageFinding(finding, visible?.Contains(finding.Path) == true)).ToArray();
+        string[] visibleRoots = roots.Where(root => !HiddenPath(root)).ToArray();
+        bool hidden = visibleRoots.Length != roots.Count;
+        bool blocked = false;
+        List<string> descriptions = [];
+        foreach (StorageRelocationIssue finding in findings)
+        {
+            // An older checkpoint may retain a path after its Booru link has moved or been withdrawn.
+            bool unresolved = visibility?.HiddenSelectedPost == true
+                && (historical || finding.SourceDirectory == null && finding.Code is
+                    (StorageRelocationIssueCode.PendingTransfer or StorageRelocationIssueCode.UnresolvedReference));
+            if (HiddenPath(finding.Path) || finding.SourceDirectory is { } source && HiddenPath(source) || unresolved)
+            {
+                hidden = true;
+                blocked |= finding.BlocksStart;
+            }
+            else descriptions.Add(DescribeStorageFinding(finding, visible?.Contains(finding.Path) == true));
+        }
+        if (hidden)
+        {
+            string message = Texts.T("downloadStorage.finding.contentHidden");
+            descriptions.Add(blocked ? Texts.T("downloadStorage.finding.blocking", message) : message);
+        }
+        return (visibleRoots, descriptions.Distinct(StringComparer.Ordinal).ToArray());
+
+        bool HiddenPath(string path)
+        {
+            if (visibility is not { } known || !Path.IsPathFullyQualified(path)) return true;
+            for (string? ancestor = Path.TrimEndingDirectorySeparator(path); ancestor != null; ancestor = Path.GetDirectoryName(ancestor))
+                if (known.HiddenDirectories.Contains(ancestor)) return true;
+            return false;
+        }
     }
 
     private static string DescribeStorageFinding(StorageRelocationIssue finding, bool showReservationPath)

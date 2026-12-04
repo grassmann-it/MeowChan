@@ -1327,6 +1327,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        _sourceTagSuggestions.End();
         DismissReaderThreadInfo();
         _readerChangesDialog?.Close();
         ClearBookmarkHighlight();

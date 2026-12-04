@@ -144,8 +144,7 @@ internal readonly record struct MediaOriginalDragFile(string Path, RegularProfil
         {
             BooruCatalogSnapshot? catalog = session.ReadBooruCatalog();
             return indexed.BooruIdentity is { } identity
-                && MediaContentBoundary.RatingFilter(session.ReadLocalMediaContentProfile()) is { } filter
-                && new MediaContentBoundary(filter, () => catalog).ReasonFor(identity) == BooruContentReason.Allowed
+                && new MediaContentBoundary(session.ReadLocalMediaContentProfile().Filter, () => catalog).ReasonFor(identity) == BooruContentReason.Allowed
                 && (await BooruMediaGallery.ResolveAsync(indexed, catalog, MediaAssetReader.OpenForPreviewAsync, token)
                     .ConfigureAwait(false))?.Asset == asset;
         }

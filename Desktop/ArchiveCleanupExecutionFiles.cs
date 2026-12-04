@@ -19,6 +19,11 @@ internal sealed record ArchiveCleanupDirectoryFiles(ArchiveCleanupDirectoryEvide
 // Cleanup deliberately does not use the manual deletion helper's missing-directory/temporary-file rules.
 internal static class ArchiveCleanupExecutionFiles
 {
+    // Ownership goes to the caller's using declaration; on Windows the delete handle closes earlier inside the commit fence.
+    private static FileStream OpenHeldFile(SafeFileHandle? staged, SafeFileHandle media, string path) =>
+        staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
+            : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(path), forDelete: OperatingSystem.IsWindows());
+
     internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows()
@@ -174,9 +179,8 @@ internal static class ArchiveCleanupExecutionFiles
                 using SafeFileHandle? staged = alreadyStaged
                     ? LegacyMediaPosixFile.TryOpenPrivateChild(media, journal!.StageName!)
                         ?? throw new InvalidDataException("The recorded cleanup stage is missing.") : null;
-#pragma warning disable CA2000 // The using declaration always releases the stream. Windows closes it sooner to commit the deletion inside DeleteFile.
-                using FileStream held = staged != null ? RegularProfileFile.OpenReadRelative(staged, ArchiveCleanupJournal.StageEntryName)
-                    : RegularProfileFile.OpenReadRelative(media, Path.GetFileName(file.Path), forDelete: OperatingSystem.IsWindows());
+#pragma warning disable CA2000 // False positive: the using declaration always releases the stream; it is captured by the local delete functions.
+                using FileStream held = OpenHeldFile(staged, media, file.Path);
 #pragma warning restore CA2000
                 string path = alreadyStaged ? StagedPath(directory.Evidence, file)! : file.Path;
                 RegularProfileFileIdentity identity = await VerifyAsync(file, held, path,
@@ -212,10 +216,12 @@ internal static class ArchiveCleanupExecutionFiles
                             checkAuthority?.Invoke();
                             if (RegularProfileFile.TryGetIdentity(file.Path) != identity || RegularProfileFile.TryGetIdentity(held) != identity)
                                 throw new InvalidDataException("Owned media changed at the deletion boundary.");
+                            SafeFileHandle deleteHandle = held.SafeFileHandle;
                             byte delete = 1;
-                            if (!SetDisposition(held.SafeFileHandle, 4 /* FileDispositionInfo */, ref delete, 1))
+                            if (!SetDisposition(deleteHandle, 4 /* FileDispositionInfo */, ref delete, 1))
                                 throw new IOException($"The owned media could not be deleted (native error {Marshal.GetLastPInvokeError()}).");
-                            held.Dispose(); // The marked entry is removed when its DELETE handle is closed.
+                            // Close the marked handle inside the commit fence. The enclosing scope owns the stream.
+                            deleteHandle.Dispose();
                             removed = true;
                         }
                         else

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using MeowChan.Persistence;
+using MeowChan.Downloader;
 
 namespace MeowChan.Storage;
 
@@ -32,11 +33,14 @@ internal static class StorageRelocationPaths
         return ProfileDirectoryIdentity.Capture(path);
     }
 
-    internal static void VerifyDirectory(string path, string identity)
+    internal static ProfileDirectoryIdentity VerifyDirectory(string path, string identity, string? volume = null)
     {
         ProfileSnapshot.CheckProfileEntry(path);
-        if (ProfileDirectoryIdentity.TryCapture(path)?.RelocationToken != identity)
+        var current = ProfileDirectoryIdentity.TryCapture(path);
+        if (current == null || volume != null && DownloadVolumeIdentity.Read(path, requireExistingDirectory: true) != volume
+            || !current.MatchesRelocationToken(identity, confirmedVolume: volume != null))
             throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, path, "The recorded directory is unavailable or changed.");
+        return current;
     }
 
     internal static void VerifySeparate(string source, string destination)

@@ -118,7 +118,7 @@ internal sealed class TagSuggestionIndex
         Dictionary<string, int> posts = new(StringComparer.Ordinal);
         foreach (BooruPostRecord record in catalog.Posts)
         {
-            if (!record.Identity.IsLegacyDanbooru) continue;
+            if (!record.Identity.IsLegacyDanbooru || !catalog.CheckContent(record.Post).IsAllowed) continue;
             foreach (string tag in record.Post.Tags.Select(item => item.Name).Distinct(StringComparer.Ordinal))
                 posts[tag] = posts.GetValueOrDefault(tag) + 1;
         }
@@ -355,10 +355,15 @@ internal sealed class TagSuggestionIndex
 internal sealed class SourceTagSuggestions
 {
     private int _generation;
+    private BooruCatalogStore? _store;
+    private Booru.BooruWorkspaceContent? _content;
     internal SourceTagSuggestions(Func<BooruCatalogSnapshot?>? read = null) => Read = read;
     /// <summary>The Danbooru catalog reader; null offers no source group.</summary>
     internal Func<BooruCatalogSnapshot?>? Read { get; set; }
-    internal TagSuggestionIndex? Current { get; private set; }
+    private BooruCatalogSnapshot? _snapshot;
+    private TagSuggestionIndex? _index;
+    internal TagSuggestionIndex? Current => (_store is null || _store.LocalRatingRevision == _snapshot?.ContentRevision)
+        && (_snapshot?.PresentationFilter is not { } filter || _content?.Snapshot.Revision == filter.Revision) ? _index : null;
     /// <summary>Raised on the UI thread when a read completed with source tags.</summary>
     internal event Action? Loaded;
     internal Task LoadTask { get; private set; } = Task.CompletedTask;
@@ -373,18 +378,48 @@ internal sealed class SourceTagSuggestions
     private async Task LoadAsync(int generation, Func<BooruCatalogSnapshot?> read)
     {
         TagSuggestionIndex? index;
-        try { index = await Task.Run(() => read() is { } catalog ? TagSuggestionIndex.FromCatalog(catalog) : null); }
+        BooruCatalogSnapshot? snapshot = null;
+        try
+        {
+            index = await Task.Run(() =>
+            {
+                snapshot = read();
+                return snapshot is null ? null : TagSuggestionIndex.FromCatalog(snapshot);
+            });
+        }
         // Best effort: an unreadable or closing catalog only means no source group, never a faulted field.
         catch (Exception) { index = null; }
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (generation != _generation) return;
-            Current = index is { Count: > 0 } ? index : null;
-            if (Current != null) Loaded?.Invoke();
+            Observe(snapshot?.SourceStore);
+            _snapshot = snapshot;
+            _index = index is { Count: > 0 } ? index : null;
+            Loaded?.Invoke();
         });
     }
 
-    internal void End() { ++_generation; Current = null; Loaded = null; }
+    private void Observe(BooruCatalogStore? next)
+    {
+        if (ReferenceEquals(next, _store)) return;
+        if (_store != null) _store.LocalRatingChanged -= Revoke;
+        if (_content != null) _content.Changed -= Revoke;
+        _store = next;
+        _content = next is null ? null : Booru.BooruWorkspaceContent.ForProfile(next.ProfileLease);
+        if (_store != null) _store.LocalRatingChanged += Revoke;
+        if (_content != null) _content.Changed += Revoke;
+    }
+
+    private void Revoke() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_store is null) return;
+        ++_generation;
+        _index = null;
+        Loaded?.Invoke();
+        Load();
+    }, DispatcherPriority.Send);
+
+    internal void End() { ++_generation; Observe(null); _snapshot = null; _index = null; Loaded = null; }
 }
 
 /// <summary>What a key in a tag field means to the bar or dialog around it.</summary>

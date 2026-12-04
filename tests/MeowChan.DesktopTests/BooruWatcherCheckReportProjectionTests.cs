@@ -6,9 +6,53 @@ using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class BooruWatcherCheckReportProjectionTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 12, 12, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void ScoreOnlyChangeRefreshesTheWatcherCardAndItsExpandedReport() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory folder = new();
+        using var lease = MeowChan.Persistence.ProfileLease.Acquire(folder.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore store = new(folder.Path, lease);
+        BooruContentSettings settings = new(BooruPostClaimRating.General, "score:<5", []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+        BooruWatcherRecord watcher = Watcher(new BooruWatcherCheckPost("101", DanbooruWatcherAdmissionResult.Queued));
+        var claim = Post("101").Post;
+        claim = claim with { Fields = claim.Fields | BooruPostClaimPresence.Score, Score = 10 };
+        store.RecordObservation(claim, Now, BooruFindingKind.Watcher, "w", "cat");
+        var harness = new BooruUiHarness();
+        using var list = new BooruWatcherListModel(harness.Watchers, harness.Clock);
+        BooruWatcherCheckReportExpander report = new();
+        BooruWatcherView Project() => Assert.Single(BooruCatalogReadMapper.Watchers(
+            store.Read() with { Watchers = [watcher] }, "danbooru", content.Snapshot.Filter));
+        var card = Project();
+        Assert.Equal("101", card.LatestPostId);
+        report.Update(card, list, content);
+        report.IsExpanded = true;
+        Assert.Contains("101", Lines());
+        int updates = 0;
+        store.WatcherFindingsChanged += key =>
+        {
+            Assert.Equal(claim.Identity, key);
+            updates++;
+            card = Project();
+            report.Update(card, list, content);
+        };
+        store.UpsertPost(claim with { Score = 3 }, Now);
+        Assert.Equal(1, updates);
+        Assert.Null(card.LatestPostId);
+        Assert.Equal(0, card.HitCount);
+        Assert.DoesNotContain("101", Lines());
+        return Task.CompletedTask;
+
+        string Lines() => string.Join(" ", Assert.IsType<Avalonia.Controls.StackPanel>(report.Content)
+            .Children.OfType<Avalonia.Controls.TextBlock>().Select(block => block.Text));
+    });
 
     [Fact]
     public void TwoFindingsWithoutQueuedOrSavedOriginalsRetainTheirObservedReasons()

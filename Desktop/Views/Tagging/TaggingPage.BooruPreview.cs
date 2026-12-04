@@ -46,6 +46,8 @@ public sealed partial class TaggingPage
             if (_queueWork.Ended || revision != Volatile.Read(ref _booruPreviewRevision)) return;
             Volatile.Write(ref _booruPreviewPolicy, _host.CreateLocalBooruPreviewPolicy());
             Volatile.Write(ref _booruPreviewAppliedRevision, revision);
+            _queueWork.RefreshContent();
+            Render(keepScroll: true);
             _thumbnails.RefreshPreviewPresentation();
             if (_panelRow is not { } row || !IsPanelShown) return;
             MediaLibraryEntry entry = EntryOf(row.Item);

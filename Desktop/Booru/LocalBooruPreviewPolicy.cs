@@ -10,7 +10,6 @@ internal sealed class LocalBooruPreviewPolicy
 {
     private readonly BooruWorkspaceContent _content;
     private readonly BooruContentProfileSnapshot _snapshot;
-    private readonly BooruContentFilter? _ratingFilter;
     private readonly Lazy<BooruCatalogSnapshot?> _catalog;
     private readonly BooruCatalogStore? _catalogStore;
     private readonly long _ratingRevision;
@@ -20,7 +19,6 @@ internal sealed class LocalBooruPreviewPolicy
     {
         _content = content;
         _snapshot = content.Snapshot;
-        _ratingFilter = MediaContentBoundary.RatingFilter(_snapshot);
         _catalog = new(readCatalog);
         _catalogStore = catalogStore;
         _ratingRevision = catalogStore?.LocalRatingRevision ?? 0;
@@ -30,11 +28,9 @@ internal sealed class LocalBooruPreviewPolicy
     {
         if (identity is not { } key) return BooruPreviewTreatment.Show;
         if (!key.IsValid || !IsCurrent) return BooruPreviewTreatment.Hide;
-        if (_catalogStore?.IsContentUnconfirmed(key) == true) return BooruPreviewTreatment.Hide;
-        if (_ratingFilter is null) return _content.PreviewTreatmentForAllowed(sensitive: true);
-
-        BooruPostClaim? claim = _catalog.Value?.TryGetPost(key)?.Post;
-        if (claim is null || !_ratingFilter.Evaluate(claim).IsAllowed || !IsCurrent) return BooruPreviewTreatment.Hide;
+        var catalog = _catalog.Value;
+        if (catalog?.TryGetPost(key)?.Post is not { } claim
+            || !catalog.CheckContent(claim, _snapshot.Filter).IsAllowed || !IsCurrent) return BooruPreviewTreatment.Hide;
         return _content.PreviewTreatmentForAllowed(claim.Rating != BooruPostClaimRating.General);
     }
 

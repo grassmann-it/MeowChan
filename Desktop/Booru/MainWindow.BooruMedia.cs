@@ -78,7 +78,7 @@ public partial class MainWindow
         CatalogHasSavedBooruPost(readCatalog() ?? throw new InvalidOperationException("The local Booru catalog is unavailable."), postId);
 
     private static bool CatalogHasSavedBooruPost(BooruCatalogSnapshot? catalog, BooruPostKey identity) =>
-        identity.IsValid && catalog?.TryGetPost(identity) is { LocalAssetId.Length: > 0 };
+        identity.IsValid && catalog?.VisiblePost(identity) is { LocalAssetId.Length: > 0 };
 
     private bool IsSavedBooruPost(BooruPostKey identity)
     {

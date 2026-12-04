@@ -40,8 +40,7 @@ internal static class BooruWatcherCheckReportProjection
         foreach (BooruWatcherCheckPost item in report.Posts)
         {
             BooruPostKey identity = new(watcher.SourceId, BooruPostKey.DefaultInstance, item.PostId);
-            if (catalog.TryGetPost(identity) is not { } post || catalog.ContentUnconfirmed?.Invoke(identity) == true
-                || !filter.Evaluate(post.Post).IsAllowed) continue;
+            if (catalog.TryGetPost(identity) is not { } post || !catalog.CheckContent(post.Post, filter).IsAllowed) continue;
             BooruWatcherCheckRowState? state = item.Admission switch
             {
                 DanbooruWatcherAdmissionResult.Queued or DanbooruWatcherAdmissionResult.AlreadyQueued =>

@@ -428,6 +428,8 @@ public sealed class ProfileLease : IDisposable
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
     }
 
+    internal event Action? Closing;
+
     public void Dispose()
     {
         // Seal new cooperative entries before releasing the OS lock. Existing
@@ -437,11 +439,22 @@ public sealed class ProfileLease : IDisposable
 
         lock (_sync)
         {
-            // Every database handle closes (and leaves its write-ahead log) before the OS lock is released, so the
-            // profile folder can be moved or deleted at once, also on Windows.
-            CloseDatabaseSessions();
-            _lockStream?.Dispose();
-            _lockStream = null;
+            try { if (_lockStream != null) Closing?.Invoke(); }
+            finally
+            {
+                Closing = null;
+                try
+                {
+                    // Close the database sessions before releasing the OS lock, so the profile
+                    // folder can be moved or deleted at once, also on Windows.
+                    CloseDatabaseSessions();
+                }
+                finally
+                {
+                    _lockStream?.Dispose();
+                    _lockStream = null;
+                }
+            }
         }
 
         // Keep the lock file: deleting it can let another process lock a different inode.

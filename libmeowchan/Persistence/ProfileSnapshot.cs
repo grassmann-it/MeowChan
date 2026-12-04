@@ -524,6 +524,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
         || name.Equals(".video-hardware-active", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("." + BooruPendingContentStore.ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals(BooruPendingContentStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)

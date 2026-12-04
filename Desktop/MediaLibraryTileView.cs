@@ -282,14 +282,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }, RoutingStrategies.Tunnel);
         _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
         DataContextChanged += (_, _) => OnRowChanged();
-        EffectiveViewportChanged += (_, e) =>
+        ThumbnailViewport.Track(this, visible =>
         {
-            bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
             if (visible == _visible) return;
             _visible = visible;
             if (visible) _ = LoadAsync(); else Reset();
-        };
-        DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+        });
     }
 
     // P-058: the row the tile was last bound to. A container that is bound straight from one row to another of the same occurrence (a kept

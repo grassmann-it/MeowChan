@@ -40,6 +40,36 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task ReleasingOrDisablingTheWriterCacheReopensTheSameVerifiedManifest()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        MediaStore store = new();
+        MediaCommitResult saved = await Commit(store, item);
+        using var run = PerformanceDiagnostics.BeginRun("writer-cache-release", board.Name, directory.Path, countEveryEvent: true);
+
+        async Task Restore(int expectedParses)
+        {
+            MediaCommitResult? actual = await store.TryRestoreAsync(item, default);
+            Assert.Equal(saved.AssetId, Assert.IsType<MediaCommitResult>(actual).AssetId);
+            Assert.Equal(expectedParses, run.Snapshot().Events.Count(e => e.Phase == "media.manifest.parse"));
+        }
+
+        await Restore(0);
+        store.ReleaseWriterManifests();
+        await Restore(1);
+        await Restore(1);
+        store.SetWriterManifestCacheMiB(0);
+        await Restore(2);
+        await Restore(3);
+        store.SetWriterManifestCacheMiB(MediaStore.WriterManifestCacheMaxMiB);
+        await Restore(4);
+        await Restore(4);
+        Assert.DoesNotContain(run.Snapshot().Events, e => e.Phase == "media.manifest.write");
+    }
+
+    [Fact]
     public async Task AnAtomicReplacementWithTheSameLengthAndMtimeInvalidatesTheManifest()
     {
         using TempDirectory directory = new();
@@ -63,6 +93,39 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         DownloadItem simple = new(item.DownloadUri, item.DestinationPath, board, item.Thread, item.MediaIdentifier);
         Assert.Null(await store.TryRestoreAsync(simple, default));
         Assert.Single(run.Snapshot().Events.Where(e => e.Phase == "media.manifest.parse"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task DownloadReappliesItsBindingToTheGenerationInstalledDuringPublication(int replacementAt)
+    {
+        using TempDirectory live = new(), sync = new();
+        using StubImageBoard board = new();
+        var store = new MediaStore();
+        await Commit(store, Item(board, live.Path, 0, true));
+        await Commit(store, Item(board, sync.Path, 0, true));
+        var external = await Commit(store, Item(board, sync.Path, 1, true));
+        File.Copy(external.Path, Path.Combine(live.Path, Path.GetFileName(external.Path)));
+        string manifest = Path.Combine(live.Path, MediaStore.ManifestFileName);
+        string replacement = manifest + ".sync";
+        File.Copy(Path.Combine(sync.Path, MediaStore.ManifestFileName), replacement);
+        var writer = new MediaStore((from, to, overwrite) =>
+        {
+            if (File.Exists(replacement) && replacementAt == (to == manifest ? 1 : 0))
+                File.Move(replacement, manifest, overwrite: true);
+            File.Move(from, to, overwrite);
+            if (File.Exists(replacement) && replacementAt == 2 && to == manifest)
+                File.Move(replacement, manifest, overwrite: true);
+        });
+        DownloadItem local = Item(board, live.Path, 2, true);
+        await Commit(writer, local);
+        var snapshot = await MediaAssetReader.OpenAsync(live.Path);
+        Assert.Equal(3, snapshot.Count);
+        Assert.Equal(3, snapshot.AttachmentBindings.Count);
+        for (int index = 0; index < 3; index++)
+            Assert.NotNull(await new MediaStore().TryRestoreAsync(Item(board, live.Path, index, true), default));
     }
 
     [Fact]

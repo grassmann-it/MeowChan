@@ -538,7 +538,7 @@ public sealed class BooruContentDialogTests
         await File.WriteAllTextAsync(Path.Combine(profile.Path, BooruContentProfileStore.FileName), appeared);
         BooruContentProfileSnapshot media = session.ReadLocalMediaContentProfile();
         Assert.Equal(BooruContentProfileState.Ready, media.State);
-        Assert.False(MediaContentBoundary.RatingFilter(media)!.Evaluate(Claim("2", BooruPostClaimRating.Explicit, "e")).IsAllowed);
+        Assert.False(media.Filter.Evaluate(Claim("2", BooruPostClaimRating.Explicit, "e")).IsAllowed);
         BooruContentProfileSnapshot md5 = session.ReadBooruMd5ContentProfile();
         Assert.Equal(BooruContentProfileState.Ready, md5.State);
         Assert.True(md5.Filter.Evaluate(Claim("1", BooruPostClaimRating.General, "g")).IsAllowed);
@@ -667,7 +667,7 @@ public sealed class BooruContentDialogTests
         BooruContentProfileSnapshot media = session.ReadLocalMediaContentProfile();
         Assert.Equal(BooruPostClaimRating.Explicit, media.Settings.MaximumRating);
         Assert.Equal(BooruPostClaimRating.General, content.Snapshot.Settings.MaximumRating);
-        Assert.True(MediaContentBoundary.RatingFilter(media)!.Evaluate(explicitClaim).IsAllowed);
+        Assert.True(media.Filter.Evaluate(explicitClaim).IsAllowed);
         Assert.True(window.ReadLocalGalleryBoundary()!.Allows(savedExplicit));
         Assert.True(session.ReadBooruMd5ContentProfile().Filter.Evaluate(explicitClaim).IsAllowed);
         Assert.Equal(loosened, await File.ReadAllTextAsync(path));
@@ -765,13 +765,13 @@ public sealed class BooruContentDialogTests
 
             File.Delete(path);
             Assert.Equal(BooruContentProfileState.Missing, mediaRules().State);
-            Assert.Null(window.ReadLocalGalleryBoundary());
+            Assert.False(window.ReadLocalGalleryBoundary().Allows(BooruMediaIdentity.Thread("8")));
 
             const string repaired = """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"","sourceBlacklists":[]}}""";
             await File.WriteAllTextAsync(path, repaired);
             BooruContentProfileSnapshot media = mediaRules();
             Assert.Equal(BooruContentProfileState.Ready, media.State);
-            Assert.False(MediaContentBoundary.RatingFilter(media)!.Evaluate(explicitClaim).IsAllowed);
+            Assert.False(media.Filter.Evaluate(explicitClaim).IsAllowed);
             Assert.False(window.ReadLocalGalleryBoundary()!.Allows(BooruMediaIdentity.Thread("7")));
             Assert.True(window.ReadLocalGalleryBoundary()!.Allows(BooruMediaIdentity.Thread("8")));
             Assert.Equal(initialState, content.Snapshot.State.ToString());

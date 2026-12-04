@@ -86,7 +86,7 @@ public sealed partial class MediaPage
         HashSet<MediaLibraryEntry> visible = _shown.ToHashSet();
         if (rows.Any(row => !visible.Contains(row.Entry))) return false;
         if (!rows.Any(row => row.Entry.BooruPostId != null)) return true;
-        MediaContentBoundary current = new(MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()), ReadBooruCatalog);
+        MediaContentBoundary current = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
         return rows.All(row => current.Allows(row.Entry.Thread));
     }
 

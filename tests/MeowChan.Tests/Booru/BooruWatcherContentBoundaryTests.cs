@@ -7,6 +7,40 @@ namespace MeowChan.Tests.Booru;
 public sealed class BooruWatcherContentBoundaryTests
 {
     [Theory]
+    [InlineData((int)BooruPostClaimPresence.IsDeleted)]
+    [InlineData((int)BooruPostClaimPresence.IsBanned)]
+    [InlineData((int)BooruPostClaimPresence.Media)]
+    public async Task WatcherBaselineWithdrawsAPreviouslyQueuedOriginal(int field)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        SchedulerClock clock = new(DateTimeOffset.UnixEpoch);
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client);
+        await profile.Queue!.SetPausedAsync(true);
+        var original = cdn.Claim(42);
+        var pending = await originals.AdmitAsync(original, BooruFindingKind.Search, query: "cat");
+        var fields = (BooruPostClaimPresence)field;
+        BooruPostClaim withdrawn = new(original.SourceId, original.PostId, fields,
+            IsDeleted: fields == BooruPostClaimPresence.IsDeleted, IsBanned: fields == BooruPostClaimPresence.IsBanned);
+        FakeDanbooruSearch search = new(clock);
+        search.Next((_, _) => new DanbooruWatcherSearchSnapshot("cat", null, [withdrawn], true));
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+            new DanbooruWatcherQueueAdmission(originals, profile.Catalog), clock);
+        scheduler.Load();
+        Assert.True(scheduler.AddWatcher("cat").Accepted);
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+        await profile.Queue.SetPausedAsync(false);
+        await pending.Completion.WaitAsync(TestWait.Timeout);
+        var stored = profile.Catalog.TryGetPost(original.Identity)!;
+        Assert.True(stored.OriginalWasWithdrawn);
+        Assert.Equal(BooruOriginalIntent.Unavailable, stored.OriginalIntent);
+        Assert.Null(stored.LocalAssetId);
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task WatcherPageAndForegroundObservationProtectAPausedOriginal(bool olderWatcherPage)
@@ -46,6 +80,91 @@ public sealed class BooruWatcherContentBoundaryTests
         Assert.Equal(BooruOriginalDownloadState.ContentBlocked, (await pending.Completion.WaitAsync(TestWait.Timeout)).State);
         Assert.Empty(cdn.Requests);
         Assert.Null(profile.Catalog.TryGetPost(post.Identity)!.LocalAssetId);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task InterruptedPageObservesLaterPendingPostBeforeAdmission(bool cancel, bool cancelAtReceipt)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        SchedulerClock clock = new(DateTimeOffset.UnixEpoch);
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client,
+            allowsContent: post => post.Rating == BooruPostClaimRating.General);
+        var original = cdn.Claim(42);
+        original = original with { Fields = original.Fields | BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.General };
+        await profile.Queue!.SetPausedAsync(true);
+        var pending = await originals.AdmitAsync(original, BooruFindingKind.Search, query: "cat");
+        using CancellationTokenSource stop = new();
+        var admission = new InterruptedObservation(new DanbooruWatcherQueueAdmission(originals, profile.Catalog),
+            () =>
+            {
+                Assert.Equal(BooruPostClaimRating.Explicit, Assert.Single(profile.Catalog.ObservationsInProgress(original.Identity)).Rating);
+                if (cancel) stop.Cancel();
+                else throw new BooruCatalogPersistenceException(new IOException("First observation failed"));
+            });
+        FakeDanbooruSearch search = new(clock);
+        search.Next((_, _) =>
+        {
+            if (cancelAtReceipt) stop.Cancel();
+            return new DanbooruWatcherSearchSnapshot("cat", null, [cdn.Claim(43), original with { Rating = BooruPostClaimRating.Explicit }], true);
+        });
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock);
+        scheduler.Load();
+        Assert.True(scheduler.AddWatcher("cat").Accepted);
+        var stopped = await scheduler.RunNextAsync(stop.Token);
+        Assert.Equal(cancel ? DanbooruWatcherCheckKind.Cancelled : DanbooruWatcherCheckKind.Failed, stopped!.Kind);
+        Assert.Equal(BooruPostClaimRating.Explicit, profile.Catalog.TryGetPost(original.Identity)!.Post.Rating);
+        await profile.Queue.SetPausedAsync(false);
+        Assert.Equal(BooruOriginalDownloadState.ContentBlocked, (await pending.Completion.WaitAsync(TestWait.Timeout)).State);
+        Assert.Empty(cdn.Requests);
+        Assert.Null(profile.Catalog.TryGetPost(original.Identity)!.LocalAssetId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OriginalStartingDuringPageProcessingUsesTheIncomingRating(bool restricted)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client,
+            allowsContent: post => post.Rating == BooruPostClaimRating.General);
+        var original = cdn.Claim(42);
+        original = original with { Fields = original.Fields | BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.General };
+        await profile.Queue!.SetPausedAsync(true);
+        var pending = await originals.AdmitAsync(original, BooruFindingKind.Search, query: "cat");
+        var incoming = original with { Rating = restricted ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General };
+        var rules = new BooruContentFilter(1, new(BooruPostClaimRating.General, "", []));
+        var displayed = profile.Catalog.Read() with { PresentationFilter = rules };
+        Assert.NotNull(displayed.VisiblePost(original.Identity));
+        using (profile.Catalog.HoldObservedPage([incoming]))
+        {
+            Assert.Equal(restricted, displayed.VisiblePost(original.Identity) is null);
+            await profile.Queue.SetPausedAsync(false);
+            var outcome = await pending.Completion.WaitAsync(TestWait.Timeout);
+            Assert.Equal(restricted ? BooruOriginalDownloadState.ContentBlocked : BooruOriginalDownloadState.Linked, outcome.State);
+        }
+        Assert.Equal(restricted ? 0 : 1, cdn.Requests.Count);
+        Assert.Equal(restricted, profile.Catalog.TryGetPost(original.Identity)!.LocalAssetId is null);
+    }
+
+    private sealed class InterruptedObservation(DanbooruWatcherQueueAdmission admission, Action interrupt) : IDanbooruWatcherAdmissionPort
+    {
+        public Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken token)
+        {
+            if (post.PostId == "43") interrupt();
+            return admission.ObserveAsync(post, stamp, token);
+        }
+
+        public Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+            CancellationToken token) => throw new InvalidOperationException("Interrupted page admitted a finding.");
     }
 
     [Fact]

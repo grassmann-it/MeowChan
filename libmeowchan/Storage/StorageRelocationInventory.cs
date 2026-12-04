@@ -24,7 +24,8 @@ internal sealed record RelocationSelection(ResourceId[] Threads, string[] WorkUr
     string[]? Directories = null, BooruPostKey[]? PendingBooru = null);
 
 internal sealed record RelocationInventory(RelocationPlan[] Plans, string[] Roots, Dictionary<string, string> Identities,
-    StorageRelocationIssue[] Findings, RelocationSelection Selection, string? SourceFingerprint)
+    StorageRelocationIssue[] Findings, RelocationSelection Selection, string? SourceFingerprint,
+    IReadOnlyList<StorageRelocationBooruDirectory> BooruDirectories)
 {
     internal bool Waiting => Plans.Any(plan => plan.Waiting)
         || Array.Exists(Findings, issue => issue.Code == StorageRelocationIssueCode.PendingTransfer);
@@ -99,10 +100,18 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         foreach (string directory in candidates.OrderBy(Priority).ThenBy(path => path, StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
+            int firstFinding = findings.Count;
+            InspectDirectory(directory);
+            for (int i = firstFinding; i < findings.Count; i++)
+                findings[i] = findings[i] with { SourceDirectory = directory };
+        }
+
+        void InspectDirectory(string directory)
+        {
             if (trashReservations.Contains(directory))
             {
                 findings.Add(StorageRelocationIssues.LegacyTrashReservation(directory));
-                continue;
+                return;
             }
             RelocationArchiveOwner[] archiveOwners = archiveByDir.GetValueOrDefault(directory) ?? [];
             ManualImportBatch[] importOwners = importByDir.GetValueOrDefault(directory) ?? [];
@@ -116,20 +125,20 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
             {
                 if (StorageRelocationPaths.Equal(destination, directory))
                     findings.Add(new(StorageRelocationIssueCode.UnsafePath, directory, "The destination is a managed media directory.", true));
-                continue;
+                return;
             }
 
             if (StorageRelocationReferences.Overlap(lease.ProfileDirectory, directory)
                 || snapshot.ProfileRoots.Any(root => StorageRelocationReferences.Overlap(root, directory)))
             {
                 findings.Add(new(StorageRelocationIssueCode.ProfileOwned, directory, "Profile-owned archive payload remains with its profile."));
-                continue;
+                return;
             }
 
             if (snapshot.ExternalRoots.Any(root => StorageRelocationReferences.Overlap(root, directory)))
             {
                 findings.Add(new(StorageRelocationIssueCode.ExternalFolder, directory, "This directory overlaps a read-only folder source."));
-                continue;
+                return;
             }
 
             bool pending = queue.HasStorageRelocationTransfer(directory)
@@ -155,7 +164,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                     else if (pending && !StorageRelocationPaths.Inside(directory, destination)) AddPending(directory);
                     else if (!pending)
                         findings.Add(new(StorageRelocationIssueCode.MissingMedia, directory, "The referenced media directory is absent."));
-                    continue;
+                    return;
                 }
 
                 StorageRelocationPaths.VerifySeparate(directory, destination);
@@ -164,19 +173,19 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 if (!physicalCandidates.Add(identity.Key))
                 {
                     findings.Add(new(StorageRelocationIssueCode.UnsafePath, directory, "Multiple paths resolve to this source directory.", true));
-                    continue;
+                    return;
                 }
                 if (pending) AddPending(directory);
                 roots.Add(declaredRoots.FirstOrDefault() ?? directory);
                 var (files, requested, manifest) = ReadManifest(directory, findings, fileIdentities, token);
-                if (files.Length == 0) continue;
+                if (files.Length == 0) return;
                 if (archiveOwners.All(owner => !SelectedArchive(owner))
                     && booruOwners.All(post => !selectedBooru.Contains(post.Identity))
                     && importOwners.All(batch => !selectedImports.Contains(batch.Id)))
                 {
                     if (!pending) findings.Add(new(StorageRelocationIssueCode.UnresolvedReference, directory,
                         "There is work for these files, but no archive or catalog owner can be switched."));
-                    continue;
+                    return;
                 }
                 if (booruOwners.Where(post => selectedBooru.Contains(post.Identity)).Any(post => post.LocalAssetId is not { } id
                         || manifest?.FindById(id) is not { } asset || !StorageRelocationPaths.Equal(asset.Path, post.LocalPath))
@@ -187,7 +196,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                             || !string.Equals(asset.Sha256, item.Sha256, StringComparison.OrdinalIgnoreCase))))
                 {
                     findings.Add(new(StorageRelocationIssueCode.UnresolvedReference, directory, "A catalog link has no matching published asset in this manifest."));
-                    continue;
+                    return;
                 }
                 Guid? sourceOwnership = ownership.Find(directory, identity.RelocationToken, files);
                 if (sourceOwnership is null)
@@ -251,7 +260,13 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 Booru = OrderBooru(plan.Booru), Imports = plan.Imports.Order().ToArray()
             })
         })));
-        return new(plans.ToArray(), roots.Order(StringComparer.Ordinal).ToArray(), identities, findings.Distinct().ToArray(), selection, fingerprint);
+        StorageRelocationBooruDirectory[] booruDirectories = includeRootEntries
+            ? booruByDir.SelectMany(pair => pair.Value.Select(post => new StorageRelocationBooruDirectory(pair.Key, post.Identity)))
+                .Concat(pendingBooruByDir.SelectMany(group => group.Select(post => new StorageRelocationBooruDirectory(group.Key, post.Identity))))
+                .Distinct().ToArray()
+            : [];
+        return new(plans.ToArray(), roots.Order(StringComparer.Ordinal).ToArray(), identities, findings.Distinct().ToArray(), selection,
+            fingerprint, booruDirectories);
 
         void AddPending(string directory)
         {
@@ -303,7 +318,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         selection.WorkUrls.Order(StringComparer.Ordinal).ToArray(), OrderBooru(selection.Booru), selection.Imports.Order().ToArray(),
         selection.Directories?.Order(StringComparer.Ordinal).ToArray(), selection.PendingBooru is { } pending ? OrderBooru(pending) : null);
 
-    private static string BoundBooruDirectory(BooruPostRecord post)
+    internal static string BoundBooruDirectory(BooruPostRecord post)
     {
         BooruMediaKey original = post.OriginalIdentity;
         string directory = original.UsesLegacyLayout
@@ -409,6 +424,6 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         if (media.LegacyPath is { } legacy) yield return MediaDirectory(legacy);
     }
 
-    private static string MediaDirectory(string path) => Path.GetDirectoryName(StorageRelocationPaths.Normalize(path))
+    internal static string MediaDirectory(string path) => Path.GetDirectoryName(StorageRelocationPaths.Normalize(path))
         ?? throw new InvalidDataException("A work or catalog file path has no parent directory.");
 }

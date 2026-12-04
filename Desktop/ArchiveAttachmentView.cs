@@ -481,14 +481,24 @@ public sealed class ArchiveAttachmentView : UserControl
         _column = new AttachmentColumn { Lead = fileLine, Frame = _slot, Trail = _provenance,
             Children = { fileLine, _slot, _provenance } };
         Content = _column;
-        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
-        EffectiveViewportChanged += (_, e) =>
+        DataContextChanged += (_, _) => { _missing = false; _expanded = false; WatchAspect(VisualRoot == null ? null : DataContext as ArchiveAttachmentRow); Reset(); UpdateLabel(); RefreshInlineVideo(); RestoreExpanded(); if (_visible) _ = LoadAsync(); };
+        Rect? lastViewport = null;
+        void ApplyViewport(Rect viewport)
         {
             Rect bounds = new(Bounds.Size);
-            bool intersects = bounds.Intersects(e.EffectiveViewport) && IsEffectivelyVisible;
+            bool intersects = _windowVisible && IsEffectivelyVisible && bounds.Intersects(viewport);
             SetViewportVisible(intersects);
-            _inlineVideo?.ApplyViewport(intersects, intersects && e.EffectiveViewport.Contains(bounds));
-        };
+            _inlineVideo?.ApplyViewport(intersects, intersects && viewport.Contains(bounds));
+        }
+        EffectiveViewportChanged += (_, e) => { lastViewport = e.EffectiveViewport; ApplyViewport(e.EffectiveViewport); };
+        DetachedFromVisualTree += (_, _) => lastViewport = null;
+        ThumbnailViewport.TrackWindow(this, shown =>
+        {
+            _windowVisible = shown;
+            if (!shown) SetViewportVisible(false);
+            else if (lastViewport is { } viewport) ApplyViewport(viewport);
+            else RefreshViewport();
+        });
         AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(RefreshViewport, DispatcherPriority.Loaded);
         SizeChanged += (_, _) => RefreshViewport();
         // Ancestor visibility can change without resizing this reserved slot.
@@ -512,8 +522,17 @@ public sealed class ArchiveAttachmentView : UserControl
             subscribed = false;
         }
         this.AttachedToVisualTree += SubscribeLayout;
-        AttachedToVisualTree += (_, _) => { MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel; UpdateLabel(); };
-        DetachedFromVisualTree += (_, _) => MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        AttachedToVisualTree += (_, _) =>
+        {
+            WatchAspect(DataContext as ArchiveAttachmentRow);
+            MeowChan.Desktop.Commands.ShortcutService.Changed += UpdateLabel;
+            UpdateLabel();
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            WatchAspect(null);
+            MeowChan.Desktop.Commands.ShortcutService.Changed -= UpdateLabel;
+        };
         this.DetachedFromVisualTree += UnsubscribeLayout;
         DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); _autoplay?.Stop(); _ = _inlineVideo?.ReleaseAsync(); };
     }
@@ -702,9 +721,11 @@ public sealed class ArchiveAttachmentView : UserControl
         InvalidateMeasure();
     }
 
+    private bool _windowVisible;
+
     private void RefreshViewport()
     {
-        if (VisualRoot == null || !IsEffectivelyVisible || Bounds.Width <= 0 || Bounds.Height <= 0)
+        if (!_windowVisible || VisualRoot == null || !IsEffectivelyVisible || Bounds.Width <= 0 || Bounds.Height <= 0)
         { SetViewportVisible(false); return; }
         ScrollViewer? scroll = this.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
         Point? position = scroll == null ? null : this.TranslatePoint(default, scroll);

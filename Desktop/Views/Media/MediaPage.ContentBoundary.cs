@@ -42,12 +42,13 @@ namespace MeowChan
         {
             if (_lifetime.IsCancellationRequested) return;
             BooruContentProfileSnapshot? profile = ReadContentProfile?.Invoke();
-            if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !localRatingsChanged) return;
+            if (MediaContentBoundary.SameRules(_contentProfile, profile) && !localRatingsChanged) return;
             _tileHoverPreview.Clear();
             _contentProfile = profile;
             _stampBoundaryVersion++;
             RevokeSelectionComparisonForContentBoundary();
             RevokeContactSheetForContentBoundary();
+            if (_occurrences is { HasProviderEntries: true }) _occurrences.Close();
             if (_activeAlbumDialog?.HasOnlyLocalDraft != true) _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();
@@ -64,7 +65,7 @@ namespace MeowChan
 
         private MediaContentBoundary? ContentBoundaryForPresentation() =>
             _providerEntries > 0
-                ? new(MediaContentBoundary.RatingFilter(_contentProfile), ReadBooruCatalog)
+                ? new(_contentProfile?.Filter, ReadBooruCatalog)
                 : null;
 
         private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
@@ -75,8 +76,8 @@ namespace MeowChan
 
             bool Check()
             {
-                MediaContentBoundary boundary = new(MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()), ReadBooruCatalog);
-                return tile.Occurrences.All(entry => boundary.Allows(entry.Thread));
+                MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
+                return tile.Occurrences.All(boundary.Allows);
             }
         }
     }
@@ -93,12 +94,12 @@ namespace MeowChan.Desktop
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
 
         internal MediaContentBoundary ReadLocalMediaBoundary() =>
-            new(MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()), ReadBooruCatalog);
+            new(ReadLocalMediaContentProfile().Filter, ReadBooruCatalog);
 
         internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>
             _profileLease.TryRunExclusive(read, out bool allowed) ? allowed : null;
 
-        private bool AllowsLocalMediaThread(ResourceId thread) =>
+        internal bool AllowsLocalMediaThread(ResourceId thread) =>
             !BooruMediaIdentity.IsBooruThread(thread) || ReadLocalMediaBoundary().Allows(thread);
 
         internal bool AllowsLocalMediaSubjects(IReadOnlyList<MediaTagSubject> subjects)

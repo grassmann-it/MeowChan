@@ -3,6 +3,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -85,6 +86,49 @@ public sealed class ArchiveCleanupExecutionFilesTests
         Assert.Equal(3, bytes);
         Assert.False(File.Exists(fixture.Asset));
         Assert.True(File.Exists(fixture.Manifest));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedDeletionAfterLinuxRemountRequiresTheRecordedFile(bool replaceRemaining)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using Fixture fixture = new();
+        var row = await fixture.CreateAsync();
+        const string binding = "remount-fixture";
+        var first = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(fixture.Media, fixture.Profile, journalBinding: binding);
+        row = row with { Media = row.Media with { Directories = [first] } };
+        var files = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await Assert.ThrowsAsync<IOException>(() => ArchiveCleanupExecutionFiles.DeleteAsync(files, fixture.Profile,
+            () => Task.CompletedTask, _ => { }, null, binding, () => { }, default,
+            afterUnlinkForTests: () => throw new IOException("Interrupted after unlink")));
+        Assert.False(File.Exists(fixture.Asset));
+        var journal = Assert.IsType<ArchiveCleanupJournal>(ArchiveCleanupJournal.Read(fixture.Profile, fixture.Media, binding));
+        journal = journal with {
+            DirectoryIdentity = "ffffffffffffffff" + journal.DirectoryIdentity[16..],
+            Files = journal.Files.Select(file => file with { Identity = file.Identity!.Value with { Device = -1 } }).ToArray()
+        };
+        journal.Write(fixture.Profile, fixture.Media, () => { }, default, null);
+        if (replaceRemaining)
+        {
+            File.Move(fixture.Manifest, fixture.Manifest + ".saved");
+            File.Copy(fixture.Manifest + ".saved", fixture.Manifest);
+            File.Delete(fixture.Manifest + ".saved");
+        }
+        var reopened = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(fixture.Media, fixture.Profile, journalBinding: binding);
+        if (replaceRemaining)
+        {
+            Assert.NotNull(reopened.Error);
+            Assert.True(File.Exists(fixture.Manifest));
+            return;
+        }
+        Assert.Null(reopened.Error);
+        row = row with { Media = row.Media with { Directories = [reopened] } };
+        var resumed = await ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default);
+        await ArchiveCleanupExecutionFiles.DeleteAsync(resumed, fixture.Profile, () => Task.CompletedTask,
+            _ => { }, null, binding, () => { }, default);
+        Assert.False(File.Exists(fixture.Manifest));
     }
 
     [Fact]

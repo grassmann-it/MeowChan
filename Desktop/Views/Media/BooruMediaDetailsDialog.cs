@@ -30,6 +30,8 @@ internal sealed class BooruMediaDetailsDialog : Window
 {
     internal const string DialogName = "BooruMediaDetailsDialog";
     private readonly TextBlock _status = new() { Name = "BooruDetailsStatus", TextWrapping = TextWrapping.Wrap, MinHeight = 0 };
+    private readonly Func<bool>? _allowsContent;
+    private bool _revoked;
     private readonly Func<Uri, Task> _open;
     private readonly Func<Uri, Task> _copy;
     private readonly Func<string, Task> _copyText;
@@ -53,8 +55,10 @@ internal sealed class BooruMediaDetailsDialog : Window
     /// <param name="prepareSearch">Completes any first-use choice before handing over the query.</param>
     internal BooruMediaDetailsDialog(string postId, IReadOnlyList<string> fileLines, BooruMediaDetails? details,
         Func<Uri, Task> open, Func<Uri, Task> copy, Func<string, Task> copyText, Func<string, (bool Opened, int? Limit)>? useAsSearch,
-        Func<bool>? isSearchAvailable = null, Func<Window, Task<bool>>? prepareSearch = null, string? providerName = null)
+        Func<bool>? isSearchAvailable = null, Func<Window, Task<bool>>? prepareSearch = null, string? providerName = null,
+        Func<bool>? allowsContent = null)
     {
+        _allowsContent = allowsContent;
         _open = open ?? throw new ArgumentNullException(nameof(open));
         _copy = copy ?? throw new ArgumentNullException(nameof(copy));
         _copyText = copyText ?? throw new ArgumentNullException(nameof(copyText));
@@ -111,7 +115,17 @@ internal sealed class BooruMediaDetailsDialog : Window
     internal static (bool Opened, int? Limit) TryUseAsSearch(Func<bool>? availability, Func<string, (bool Opened, int? Limit)>? handoff, string query) =>
         IsSearchActionAvailable(availability, handoff) ? handoff!(query) : default;
 
-    private bool IsSearchActionAvailable() => IsSearchActionAvailable(_isSearchAvailable, _useAsSearch);
+    internal bool RefreshContentBoundary()
+    {
+        if (!_revoked && _allowsContent?.Invoke() != false) return true;
+        _revoked = true;
+        Content = null;
+        Title = string.Empty;
+        if (IsVisible) Close();
+        return false;
+    }
+
+    private bool IsSearchActionAvailable() => !_revoked && IsSearchActionAvailable(_isSearchAvailable, _useAsSearch);
 
     private void RemoveUnavailableSearchAction()
     {
@@ -159,6 +173,7 @@ internal sealed class BooruMediaDetailsDialog : Window
     {
         try
         {
+            if (!RefreshContentBoundary()) return;
             await action();
             _status.Text = successKey == null ? string.Empty : Texts.T(successKey);
         }
@@ -319,6 +334,7 @@ internal sealed class BooruMediaDetailsDialog : Window
 
     private async Task CopyTagsAsync(IReadOnlyList<string> names)
     {
+        if (!RefreshContentBoundary()) return;
         if (names.Count == 0) { _tagStatus.Text = Texts.T("booru.media.tags.search.none"); return; }
         try
         {
@@ -334,6 +350,7 @@ internal sealed class BooruMediaDetailsDialog : Window
     // The marked tags become an editable draft in a new Danbooru search tab.
     private async Task OpenSelectedTagDraftAsync()
     {
+        if (!RefreshContentBoundary()) return;
         BooruTagSearchPlan plan = BooruSourceTagSearch.Plan(SelectedTagNames());
         switch (plan.Problem)
         {
@@ -357,6 +374,7 @@ internal sealed class BooruMediaDetailsDialog : Window
             if (IsVisible && !IsSearchActionAvailable()) RemoveUnavailableSearchAction();
             return;
         }
+        if (!RefreshContentBoundary()) return;
         (bool opened, int? limit) = TryUseAsSearch(_isSearchAvailable, _useAsSearch, query);
         if (opened) { Close(); return; }
         if (limit is { } count)
@@ -374,6 +392,7 @@ internal sealed class BooruMediaDetailsDialog : Window
         }
         try
         {
+            if (!RefreshContentBoundary()) return;
             await _copyText(query);
             _tagStatus.Text = Texts.T("booru.media.tags.search.copied", query);
         }

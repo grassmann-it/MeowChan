@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
@@ -25,9 +26,10 @@ internal sealed record RelocationStage(Guid Id, string Source, string SourceIden
 
 internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocationRequest Request, string ProfileIdentity, string TargetIdentity,
     Dictionary<string, string> SourceIdentities, RelocationSelection Selection, RelocationStage[] Completed, RelocationStage? Current,
-    StorageRelocationState State, bool ReleaseRequested, StorageRelocationIssue[] Findings);
+    StorageRelocationState State, bool ReleaseRequested, StorageRelocationIssue[] Findings,
+    string? TargetVolume = null, string? ProfileVolume = null);
 
-internal sealed class StorageRelocationJournal(ProfileLease lease)
+internal sealed class StorageRelocationJournal(ProfileLease lease, Action<string>? beforeDirectoryFlush = null)
 {
     internal const string FileName = ".meowchan-storage-relocation-v1.json";
     internal const string LegacyFileName = "storage-relocation.json";
@@ -128,7 +130,15 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
                 }
                 lease.EnsureDirectoryIdentity();
                 if (replace && RegularProfileFile.TryGetIdentity(_path) != existing) throw Invalid();
+                using var parent = OperatingSystem.IsWindows() ? null :
+                    ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).OpenMatchingDirectory(lease.ProfileDirectory);
                 File.Move(temporary, _path, overwrite: replace);
+                if (parent != null)
+                {
+                    lease.EnsureDirectoryIdentity(parent);
+                    beforeDirectoryFlush?.Invoke(lease.ProfileDirectory);
+                    ProfileDirectoryIdentity.FlushPosixDirectory(parent);
+                }
             }
             finally { if (created && IsOwner(journal)) File.Delete(temporary); }
             return true;
@@ -148,7 +158,9 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
     }
 
     internal bool IsOwner(RelocationJournal journal) =>
-        ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity;
+        (journal.ProfileVolume == null || DownloadVolumeIdentity.Read(lease.ProfileDirectory, true) == journal.ProfileVolume)
+        && ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.MatchesRelocationToken(journal.ProfileIdentity,
+            confirmedVolume: journal.ProfileVolume != null) == true;
 
     private static void Validate(RelocationJournal journal)
     {

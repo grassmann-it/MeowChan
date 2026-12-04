@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -148,6 +149,20 @@ internal sealed record BooruPostClaim(
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     public IReadOnlyList<BooruPostClaimTag> Tags { get; init; } = Tags ?? Array.Empty<BooruPostClaimTag>();
     public IReadOnlyList<BooruPostClaimMedia> Media { get; init; } = Media ?? Array.Empty<BooruPostClaimMedia>();
+
+    internal BooruPostClaim WithContent(BooruPostClaim source, BooruPostClaimPresence fields)
+    {
+        fields &= BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags | BooruPostClaimPresence.Score;
+        if (fields == 0) return this;
+        BooruPostClaim target = this;
+        if (fields.HasFlag(BooruPostClaimPresence.Rating))
+            target = target with { Rating = source.Rating, RawRating = source.RawRating };
+        if (fields.HasFlag(BooruPostClaimPresence.Tags))
+            target = target with { Tags = source.Tags };
+        if (fields.HasFlag(BooruPostClaimPresence.Score))
+            target = target with { Score = source.Score };
+        return target with { Fields = target.Fields | fields };
+    }
 }
 
 /// <summary>
@@ -257,6 +272,22 @@ internal sealed record BooruCatalogSnapshot(
 {
     [JsonIgnore]
     internal Func<BooruPostKey, bool>? ContentUnconfirmed { get; init; }
+
+    [JsonIgnore]
+    internal BooruContentFilter? PresentationFilter { get; init; }
+
+    [JsonIgnore]
+    internal BooruCatalogStore? SourceStore { get; init; }
+
+    [JsonIgnore]
+    internal long ContentRevision { get; init; }
+
+    internal BooruContentDecision CheckContent(BooruPostClaim claim, BooruContentFilter? filter = null) =>
+        BooruContentFilter.Check(claim, filter ?? PresentationFilter, ContentUnconfirmed?.Invoke(claim.Identity) == true,
+            inProgress: SourceStore?.ObservationsInProgress(claim.Identity));
+
+    internal BooruPostRecord? VisiblePost(BooruPostKey identity) =>
+        TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
 
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;
@@ -387,6 +418,7 @@ internal sealed class BooruCatalogStore
     {
         internal BooruPendingContentStore PendingContent { get; } = new(lease);
         private long _localRatingRevision;
+        internal ConcurrentDictionary<BooruPostKey, ImmutableList<BooruPostClaim>> ObservingPage { get; } = new();
         internal ConcurrentDictionary<BooruPostKey, byte> FailedContentWrites { get; } = new();
         internal event Action? LocalRatingChanged;
         internal event Action<BooruPostKey>? WatcherFindingsChanged;
@@ -444,26 +476,90 @@ internal sealed class BooruCatalogStore
 
     internal long LocalRatingRevision => _changes.LocalRatingRevision;
 
-    internal bool IsContentUnconfirmed(BooruPostKey key)
+    internal IDisposable HoldObservedPage(IReadOnlyList<BooruPostClaim> posts) => new ObservedPage(_changes, posts);
+
+    private sealed class ObservedPage : IDisposable
+    {
+        private readonly CatalogChanges _changes;
+        private readonly IReadOnlyList<BooruPostClaim> _posts;
+
+        internal ObservedPage(CatalogChanges changes, IReadOnlyList<BooruPostClaim> posts)
+        {
+            _changes = changes;
+            _posts = posts;
+            foreach (var post in posts) changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList.Create(post), (_, prior) => prior.Add(post));
+        }
+
+        public void Dispose()
+        {
+            foreach (var post in _posts)
+            {
+                var remaining = _changes.ObservingPage.AddOrUpdate(post.Identity, ImmutableList<BooruPostClaim>.Empty, (_, prior) => prior.Remove(post));
+                if (remaining.IsEmpty)
+                    _changes.ObservingPage.TryRemove(new KeyValuePair<BooruPostKey, ImmutableList<BooruPostClaim>>(post.Identity, remaining));
+            }
+        }
+    }
+
+    internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
+        _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
+
+    internal IDisposable BeginContentRequest()
+    {
+        using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
+        return _lease.RunStoreWrite(admission, () =>
+        {
+            _changes.PendingContent.Begin(() => Read().Posts);
+            return new ContentRequest(this);
+        });
+    }
+
+    private sealed class ContentRequest(BooruCatalogStore store) : IDisposable
+    {
+        public void Dispose() => store._lease.RunExclusive(() =>
+        {
+            store._changes.PendingContent.End();
+            return true;
+        });
+    }
+
+    internal bool HasSavedTab(BooruPostKey key) => _lease.RunExclusive(() => _changes.PendingContent.HasSavedTab(key));
+
+    internal bool NeedsContentConfirmation(BooruPostKey key)
     {
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
         try
         {
+            if (!_changes.PendingContent.Interrupted && _changes.PendingContent.For(key) == 0) return false;
             // A successful replacement holds the lease through removal of its temporary fence.
-            return _changes.PendingContent.For(key) != 0 && _lease.RunExclusive(() => _changes.PendingContent.For(key) != 0);
+            return _lease.RunExclusive(() => _changes.PendingContent.Interrupted || _changes.PendingContent.For(key) != 0);
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
     }
 
+    internal BooruPendingContentStore.Session BeginObservationSession(string source, string instance)
+    {
+        using var admission = _lease.Admission.EnterStoreWriter();
+        return _lease.RunStoreWrite(admission, () => _changes.PendingContent.BeginSession(source, instance, () =>
+            ReadStorageRelocationSnapshot().Posts));
+    }
+
     internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
     {
-        if (_changes.FailedContentWrites.TryAdd(key, 0)) PublishContentConfirmationChanged(key);
+        // Preserve the request marker even if the admission domain refuses the following writer.
+        bool firstFailure = _lease.RunExclusive(() =>
+        {
+            _changes.PendingContent.RequireDurability(key);
+            return _changes.FailedContentWrites.TryAdd(key, 0);
+        });
+        if (firstFailure) PublishContentConfirmationChanged(key);
         // A catalog read can itself fail before the normal write-ahead fence is installed.
         using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
         _lease.RunStoreWrite(admission, () =>
         {
             var pending = _changes.PendingContent;
             pending.Set(key, pending.For(key) | fields);
+            pending.ConfirmDurability(key);
             return true;
         });
     }
@@ -565,12 +661,18 @@ internal sealed class BooruCatalogStore
     });
 
     /// <summary>Size of the catalog file, its counts and the configured write limit.</summary>
-    internal BooruCatalogUsage GetUsage() => _lease.RunExclusive(() =>
+    internal BooruCatalogUsage GetUsage(BooruContentFilter? presentationFilter = null) => _lease.RunExclusive(() =>
     {
         lock (_sync)
         {
             Cache cache = LoadLocked();
-            return new BooruCatalogUsage(cache.DocumentBytes, cache.Snapshot.Posts.Count, cache.Snapshot.Watchers.Count,
+            var postCount = cache.Snapshot.Posts.Count;
+            if (presentationFilter is not null)
+            {
+                var snapshot = cache.ForPresentation(this);
+                postCount = snapshot.Posts.Count(post => snapshot.CheckContent(post.Post, presentationFilter).IsAllowed);
+            }
+            return new BooruCatalogUsage(cache.DocumentBytes, postCount, cache.Snapshot.Watchers.Count,
                 DocumentLimitBytes);
         }
     });
@@ -580,8 +682,10 @@ internal sealed class BooruCatalogStore
         BooruCatalogSnapshot snapshot, BooruContentFilter? filter)
     {
         // The presentation fence is shared by report overlays and replaced when the local rating revision changes.
+        if (snapshot.SourceStore is { } store && !store._changes.ObservingPage.IsEmpty)
+            return new WatcherFindingCache(snapshot).For(filter ?? snapshot.PresentationFilter);
         object cacheKey = (object?)snapshot.ContentUnconfirmed ?? snapshot.Posts;
-        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot)).For(filter);
+        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot with { PresentationFilter = null })).For(filter ?? snapshot.PresentationFilter);
     }
 
     private sealed class WatcherFindingCache
@@ -607,8 +711,7 @@ internal sealed class BooruCatalogStore
             foreach (BooruPostRecord post in _snapshot.Posts)
             {
                 if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
-                    || _snapshot.ContentUnconfirmed?.Invoke(post.Identity) == true
-                    || filter?.Evaluate(post.Post).IsAllowed == false) continue;
+                    || !_snapshot.CheckContent(post.Post, filter).IsAllowed) continue;
                 bool locallyLinked = post.LocalAssetId is { Length: > 0 };
                 seen.Clear();
                 foreach (BooruFinding finding in post.Findings)
@@ -735,7 +838,7 @@ internal sealed class BooruCatalogStore
 
     /// <summary>Fences changed fields before replacing the catalog and releases only confirmed fields afterward.</summary>
     internal bool SaveObservedContent(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken,
-        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed)
+        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed, BooruPostClaim? observedMedia = null)
     {
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
@@ -751,6 +854,14 @@ internal sealed class BooruCatalogStore
                 var before = pending.For(identity);
                 // A failed withdrawal must retire the old original before a fresh affirmative response can admit it.
                 withdraw |= before.HasFlag(BooruPostClaimPresence.Media);
+                if (before.HasFlag(BooruPendingContentStore.RecheckOriginal) && (withdraw || observedMedia is not null))
+                {
+                    var previous = index < 0 ? null : cache.Snapshot.Posts[index].Post.Media
+                        .FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original);
+                    var current = observedMedia?.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original);
+                    withdraw |= previous != current;
+                    confirmed |= BooruPendingContentStore.RecheckOriginal;
+                }
                 var required = before | (content?.Fields ?? 0) | (withdraw ? BooruPostClaimPresence.Media : 0);
                 pending.Set(identity, required);
                 bool changed = false;
@@ -759,7 +870,7 @@ internal sealed class BooruCatalogStore
                     changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, admission, cancellationToken);
                     confirmed |= BooruPostClaimPresence.Media;
                 }
-                else if (content is not null && index >= 0)
+                else if (content is not null)
                 {
                     var next = Merged(cache, index, FreezeClaim(content), observedAtUtc);
                     WritePostLocked(cache, index, next, admission, cancellationToken);
@@ -767,6 +878,7 @@ internal sealed class BooruCatalogStore
                 }
                 var remaining = required & ~confirmed;
                 pending.Set(identity, remaining);
+                pending.ConfirmDurability(identity);
                 bool clearedFailure = remaining == 0 && _changes.FailedContentWrites.TryRemove(identity, out _);
                 if (clearedFailure || (before == 0) != (remaining == 0))
                     PublishContentConfirmationChanged(identity);
@@ -1029,8 +1141,8 @@ internal sealed class BooruCatalogStore
             if (_presentation is null || _presentationRevision != revision)
             {
                 _presentationRevision = revision;
-                _presentation = Snapshot with { ContentUnconfirmed = key =>
-                    store.LocalRatingRevision != revision || store.IsContentUnconfirmed(key) };
+                _presentation = Snapshot with { SourceStore = store, ContentRevision = revision, ContentUnconfirmed = key =>
+                    store.LocalRatingRevision != revision || store.NeedsContentConfirmation(key) };
             }
             return _presentation;
         }
@@ -1182,7 +1294,7 @@ internal sealed class BooruCatalogStore
         if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
             && (previous is null || AffectsWatcherFindings(previous, frozen)))
             _changes.PublishWatcherFindings(frozen.Identity);
-        if (previous is { LocalAssetId: not null } && RatingChanged(previous.Post, frozen.Post))
+        if (previous is not null && ContentFieldsChanged(previous.Post, frozen.Post))
             _changes.PublishLocalRating();
         return frozen;
     }
@@ -1209,7 +1321,7 @@ internal sealed class BooruCatalogStore
         if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
             && (previous is null || AffectsWatcherFindings(previous, frozen)))
             _changes.PublishWatcherFindings(frozen.Identity);
-        if (previous is { LocalAssetId: not null } && RatingChanged(previous.Post, frozen.Post))
+        if (previous is not null && ContentFieldsChanged(previous.Post, frozen.Post))
             _changes.PublishLocalRating();
         return frozen;
     }
@@ -1255,14 +1367,16 @@ internal sealed class BooruCatalogStore
         });
     }
 
-    private static bool RatingChanged(BooruPostClaim previous, BooruPostClaim next) =>
+    private static bool ContentFieldsChanged(BooruPostClaim previous, BooruPostClaim next) =>
         previous.Rating != next.Rating || previous.RawRating != next.RawRating
-        || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating);
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating)
+        || previous.Score != next.Score
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Score) != next.Fields.HasFlag(BooruPostClaimPresence.Score)
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Fields.HasFlag(BooruPostClaimPresence.Tags)
+        || !previous.Tags.SequenceEqual(next.Tags);
 
     private static bool AffectsWatcherFindings(BooruPostRecord previous, BooruPostRecord next) =>
-        RatingChanged(previous.Post, next.Post)
-        || previous.Post.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Post.Fields.HasFlag(BooruPostClaimPresence.Tags)
-        || !previous.Post.Tags.SequenceEqual(next.Post.Tags)
+        ContentFieldsChanged(previous.Post, next.Post)
         || previous.LocalAssetId != next.LocalAssetId || previous.LocalPath != next.LocalPath
         || previous.OriginalIntent != next.OriginalIntent || !previous.Findings.SequenceEqual(next.Findings);
 
@@ -1426,8 +1540,7 @@ internal sealed class BooruCatalogStore
             // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
             // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw
             // document first; missing keys keep their existing required/additive-key semantics below.
-            using (JsonDocument document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = _json.MaxDepth }))
-                RejectExplicitNullCollections(document.RootElement);
+            RejectExplicitNullCollections(bytes);
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
@@ -1441,42 +1554,23 @@ internal sealed class BooruCatalogStore
         }
     }
 
-    private static void RejectExplicitNullCollections(JsonElement root)
+    private static void RejectExplicitNullCollections(ReadOnlySpan<byte> bytes)
     {
-        RejectExplicitNullCollection(root, "posts");
-        RejectExplicitNullCollection(root, "watchers");
-        if (root.ValueKind != JsonValueKind.Object) return;
-
-        if (root.TryGetProperty("posts", out JsonElement posts) && posts.ValueKind == JsonValueKind.Array)
+        Utf8JsonReader reader = new(bytes);
+        while (reader.Read())
         {
-            foreach (JsonElement post in posts.EnumerateArray())
-            {
-                if (post.ValueKind != JsonValueKind.Object) continue;
-                RejectExplicitNullCollection(post, "findings");
-                if (post.TryGetProperty("post", out JsonElement claim) && claim.ValueKind == JsonValueKind.Object)
-                {
-                    RejectExplicitNullCollection(claim, "tags");
-                    RejectExplicitNullCollection(claim, "media");
-                }
-            }
+            if (reader.TokenType != JsonTokenType.PropertyName) continue;
+            bool collection = reader.ValueTextEquals("posts"u8) || reader.ValueTextEquals("watchers"u8)
+                || reader.ValueTextEquals("findings"u8) || reader.ValueTextEquals("tags"u8)
+                || reader.ValueTextEquals("media"u8) || reader.ValueTextEquals("knownPostIds"u8);
+            bool visit = collection || reader.ValueTextEquals("post"u8);
+            reader.Read();
+            if (collection && reader.TokenType == JsonTokenType.Null)
+                throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
+            // Only descend into catalog records and their claims. An ignored extension can
+            // contain arbitrary JSON, including a property with the same spelling.
+            if (!visit) reader.Skip();
         }
-
-        if (root.TryGetProperty("watchers", out JsonElement watchers) && watchers.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement watcher in watchers.EnumerateArray())
-            {
-                if (watcher.ValueKind == JsonValueKind.Object)
-                    RejectExplicitNullCollection(watcher, "knownPostIds");
-            }
-        }
-    }
-
-    private static void RejectExplicitNullCollection(JsonElement owner, string propertyName)
-    {
-        if (owner.ValueKind == JsonValueKind.Object
-            && owner.TryGetProperty(propertyName, out JsonElement value)
-            && value.ValueKind == JsonValueKind.Null)
-            throw new InvalidDataException($"The Booru catalog contains an explicit null collection: {propertyName}.");
     }
 
     private static void ValidateSnapshot(BooruCatalogSnapshot snapshot)
@@ -1924,25 +2018,44 @@ internal sealed class BooruCatalogStore
     private static string FindingIdentity(BooruPostKey identity, BooruFindingKind kind, string? watcherId, string? query) =>
         string.Join("|", identity.SourceId, identity.PostId, kind.ToString(), watcherId ?? string.Empty, query ?? string.Empty);
 
-    private static BooruPostClaim FreezeClaim(BooruPostClaim post) => post with
+    private static BooruPostClaim FreezeClaim(BooruPostClaim post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
     {
         InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Tags = Array.AsReadOnly(post.Tags.Select(tag => tag with { }).ToArray()),
-        Media = Array.AsReadOnly(post.Media.Select(media => media with { }).ToArray())
+        Tags = FreezeTags(post.Tags, knownTags),
+        Media = Array.AsReadOnly(post.Media.ToArray())
     };
 
-    private static BooruPostRecord FreezePostRecord(BooruPostRecord post) => post with
+    private static IReadOnlyList<BooruPostClaimTag> FreezeTags(IReadOnlyList<BooruPostClaimTag> tags, HashSet<BooruPostClaimTag>? knownTags)
+    {
+        BooruPostClaimTag[] copy = tags.ToArray();
+        if (knownTags != null)
+        {
+            for (int i = 0; i < copy.Length; i++)
+            {
+                if (knownTags.TryGetValue(copy[i], out var existing)) copy[i] = existing;
+                else knownTags.Add(copy[i]);
+            }
+        }
+        return Array.AsReadOnly(copy);
+    }
+
+    private static BooruPostRecord FreezePostRecord(BooruPostRecord post, HashSet<BooruPostClaimTag>? knownTags = null) => post with
     {
         InstanceId = post.InstanceId == BooruPostKey.DefaultInstance ? null : post.InstanceId,
-        Post = FreezeClaim(post.Post),
+        Post = FreezeClaim(post.Post, knownTags),
         Findings = FreezeFindings(post.Findings)
     };
 
     private static IReadOnlyList<BooruFinding> FreezeFindings(IEnumerable<BooruFinding> findings) =>
-        Array.AsReadOnly(findings.Select(finding => finding with { }).ToArray());
+        Array.AsReadOnly(findings.ToArray());
 
-    private static IReadOnlyList<BooruPostRecord> FreezePosts(IEnumerable<BooruPostRecord> posts) =>
-        Array.AsReadOnly(posts.Select(FreezePostRecord).ToArray());
+    private static IReadOnlyList<BooruPostRecord> FreezePosts(IEnumerable<BooruPostRecord> posts)
+    {
+        // This set dies with the load. The frozen lists share only equal, immutable
+        // tag records (name and category); nothing is interned across profiles or generations.
+        HashSet<BooruPostClaimTag> knownTags = new();
+        return Array.AsReadOnly(posts.Select(post => FreezePostRecord(post, knownTags)).ToArray());
+    }
 
     private static BooruWatcherRecord FreezeWatcher(BooruWatcherRecord watcher) => watcher with
     {
@@ -1960,17 +2073,11 @@ internal sealed class BooruCatalogStore
     private static byte[] ReadBounded(string path)
     {
         using FileStream stream = RegularProfileFile.OpenRead(path);
-        if (stream.Length > MaximumDocumentBytes)
-            throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
-        using MemoryStream contents = new();
-        byte[] buffer = new byte[81920];
-        int read;
-        while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
-        {
-            if (contents.Length + read > MaximumDocumentBytes)
-                throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
-            contents.Write(buffer, 0, read);
-        }
-        return contents.ToArray();
+        long length = stream.Length;
+        ProfileBooruCatalogReadStream.CheckLength(length);
+        byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() != -1) throw new InvalidDataException("The Booru catalog grew during the read.");
+        return bytes;
     }
 }

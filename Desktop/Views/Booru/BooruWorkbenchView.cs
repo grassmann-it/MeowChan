@@ -132,6 +132,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private LocalTagDraft? _localTagDraft;
     private bool _localTagRefreshQueued;
     private bool _localTagLoading;
+    private BooruCatalogStore? _localTagStore;
     private int _localTagSelection = -1;
     private readonly Button _submit = new() { Name = SubmitName };
     private readonly Button _cancel = new() { Name = CancelName };
@@ -292,6 +293,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         base.OnAttachedToVisualTree(e);
         _attached = true;
         if (_closed) return;
+        _localTagStore = LocalTagSession?.LocalMediaCatalog;
+        if (_localTagStore != null) _localTagStore.LocalRatingChanged += OnSuggestionEvidenceChanged;
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged += OnSuggestionEvidenceChanged;
         LayoutUpdated += OnListLayoutUpdated;
         LayoutUpdated += OnClockLayoutUpdated;
         // Keep subscriptions through transient detaches: late results remain in the model and are
@@ -303,6 +307,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
+        DetachSuggestionEvents();
         DismissLocalTags();
         _clock.Stop();
         _clockParked = false;
@@ -576,6 +581,18 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             new(view.ProviderId, view.InstanceId, source.Source?.BooruProfile, source.Content?.Snapshot.Filter));
     }
 
+    private void OnSuggestionEvidenceChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed && _attached && _localTagDraft != null) QueueLocalTags();
+    }, DispatcherPriority.Send);
+
+    private void DetachSuggestionEvents()
+    {
+        if (_localTagStore != null) _localTagStore.LocalRatingChanged -= OnSuggestionEvidenceChanged;
+        _localTagStore = null;
+        foreach (var source in _model.Sources) source.Queue.LocalStatesChanged -= OnSuggestionEvidenceChanged;
+    }
+
     private void QueueLocalTags()
     {
         DismissLocalTags();
@@ -680,6 +697,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private void CompleteLocalTag(LocalTagDraft draft, string tag)
     {
         if (!ReferenceEquals(draft, _localTagDraft) || draft != ReadLocalTagDraft(_model.Search.View)) return;
+        var latest = _readLocalTagCatalog != null ? _readLocalTagCatalog() : LocalTagSession?.ReadBooruCatalog();
+        if (!_localTags.IsCurrent(latest)) { QueueLocalTags(); return; }
         DismissLocalTags();
         string text = draft.Text[..draft.PrefixStart] + tag;
         _input.SetTextSilently(text);
@@ -1845,6 +1864,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        DetachSuggestionEvents();
         DisposePreviewPrivacy();
         CloseSearchMemory();
         DismissLocalTags();
