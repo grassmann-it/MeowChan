@@ -54,7 +54,8 @@ public sealed partial class MediaPage
         long selection = _selectionStamp;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_lifetime.IsCancellationRequested || visit != _workspaceFocusVisit || selection != _selectionStamp || !_grid.IsEffectivelyVisible
+            if (_lifetime.IsCancellationRequested || _panelObscured || visit != _workspaceFocusVisit
+                || selection != _selectionStamp || !_grid.IsEffectivelyVisible
                 || !window.IsActive || visitCurrent?.Invoke() == false) return;
             if (focus.GetFocusedElement() is { } current && !ReferenceEquals(current, previousFocus)) return;
 

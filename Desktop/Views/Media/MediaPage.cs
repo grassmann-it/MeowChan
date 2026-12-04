@@ -914,11 +914,11 @@ public sealed partial class MediaPage : UserControl
     /// <summary>Puts the keyboard focus back on the grid (its selected tile, else the first) once the tiles are laid out; the list itself is not focusable.</summary>
     internal void FocusGrid(Func<bool>? current = null) => Dispatcher.UIThread.Post(() =>
     {
-        if (_lifetime.IsCancellationRequested || !_grid.IsEffectivelyVisible || current?.Invoke() == false) return;
+        if (_lifetime.IsCancellationRequested || _panelObscured || !_grid.IsEffectivelyVisible || current?.Invoke() == false) return;
         int index = SelectedRow?.Index ?? (_grid.ItemCount > 0 ? 0 : -1);
         if (index < 0) return;
         _grid.ScrollIntoView(index);
-        if (current?.Invoke() == false) return; // Scrolling can run layout and invalidate the presentation.
+        if (_panelObscured || current?.Invoke() == false) return; // Scrolling can run layout and invalidate the presentation.
         (_grid.ContainerFromIndex(index) as Control ?? _grid).Focus();
     }, DispatcherPriority.Loaded);
 
