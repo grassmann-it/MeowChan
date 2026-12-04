@@ -372,11 +372,12 @@ public sealed partial class MediaStore
         }
         if (canSkipWrite && (bytes == null || Convert.ToHexStringLower(SHA256.HashData(bytes)) == manifestRead.Generation))
         {
-            if (verifyLocalPublication != null) item!.ContentProfileLease!.RunExclusive(() =>
+            if (verifyLocalPublication != null && item?.ContentProfileLease is { } owner) owner.RunExclusive(() =>
             {
                 verifyLocalPublication();
                 return true;
             });
+            else verifyLocalPublication?.Invoke();
             RegularProfileFileIdentity? current = await ConfirmUnchangedManifestAsync(destination, manifestRead, cancellationToken).ConfigureAwait(false);
             RememberWriterManifest(directory, manifestRead with { Canonical = true });
             return current;
@@ -399,13 +400,17 @@ public sealed partial class MediaStore
 
             RequireTargetVolume(directory, item, localImportTarget);
             bool canAdvanceVerification = false;
-            if (verifyLocalPublication == null) Publish();
-            else item!.ContentProfileLease!.RunExclusive(() =>
+            if (verifyLocalPublication != null && item?.ContentProfileLease is { } owner) owner.RunExclusive(() =>
             {
                 verifyLocalPublication();
                 Publish();
                 return true;
             });
+            else
+            {
+                verifyLocalPublication?.Invoke();
+                Publish();
+            }
             ownsTemporary = false;
             RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
             string generation = Convert.ToHexStringLower(SHA256.HashData(bytes!));

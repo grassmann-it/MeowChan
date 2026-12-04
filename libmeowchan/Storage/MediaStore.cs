@@ -29,6 +29,12 @@ public sealed record MediaCommitResult(string Path, long Length, string Sha256, 
     /// </summary>
     internal IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> TagHandovers { get; init; } = Array.Empty<MeowChan.Tags.MediaTagKeyHandover>();
     internal LocalOriginalReceipt? LocalOriginal { get; init; }
+    internal RegularProfileFileIdentity? PublishedFile { get; init; }
+    internal void RequirePublishedFile()
+    {
+        if (PublishedFile is { } expected && RegularProfileFile.TryGetIdentity(Path) != expected)
+            throw new InvalidDataException("The committed file changed before its receipt was recorded.");
+    }
     internal VerifiedOriginalStamp? Verification { get; init; }
 }
 
@@ -308,9 +314,8 @@ public sealed partial class MediaStore
 
     private void DiscardDownloadPartial(string path, DownloadItem item, RegularProfileFileIdentity identity)
     {
-        if (item.ContentProfileLease is not { IsHeld: false } && MatchesTargetVolume(Path.GetDirectoryName(path)!, item)
-            && RegularProfileFile.TryGetIdentity(path) == identity)
-            DeleteOwnTemporaryFile(path);
+        if (item.ContentProfileLease is not { IsHeld: false } && MatchesTargetVolume(Path.GetDirectoryName(path)!, item))
+            DeleteTemporaryGeneration(path, identity, BeforePartialDiscardForTests);
     }
 
     internal Task<MediaCommitResult> CommitVerifiedAsync(DownloadItem item, Stream source, string sha256,
@@ -335,6 +340,7 @@ public sealed partial class MediaStore
         string temporaryPath = prefix?.Path ?? Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
         RegularProfileFileIdentity? interruptedFile = null;
+        RegularProfileFileIdentity? stagedStamp = null;
         RegularProfileFileIdentity? localTemporaryIdentity = null;
         RegularProfileFileIdentity? localFlushedIdentity = null;
 
@@ -343,18 +349,16 @@ public sealed partial class MediaStore
             if (recordTemporary != null) await recordTemporary(temporaryPath, cancellationToken).ConfigureAwait(false);
             FileDigest digest;
             SourceMediaIntegrityPolicySnapshot? policy;
-            RegularProfileFileIdentity? stagedStamp = null;
             RegularProfileFileIdentity? localOriginalWritten = null;
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
             await using (FileStream temporaryStream = prefix == null
                 ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 81920,
-                    captureIdentity: item.WorkResourceUrl != null || recordLocalOriginal || validator != null)
+                    captureIdentity: true)
                 : OpenDownloadPrefix(item, prefix))
             {
                 ownsTemporary = true;
-                if (localSource != null)
-                    localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
+                localTemporaryIdentity = RegularProfileFile.TryGetIdentity(temporaryStream);
                 try
                 {
                     digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync,
@@ -377,8 +381,7 @@ public sealed partial class MediaStore
 
                 await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
                 temporaryStream.Flush(flushToDisk: true);
-                if (item.WorkResourceUrl != null)
-                    stagedStamp = RegularProfileFile.TryGetIdentity(temporaryStream);
+                stagedStamp = RegularProfileFile.TryGetIdentity(temporaryStream);
                 if (policy == null && recordLocalOriginal)
                     localOriginalWritten = stagedStamp;
             }
@@ -421,7 +424,7 @@ public sealed partial class MediaStore
                     if (localTargetRoot != null)
                         return await HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters).ConfigureAwait(false);
                     FileDigest? matching = await FindSameContentAsync(path, digest, cancellationToken, counters,
-                        captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
+                        captureIdentity: true).ConfigureAwait(false);
                     publishedStamp = matching?.Identity;
                     return matching != null;
                 }
@@ -514,6 +517,29 @@ public sealed partial class MediaStore
                 using LocalOriginalPublication? localPublication = localSource == null ? null
                     : await LocalOriginalPublication.OpenAsync(reused ? publishedPath : temporaryPath, localSource.StagedTargetIdentity,
                         localFlushedIdentity, digest, reused, cancellationToken).ConfigureAwait(false);
+                using var networkDirectory = localSource == null ? ProfileDirectoryIdentity.OpenDirectory(directory) : null;
+                using var stagedFile = networkDirectory == null ? null
+                    : RegularProfileFile.OpenReadRelative(networkDirectory, Path.GetFileName(temporaryPath));
+                if (stagedFile != null)
+                {
+                    if (stagedStamp is not { } flushed || RegularProfileFile.TryGetIdentity(stagedFile) is not { } opened
+                        || !NamesSameLocalFile(flushed, opened) || opened.Size != digest.Length
+                        || RegularProfileFile.TryGetIdentity(temporaryPath) != opened)
+                        throw ChangedDownload();
+                    // Closing a write handle can settle timestamps. Only a changed
+                    // generation needs another measurement before accepting it.
+                    if (flushed != opened && !reused)
+                    {
+                        var measured = HashFile(stagedFile, cancellationToken, counters, AdditionalDigests.None, digest.Length);
+                        if (measured.Sha256 != digest.Sha256 || RegularProfileFile.TryGetIdentity(stagedFile) != opened)
+                            throw ChangedDownload();
+                    }
+                    stagedStamp = opened;
+                }
+                using var reusedFile = !reused || networkDirectory == null ? null
+                    : RegularProfileFile.OpenReadRelative(networkDirectory, Path.GetFileName(publishedPath));
+                if (reusedFile != null && (publishedStamp == null || RegularProfileFile.TryGetIdentity(reusedFile) != publishedStamp))
+                    throw ChangedDownload();
                 // Park authorizes and journals its move under the same profile lease. Keep the final name
                 // check and no-replace publish together, including files with a conflict suffix.
                 LocalOriginalReceipt? localOriginal = null;
@@ -530,6 +556,7 @@ public sealed partial class MediaStore
                         RequireTargetVolume(directory, item);
                         if (HasConflictingBinding(publishedPath))
                             throw new InvalidDataException("Another attachment binding claims different bytes at the original asset path.");
+                        if (stagedFile != null && RegularProfileFile.TryGetIdentity(temporaryPath) != stagedStamp) throw ChangedDownload();
                         if (damagedOriginal is { } damaged)
                         {
                             if (RegularProfileFile.TryGetIdentity(publishedPath) != damaged)
@@ -553,6 +580,20 @@ public sealed partial class MediaStore
                 }
 
                 Action? verifyLocalManifest = null;
+                if (stagedFile != null)
+                {
+                    var verified = reusedFile ?? stagedFile;
+                    RequireTargetVolume(directory, item);
+                    if (publishedStamp == null || RegularProfileFile.TryGetIdentity(verified) != publishedStamp)
+                        throw ChangedDownload();
+                    verifyLocalManifest = () =>
+                    {
+                        if (RegularProfileFile.TryGetIdentity(verified) != publishedStamp
+                            || RegularProfileFile.TryGetIdentity(publishedPath) != publishedStamp)
+                            throw ChangedDownload();
+                    };
+                    verifyLocalManifest();
+                }
                 if (localPublication != null)
                 {
                     await localPublication.VerifyPublicationAsync(digest, reused, CancellationToken.None).ConfigureAwait(false);
@@ -618,9 +659,10 @@ public sealed partial class MediaStore
                         boundAssetId = FindBoundAssetId(manifestRead.Manifest, item);
                         continue;
                     }
+                    if (stagedFile != null) verifyLocalManifest!();
                     return ToResult(item, publishedPath, digest, reused) with
                     {
-                        AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
+                        AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal, PublishedFile = publishedStamp,
                         Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, GetVerifiedManifest(item, directory, manifestStamp), assetId)
                     };
                 }
@@ -653,10 +695,10 @@ public sealed partial class MediaStore
             // A refused local attempt may have found that this spelling now reaches another
             // directory. It only owns the staging name if it still identifies its own file.
             if (ownsTemporary && MatchesTargetVolume(directory, item)
-                && (localSource == null || localTemporaryIdentity is { } written
-                    && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current && NamesSameLocalFile(written, current)
-                    && (localFlushedIdentity == null || current == localFlushedIdentity)))
-                DeleteOwnTemporaryFile(temporaryPath);
+                && localTemporaryIdentity is { } written && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current
+                && NamesSameLocalFile(written, current)
+                && ((localFlushedIdentity ?? stagedStamp) is not { } flushed || current == flushed))
+                DeleteTemporaryGeneration(temporaryPath, current);
         }
     }
 

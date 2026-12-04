@@ -1812,6 +1812,7 @@ public partial class DownloadQueue
                 return;
             }
             committed = worker.CompletedResult ?? throw new InvalidDataException("Media worker returned without a committed asset receipt.");
+            committed.RequirePublishedFile();
             succeeded = true;
         }
         catch (LegacyTrashMediaUnavailableException)
@@ -2211,6 +2212,7 @@ public partial class DownloadQueue
             if (committed?.AssetId == null || committed.AcquisitionRevisionKey != item.AcquisitionRevisionKey
                 || !SameReferences(committed.AttachmentRevisionKeys, item.AttachmentReferences.Select(reference => reference.RevisionKey)))
                 throw new InvalidDataException("Media completion lacks the exact committed revision receipt.");
+            committed.RequirePublishedFile();
             bool sameAsset = previous.Status == MediaWorkStatus.Succeeded && previous.CommittedAssetId == committed.AssetId;
             next = previous with { Status = MediaWorkStatus.Succeeded, Attempts = 0, ConsecutiveNotFound = 0,
                 DueAt = null, Failure = null, HttpStatus = null, ManualAttempt = false,
