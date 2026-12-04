@@ -27,6 +27,10 @@ internal static class BundledFamilyExpansion
     private const BooruAccountOperations AccountOperations =
         BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher;
 
+    // gelbooru.com offers no automatic watcher in 1.2.0: the shipped plugin declares exactly these two operations.
+    private const BooruAccountOperations GelbooruAccountOperations =
+        BooruAccountOperations.Search | BooruAccountOperations.ReadPost;
+
     // The host's Danbooru descriptor supplies the shared wire paths/types. AIBooru's
     // shipped declaration requires all three search parameters and has its own query limits.
     private static readonly BooruSourceProfile AIBooruProfile = BooruEndpointPolicy.Danbooru with
@@ -59,7 +63,7 @@ internal static class BundledFamilyExpansion
     private static readonly BooruAccountDescriptor GelbooruAccount = new(BooruAccountAccess.Required, BooruAccountScheme.Query,
         [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "api_key"),
          new("user_id", BooruAccountFieldKind.UserId, "User ID", true, "user_id")],
-        AccountOperations, new Uri("https://gelbooru.com/index.php?page=account&s=options"));
+        GelbooruAccountOperations, new Uri("https://gelbooru.com/index.php?page=account&s=options"));
 
     internal static bool IsKnownAddition(string pluginId, string sourceId) =>
         (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru") or (Vichan, Dobrochan);

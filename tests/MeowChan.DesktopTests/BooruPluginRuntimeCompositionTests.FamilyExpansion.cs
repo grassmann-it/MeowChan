@@ -176,7 +176,10 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             await AssertChangedTargetBlockedAsync("endpoint", addition with { BooruProfile = booru with
                 { Endpoints = booru.Endpoints.Select(endpoint => endpoint == search ? changedSearch : endpoint).ToArray() } });
             await AssertChangedTargetBlockedAsync("account", addition with { Account = addition.Account! with
-                { Operations = BooruAccountOperations.Search | BooruAccountOperations.ReadPost } });
+                { Operations = gelbooru
+                    // The shipped gelbooru.com descriptor is Search | ReadPost; adding Watcher widens it and must be refused.
+                    ? BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher
+                    : BooruAccountOperations.Search | BooruAccountOperations.ReadPost } });
             await AssertBlockedAsync("unproven-old", hasOldProof: false, [proof], [oldSource]);
             await AssertBlockedAsync("unproven-new", hasOldProof: true, [], [oldSource]);
             await AssertBlockedAsync("unexpected-permission", hasOldProof: true, [proof], [oldSource, newSource]);
