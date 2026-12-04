@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using MeowChan.Booru;
 using MeowChan.PluginSdk;
 
@@ -56,7 +57,55 @@ internal static class BooruEndpointPolicy
         if (IsDanbooru(source.SourceId)) return Danbooru;
         if (source.SourceId == AIBooruSource.Id && !IsFixedAIBooru(source)) return null;
         if (source.BooruProfile is null || source.BooruProfile.Authentication != BooruAuthentication.None) return null;
-        return SdkValidation.ValidateBooruProfile(source).Count == 0 ? source.BooruProfile : null;
+        return IsValidProfile(source, source.BooruProfile) ? source.BooruProfile : null;
+    }
+
+    // The validation verdict of a declared profile belongs to one description object and to the exact entries its
+    // lists had when it was validated. Another description (new build, changed declaration, same source id) is
+    // validated on its own, and a list that no longer holds the validated entries is validated again.
+    private static readonly ConditionalWeakTable<SourceDescription, ValidatedProfile> Validated = new();
+    private static long s_profileValidations;
+
+    private static bool IsValidProfile(SourceDescription source, BooruSourceProfile profile)
+    {
+        if (Validated.TryGetValue(source, out ValidatedProfile? known) && known.Describes(profile)) return known.IsValid;
+        ValidatedProfile current = new(profile);
+        current.IsValid = SdkValidation.ValidateBooruProfile(source).Count == 0;
+        Interlocked.Increment(ref s_profileValidations);
+        Validated.AddOrUpdate(source, current);
+        return current.IsValid;
+    }
+
+    private sealed class ValidatedProfile(BooruSourceProfile profile)
+    {
+        private readonly BooruEndpoint[]? _endpoints = Copy(profile.Endpoints);
+        private readonly BooruQueryParameter[]?[]? _parameters = profile.Endpoints?.Select(endpoint => Copy(endpoint?.Parameters)).ToArray();
+        private readonly BooruTagCategory[]? _categories = Copy(profile.TagCategories);
+        private readonly BooruRating[]? _ratings = Copy(profile.Ratings);
+        private readonly string[]? _ratingValues = Copy(profile.Query?.RatingValues);
+
+        internal bool IsValid { get; set; }
+
+        internal bool Describes(BooruSourceProfile current)
+        {
+            if (!ReferenceEquals(current, profile) || !Same(current.Endpoints, _endpoints)
+                || !Same(current.TagCategories, _categories) || !Same(current.Ratings, _ratings)
+                || !Same(current.Query?.RatingValues, _ratingValues)) return false;
+            for (int index = 0; index < (_endpoints?.Length ?? 0); index++)
+                if (!Same(_endpoints![index]?.Parameters, _parameters![index])) return false;
+            return true;
+        }
+
+        private static T[]? Copy<T>(IReadOnlyList<T>? values) => values is null ? null : [.. values];
+
+        private static bool Same<T>(IReadOnlyList<T>? values, T[]? copy)
+        {
+            if (values is null || copy is null) return values is null && copy is null;
+            if (values.Count != copy.Length) return false;
+            for (int index = 0; index < copy.Length; index++)
+                if (!EqualityComparer<T>.Default.Equals(values[index], copy[index])) return false;
+            return true;
+        }
     }
 
     private static bool IsFixedAIBooru(SourceDescription source) =>
@@ -74,8 +123,10 @@ internal static class BooruEndpointPolicy
         return declared > floor ? declared : floor;
     }
 
-    internal static bool IsCanonicalPostId(string? id) =>
-        id is { Length: > 0 and <= MaximumPostIdDigits } && id[0] != '0' && id.All(char.IsAsciiDigit);
+    internal static bool IsCanonicalPostId(string? id) => id is not null && IsCanonicalPostId(id.AsSpan());
+
+    private static bool IsCanonicalPostId(ReadOnlySpan<char> id) =>
+        id.Length is > 0 and <= MaximumPostIdDigits && id[0] != '0' && id.IndexOfAnyExceptInRange('0', '9') < 0;
 
     /// <summary>
     /// Validates the user's explicit provider query for a search and returns the separator-normalized form the
@@ -191,10 +242,18 @@ internal static class BooruEndpointPolicy
 
     private static string? MetadataHost(SourceDescription source)
     {
-        string[] metadataHosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.Metadata))
-            .Select(host => host.Host).ToArray();
-        return metadataHosts.FirstOrDefault(value => value.Equals(source.BaseUri.IdnHost, StringComparison.OrdinalIgnoreCase))
-            ?? (metadataHosts.Length == 1 ? metadataHosts[0] : null);
+        // The metadata host named by BaseUri, else the only metadata host.
+        string? only = null;
+        int count = 0;
+        string? origin = null;
+        foreach (HttpHostDeclaration host in source.HttpHosts)
+        {
+            if (!host.Purpose.HasFlag(HttpHostPurpose.Metadata)) continue;
+            if (host.Host.Equals(origin ??= source.BaseUri.IdnHost, StringComparison.OrdinalIgnoreCase)) return host.Host;
+            only = host.Host;
+            count++;
+        }
+        return count == 1 ? only : null;
     }
 
     private static bool IsPageParameter(BooruParameterKind kind) => kind is BooruParameterKind.PageNumber
@@ -223,9 +282,9 @@ internal static class BooruEndpointPolicy
     {
         int placeholder = template.IndexOf("{post}", StringComparison.Ordinal);
         if (placeholder < 0) return string.Equals(template, path, StringComparison.Ordinal);
-        string prefix = template[..placeholder], suffix = template[(placeholder + 6)..];
-        return path.Length > prefix.Length + suffix.Length && path.StartsWith(prefix, StringComparison.Ordinal)
-            && path.EndsWith(suffix, StringComparison.Ordinal) && IsCanonicalPostId(path[prefix.Length..^suffix.Length]);
+        ReadOnlySpan<char> prefix = template.AsSpan(0, placeholder), suffix = template.AsSpan(placeholder + 6), actual = path;
+        return actual.Length > prefix.Length + suffix.Length && actual.StartsWith(prefix, StringComparison.Ordinal)
+            && actual.EndsWith(suffix, StringComparison.Ordinal) && IsCanonicalPostId(actual[prefix.Length..^suffix.Length]);
     }
 
     private static bool IsValidQuery(string query, BooruEndpoint endpoint, string sourceId, BooruSourceProfile profile)
