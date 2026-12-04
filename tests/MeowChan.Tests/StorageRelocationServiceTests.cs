@@ -750,6 +750,35 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Theory]
+    [InlineData("contents")]
+    [InlineData("parent")]
+    [InlineData("journal")]
+    public async Task DirectoryFlushFailureStopsBeforeTheFirstCatalogSwitch(string interrupt)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        bool interrupted = false;
+        f.Service.BeforeDirectoryFlushForTests = path =>
+        {
+            string boundary = path == f.Target ? "parent" : path != f.Profile ? "contents"
+                : new StorageRelocationJournal(f.Lease).Read()?.Current?.Switching == true ? "journal" : "checkpoint";
+            if (!interrupted && boundary == interrupt)
+            {
+                interrupted = true;
+                throw new IOException("Directory fsync interrupted");
+            }
+        };
+        Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+        Assert.True(interrupted);
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine((await f.DirectoryOfAsync(First))!, Path.GetFileName(source))));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task SwitchingAfterDeviceRenumberingRequiresTheRecordedVolume(bool sameVolume)

@@ -47,7 +47,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         _lease = lease;
         _queue = queue;
-        _journal = new(lease);
+        _journal = new(lease, path => BeforeDirectoryFlushForTests?.Invoke(path));
         _ownership = new(lease);
         _references = new(lease, archive, work, booru, imports, privateTags, tagQueue, readTargetVolume, persons);
         _onPersonsSwitched = onPersonsSwitched;
@@ -62,6 +62,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
 
     // Test seams observe real filesystem/SQLite checkpoints. None can
     // authorize a switch or substitute a successful digest.
+    internal Action<string>? BeforeDirectoryFlushForTests { get; set; }
     internal Action<string>? BeforePublishForTests { get; set; }
     internal Action? AfterSwitchMarkerForTests { get; set; }
     internal Action? AfterFirstSourceRemovalForTests { get; set; }
@@ -447,6 +448,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }
         VerifyTarget(journal, stage, token);
         RequireNoInterruptedCopies(target, stage);
+        FlushPublishedDirectories(journal, stage);
         stage = stage with { Copied = true };
         journal = Save(journal with { Current = stage }, admission);
 
@@ -556,6 +558,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         using IDisposable trashReservation = LegacyTrashStore.ReserveDirectories(_lease, [stage.Source, stage.Target(root)]);
         StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity, journal.TargetVolume);
         VerifyTarget(journal, stage, token);
+        FlushPublishedDirectories(journal, stage);
+        // Replay can see a rename whose directory flush was interrupted.
+        if (!OperatingSystem.IsWindows())
+        {
+            using var profile = ProfileDirectoryIdentity.OpenDirectory(_lease.ProfileDirectory);
+            _lease.EnsureDirectoryIdentity(profile);
+            ProfileDirectoryIdentity.FlushPosixDirectory(profile);
+        }
         using IDisposable? transfer = reserveTransfer ? _queue.TryReserveStorageRelocation(stage.Source) : null;
         if (reserveTransfer && transfer == null)
             return Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission);
@@ -563,6 +573,23 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         RelocationJournal result = _lease.RunStoreWrite(admission, () => FinishSwitchLocked(journal, stage, admission, out updates));
         NotifySwitched(updates);
         return result;
+    }
+
+    private void FlushPublishedDirectories(RelocationJournal journal, RelocationStage stage)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string root = journal.Request.DestinationRoot;
+        Flush(stage.Target(root), stage.TargetIdentity);
+        Flush(root, journal.TargetIdentity);
+
+        void Flush(string path, string token)
+        {
+            var identity = StorageRelocationPaths.VerifyDirectory(path, token, journal.TargetVolume);
+            using var handle = identity.OpenMatchingDirectory(path);
+            BeforeDirectoryFlushForTests?.Invoke(path);
+            ProfileDirectoryIdentity.FlushPosixDirectory(handle);
+            identity.EnsureMatches(path);
+        }
     }
 
     private RelocationJournal FinishSwitchLocked(RelocationJournal journal, RelocationStage stage,
