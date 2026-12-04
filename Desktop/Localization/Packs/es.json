@@ -3228,6 +3228,8 @@
     "archive.columns.favorite": "Favorito",
     "archive.columns.identity": "Fuente / tablón",
     "archive.columns.title": "Título / ID",
+    "archive.columns.readingPlace": "Punto de lectura",
+    "archive.columns.readingPlace.at": "En >>{0}",
     "archive.columns.posts": "Publicaciones",
     "archive.columns.media": "Versiones guardadas",
     "archive.media.countLoading": "Versiones de medios guardadas: contando…",

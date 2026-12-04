@@ -243,11 +243,11 @@ public sealed class ArchiveColumnFitTests : IDisposable
     }
 
     [Fact]
-    public void TheStarIsTheLastKeyAndThePinnedKeySoOlderIndexesStayValid()
+    public void TheStarRemainsPinnedAndAppendedKeysPreserveOlderIndexes()
     {
         string preferences = Source("Desktop/Views/Archive/ArchivePage.ViewPreferences.cs");
-        // "foundIn" (Relevance) is appended after "favorite" the same way: the indexes 0..8 of saved layouts keep their meaning.
-        Assert.Contains("\"lastCapture\", \"tags\", \"favorite\", \"foundIn\"];", preferences);
+        // New columns are appended so the indexes of saved layouts keep their meaning.
+        Assert.Contains("\"lastCapture\", \"tags\", \"favorite\", \"foundIn\", \"readingPlace\"];", preferences);
         Assert.Equal("favorite", ArchivePage.PinnedColumnKey);
     }
 

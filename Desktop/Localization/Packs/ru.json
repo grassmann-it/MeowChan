@@ -3245,6 +3245,8 @@
     "archive.columns.favorite": "Избранное",
     "archive.columns.identity": "Источник / доска",
     "archive.columns.title": "Заголовок / ID",
+    "archive.columns.readingPlace": "Место чтения",
+    "archive.columns.readingPlace.at": "На посте >>{0}",
     "archive.columns.posts": "Посты",
     "archive.columns.media": "Сохранённые версии",
     "archive.media.countLoading": "Сохранённые версии медиа: подсчёт…",

@@ -2854,6 +2854,8 @@
     "archive.columns.favorite": "Ulubione",
     "archive.columns.identity": "Źródło / tablica",
     "archive.columns.title": "Tytuł / ID",
+    "archive.columns.readingPlace": "Miejsce czytania",
+    "archive.columns.readingPlace.at": "Przy poście >>{0}",
     "archive.columns.posts": "Posty",
     "archive.columns.media": "Zapisane wersje",
     "archive.media.countLoading": "Zapisane wersje mediów: liczenie…",

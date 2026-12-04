@@ -2855,6 +2855,8 @@
     "archive.columns.favorite": "Oblíbené",
     "archive.columns.identity": "Zdroj / board",
     "archive.columns.title": "Název / ID",
+    "archive.columns.readingPlace": "Místo čtení",
+    "archive.columns.readingPlace.at": "U příspěvku >>{0}",
     "archive.columns.posts": "Příspěvky",
     "archive.columns.media": "Uložené verze",
     "archive.media.countLoading": "Uložené verze médií: počítá se…",

@@ -2833,6 +2833,8 @@
     "archive.columns.favorite": "Favorito",
     "archive.columns.identity": "Fonte / board",
     "archive.columns.title": "Título / ID",
+    "archive.columns.readingPlace": "Posição de leitura",
+    "archive.columns.readingPlace.at": "Na postagem >>{0}",
     "archive.columns.posts": "Postagens",
     "archive.columns.media": "Versões salvas",
     "archive.media.countLoading": "Versões de mídia salvas: contando…",

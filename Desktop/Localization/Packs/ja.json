@@ -3062,6 +3062,8 @@
     "archive.columns.favorite": "お気に入り",
     "archive.columns.identity": "ソース／板",
     "archive.columns.title": "タイトル／ID",
+    "archive.columns.readingPlace": "読書位置",
+    "archive.columns.readingPlace.at": "投稿 >>{0}",
     "archive.columns.posts": "投稿",
     "archive.columns.media": "保存バージョン",
     "archive.media.countLoading": "保存済みメディアのバージョン: 集計中…",
