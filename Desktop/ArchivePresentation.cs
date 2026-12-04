@@ -24,6 +24,15 @@ internal sealed partial record ArchiveThreadRow(ArchiveThreadSummary Summary, Th
     public string Status => Summary.LastCapturedAt == null ? Texts.T("archive.mediaOnly")
         : Texts.Count("archive.postsCount", Summary.PostCount);
     public int Posts => Summary.PostCount;
+    public string ReadingPlaceText { get; private set; } = string.Empty;
+
+    internal void UpdateReadingPlace(LocalReadingPosition? position)
+    {
+        string text = position == null ? string.Empty : Texts.T("archive.columns.readingPlace.at", position.PostId);
+        if (ReadingPlaceText == text) return;
+        ReadingPlaceText = text;
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ReadingPlaceText)));
+    }
     public string SourceStatus => Texts.T(Summary.SourceState switch
     {
         ThreadSourceState.Archived => "archive.sourceArchived",

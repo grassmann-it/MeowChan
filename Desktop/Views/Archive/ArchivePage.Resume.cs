@@ -16,6 +16,30 @@ namespace MeowChan;
 
 public partial class ArchivePage
 {
+    private bool _readingPlaceEnabled;
+    private IReadOnlyList<LocalReadingHistoryEntry> _archiveReadingHistory = Array.Empty<LocalReadingHistoryEntry>();
+    private IReadOnlyDictionary<ResourceId, LocalReadingPosition> _archiveReadingPlaces = new Dictionary<ResourceId, LocalReadingPosition>();
+
+    internal void SetArchiveReadingPlaces(bool enabled, IReadOnlyList<LocalReadingHistoryEntry> entries)
+    {
+        if (_ended) return;
+        if (!ReferenceEquals(entries, _archiveReadingHistory))
+        {
+            _archiveReadingHistory = entries;
+            _archiveReadingPlaces = entries.ToDictionary(entry => entry.Position.ThreadId, entry => entry.Position);
+            UpdateArchiveReadingPlaceRows(ArchiveVisibleRows);
+        }
+        if (_readingPlaceEnabled == enabled) return;
+        _readingPlaceEnabled = enabled;
+        ApplyArchiveColumns();
+    }
+
+    private void UpdateArchiveReadingPlaceRows(IEnumerable<ArchiveThreadRow> rows)
+    {
+        foreach (ArchiveThreadRow row in rows)
+            row.UpdateReadingPlace(_archiveReadingPlaces.GetValueOrDefault(row.Summary.Id));
+    }
+
     internal event Action<LocalReadingPosition>? ConsciousReadingPositionChanged;
     internal Func<bool>? ReadingPositionCaptureAllowed { get; set; }
     /// <summary>The saved reading place of a thread (RH1), for the "Continue reading" entry of the thread menu; null without one.</summary>

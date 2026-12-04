@@ -184,6 +184,7 @@ public partial class ArchivePage
             {
                 "identity" => ArchiveVisibleRows.Select(row => row.Identity),
                 "tags" => ArchiveVisibleRows.Select(row => row.TagColumnText),
+                "readingPlace" => ArchiveVisibleRows.Select(row => row.ReadingPlaceText),
                 _ => []
             }
             : key switch

@@ -65,6 +65,7 @@ public static partial class WorkViewPolicy
         new(ArchiveColumnId(ArchiveThreads, "work"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
         new(ArchiveColumnId(ArchiveThreads, "lastCapture"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
         new(ArchiveColumnId(ArchiveThreads, "tags"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Overflow, Direct),
+        Same(ArchiveColumnId(ArchiveThreads, "readingPlace"), WorkViewPage.Archive, WorkViewKind.Column, Overflow),
         new(ArchiveColumnId(ArchiveThreads, "*"), WorkViewPage.Archive, WorkViewKind.Column, Overflow, Direct, Direct),
         // Saved-media table columns (ArchivePage.MediaColumnKeys); the name always shows.
         Same(ArchiveColumnId(ArchiveMedia, "name"), WorkViewPage.Archive, WorkViewKind.Column, Required),

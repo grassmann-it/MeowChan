@@ -89,6 +89,11 @@ public partial class MainWindow
         {
             _readingResumeOptIn = _config.RememberReadingPosition;
             InvalidateReadingResumeState();
+            if (!_readingResumeOptIn)
+            {
+                ++_readingHistorySnapshotRevision;
+                _readingHistorySnapshot = Array.Empty<LocalReadingHistoryEntry>();
+            }
         }
         if (!_config.RememberReadingPosition) _readingResumeState = ReadingResumeState.Absent;
         else if (_restoreCompleted && !_isClosing && _session.State == DesktopSessionState.Ready
@@ -116,6 +121,9 @@ public partial class MainWindow
     {
         // The button joins the policy in InitializeReadingResume; before that nothing can be shown anyway.
         if (this.FindControl<Button>("ContinueReadingButton") is not Button button || WorkViewElement.GetId(button) == null) return;
+        bool showReadingPlaces = _config.RememberReadingPosition && !_readingPositionForgetPending;
+        _archivePage?.SetArchiveReadingPlaces(_config.RememberReadingPosition,
+            showReadingPlaces ? _readingHistorySnapshot : Array.Empty<LocalReadingHistoryEntry>());
         // Shown whenever the history has an entry: in every work view, on every page, with a thread open (ReadingResumeRouting.Visible).
         bool visible = !_readingPositionForgetPending && ReadingResumeRouting.Visible(_config.RememberReadingPosition,
             _readingHistorySnapshot.Count, _readingResumeState == ReadingResumeState.Present);
@@ -162,7 +170,7 @@ public partial class MainWindow
         // The archive list's thread menu offers "Continue reading at post No. n" for a thread that has a saved place (RH1).
         ArchivePage.ReadingPlaceFor = thread =>
         {
-            if (!_config.RememberReadingPosition) return null;
+            if (!_config.RememberReadingPosition || _readingPositionForgetPending) return null;
             _ = RefreshReadingHistorySnapshotAsync(); // Current for the next opening of a menu.
             return _readingHistorySnapshot.FirstOrDefault(entry => entry.Position.ThreadId == thread)?.Position;
         };
