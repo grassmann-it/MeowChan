@@ -13,11 +13,14 @@ internal readonly record struct VideoSeekRequest(long Generation, long Revision,
 internal sealed class VideoTimelineInteraction
 {
     private readonly object _gate = new();
-    private long _generation, _revision, _observed, _requested;
+    private long _generation, _revision, _observed, _requested, _seekRequests;
     private bool _pointer, _keyboard, _pending;
     internal event Action? SeekInteractionStarted;
     internal bool HasPendingSeek { get { lock (_gate) return _pending; } }
     internal long Revision { get { lock (_gate) return _revision; } }
+    /// <summary>Counts accepted seek requests only. Unlike <see cref="Revision"/> it ignores focus loss, cancelled
+    /// gestures and acknowledgements, so a watcher can tell "the position moved" from "an interaction ended".</summary>
+    internal long SeekRequests { get { lock (_gate) return _seekRequests; } }
     internal bool HasGesture { get { lock (_gate) return _pointer || _keyboard; } }
     internal long DisplayPosition { get { lock (_gate) return _pending || _pointer || _keyboard ? _requested : _observed; } }
 
@@ -67,6 +70,7 @@ internal sealed class VideoTimelineInteraction
     {
         _requested = position;
         _pending = true;
+        ++_seekRequests;
         return new VideoSeekRequest(_generation, ++_revision, position, length);
     }
 

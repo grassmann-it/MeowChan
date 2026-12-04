@@ -432,7 +432,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     {
         internal bool MarkerArmed;
         internal volatile bool Retired;
-        internal VideoStartupProbe? Probe;
+        internal VideoStartupWatch? Probe;
         internal bool HasUsableFrame;
     }
 
