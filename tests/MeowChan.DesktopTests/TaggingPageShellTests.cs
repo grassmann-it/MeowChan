@@ -267,14 +267,15 @@ public sealed class TaggingPageShellTests
             }
             else
             {
-                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Entry.Name == target.Item.Name,
-                    "the target selected in Media");
+                await WaitAsync(window, () => media.Grid.SelectedItem is MediaLibraryTileRow row && row.Tile.Occurrences.Any(entry => entry.Name == target.Item.Name),
+                    "the target occurrence selected in its duplicate tile");
                 Assert.Single(media.Grid.Selection.SelectedItems);
                 Assert.Same(media.Grid.ContainerFromIndex(media.Grid.SelectedIndex), window.FocusManager!.GetFocusedElement());
                 Assert.False(note.IsEffectivelyVisible);
             }
         }, secondImage: Convert.FromBase64String(
-            "iVBORw0KGgoAAAANSUhEUgAAABMAAAANCAIAAADE7sJwAAAAFklEQVR4nGMwdgklDzGM6hzVOQR1AgDPR8TVSHrz+wAAAABJRU5ErkJggg=="));
+            // Identical bytes: the queue key belongs to the second occurrence, not the main entry of the grouped tile.
+            "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII="));
 
     [Theory]
     [InlineData(false)]
