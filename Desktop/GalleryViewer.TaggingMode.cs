@@ -213,7 +213,6 @@ internal sealed partial class GalleryViewer
     {
         ApplyFocusTagTransferLabels();
         CommandBindings.EnsureIconBeforeText(_taggingBack, CommandCatalog.Get("tags.queue.back").Icon);
-        _taggingBack.Content = Texts.T("tagging.back");
         CommandBindings.ApplyLabeled(_taggingSkip, "tags.queue.skip", Texts.T("tagging.skip"));
         CommandBindings.EnsureIconBeforeText(_taggingFavorite, FavoriteAndNext.Icon);
         _taggingFavorite.Content = FavoriteAndNext.Label();
@@ -276,6 +275,7 @@ internal sealed partial class GalleryViewer
         string label = TaggingModeText.Back(action);
         string? key = CommandCatalog.ShortcutTooltipDisplay("tags.queue.back", "gallery-tagging");
         string tip = key == null ? label : label + " · " + key;
+        _taggingBack.Content = label;
         AutomationProperties.SetName(_taggingBack, label);
         AutomationProperties.SetHelpText(_taggingBack, tip);
         AutomationProperties.SetAcceleratorKey(_taggingBack, key ?? string.Empty);
