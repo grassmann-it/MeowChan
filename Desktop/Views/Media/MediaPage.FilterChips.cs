@@ -14,6 +14,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 using Ursa.Controls;
 
 namespace MeowChan;

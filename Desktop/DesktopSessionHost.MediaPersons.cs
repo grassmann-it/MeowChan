@@ -93,6 +93,7 @@ internal sealed partial class DesktopSessionHost
         {
             if (_publishedMediaPersons is not { } current || snapshot.Revision >= current.Revision)
                 Volatile.Write(ref _publishedMediaPersons, snapshot);
+            return true;
         });
         SignalChanged();
     }

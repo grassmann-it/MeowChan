@@ -54,7 +54,7 @@ public sealed partial class MediaPage
         _queryHint.Children.Add(_queryNote);
         _queryHint.Children.Add(_queryProblem);
         _queryPersonPicker.Children.Add(_queryPersonChoice);
-        Grid.SetColumn(_queryPersonApply, 1);
+        Avalonia.Controls.Grid.SetColumn(_queryPersonApply, 1);
         _queryPersonPicker.Children.Add(_queryPersonApply);
         _queryHint.Children.Add(_queryPersonPicker);
         _queryPersonChoice.SelectionChanged += (_, _) => _queryPersonApply.IsEnabled = _queryPersonChoice.SelectedItem != null;
