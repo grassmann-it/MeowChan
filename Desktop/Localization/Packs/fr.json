@@ -4026,7 +4026,7 @@
     "media.selection.openGallery": "Ouvrir dans la galerie",
     "media.selection.stampCount": "Appliquer le tampon ({0})",
     "media.matches.count": "Résultats : {0}",
-    "media.matches.taggable": "Résultats pouvant être tagués : {0} sur {1}",
+    "media.matches.taggable": "Taguables : {0} sur {1}",
     "media.matches.updating": "Mise à jour des résultats…",
     "media.matches.tag": "Taguer tous les résultats…",
     "media.toolbar.allMatches.tag": "Tous les résultats : Modifier les étiquettes…",

@@ -55,6 +55,25 @@ public sealed class MediaPolishBTests : IDisposable
             Assert.NotEqual("Any label", label);
         }
     }
+
+    [Fact]
+    public void TaggableMatchesUsesConciseFormInEnglishAndGerman()
+    {
+        Assert.Equal("Taggable: 4 of 4", Texts.T("media.matches.taggable", 4, 4));
+        Texts.SetLanguage("de");
+        Assert.Equal("Taggbar: 4 von 4", Texts.T("media.matches.taggable", 4, 4));
+    }
+
+    [Theory]
+    [MemberData(nameof(AllLanguages))]
+    public void TaggableMatchesFormatsBothCountsInEveryLanguage(string code)
+    {
+        Texts.SetLanguage(code);
+        string text = Texts.T("media.matches.taggable", "3", "5");
+        Assert.Contains("3", text, StringComparison.Ordinal);
+        Assert.Contains("5", text, StringComparison.Ordinal);
+        if (code != "en") Assert.NotEqual("Taggable: 3 of 5", text);
+    }
 }
 
 [Collection("Avalonia global state")]

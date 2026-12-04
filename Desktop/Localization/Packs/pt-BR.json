@@ -3769,7 +3769,7 @@
     "media.selection.openGallery": "Abrir na galeria",
     "media.selection.stampCount": "Aplicar carimbo ({0})",
     "media.matches.count": "Resultados: {0}",
-    "media.matches.taggable": "Resultados que podem receber tags: {0} de {1}",
+    "media.matches.taggable": "Etiquetáveis: {0} de {1}",
     "media.matches.updating": "Atualizando resultados…",
     "media.matches.tag": "Adicionar tags a todos os resultados…",
     "media.toolbar.allMatches.tag": "Todos os resultados: Editar tags…",

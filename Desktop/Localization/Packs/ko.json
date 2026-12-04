@@ -3831,7 +3831,7 @@
     "media.selection.openGallery": "갤러리에서 열기",
     "media.selection.stampCount": "스탬프 적용 ({0})",
     "media.matches.count": "검색 결과: {0}개",
-    "media.matches.taggable": "태그를 지정할 수 있는 결과: {1}개 중 {0}개",
+    "media.matches.taggable": "태그 가능: {1}개 중 {0}개",
     "media.matches.updating": "검색 결과 업데이트 중…",
     "media.matches.tag": "모든 검색 결과에 태그 지정…",
     "media.toolbar.allMatches.tag": "모든 검색 결과: 태그 편집…",

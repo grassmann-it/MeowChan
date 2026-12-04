@@ -3826,7 +3826,7 @@
     "media.selection.openGallery": "在图库中打开",
     "media.selection.stampCount": "应用印章（{0}）",
     "media.matches.count": "匹配结果：{0} 个",
-    "media.matches.taggable": "可添加标签的结果：{0} / {1}",
+    "media.matches.taggable": "可加标签：{0} / {1}",
     "media.matches.updating": "正在更新匹配结果…",
     "media.matches.tag": "为所有匹配结果添加标签…",
     "media.toolbar.allMatches.tag": "所有匹配结果：编辑标签…",

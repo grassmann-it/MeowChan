@@ -241,7 +241,7 @@ internal static class MediaLibraryCatalog
         ("media.selection.openGallery", "Open in gallery", "In Galerie öffnen"),
         ("media.selection.stampCount", "Apply stamp ({0})", "Stempel anwenden ({0})"),
         ("media.matches.count", "Matches: {0}", "Treffer: {0}"),
-        ("media.matches.taggable", "Taggable matches: {0} of {1}", "Taggbare Treffer: {0} von {1}"),
+        ("media.matches.taggable", "Taggable: {0} of {1}", "Taggbar: {0} von {1}"),
         ("media.matches.updating", "Updating matches…", "Treffer werden aktualisiert…"),
         ("media.matches.tag", "Tag all matches…", "Alle Treffer taggen…"),
         ("media.toolbar.allMatches.tag", "All matches: Edit tags…", "Alle Treffer: Tags bearbeiten…"),

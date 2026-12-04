@@ -4031,7 +4031,7 @@
     "media.selection.openGallery": "Abrir en la galería",
     "media.selection.stampCount": "Aplicar sello ({0})",
     "media.matches.count": "Resultados: {0}",
-    "media.matches.taggable": "Resultados que se pueden etiquetar: {0} de {1}",
+    "media.matches.taggable": "Etiquetables: {0} de {1}",
     "media.matches.updating": "Actualizando resultados…",
     "media.matches.tag": "Etiquetar todos los resultados…",
     "media.toolbar.allMatches.tag": "Todos los resultados: Editar etiquetas…",

@@ -3789,7 +3789,7 @@
     "media.selection.openGallery": "Otevřít v galerii",
     "media.selection.stampCount": "Použít razítko ({0})",
     "media.matches.count": "Výsledky: {0}",
-    "media.matches.taggable": "Výsledky, které lze označit: {0} z {1}",
+    "media.matches.taggable": "Lze označit: {0} z {1}",
     "media.matches.updating": "Aktualizace výsledků…",
     "media.matches.tag": "Označit všechny výsledky…",
     "media.toolbar.allMatches.tag": "Všechny výsledky: Upravit štítky…",

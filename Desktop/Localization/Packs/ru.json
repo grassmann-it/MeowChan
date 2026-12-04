@@ -4051,7 +4051,7 @@
     "media.selection.openGallery": "Открыть в галерее",
     "media.selection.stampCount": "Применить штамп ({0})",
     "media.matches.count": "Результаты: {0}",
-    "media.matches.taggable": "Результаты, которым можно назначить теги: {0} из {1}",
+    "media.matches.taggable": "Можно тегировать: {0} из {1}",
     "media.matches.updating": "Обновление результатов…",
     "media.matches.tag": "Назначить теги всем результатам…",
     "media.toolbar.allMatches.tag": "Все результаты: Изменить теги…",

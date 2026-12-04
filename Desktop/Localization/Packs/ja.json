@@ -3826,7 +3826,7 @@
     "media.selection.openGallery": "ギャラリーで開く",
     "media.selection.stampCount": "スタンプを適用（{0}）",
     "media.matches.count": "検索結果：{0}件",
-    "media.matches.taggable": "タグ付け可能な結果：{1}件中{0}件",
+    "media.matches.taggable": "タグ付け可能：{1}件中{0}件",
     "media.matches.updating": "検索結果を更新中…",
     "media.matches.tag": "すべての検索結果にタグ付け…",
     "media.toolbar.allMatches.tag": "すべての検索結果: タグを編集…",
