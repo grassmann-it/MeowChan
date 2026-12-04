@@ -730,8 +730,8 @@ public partial class DownloadQueue
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested || _stopping) { return; }
             BeforeSchedulePass?.Invoke();
             Transition? pass = null;
-            ScheduledWork? due = null;
-            ScheduledWork? verificationDue = null;
+            List<KeyValuePair<JobIdentity, ScheduledWork>> due = new();
+            KeyValuePair<JobIdentity, ScheduledWork>? verificationDue = null;
             Task changed;
             Task? capacityChanged = null;
             TimeSpan? delay = null;
@@ -768,7 +768,7 @@ public partial class DownloadQueue
                             {
                                 if (delay == null || wait < delay) delay = wait;
                             }
-                            else if (!IsTargetBlocked(candidate.Item)) verificationDue = candidate;
+                            else if (!IsTargetBlocked(candidate.Item)) verificationDue = entry;
                             continue;
                         }
                         DateTimeOffset at = candidate.Work.DueAt ?? now;
@@ -780,13 +780,17 @@ public partial class DownloadQueue
                             if (delay == null || untilDeadline < delay) delay = untilDeadline;
                             if (at >= deadline) continue;
                         }
+                        // A blocked volume parks only its own entries; other targets stay due.
                         if (IsTargetBlocked(candidate.Item)) continue;
-                        if (at <= now && due == null) due = candidate;
-                        else if (at > now && (delay == null || at - now < delay)) delay = at - now;
+                        if (at <= now) due.Add(entry);
+                        else if (delay == null || at - now < delay) delay = at - now;
                     }
-                    due ??= verificationDue;
+                    if (due.Count == 0 && verificationDue is { } verification) due.Add(verification);
                     foreach (ScheduledWork item in expired) _cleanupTransits.Add(item.Item);
-                    if (due != null) _cleanupTransits.Add(due.Item);
+                    // One scan yields an ordered batch: manual retries first, then by due time.
+                    // Every entry is revalidated just before its own admission (see TryClaimDueLocked).
+                    if (due.Count > 1) due.Sort(static (a, b) => CompareDue(a.Value, b.Value));
+                    if (due.Count > MaxScheduledBatch) due.RemoveRange(MaxScheduledBatch, due.Count - MaxScheduledBatch);
                     changed = _scheduleChanged.Task;
                 }
                 foreach (ScheduledWork item in expired)
@@ -801,27 +805,39 @@ public partial class DownloadQueue
                     finally { lock (_stateLock) _cleanupTransits.Remove(item.Item); }
                 }
                 if (expired.Count > 0) _changes.Signal();
-                if (due != null)
+                if (due.Count > 0)
                 {
-                    try
+                    pass.Dispose();
+                    pass = null;
+                    foreach ((JobIdentity key, ScheduledWork work) in due)
                     {
-                        pass.Dispose();
-                        pass = null;
-                        if (BeforeScheduledAdmission is { } beforeAdmission)
-                            await beforeAdmission(due.Item).ConfigureAwait(false);
-                        if (due.VerifyCompleted) TryStartCompletedMediaVerification(due);
-                        else
+                        lock (_stateLock)
                         {
-                            // Admission rechecks the exact scheduled row under its own resource fence.
-                            await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
-                            ReleaseScheduledWork(due);
+                            if (_stopping) return;
+                            // A suspended producer or newer schedule state is handled by the next scan.
+                            if (_producerSuspended) break;
+                            if (!TryClaimDueLocked(key, work, _timeProvider.GetUtcNow())) continue;
                         }
+                        try
+                        {
+                            if (BeforeScheduledAdmission is { } beforeAdmission)
+                                await beforeAdmission(work.Item).ConfigureAwait(false);
+                            if (work.VerifyCompleted) TryStartCompletedMediaVerification(work);
+                            else
+                            {
+                                // Admission rechecks the exact scheduled row under its own resource fence.
+                                await EnqueueCoreAsync(work.Item, _lifetime.Token, work.Work, parkBlocked: true).ConfigureAwait(false);
+                                ReleaseScheduledWork(work);
+                            }
+                        }
+                        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+                        catch (ProducerSuspendedException) { break; }
+                        catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
+                        catch (Exception error) { Quarantine(work.Item, error, work); }
+                        finally { lock (_stateLock) _cleanupTransits.Remove(work.Item); }
+                        // The profile gate applies to the whole batch; wait for a change as before.
+                        if (profileBlocked) break;
                     }
-                    catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-                    catch (ProducerSuspendedException) { }
-                    catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
-                    catch (Exception error) { Quarantine(due.Item, error, due); }
-                    finally { lock (_stateLock) _cleanupTransits.Remove(due.Item); }
                     if (!profileBlocked) continue;
                 }
                 pass?.Dispose();
@@ -840,6 +856,36 @@ public partial class DownloadQueue
             }
             finally { pass?.Dispose(); }
         }
+    }
+
+    // Upper bound per scan so new manual retries and changed schedule state are seen promptly.
+    private const int MaxScheduledBatch = 64;
+
+    private static int CompareDue(ScheduledWork a, ScheduledWork b)
+    {
+        int manual = b.Work.ManualAttempt.CompareTo(a.Work.ManualAttempt);
+        if (manual != 0) return manual;
+        return Nullable.Compare(a.Work.DueAt, b.Work.DueAt);
+    }
+
+    // Revalidates one batched due entry under the state lock, exactly like the scan that selected it:
+    // replaced (manual retry/new revision), quarantined, cancelled, generation swap, terminal 404
+    // deadline and a target blocked since the scan all leave the entry to the next scan.
+    private bool TryClaimDueLocked(JobIdentity key, ScheduledWork candidate, DateTimeOffset now)
+    {
+        if (!ReferenceEquals(_scheduled.GetValueOrDefault(key), candidate) || _quarantined.Contains(key)) return false;
+        if (_cancelledThreads.TryGetValue(candidate.Item.Thread, out _) || !_workOwners.TryGetValue(candidate.Item.Thread, out WorkResource? owner)
+            || owner.Generation != candidate.Work.Generation) return false;
+        if (!candidate.Work.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && candidate.Work.HttpStatus == 404)
+        {
+            DateTimeOffset deadline = end.AddHours(12);
+            if (now >= deadline || (candidate.Work.DueAt ?? now) >= deadline) return false;
+        }
+        if (IsTargetBlocked(candidate.Item)) return false;
+        if (candidate.VerifyCompleted && (!CanStartCompletedMediaVerificationLocked
+            || CompletedMediaVerificationDelayLocked() > TimeSpan.Zero)) return false;
+        _cleanupTransits.Add(candidate.Item);
+        return true;
     }
 
     private void ReleaseScheduledWork(ScheduledWork scheduled)
@@ -1732,46 +1778,32 @@ public partial class DownloadQueue
         while (!_stopping && !_paused && !_producerSuspended && _activeDownloads < EffectiveParallelDownloadsLocked && (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0))
         {
             DownloadPriority preferred = _preferManualDispatch ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
-            var eligible = new List<(LinkedListNode<QueuedDownload> Node, UserDownloadPriority Group)>();
+            // One pass per slot keeps the best candidate of each user group; no list of all eligible jobs.
+            // Ties keep the first candidate in list order (interrupted before pending), as before.
+            LinkedListNode<QueuedDownload>? bestHigh = null, bestNormal = null;
             LinkedListNode<QueuedDownload>? verification = null;
-            bool high = false, normal = false;
-            foreach (LinkedList<QueuedDownload> list in new[] { _interruptedDownloads, _pendingDownloads })
-            for (LinkedListNode<QueuedDownload>? node = list.First; node != null; node = node.Next)
+            int filterLimit = Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1));
+            for (int list = 0; list < 2; list++)
+            for (LinkedListNode<QueuedDownload>? node = (list == 0 ? _interruptedDownloads : _pendingDownloads).First;
+                node != null; node = node.Next)
             {
                 QueuedDownload candidate = node.Value;
+                // Filter quota first: it is a field read, the target/cleanup checks are not.
+                if (candidate.Item.Filter != null && (_activeFilteredDownloads >= filterLimit || !candidate.Item.Filter.CanStart)) continue;
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
-                if (candidate.Item.Filter != null && (_activeFilteredDownloads >= Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1))
-                    || !candidate.Item.Filter.CanStart)) continue;
                 if (candidate.Verification != null)
                 {
                     if (_activeDownloads == 0 && _admissionWaiters.Count == 0) verification ??= node;
                     continue;
                 }
-                UserDownloadPriority priority = GetDispatchPriorityLocked(candidate.Item.Thread);
-                eligible.Add((node, priority));
-                if (priority == UserDownloadPriority.High) high = true;
-                else normal = true;
+                if (GetDispatchPriorityLocked(candidate.Item.Thread) == UserDownloadPriority.High)
+                {
+                    if (IsBetterDispatchLocked(node, bestHigh, UserDownloadPriority.High, preferred)) bestHigh = node;
+                }
+                else if (IsBetterDispatchLocked(node, bestNormal, UserDownloadPriority.Normal, preferred)) bestNormal = node;
             }
-            UserDownloadPriority? group = PreferredUserGroupLocked(high, normal, admission: false);
-            LinkedListNode<QueuedDownload>? chosen = null;
-            foreach (var (node, priority) in eligible)
-            {
-                if (priority != group) continue;
-                bool matches = GetPriorityLocked(node.Value.Item.Thread) == preferred;
-                bool chosenMatches = chosen != null && GetPriorityLocked(chosen.Value.Item.Thread) == preferred;
-                // Preserve the existing acquisition-origin alternation for Normal work.
-                // High watches share their boosted group by least-recent dispatch.
-                bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
-                bool chosenExplicitHigh = chosen != null && GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
-                bool better = chosen == null || (explicitHigh != chosenExplicitHigh ? explicitHigh
-                    : group == UserDownloadPriority.High
-                        ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
-                            chosen!.Value.ThreadState.LastDispatch, chosenMatches)
-                        : matches != chosenMatches ? matches
-                            : node.Value.ThreadState.LastDispatch < chosen!.Value.ThreadState.LastDispatch);
-                if (better) chosen = node;
-            }
-            chosen ??= verification;
+            UserDownloadPriority? group = PreferredUserGroupLocked(bestHigh != null, bestNormal != null, admission: false);
+            LinkedListNode<QueuedDownload>? chosen = (group == UserDownloadPriority.High ? bestHigh : bestNormal) ?? verification;
             if (chosen == null) break;
             QueuedDownload job = chosen.Value;
             // Admission can refuse (e.g. a standalone queue's first execution).
@@ -1794,6 +1826,24 @@ public partial class DownloadQueue
         }
         PulseCapacityLocked();
         return ready;
+    }
+
+    private bool IsBetterDispatchLocked(LinkedListNode<QueuedDownload> node, LinkedListNode<QueuedDownload>? chosen,
+        UserDownloadPriority group, DownloadPriority preferred)
+    {
+        if (chosen == null) return true;
+        bool matches = GetPriorityLocked(node.Value.Item.Thread) == preferred;
+        bool chosenMatches = GetPriorityLocked(chosen.Value.Item.Thread) == preferred;
+        // Preserve the existing acquisition-origin alternation for Normal work.
+        // High watches share their boosted group by least-recent dispatch.
+        bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
+        bool chosenExplicitHigh = GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
+        return explicitHigh != chosenExplicitHigh ? explicitHigh
+            : group == UserDownloadPriority.High
+                ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
+                    chosen.Value.ThreadState.LastDispatch, chosenMatches)
+                : matches != chosenMatches ? matches
+                    : node.Value.ThreadState.LastDispatch < chosen.Value.ThreadState.LastDispatch;
     }
 
     private void StartWorkers(List<QueuedDownload> ready)
@@ -1906,14 +1956,16 @@ public partial class DownloadQueue
                 EnableResume = JournalFor(job.Item) != null,
                 PartialDownload = initialPartial,
                 FullTransferDemand = job.FullTransferDemand,
+                // Falling back to a full transfer re-reads the target itself, never an older overlapping probe.
                 CheckFullTransferSpace = (size, token) => _targets.CheckAsync(target, size, token,
-                    volume: job.Item.ExpectedTargetVolume, profile: expectedLease),
+                    volume: job.Item.ExpectedTargetVolume, profile: expectedLease, freshMeasurement: true),
                 LocalOriginalWorkStore = JournalFor(job.Item) as WorkStateStore,
                 AcquirePublicationFence = token => AcquirePublicationAsync(job.Item, token, producerAdmission)
             };
+            // Directly before the transfer: a remount or volume change after admission must not inherit its permit.
             targetBlocked = !(await _targets.ProbeTargetAsync(target, job.FullTransferDemand ?? initialPartial?.Remaining ?? job.Item.ExpectedSize,
                 cancellation.Token, volume: job.Item.ExpectedTargetVolume, profile: expectedLease,
-                allowSmallerReserveProbe: initialPartial != null).ConfigureAwait(false)).Ready;
+                allowSmallerReserveProbe: initialPartial != null, freshMeasurement: true).ConfigureAwait(false)).Ready;
             if (targetBlocked) return;
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.

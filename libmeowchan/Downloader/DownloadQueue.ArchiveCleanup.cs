@@ -53,8 +53,14 @@ public partial class DownloadQueue
             || historicalPaths != null && historicalPaths.Any(reservation.MatchesPath))?.Released.Task;
     }
 
+    // Called per candidate and slot: without reservations (the normal case) skip the closure and enumerator.
     private Task? CleanupWaitLocked(DownloadItem item)
-        => _cleanupReservations.FirstOrDefault(reservation => reservation.Matches(item))?.Released.Task;
+    {
+        if (_cleanupReservations.Count == 0) return null;
+        foreach (CleanupTargetReservation reservation in _cleanupReservations)
+            if (reservation.Matches(item)) return reservation.Released.Task;
+        return null;
+    }
 
     private sealed class CleanupTargetReservation : IDisposable
     {
