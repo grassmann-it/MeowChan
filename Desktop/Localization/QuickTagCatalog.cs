@@ -32,7 +32,7 @@ internal static class QuickTagCatalog
             "{0}, Vorschlag {1} von {2}, {3}. Enter legt ihn als eigenen Tag an und fügt ihn hinzu."),
         ("tags.quick.suggestion.tip", "{0} · {1}", "{0} · {1}"),
         ("tags.quick.suggestion.tipShortcut", "{0} · {1} · {2}", "{0} · {1} · {2}"),
-        ("tags.quick.more", "More…", "Mehr…"),
+        ("tags.quick.more", "More suggestions…", "Weitere Vorschläge…"),
         ("tags.quick.moreName", "Show more own tags in the list of the tag field", "Weitere eigene Tags in der Liste des Tagfelds zeigen"),
         ("tags.quick.assigned", "On this media file ({0})", "An diesem Medium ({0})"),
         ("tags.quick.assignedAll", "On all ({0})", "Auf allen ({0})"),

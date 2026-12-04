@@ -87,6 +87,7 @@ internal sealed class ManualImportSession
     internal bool CanImport => Stage == ManualImportStage.Ready && Plan is { Status: ManualImportPlanStatus.Ready }
         && NewCount + LinkedCount > 0 && BatchNameValid;
 
+    // The default name is stored and sorted as text, so it keeps the invariant ISO stamp; rule 2.8 covers display only.
     internal static string DefaultBatchName(DateTimeOffset now) =>
         Texts.T("import.batch.default", now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
 

@@ -308,7 +308,7 @@ public sealed partial class MediaPage
         finally { _localizing = localizing; }
     }
 
-    // The type combo: All types, the four types, and while the set holds anything else than one included type a summary
+    // The type combo: Any type, the four types, and while the set holds anything else than one included type a summary
     // ("2 types", "3 types" for "without videos") that stays selected until the user picks a single type again.
     private void RenderKindOptions()
     {

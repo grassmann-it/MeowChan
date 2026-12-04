@@ -101,7 +101,7 @@ public sealed class MediaFilterChipTests : IDisposable
         Assert.Equal(both.Append(with), MediaFilterTermSet.With(both, with));
         IReadOnlyList<MediaFilterTerm> sound = MediaFilterTermSet.With([], with);
         Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound, MediaLibraryKindFilter.Image), term => term.Field == MediaFilterField.Sound);
-        Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound), term => term.Field == MediaFilterField.Sound); // "All types" drops it, as before
+        Assert.DoesNotContain(MediaFilterTermSet.WithTypes(sound), term => term.Field == MediaFilterField.Sound); // "Any type" drops it, as before
         Assert.DoesNotContain(MediaFilterTermSet.Toggled(sound, Type(MediaLibraryKindFilter.Video)), term => term.Field == MediaFilterField.Sound);
         Assert.Contains(MediaFilterTermSet.With(sound, Type(MediaLibraryKindFilter.Gif)), term => term.Field == MediaFilterField.Sound);
     }
