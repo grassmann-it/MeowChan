@@ -300,10 +300,11 @@ internal sealed partial class GalleryVideoPlayer
     // The same latest-seek path as the timeline and the seek keys: never a second native seek route.
     private bool JumpToLoopStart()
     {
-        if (!_abLoop.IsActive || !CanSeekNow) return false;
-        double value = Math.Clamp(_abLoop.Start * 1000d / _length, _seek.Minimum, _seek.Maximum);
-        if (Math.Abs(value - _seek.Value) < 1e-9) return false;
-        _seek.Value = value;
+        if (!_abLoop.IsActive || !CanSeekNow
+            || _timeline.RequestPosition(_generation, _abLoop.Start, _length, seekable: true) is not { } request)
+            return false;
+        // The timer can reach B before the next clock report moves the slider off A.
+        QueueUserSeek(request);
         return true;
     }
 
