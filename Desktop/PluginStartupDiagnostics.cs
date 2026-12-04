@@ -100,7 +100,7 @@ internal static class PluginStartupDiagnostics
                 (activation.Active?.Description ?? activation.LastGood?.Description)?.Sources.Select(source => source.SourceId).ToArray() ?? Array.Empty<string>(),
                 activation.Problem);
         logger.ForContext("PluginStartupPhase", "activation").Warning("Plugin startup activation advisory candidate {PluginStartupCandidateId} plugin {PluginStartupPluginId} declared sources {PluginStartupSourceIds} activation available {PluginStartupActivationAvailable}: {PluginStartupProblem}",
-            activation.SelectedCandidateId, activation.PluginId,
+            activation.StartupCandidateId, activation.PluginId,
             (activation.Active?.Description ?? activation.LastGood?.Description)?.Sources.Select(source => source.SourceId).ToArray() ?? Array.Empty<string>(),
             activation.Enabled && activation.Active is not null, activation.Problem);
     }

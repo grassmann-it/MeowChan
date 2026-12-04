@@ -107,6 +107,21 @@ public sealed class PluginEntryPresentationTests
         Assert.Equal("retained", view.Pinned!.ExecutionRevision);
     }
 
+    [Theory]
+    [InlineData(MeowChan.PluginHost.Configuration.PluginActivationProblems.RepairConfirmed, true)]
+    [InlineData(MeowChan.PluginHost.Configuration.PluginActivationProblems.PermissionsReconfirmed, false)]
+    [InlineData(MeowChan.PluginHost.Configuration.PluginActivationProblems.ChangeReviewed, true)]
+    public void ConfirmedRepairTargetOnlyNeedsItsScheduledRestart(string receipt, bool enabled)
+    {
+        var entry = Entry(null, Candidate("new"), pending: Release("new"), enabled: enabled, problem: receipt);
+        entry = entry with { Activation = entry.Activation! with { SelectedCandidateId = "old-folder", RepairTargetCandidateId = CandidateId } };
+        var view = PluginEntryPresentation.Create(entry);
+        Assert.True(view.IsSelectedCandidate && view.IsPendingCandidateBuild);
+        Assert.False(view.CandidateChoiceRequired);
+        Assert.Null(view.VisibleActivationProblem);
+        Assert.Equal(enabled ? PluginNextAction.RestartToUse : PluginNextAction.Enable, PluginLifecycleSteps.Create(entry, view).Next);
+    }
+
     [Fact]
     public void PinMustBeReleasableEvenWhenItsBuildMatchesTheCandidate()
     {

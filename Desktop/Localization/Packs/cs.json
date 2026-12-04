@@ -845,6 +845,7 @@
     "plugins.changeReview.sources": "Zdroje a přístup k síti",
     "plugins.changeReview.filters": "Filtry a přístup k datům",
     "plugins.changeReview.domains": "Povolení hostitelé: {0}",
+    "plugins.changeReview.sharedSwitch": "{0} se zapíná a vypíná stejným přepínačem jako {1}.",
     "plugins.changeReview.addedSource": "Nový zdroj: {0} ({1}). Po restartu zůstane vypnutý, dokud jej nezapnete v části Zdroje. Tato oprava neschvaluje přístup k účtu ani sledování.",
     "plugins.changeReview.addedSourceBooru": "Nový zdroj: {0} ({1}). Po restartu zůstane vypnutý. Otevřete {2}, v seznamu zdrojů vyberte „{0} · {3}“ a na kartě klikněte na „{4}“. Tato oprava neschvaluje přístup k účtu ani sledování.",
     "plugins.changeReview.account": "Účet: {0}. Podporované operace (zde neschválené): {1}.",

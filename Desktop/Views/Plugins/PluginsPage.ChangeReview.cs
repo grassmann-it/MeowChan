@@ -167,7 +167,9 @@ public partial class PluginsPage
         if (review.AddedSourceId is { } addedSource)
         {
             SourceDescription source = review.NewDescription.Sources.Single(item => item.SourceId == addedSource);
-            string guidance = source.Capabilities.HasFlag(SourceCapabilities.PostSearch)
+            string guidance = BundledFamilyExpansion.RequiredSiteOptIn(row.PluginId, addedSource) is null
+                ? PluginChangeReviewCatalog.T("plugins.changeReview.sharedSwitch", source.Name, review.NewDescription.Name)
+                : source.Capabilities.HasFlag(SourceCapabilities.PostSearch)
                 ? PluginChangeReviewCatalog.T("plugins.changeReview.addedSourceBooru", source.Name, addedSource,
                     Texts.T("nav.booru"), Texts.T("plugins.state.disabled"), Texts.T("booru.disabledSource.enable"))
                 : PluginChangeReviewCatalog.T("plugins.changeReview.addedSource", source.Name, addedSource);
