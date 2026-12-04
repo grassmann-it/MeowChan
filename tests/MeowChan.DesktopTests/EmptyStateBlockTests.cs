@@ -66,5 +66,14 @@ public sealed class EmptyStateBlockTests
         Assert.Same(action, state.Action);
         WorkspaceEmptyState named = WorkspaceEmptyState.Create(null, "x", sentenceName: "OwnSentence");
         Assert.Equal("OwnSentence", named.Sentence!.Name);
+
+        Border icon = new();
+        Button existing = new();
+        WorkspaceEmptyState xaml = new() { Children = { icon,
+            new TextBlock { Classes = { WorkspaceEmptyState.TextClass } }, existing } };
+        xaml.Show("Replacement.");
+        Assert.Contains(icon, xaml.Children);
+        Assert.DoesNotContain(existing, xaml.Children);
+        Assert.Null(xaml.Action);
     }
 }

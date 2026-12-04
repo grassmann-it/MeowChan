@@ -28,8 +28,10 @@ internal sealed class WorkspaceEmptyState : StackPanel
     /// <summary>The sentence of the state (the first text with <see cref="TextClass"/>), or null before one is added.</summary>
     internal TextBlock? Sentence => Children.OfType<TextBlock>().FirstOrDefault(text => text.Classes.Contains(TextClass));
 
+    private Control? _action;
+
     /// <summary>The one next step below the sentence, or null.</summary>
-    internal Control? Action => Children.FirstOrDefault(child => !ReferenceEquals(child, Sentence));
+    internal Control? Action => _action ??= Children.OfType<Button>().FirstOrDefault();
 
     /// <summary>
     /// A new empty state with <paramref name="sentence"/> and at most one <paramref name="action"/> (a button the caller names and wires).
@@ -55,6 +57,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
         Control? current = Action;
         if (ReferenceEquals(current, action)) return;
         if (current != null) Children.Remove(current);
+        _action = action;
         if (action == null) return;
         if (action.Parent is Panel owner) owner.Children.Remove(action);
         Children.Add(action);
