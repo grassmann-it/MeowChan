@@ -6655,6 +6655,8 @@
     "settings.limits.booruGallerySampleMiB.hint": "Plus grande image réduite que la galerie charge pour l’affichage. L’original n’est jamais chargé pour l’affichage.",
     "settings.limits.booruGalleryCacheMiB": "Galerie Booru : mémoire d’images (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Nombre de MiB d’images de la galerie conservées en mémoire pour que le retour en arrière ne les recharge pas. Rien n’est enregistré sur le disque.",
+    "settings.limits.booruPreviewCacheMiB": "Recherche Booru : mémoire des vignettes (MiB)",
+    "settings.limits.booruPreviewCacheMiB.hint": "Nombre de MiB de vignettes de recherche conservées en mémoire par source pour que le retour en arrière ne les recharge pas (120 vignettes au maximum). 0 n’en conserve aucune. Rien n’est enregistré sur le disque.",
     "booru.gallery.sample.pixelLimit": "La version plus grande dépasse la limite de {0:N0} pixels.",
     "booru.gallery.sample.timeout": "La version plus grande n’a pas été reçue dans les {0} s.",
     "settings.limits.booruGalleryMaximumPixels": "Galerie Booru : nombre maximal de pixels",

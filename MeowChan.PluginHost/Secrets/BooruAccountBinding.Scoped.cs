@@ -63,6 +63,7 @@ internal sealed partial class BooruAccountBinding
             binding._revocationPending = true;
             binding.AdvanceGenerationUnderLock();
         }
+        binding.NotifySelectionChanged();
         return Task.Run(() =>
         {
             try
@@ -227,6 +228,7 @@ internal sealed partial class BooruAccountBinding
                     _changing = false;
                     AdvanceGenerationUnderLock();
                 }
+                NotifySelectionChanged();
             }
         }
     }

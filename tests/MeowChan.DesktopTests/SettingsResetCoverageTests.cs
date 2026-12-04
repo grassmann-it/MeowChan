@@ -484,6 +484,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         ("BooruSearchTabsInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruGallerySampleMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("BooruGalleryCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
+        ("BooruPreviewCacheMiBInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaTagListWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),
         ("MediaPanelMinimumPageWidthInput", SettingsEditor.SettingsResetScope.WorkerBudgets),

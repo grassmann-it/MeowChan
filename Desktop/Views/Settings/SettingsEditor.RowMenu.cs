@@ -132,6 +132,7 @@ public partial class SettingsEditor
             Number(BooruSearchTabsInput, () => BooruSearchTabs, value => BooruSearchTabs = value, config => config.BooruSearchTabs),
             Number(BooruGallerySampleMiBInput, () => BooruGallerySampleMiB, value => BooruGallerySampleMiB = value, config => config.BooruGallerySampleMiB),
             Number(BooruGalleryCacheMiBInput, () => BooruGalleryCacheMiB, value => BooruGalleryCacheMiB = value, config => config.BooruGalleryCacheMiB),
+            Number(BooruPreviewCacheMiBInput, () => BooruPreviewCacheMiB, value => BooruPreviewCacheMiB = value, config => config.BooruPreviewCacheMiB),
             Number(BooruGalleryMaximumPixelsInput, () => BooruGalleryMaximumPixels, value => BooruGalleryMaximumPixels = value, config => config.BooruGalleryMaximumPixels),
             Number(BooruGalleryMaximumWidthInput, () => BooruGalleryMaximumWidth, value => BooruGalleryMaximumWidth = value, config => config.BooruGalleryMaximumWidth),
             Number(BooruGalleryTimeoutSecondsInput, () => BooruGalleryTimeoutSeconds, value => BooruGalleryTimeoutSeconds = value, config => config.BooruGalleryTimeoutSeconds),

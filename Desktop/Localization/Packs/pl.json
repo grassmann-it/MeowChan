@@ -6720,6 +6720,8 @@
     "settings.limits.booruGallerySampleMiB.hint": "Największy pomniejszony obraz, który galeria wczytuje do wyświetlenia. Oryginał nigdy nie jest wczytywany do wyświetlenia.",
     "settings.limits.booruGalleryCacheMiB": "Galeria Booru: pamięć obrazów (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Ile MiB wczytanych obrazów galerii pozostaje w pamięci, aby cofanie ich nie wczytywało ponownie. Nic nie jest zapisywane na dysku.",
+    "settings.limits.booruPreviewCacheMiB": "Wyszukiwanie Booru: pamięć miniatur (MiB)",
+    "settings.limits.booruPreviewCacheMiB.hint": "Ile MiB miniatur z wyszukiwania pozostaje w pamięci dla każdego źródła, aby cofanie nie ładowało ich ponownie (najwyżej 120 miniatur). 0 nie zachowuje żadnych. Nic nie jest zapisywane na dysku.",
     "booru.gallery.sample.pixelLimit": "Większa wersja przekracza limit {0:N0} pikseli.",
     "booru.gallery.sample.timeout": "Większa wersja nie dotarła w ciągu {0} s.",
     "settings.limits.booruGalleryMaximumPixels": "Galeria Booru: limit pikseli obrazu",

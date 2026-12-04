@@ -120,3 +120,213 @@ public sealed partial class BooruIntentAndPreviewRevisionTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 }
+
+public sealed partial class BooruIntentAndPreviewRevisionTests
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+
+    [Fact]
+    public async Task TwoEqualPreviewMissesShareOneGet()
+    {
+        using HeldPreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0");
+        using CancellationTokenSource deadline = new(Deadline);
+        Uri url = new("https://cdn.example.test/a.png");
+
+        Task<byte[]?> first = previews.LoadAsync(url, deadline.Token);
+        Task<byte[]?> second = previews.LoadAsync(url, deadline.Token);
+        Assert.Equal(1, previews.RequestCount);
+        handler.Release.TrySetResult();
+
+        Assert.Equal(Png, await first.WaitAsync(deadline.Token));
+        Assert.Equal(Png, await second.WaitAsync(deadline.Token));
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(Png, await previews.LoadAsync(url, deadline.Token));
+        Assert.Equal(1, handler.Requests);
+    }
+
+    [Fact]
+    public async Task CancellingOneWaiterLeavesTheOtherAndTheLastLeaverEndsTheTransfer()
+    {
+        using HeldPreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0");
+        using CancellationTokenSource deadline = new(Deadline);
+        using CancellationTokenSource firstCaller = new();
+        using CancellationTokenSource secondCaller = new();
+        Uri url = new("https://cdn.example.test/b.png");
+
+        Task<byte[]?> first = previews.LoadAsync(url, firstCaller.Token);
+        Task<byte[]?> second = previews.LoadAsync(url, secondCaller.Token);
+        firstCaller.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(deadline.Token));
+        Assert.False(handler.Canceled.Task.IsCompleted);
+        Assert.False(second.IsCompleted);
+
+        secondCaller.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(deadline.Token));
+        await handler.Canceled.Task.WaitAsync(deadline.Token);
+        Assert.Equal(1, handler.Requests);
+        Assert.Equal(0, previews.CachedPreviewBytes);
+    }
+
+    [Fact]
+    public async Task ThePreviewCacheIsBoundedByBytesAndZeroKeepsNone()
+    {
+        using ImmediatePreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0")
+        {
+            PreviewCacheBytes = Png.Length * 2L
+        };
+        for (int index = 0; index < 3; index++)
+            Assert.Equal(Png, await previews.LoadAsync(new($"https://cdn.example.test/{index}.png")));
+        Assert.Equal(Png.Length * 2L, previews.CachedPreviewBytes);
+        Assert.Equal(3, handler.Requests);
+        Assert.Equal(Png, await previews.LoadAsync(new("https://cdn.example.test/2.png")));
+        Assert.Equal(3, handler.Requests);
+        Assert.Equal(Png, await previews.LoadAsync(new("https://cdn.example.test/0.png")));
+        Assert.Equal(4, handler.Requests);
+
+        previews.PreviewCacheBytes = 0;
+        Assert.Equal(0, previews.CachedPreviewBytes);
+        Assert.Equal(Png, await previews.LoadAsync(new("https://cdn.example.test/0.png")));
+        Assert.Equal(0, previews.CachedPreviewBytes);
+        Assert.Equal(5, handler.Requests);
+    }
+
+    [Fact]
+    public async Task AnAccessChangeRetiresKeptAndInflightPreviews()
+    {
+        using HeldPreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0");
+        using CancellationTokenSource deadline = new(Deadline);
+        Uri url = new("https://cdn.example.test/c.png");
+
+        Task<byte[]?> before = previews.LoadAsync(url, deadline.Token);
+        previews.InvalidateAccess(); // logout between redirect/response and delivery
+        Assert.Null(await before.WaitAsync(deadline.Token));
+        handler.Release.TrySetResult();
+        await handler.Canceled.Task.WaitAsync(deadline.Token);
+        Assert.Equal(0, previews.CachedPreviewBytes);
+
+        Assert.Equal(Png, await previews.LoadAsync(url, deadline.Token));
+        Assert.Equal(2, handler.Requests);
+        previews.InvalidateAccess();
+        Assert.Equal(0, previews.CachedPreviewBytes);
+        Assert.Equal(Png, await previews.LoadAsync(url, deadline.Token));
+        Assert.Equal(3, handler.Requests);
+    }
+
+    [Fact]
+    public async Task ASampleTakesTheNextFreeSlotAheadOfQueuedThumbnails()
+    {
+        using OrderedPreviews handler = new();
+        using HttpClient transport = new(handler);
+        using MeowChan.PluginHost.Http.BooruPreviewHttp previews = new(transport, PreviewSource(), productVersion: "1.2.0");
+        using CancellationTokenSource deadline = new(Deadline);
+
+        Task<byte[]?> a = previews.LoadAsync(new("https://cdn.example.test/a.png"), deadline.Token);
+        Task<byte[]?> b = previews.LoadAsync(new("https://cdn.example.test/b.png"), deadline.Token);
+        Task<byte[]?> queuedThumbnail = previews.LoadAsync(new("https://cdn.example.test/t.png"), deadline.Token);
+        Task<byte[]?> sample = previews.LoadSampleAsync(new("https://cdn.example.test/s.png"), 1024 * 1024, 1024 * 1024, deadline.Token);
+        Assert.Equal(2, previews.RequestCount);
+
+        handler.ReleaseOne("/a.png");
+        await a.WaitAsync(deadline.Token);
+        await handler.WaitForStartAsync(3, deadline.Token);
+        Assert.Equal("/s.png", handler.Started[2]);
+        handler.ReleaseAll();
+        await Task.WhenAll(b, queuedThumbnail, sample).WaitAsync(deadline.Token);
+    }
+
+    [Fact]
+    public async Task AccountChangesNotifyPreviewOwners()
+    {
+        using ProfileLease lease = ProfileLease.Acquire(_root);
+        BooruAccountBinding binding = new(lease, _store);
+        int changes = 0;
+        binding.SelectionChanged += () => Interlocked.Increment(ref changes);
+        BooruAccountScope scope = Scope();
+        await binding.SaveAsync(scope, Descriptor, Values());
+        int afterSave = Volatile.Read(ref changes);
+        Assert.True(afterSave >= 1);
+        await binding.RevokeAsync(scope);
+        Assert.True(Volatile.Read(ref changes) >= afterSave + 2); // at the start of revocation and after it
+    }
+
+    private static SourceDescription PreviewSource() => new("example-booru", "Example booru", new("https://booru.example.test/"),
+        SourceCapabilities.PostSearch, [], [new("cdn.example.test", HttpHostPurpose.PreviewMedia)], new("1", []));
+
+    private static HttpResponseMessage Image(HttpRequestMessage request) =>
+        new(System.Net.HttpStatusCode.OK) { RequestMessage = request, Content = new ByteArrayContent(Png) };
+
+    private sealed class ImmediatePreviews : HttpMessageHandler
+    {
+        private int _requests;
+        internal int Requests => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            return Task.FromResult(Image(request));
+        }
+    }
+
+    private sealed class HeldPreviews : HttpMessageHandler
+    {
+        private int _requests;
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Canceled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Requests => Volatile.Read(ref _requests);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            int index = Interlocked.Increment(ref _requests);
+            using CancellationTokenRegistration registration = cancellationToken.Register(() => Canceled.TrySetResult());
+            // Only the first transfer of a test is held; later ones answer at once.
+            if (index == 1) await Release.Task.WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Image(request);
+        }
+    }
+
+    private sealed class OrderedPreviews : HttpMessageHandler
+    {
+        private readonly object _sync = new();
+        private readonly Dictionary<string, TaskCompletionSource> _held = new(StringComparer.Ordinal);
+        private readonly TaskCompletionSource _all = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal List<string> Started { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_sync)
+            {
+                Started.Add(request.RequestUri!.AbsolutePath);
+                _held[request.RequestUri.AbsolutePath] = held;
+            }
+            await Task.WhenAny(held.Task, _all.Task).Unwrap().WaitAsync(cancellationToken);
+            return Image(request);
+        }
+
+        internal void ReleaseOne(string path)
+        {
+            lock (_sync) _held[path].TrySetResult();
+        }
+
+        internal void ReleaseAll() => _all.TrySetResult();
+
+        internal async Task WaitForStartAsync(int count, CancellationToken token)
+        {
+            while (true)
+            {
+                lock (_sync) if (Started.Count >= count) return;
+                await Task.Delay(10, token);
+            }
+        }
+    }
+}

@@ -6720,6 +6720,8 @@
     "settings.limits.booruGallerySampleMiB.hint": "Největší zmenšený obrázek, který galerie načte k zobrazení. Originál se k zobrazení nikdy nenačítá.",
     "settings.limits.booruGalleryCacheMiB": "Galerie Booru: paměť obrázků (MiB)",
     "settings.limits.booruGalleryCacheMiB.hint": "Kolik MiB načtených obrázků galerie zůstává v paměti, aby je listování zpět nenačítalo znovu. Na disk se nic neukládá.",
+    "settings.limits.booruPreviewCacheMiB": "Hledání Booru: paměť náhledů (MiB)",
+    "settings.limits.booruPreviewCacheMiB.hint": "Kolik MiB náhledů z hledání zůstane v paměti pro každý zdroj, aby je listování zpět nenačítalo znovu (nejvýše 120 náhledů). 0 neuchová žádné. Nic se neukládá na disk.",
     "booru.gallery.sample.pixelLimit": "Větší verze překračuje limit {0:N0} pixelů.",
     "booru.gallery.sample.timeout": "Větší verze nedorazila do {0} s.",
     "settings.limits.booruGalleryMaximumPixels": "Galerie Booru: limit pixelů obrázku",
