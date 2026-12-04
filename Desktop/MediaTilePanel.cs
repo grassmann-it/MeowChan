@@ -370,6 +370,26 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         return toIndex >= 0 && toIndex < count ? toIndex : -1;
     }
 
+    /// <summary>
+    /// P-058: how many item containers the panel holds realized now (viewport plus its own overscan, <c>CacheLength</c>). Read-only; the
+    /// realization itself is Ursa's.
+    /// </summary>
+    internal int RealizedContainerCount => FirstRealizedIndex < 0 || LastRealizedIndex < FirstRealizedIndex ? 0 : LastRealizedIndex - FirstRealizedIndex + 1;
+
+    /// <summary>
+    /// P-058: the most containers the current viewport may realize: the rows of the viewport widened by <c>CacheLength</c> on each side,
+    /// plus one partial row at each edge, times the columns. No new limit: it only restates the panel's existing overscan as a number.
+    /// </summary>
+    internal int RealizationBudget
+    {
+        get
+        {
+            if (_viewport.Height <= 0 || ItemHeight <= 0 || double.IsNaN(ItemHeight)) return 0;
+            int rows = (int)Math.Ceiling(_viewport.Height * (1 + 2 * Math.Max(0, CacheLength)) / ItemHeight) + 2;
+            return Math.Max(1, Columns) * rows;
+        }
+    }
+
     internal void RequestCellInView(int index)
     {
         CancelResizeRestore();
