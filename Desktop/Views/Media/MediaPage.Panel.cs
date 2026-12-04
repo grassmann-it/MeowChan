@@ -440,8 +440,10 @@ public sealed partial class MediaPage
         panel.ConfigureRating(() => Current() && !_selectionBusy && ExecuteMediaMenuActionAsync != null && row.State?.RatingKnown == true,
             () => _panelRow?.State?.UserRating, value => ExecuteMediaActionAsync(value is int rating ? "media.rating.set-" + rating : "media.rating.clear", entry, Current));
         panel.SetTags(row.State?.CanEditMediaTags == true ? row.State.MediaTags : null, TagsBlockedReason(entry, row.State));
-        panel.SetSourceFacts(row.ThreadLabel, null, entry.PostedAt is { } posted ? DisplayTime.Exact(posted) : null, entry.Length, null, null, hash: entry.Sha256);
+        panel.SetSourceFacts(row.ThreadLabel, null, SourcePostedFact(entry.PostedAt), entry.Length, null, null, hash: entry.Sha256);
     }
+
+    internal static string? SourcePostedFact(DateTimeOffset? postedAt) => TimestampText.Detail(postedAt);
 
     private bool PanelFavoriteAvailable() => !_lifetime.IsCancellationRequested && ExecuteMediaMenuActionAsync != null
         && _panelRow is { Entry.Presence: MediaLibraryPresence.Present, State.Favorite: not MediaLibraryFlag.Unknown };

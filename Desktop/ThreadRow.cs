@@ -48,7 +48,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         ?? Snapshot.MediaFailures.Count;
     public string MissingMediaText => Texts.Count("work.missingAndErrors", MediaErrorCount, MissingMedia, MediaErrorCount);
     public DateTimeOffset? EarliestRetry => Snapshot.Work?.NextDueAt;
-    public string EarliestRetryText => EarliestRetry?.ToLocalTime().ToString("g", Texts.Culture) ?? "—";
+    public string EarliestRetryText => TimestampText.Detail(EarliestRetry) ?? "—";
     public string ExceptionHint { get; private set; } = string.Empty;
     public bool HasExceptionHint => ExceptionHint.Length > 0;
     public ThreadActivity Activity => Snapshot.Activity;
@@ -107,7 +107,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string StatusDetails => string.Join(Environment.NewLine,
         new[] { Status, EndgameDetails, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
     private string? EndgameDetails => !_isPaused && Snapshot.Endgame is { } endgame
-        ? Texts.T("status.catalogEndgameDetails", endgame.LastPage, endgame.ObservedAtUtc.ToLocalTime().ToString("g", Texts.Culture))
+        ? Texts.T("status.catalogEndgameDetails", endgame.LastPage, TimestampText.Detail(endgame.ObservedAtUtc))
         : null;
     public double Completion { get; private set; }
     public int Queued { get; private set; }

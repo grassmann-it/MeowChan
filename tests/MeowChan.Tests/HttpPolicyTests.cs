@@ -188,9 +188,9 @@ public sealed class HttpPolicyTests
         ConcurrentQueue<TrackingContent> contents = new ConcurrentQueue<TrackingContent>();
         using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
         {
-            TrackingContent content = new TrackingContent();
+            HttpResponseMessage response = TrackedResponse(HttpStatusCode.ServiceUnavailable, out TrackingContent content);
             contents.Enqueue(content);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = content });
+            return Task.FromResult(response);
         });
         using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
@@ -410,9 +410,9 @@ public sealed class HttpPolicyTests
         List<TrackingContent> contents = new List<TrackingContent>();
         using RecordingTransport handler = new RecordingTransport(clock, (_, _, _) =>
         {
-            TrackingContent content = new TrackingContent();
+            HttpResponseMessage response = TrackedResponse(status, out TrackingContent content);
             lock (contents) { contents.Add(content); }
-            return Task.FromResult(new HttpResponseMessage(status) { Content = content });
+            return Task.FromResult(response);
         });
         using HttpClient transport = new HttpClient(handler, disposeHandler: false);
         using HttpClient client = Client(transport, "4chan", new RequestPolicyState(clock, () => 0));
@@ -653,6 +653,20 @@ public sealed class HttpPolicyTests
             return client;
         }
         finally { handler?.Dispose(); }
+    }
+
+    private static HttpResponseMessage TrackedResponse(HttpStatusCode status, out TrackingContent tracked)
+    {
+        TrackingContent? content = null;
+        try
+        {
+            content = new TrackingContent();
+            HttpResponseMessage response = new(status) { Content = content };
+            tracked = content;
+            content = null;
+            return response;
+        }
+        finally { content?.Dispose(); }
     }
 
     private static HttpResponseMessage Response(HttpStatusCode status) =>

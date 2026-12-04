@@ -219,7 +219,7 @@ internal sealed class BoardArchiveWindow : Window
         _retryAvailable = true;
         _retryDetails = details;
         if (error is SourceCheckDeferredException deferred)
-            SetStatus("boardArchive.wait", deferred.RetryAt.ToLocalTime(), keepRetry: true);
+            SetStatus("boardArchive.wait", TimestampText.Detail(deferred.RetryAt), keepRetry: true);
         else if (error is BoardArchivePausedException)
             SetStatus("work.paused", keepRetry: true);
         else if (error is PluginWorkerException { FailureInfo.HttpStatusCode: HttpStatusCode.TooManyRequests })

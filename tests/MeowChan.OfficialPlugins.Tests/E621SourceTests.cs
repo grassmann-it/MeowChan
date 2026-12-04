@@ -394,13 +394,39 @@ public sealed class E621SourceTests
     [Fact]
     public async Task StatusAndContentMappings()
     {
-        Assert.IsType<BooruPostNotFound>((await Read(Json("{}", 404), new BooruPostId("e621", "7"))).Result);
+        Assert.IsType<BooruPostNotFound>((await Read(Json("""{"success":false,"message":"not found","code":null}""", 404), new BooruPostId("e621", "7"))).Result);
         Assert.Equal("not-found", Assert.IsType<BooruSearchFailure>((await Search("e621", Json("{}", 404))).Result).Failure.Code);
         Assert.Equal("page-limit", Assert.IsType<BooruSearchFailure>((await Search("e621", Json("{}", 410))).Result).Failure.Code);
         Assert.Equal("access-denied", Assert.IsType<BooruSearchFailure>((await Search("e621", Json("{}", 403))).Result).Failure.Code);
         Assert.Equal("redirect", Assert.IsType<BooruSearchFailure>((await Search("e621", Json("{}", 302))).Result).Failure.Code);
         Assert.Equal("http-500", Assert.IsType<BooruSearchFailure>((await Search("e621", Json("{}", 500))).Result).Failure.Code);
         Assert.Equal("not-json", Assert.IsType<BooruSearchFailure>((await Search("e621", Json(Fixture("html-challenge.html"), contentType: "text/html"))).Result).Failure.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"success":false,"message":"not found","code":null}""")]
+    [InlineData("""{"success":false,"reason":"not found"}""")]
+    [InlineData("""{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""")]
+    public async Task SinglePost404ConfirmsAbsenceForProviderJsonEnvelope(string body)
+    {
+        BooruPostId id = new("e621", "7");
+        BooruPostNotFound missing = Assert.IsType<BooruPostNotFound>((await Read(Json(body, 404), id)).Result);
+        Assert.Equal(id, missing.Post);
+        Assert.Equal(404, missing.HttpStatusCode);
+    }
+
+    [Theory]
+    [InlineData("<html><body>404 Not Found</body></html>", "text/html")]
+    [InlineData("{}", "application/json")]
+    [InlineData("""{"success":false,"reason":"SessionLoader::AuthenticationFailure"}""", "application/json")]
+    [InlineData("""{"success":false,"error":"ActionController::RoutingError","message":"No route matches"}""", "application/json")]
+    public async Task SinglePost404DoesNotConfirmAbsenceForGenericOrUnrelatedResponses(string body, string contentType)
+    {
+        BooruPostId id = new("e621", "7");
+        BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(Json(body, 404, contentType), id)).Result);
+        Assert.Equal("http-404", failure.Failure.Code);
+        Assert.Equal(404, failure.Failure.HttpStatusCode);
+        Assert.Equal(id, failure.Post);
     }
 
     [Fact]

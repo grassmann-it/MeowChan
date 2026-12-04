@@ -1,0 +1,214 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Stats;
+using MeowChan.Desktop.Booru;
+using MeowChan.Interfaces;
+using MeowChan.PluginSdk;
+using MeowChan.Persistence;
+using MeowChan.Transfer;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class UnitsAndTimestampTests : IDisposable
+{
+    public UnitsAndTimestampTests() => Reset();
+    public void Dispose() => Reset();
+
+    private static void Reset()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    private static readonly string[] ForbiddenUnitTokens = ["KIB", "KB", "MB", "GB"];
+
+    [Theory]
+    [InlineData("de", "1,5 KiB", "1,5 MiB", "2,5 GiB", "1,27 MiB/s", "0,98 KiB/s", "1,5")]
+    [InlineData("en", "1.5 KiB", "1.5 MiB", "2.5 GiB", "1.27 MiB/s", "0.98 KiB/s", "1.5")]
+    [InlineData("ru", "1,5 KiB", "1,5 MiB", "2,5 GiB", "1,27 MiB/s", "0,98 KiB/s", "1,5")]
+    [InlineData("ja", "1.5 KiB", "1.5 MiB", "2.5 GiB", "1.27 MiB/s", "0.98 KiB/s", "1.5")]
+    public void BinaryUnitsUseExactKiBMiBGiBSpellingAndLocalizedDecimalSeparators(
+        string language, string expectedKiB, string expectedMiB, string expectedGiB,
+        string expectedMiBRate, string expectedKiBRate, string expectedRuleMiB)
+    {
+        Texts.SetLanguage(language);
+
+        Assert.Equal(expectedKiB, SizeText.Format(1_536));
+        Assert.Equal(expectedMiB, SizeText.Format(1_572_864));
+        Assert.Equal(expectedGiB, SizeText.Format(2_684_354_560));
+
+        Assert.Equal("2 KiB", ByteUnits.Size(1_536));
+        Assert.Equal(expectedMiB, ByteUnits.Size(1_572_864));
+        Assert.Equal(expectedGiB, ByteUnits.Size(2_684_354_560));
+
+        Assert.Equal(expectedMiBRate, ByteUnits.Rate(1.27 * 1_048_576));
+        Assert.Equal(expectedKiBRate, ByteUnits.Rate(1_000));
+        Assert.Equal("0 B/s", ByteUnits.Rate(0));
+
+        Assert.Equal("file.bin · " + expectedKiB, ProfileCopyWindow.FormatProgressStatus("/tmp/file.bin", 1_536));
+        Assert.Equal("file.bin · " + expectedGiB, ProfileCopyWindow.FormatProgressStatus("/tmp/file.bin", 2_684_354_560));
+        Assert.Equal("file.bin", ProfileCopyWindow.FormatProgressStatus("/tmp/file.bin", 0));
+
+        Assert.Equal(expectedRuleMiB, RulesPage.FormatMebibytes(1_572_864, Texts.Culture));
+
+        foreach (string text in new[] { SizeText.Format(1_536), ByteUnits.Size(1_572_864), ByteUnits.Rate(1_000), ByteUnits.Rate(1.27 * 1_048_576) })
+        {
+            foreach (string forbidden in ForbiddenUnitTokens)
+                Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    [InlineData("ja")]
+    public void DetailTimestampConvertsUtcToLocalTimeAndIsNeverAmbiguous(string language)
+    {
+        Texts.SetLanguage(language);
+        // Nov 12, 2026: classic M/d vs d/M ambiguity ("11/12/2026").
+        DateTimeOffset utc = new(2026, 11, 12, 11, 30, 0, TimeSpan.Zero);
+        DateTimeOffset shifted = utc.ToOffset(TimeSpan.FromHours(-5));
+        DateTime local = utc.ToLocalTime().DateTime;
+
+        string formattedUtc = TimestampText.Detail(utc);
+        string formattedShifted = TimestampText.Detail(shifted);
+        Assert.Equal(formattedUtc, formattedShifted);
+        Assert.Equal(TimestampText.Detail(local, Texts.Culture), formattedUtc);
+        Assert.DoesNotContain("11/12/2026", formattedUtc, StringComparison.Ordinal);
+        Assert.DoesNotContain("12/11/2026", formattedUtc, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", formattedUtc, StringComparison.Ordinal);
+        Assert.Contains(local.Minute.ToString("00", CultureInfo.InvariantCulture), formattedUtc);
+
+        if (language == "ja")
+        {
+            Assert.Contains("2026年11月12日", formattedUtc);
+        }
+        else
+        {
+            string expectedMonth = Texts.Culture.DateTimeFormat.GetAbbreviatedMonthName(local.Month);
+            Assert.Contains(expectedMonth, formattedUtc);
+            Assert.Contains("2026", formattedUtc);
+        }
+    }
+
+    [Theory]
+    [InlineData("de", "vor 2 Std.")]
+    [InlineData("en", "2 h ago")]
+    [InlineData("ru", "2 ч назад")]
+    [InlineData("ja", "2時間前")]
+    public void ListTimestampUsesRelativeUnder24HoursAndShortUnambiguousDateAbove(string language, string expectedRelative)
+    {
+        Texts.SetLanguage(language);
+        DateTimeOffset now = new(2026, 11, 12, 15, 30, 0, TimeSpan.Zero);
+
+        string recent = TimestampText.List(now.AddHours(-2), now);
+        Assert.Equal(expectedRelative, recent);
+
+        DateTimeOffset sameYear = new(2026, 3, 9, 8, 5, 0, TimeSpan.Zero);
+        string sameYearText = TimestampText.List(sameYear, now);
+        Assert.DoesNotContain("2026", sameYearText, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", sameYearText, StringComparison.Ordinal);
+
+        DateTimeOffset priorYear = new(2025, 11, 12, 8, 5, 0, TimeSpan.Zero);
+        string priorYearText = TimestampText.List(priorYear, now);
+        Assert.Contains("2025", priorYearText, StringComparison.Ordinal);
+        Assert.DoesNotContain("/", priorYearText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("de")]
+    [InlineData("en")]
+    [InlineData("ru")]
+    [InlineData("ja")]
+    public void ProductTimestampCallersUseLocalTimeAndUnambiguousFormats(string language) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage(language);
+
+        DateTimeOffset sampleUtc = new(2026, 11, 12, 11, 30, 0, TimeSpan.Zero);
+        string expectedDetail = TimestampText.Detail(sampleUtc);
+
+        // ArchiveThreadRow.LastCapture
+        ArchiveThreadRow archiveRow = new(new ArchiveThreadSummary(
+            new ResourceId("synthetic", "b", "1"), "", "", "",
+            ThreadSourceState.Active, true, sampleUtc, sampleUtc, 1, 0));
+        Assert.Equal(expectedDetail, archiveRow.LastCapture);
+
+        // SessionFeedback.TimeLabel
+        SessionFeedback feedback = new(1, sampleUtc, FeedbackCategory.Warning, "op", "ctx", "summary", null, 1);
+        Assert.Equal(expectedDetail, feedback.TimeLabel);
+
+        // PostFilterDialogModel.PostLabel
+        HiddenPost hidden = new(new ResourceId("synthetic", "b", "1"), "99", false, sampleUtc);
+        string postLabel = PostFilterDialogModel.PostLabel(hidden);
+        Assert.Contains(TimestampText.List(sampleUtc), postLabel);
+        Assert.DoesNotContain("11/12/2026", postLabel, StringComparison.Ordinal);
+
+        // ArchivePage.AppliedFilterLabels date range chips
+        ArchiveSearchSpec dateSpec = new(dateRange: new ArchiveDateRange(new DateOnly(2026, 11, 12), new DateOnly(2026, 12, 4), "UTC"));
+        string dateChip = Assert.Single(ArchivePage.AppliedFilterLabels(dateSpec)).Label;
+        Assert.Contains(TimestampText.Date(new DateOnly(2026, 11, 12)), dateChip);
+        Assert.Contains(TimestampText.Date(new DateOnly(2026, 12, 4)), dateChip);
+        Assert.DoesNotContain("11/12/2026", dateChip, StringComparison.Ordinal);
+
+        // MediaPage.Panel posted fact converts UTC to local time unambiguously
+        Assert.Equal(expectedDetail, MediaPage.SourcePostedFact(sampleUtc));
+        Assert.Null(MediaPage.SourcePostedFact(null));
+
+        // BooruWorkbenchView.List compact list row vs tooltip detail
+        BooruPostView booruPost = BooruPostView.From(new BooruPost(
+            new BooruPostId("danbooru", "42"),
+            BooruFieldPresence.Rating | BooruFieldPresence.Score | BooruFieldPresence.FavoriteCount | BooruFieldPresence.CreatedAt,
+            CreatedAt: sampleUtc, Rating: BooruRating.General, Score: 10, FavoriteCount: 5));
+        TextBlock listFacts = BooruWorkbenchView.CreateListFacts(booruPost);
+        Assert.Contains(TimestampText.List(sampleUtc), listFacts.Text);
+        Assert.DoesNotContain("11/12/2026", listFacts.Text, StringComparison.Ordinal);
+        string? tooltip = ToolTip.GetTip(listFacts) as string;
+        Assert.NotNull(tooltip);
+        Assert.Contains(expectedDetail, tooltip);
+    });
+
+    [Fact]
+    public void InterruptedTransfersDialogUsesTextsCultureNotAmbientThreadCulture() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        CultureInfo previousCulture = CultureInfo.CurrentCulture;
+        CultureInfo previousUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+            Texts.SetLanguage("de");
+
+            DateTimeOffset importedUtc = new(2026, 11, 12, 11, 30, 0, TimeSpan.Zero);
+            InterruptedNativeMediaOperation op = new(false, Guid.NewGuid(), "sha256", new ResourceId("s", "b", "1"),
+                NativeMediaImportOperationState.Prepared, importedUtc, 2048);
+            InterruptedTransfersDialog dialog = new([op]);
+            try
+            {
+                dialog.Show();
+                dialog.UpdateLayout();
+                StackPanel rows = Assert.Single(dialog.GetVisualDescendants().OfType<StackPanel>(),
+                    panel => panel.Name == "InterruptedTransfersRows");
+                TextBlock row = Assert.IsType<TextBlock>(Assert.Single(rows.Children));
+                Assert.Contains(TimestampText.Detail(importedUtc, CultureInfo.GetCultureInfo("de")), row.Text);
+                Assert.DoesNotContain("11/12/2026", row.Text, StringComparison.Ordinal);
+            }
+            finally { dialog.Close(); }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previousCulture;
+            CultureInfo.CurrentUICulture = previousUiCulture;
+        }
+    });
+}

@@ -37,7 +37,7 @@ public partial class MainWindow
         {
             StartupPreviewTitle.Text = Texts.T("shell.startupPreview");
             StartupPreviewDetails.Text = Texts.T("shell.startupPreviewDetails",
-                preview!.CapturedAtUtc.ToLocalTime(), preview.ThreadCount, preview.BoardCount, preview.Rows.Count);
+                TimestampText.Detail(preview!.CapturedAtUtc), preview.ThreadCount, preview.BoardCount, preview.Rows.Count);
             if (!ReferenceEquals(_historicSource, preview))
             {
                 _historicSource = preview;

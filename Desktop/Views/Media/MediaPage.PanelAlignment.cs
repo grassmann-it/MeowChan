@@ -8,9 +8,6 @@ namespace MeowChan;
 // header, negative margin, or reservation on the summary/selection line is needed.
 public sealed partial class MediaPage
 {
-    // Compatibility seam for the diagnostic smoke checks; the header is never lifted now.
-    internal bool IsPanelHeaderLifted => false;
-
     private void AlignPanel(ReaderMediaSidebar panel, bool panelRight, double edge)
     {
         panel.Margin = panelRight ? new Thickness(0, 0, edge, 0) : new Thickness(edge, 0, 0, 0);

@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -24,6 +25,7 @@ public sealed partial class TaggingPage
     private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", IsVisible = false, Classes = { "bar-button" } };
     private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
     private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
+    private readonly StackPanel _selectionEnd = new() { Name = "TaggingSelectionEnd", Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
     private ContextMenuHost? _selectionMenuHost;
 
@@ -62,11 +64,11 @@ public sealed partial class TaggingPage
 
         StackPanel actions = new() { Name = "TaggingSelectionActions", Orientation = Orientation.Horizontal, Spacing = 8,
             Children = { _selTag, _selDone, _selSuggestions, _selMore } };
-        StackPanel selectionEnd = new() { Name = "TaggingSelectionEnd", Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { _selectionText, _selClear } };
-        _selectionRow.Children.AddRange([actions, selectionEnd]);
+        AutomationProperties.SetControlTypeOverride(_selectionEnd, AutomationControlType.Group);
+        _selectionEnd.Children.AddRange([_selectionText, _selClear]);
+        _selectionRow.Children.AddRange([actions, _selectionEnd]);
         _selectionRow.CompactActions = actions;
-        _selectionRow.TrailingChild = selectionEnd;
+        _selectionRow.TrailingChild = _selectionEnd;
         _selectionBar.Child = _selectionRow;
         CommandBindings.ObservePresentation(_selectionBar, UpdateSelectionBar);
         return _selectionBar;
@@ -75,6 +77,7 @@ public sealed partial class TaggingPage
     private void LocalizeSelection()
     {
         AutomationProperties.SetName(_selectionBar, Texts.T("tagging.page.selection.name"));
+        AutomationProperties.SetName(_selectionEnd, Texts.T("media.selection.exportScope"));
         string suggestions = Texts.T("tagging.page.suggestions.open");
         _selSuggestions.Content = suggestions;
         AutomationProperties.SetName(_selSuggestions, suggestions);

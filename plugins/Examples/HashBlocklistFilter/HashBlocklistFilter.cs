@@ -15,6 +15,11 @@ public sealed class HashBlocklistFilter : IImageFilterPlugin, IPluginSettingsVal
     public const string FilterKey = "sha256-blocklist";
     public const int MaximumHashes = 256;
     public const int MaximumListBytes = 20 * 1024;
+    private const int MaximumCachedLists = 16;
+    private readonly object _cacheLock = new();
+    // Parsed lists by exact rule text. A changed rule revision has a different text
+    // and is parsed again; an unchanged rule no longer parses up to 20 KiB per file.
+    private readonly Dictionary<string, HashSet<string>> _parsedLists = new(StringComparer.Ordinal);
     private static readonly SettingsSchema Schema = new("1", new SettingDefinition[] {
         new("blockedSha256", SettingScope.FilterRule, SettingKind.Text, "Blocked SHA-256 hashes",
             "Up to 256 distinct 64-character hexadecimal hashes (20 KiB of text). Separate with whitespace or commas. An empty list blocks nothing.",
@@ -48,7 +53,7 @@ public sealed class HashBlocklistFilter : IImageFilterPlugin, IPluginSettingsVal
         if (request.OriginalSize <= 0) return Result(ImageFilterOutcome.Error, "invalid_original_size", "The staged original size must be positive.");
         if (request.OriginalSize > SdkLimits.MaximumImageBytes) return Result(ImageFilterOutcome.Error, "image_byte_limit", "The staged original exceeds the SDK byte limit.");
         if (!IsSha256(request.OriginalSha256)) return Result(ImageFilterOutcome.Error, "invalid_original_sha256", "The staged original has no valid SHA-256 identity.");
-        IReadOnlyList<FieldValidationError> errors = Validate(request.RuleSettings, cancellationToken, out HashSet<string> hashes);
+        IReadOnlyList<FieldValidationError> errors = BlockedHashes(request.RuleSettings, cancellationToken, out HashSet<string> hashes);
         if (errors.Count != 0) return Result(ImageFilterOutcome.Error, "invalid_rule_parameters", errors[0].Message);
         cancellationToken.ThrowIfCancellationRequested();
         if (hashes.Count == 0) return Result(ImageFilterOutcome.Match, "empty_blocklist", "The list is empty; no SHA-256 hashes are blocked.");
@@ -60,6 +65,39 @@ public sealed class HashBlocklistFilter : IImageFilterPlugin, IPluginSettingsVal
     private static Task<ImageFilterResult> Result(ImageFilterOutcome outcome, string reason, string? message = null) =>
         Task.FromResult(new ImageFilterResult(outcome, reason, message));
 
+    private IReadOnlyList<FieldValidationError> BlockedHashes(SettingsSnapshot settings, CancellationToken cancellationToken,
+        out HashSet<string> hashes)
+    {
+        // The schema check is cheap and covers every value; only the list parse is shared.
+        if (SdkValidation.ValidateSettings(Schema, settings, SettingScope.FilterRule).Count == 0)
+        {
+            string text = ListText(settings);
+            lock (_cacheLock)
+            {
+                if (_parsedLists.TryGetValue(text, out HashSet<string>? cached))
+                {
+                    hashes = cached;
+                    return Array.Empty<FieldValidationError>();
+                }
+            }
+
+            IReadOnlyList<FieldValidationError> errors = Validate(settings, cancellationToken, out hashes);
+            if (errors.Count != 0) return errors;
+            lock (_cacheLock)
+            {
+                if (_parsedLists.Count >= MaximumCachedLists) _parsedLists.Clear();
+                _parsedLists[text] = hashes; // Never mutated after publication.
+            }
+
+            return errors;
+        }
+
+        return Validate(settings, cancellationToken, out hashes);
+    }
+
+    private static string ListText(SettingsSnapshot settings) =>
+        settings.Values.FirstOrDefault(value => value.Key == "blockedSha256")?.Text ?? "";
+
     private static IReadOnlyList<FieldValidationError> Validate(SettingsSnapshot settings, CancellationToken cancellationToken,
         out HashSet<string> hashes)
     {
@@ -67,7 +105,7 @@ public sealed class HashBlocklistFilter : IImageFilterPlugin, IPluginSettingsVal
         List<FieldValidationError> errors = SdkValidation.ValidateSettings(Schema, settings, SettingScope.FilterRule)
             .Select(issue => new FieldValidationError(issue.Path, issue.Code, issue.Message)).ToList();
         if (errors.Count != 0) return errors;
-        string text = settings.Values.FirstOrDefault(value => value.Key == "blockedSha256")?.Text ?? "";
+        string text = ListText(settings);
         if (Encoding.UTF8.GetByteCount(text) > MaximumListBytes)
         {
             errors.Add(new("blockedSha256", "hash_list_text_limit", "The SHA-256 list must fit within 20 KiB of UTF-8 text."));

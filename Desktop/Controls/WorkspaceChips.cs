@@ -425,6 +425,10 @@ internal static class WorkspaceChips
     internal static ContextMenuHost AttachMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
         => InstallMenu(chip, compose, fallbackFocus).Host;
 
+    // The chip registration owns the host when the caller has no independent lifetime to manage.
+    internal static void SetMenu(Control chip, Func<ContextMenuBuilder?> compose)
+        => InstallMenu(chip, compose);
+
     private static ChipMenu InstallMenu(Control chip, Func<ContextMenuBuilder?> compose, Action? fallbackFocus = null)
     {
         ArgumentNullException.ThrowIfNull(chip);

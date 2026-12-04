@@ -14,16 +14,28 @@ internal static class SizeText
     private static readonly string[] Units = { "B", "KiB", "MiB", "GiB", "TiB" };
 
     /// <summary>Whole bytes below 1 KiB, then KiB (a decimal only below 10 KiB), then one decimal from MiB. Never "0 MiB" for a small file.</summary>
-    public static string Format(long bytes, CultureInfo? culture = null)
+    public static string Format(long bytes, CultureInfo? culture = null) =>
+        FormatScaled(bytes, fixedMebibytes: false, culture);
+
+    /// <summary>
+    /// Shared binary byte-size formatter (1 KiB = 1024 B): either file/limit style (one decimal below 10 KiB and
+    /// trimmed trailing zeros from MiB) or statistics-total style (whole KiB and one fixed decimal from MiB).
+    /// </summary>
+    internal static string FormatScaled(double bytes, bool fixedMebibytes, CultureInfo? culture = null)
     {
-        double value = Math.Max(bytes, 0);
+        double value = double.IsFinite(bytes) && bytes > 0 ? bytes : 0;
         for (int unit = 0; ; unit++)
         {
-            int decimals = unit == 0 ? 0 : unit == 1 ? (value < 10 ? 1 : 0) : 1;
+            int decimals = unit == 0 ? 0
+                : fixedMebibytes ? (unit < 2 ? 0 : 1)
+                : (unit == 1 ? (value < 10 ? 1 : 0) : 1);
             double rounded = Math.Round(value, decimals, MidpointRounding.AwayFromZero);
             // 1023.96 KiB would read as "1024 KiB"; carry it to the next unit instead.
             if (rounded < 1024 || unit == Units.Length - 1)
-                return rounded.ToString(decimals == 0 ? "0" : "0.#", culture ?? Texts.Culture) + " " + Units[unit];
+            {
+                string pattern = decimals == 0 ? "0" : fixedMebibytes ? "0.0" : "0.#";
+                return rounded.ToString(pattern, culture ?? Texts.Culture) + " " + Units[unit];
+            }
             value /= 1024;
         }
     }

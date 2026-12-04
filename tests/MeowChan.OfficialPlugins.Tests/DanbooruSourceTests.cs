@@ -149,9 +149,10 @@ public sealed class DanbooruSourceTests
     [Fact]
     public async Task ValidPostIdsAreAcceptedWithoutNormalizing()
     {
+        const string missing = """{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""";
         foreach (string postId in new[] { "1", "10", "999999999999999999" })
         {
-            RecordingHttp http = Returning(Json("{}", status: 404));
+            RecordingHttp http = Returning(Json(missing, status: 404));
             Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(new BooruPostRequest(new BooruPostId("danbooru", postId)), Context(http)));
             Assert.Equal($"https://danbooru.donmai.us/posts/{postId}.json", Assert.Single(http.Requests).Url.AbsoluteUri);
         }
@@ -873,10 +874,12 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task ContentTypeIsNotCheckedForErrorStatuses()
+    public async Task ContentTypeIsNotCheckedForNonAbsenceErrorStatuses()
     {
         Assert.Equal("access-denied", Assert.IsType<BooruSearchFailure>((await Search(Json("<html/>", 403, "text/html"))).Result).Failure.Code);
-        Assert.IsType<BooruPostNotFound>((await Read(Json("<html/>", 404, "text/html"), Seven)).Result);
+        BooruPostFailure htmlNotFound = Assert.IsType<BooruPostFailure>((await Read(Json("<html><body>404 Not Found</body></html>", 404, "text/html"), Seven)).Result);
+        Assert.Equal("http-404", htmlNotFound.Failure.Code);
+        Assert.Equal(404, htmlNotFound.Failure.HttpStatusCode);
     }
 
     // ---- status mapping ----------------------------------------------------------------------------
@@ -922,14 +925,30 @@ public sealed class DanbooruSourceTests
         Assert.Equal(Seven, failure.Post);
     }
 
-    [Fact]
-    public async Task PostNotFoundIsOnlyAVerified404()
+    [Theory]
+    [InlineData("""{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""")]
+    [InlineData("""{"success":false,"message":"That record was not found."}""")]
+    public async Task PostNotFoundRequiresProviderAbsenceSignal(string body)
     {
-        BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>((await Read(Json("{\"success\":false}", 404), Seven)).Result);
+        BooruPostNotFound notFound = Assert.IsType<BooruPostNotFound>((await Read(Json(body, 404), Seven)).Result);
         Assert.Equal(404, notFound.HttpStatusCode);
         Assert.Equal(Seven, notFound.Post);
         Assert.IsNotType<BooruPostNotFound>((await Read(Json("{}", 410), Seven)).Result);
         Assert.IsNotType<BooruPostNotFound>((await Read(Json("{}", 500), Seven)).Result);
+    }
+
+    [Theory]
+    [InlineData("<html><body>404 Not Found</body></html>", "text/html")]
+    [InlineData("{}", "application/json")]
+    [InlineData("""{"success":false}""", "application/json")]
+    [InlineData("""{"success":false,"error":"ActionController::RoutingError","message":"No route matches"}""", "application/json")]
+    [InlineData("""{"id":7}""", "application/json")]
+    public async Task Ambiguous404OnSinglePostIsAHttp404FailureNotConfirmedAbsence(string body, string contentType)
+    {
+        BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(Json(body, 404, contentType), Seven)).Result);
+        Assert.Equal("http-404", failure.Failure.Code);
+        Assert.Equal(404, failure.Failure.HttpStatusCode);
+        Assert.Equal(Seven, failure.Post);
     }
 
     [Theory]

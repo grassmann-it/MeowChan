@@ -35,7 +35,9 @@ public partial class MainWindow
             if (lead == null) return null;
             BoardRow[] rows = SelectedBoards();
             return new(true, lead.Snapshot.Id, lead.WatchId, lead.DownloadDirectory, lead.Url,
-                rows.Select(row => row.WatchId).ToArray(), rows.Select(row => row.Url).ToArray(), Array.Empty<ResourceId>(), Array.Empty<ResourceId>(),
+                rows.Select(row => row.WatchId).ToArray(),
+                rows.Select(row => row.Url).Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).ToArray(),
+                Array.Empty<ResourceId>(), Array.Empty<ResourceId>(),
                 rows.Select(row => new DiagnosticTarget(DiagnosticTargetKind.Board, row.WatchId)).Where(CanCheck).ToArray(),
                 Array.Empty<DiagnosticTarget>(), lead);
         }
@@ -45,7 +47,9 @@ public partial class MainWindow
             if (lead == null) return null;
             ThreadRow[] rows = SelectedThreads();
             return new(false, lead.Snapshot.Id, lead.WatchId, lead.DownloadDirectory, lead.Url,
-                rows.Select(row => row.WatchId).ToArray(), rows.Select(row => row.Url).ToArray(), rows.Select(row => row.Snapshot.Id).ToArray(),
+                rows.Select(row => row.WatchId).ToArray(),
+                rows.Select(row => row.Url).Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal).ToArray(),
+                rows.Select(row => row.Snapshot.Id).ToArray(),
                 DownloadList(false).CollectionView.Cast<ThreadRow>().Where(row => !row.IsHistorical).Select(row => row.Snapshot.Id).ToArray(),
                 rows.Select(row => new DiagnosticTarget(DiagnosticTargetKind.Thread, row.WatchId)).Where(CanCheck).ToArray(),
                 projection.IsStale || projection.View.State != DesktopSessionState.Ready
@@ -112,7 +116,7 @@ public partial class MainWindow
             Add("board.browse-archive", () => OpenActions.Start(() => OpenBoardArchiveAsync(archive, grid), "board.browse-archive"));
         builder.Section();
         if (!frozen.Boards) Add("export.open-html-dialog", async () => await ExportFrozenThreadsAsync(frozen.Threads, grid), count: frozen.Threads.Length);
-        Add("selection.copy-links", async () => await CopyUrlsAsync(frozen.Urls), count: frozen.Urls.Length);
+        Add("selection.copy-links", async () => await CopyUrlsAsync(frozen.Urls), available: frozen.Urls.Length > 0, count: frozen.Urls.Length);
         Add("location.open-folder", () => OpenWatchFolders(frozen.Lead, frozen.Folder));
         Add("location.open-source", () => OpenTarget(frozen.Url));
         Uri? thirdPartyArchive = frozen.Boards ? null : ThirdPartyThreadArchiveMenu.Add(builder, frozen.Lead,
@@ -152,8 +156,13 @@ public partial class MainWindow
         if (!selected.Contains(frozen.LeadWatch)) return null;
         long[] ids = frozen.WatchIds.Where(selected.Contains).ToArray();
         ResourceId[] threads = frozen.Threads.Where(id => SelectedThreads().Any(row => row.Snapshot.Id == id)).ToArray();
-        string[] urls = frozen.Urls.Where(url => frozen.Boards ? SelectedBoards().Any(row => row.Url == url)
-            : SelectedThreads().Any(row => row.Url == url)).ToArray();
+        string[] urls = (frozen.Boards
+            ? SelectedBoards().Where(row => ids.Contains(row.WatchId)).Select(row => row.Url)
+            : SelectedThreads().Where(row => ids.Contains(row.WatchId)).Select(row => row.Url))
+            .Where(url => !string.IsNullOrWhiteSpace(url))
+            .Distinct(StringComparer.Ordinal)
+            .Where(frozen.Urls.Contains)
+            .ToArray();
         return frozen with { WatchIds = ids, Threads = threads, Urls = urls,
             Scope = frozen.Scope.Where(id => VisibleThreads.Any(row => row.Snapshot.Id == id)).ToArray() };
     }

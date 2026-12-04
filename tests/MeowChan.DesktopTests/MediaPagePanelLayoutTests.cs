@@ -102,7 +102,6 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(side == MediaPanelSide.Right ? new Thickness(1, 0, 0, 0) : new Thickness(0, 0, 1, 0), panel.BorderThickness);
                 Assert.Equal(0, panel.Margin.Top);
                 Assert.Equal(0, panel.Margin.Bottom);
-                Assert.False(page.IsPanelHeaderLifted);
                 // Tom 19:55: “Der Kopf ist einzeilig, solange es passt.”
                 Assert.Equal(((MediaCompactHeader)panel.HeaderRow).UsesSingleRow ? 32 : 48, panel.HeaderRow.Bounds.Height);
                 // Fable §2.1: “Höhe 40 DIP (4 + 32 + 4)” (56 DIP with a second line).

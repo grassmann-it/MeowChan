@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -379,6 +380,135 @@ public sealed class BooruSearchDestinationTests
             }
 
             Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void VisibleProfilePickerFitsNarrowHeaderAndSupportsKeyboardSelectionAndCancel() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        Guid secondId = Guid.NewGuid();
+        BooruContentSettings initialSettings = new(BooruPostClaimRating.Sensitive, string.Empty, []);
+        BooruContentSettings strictSettings = new(BooruPostClaimRating.General, "blocked_tag", []);
+        BooruNamedContentProfile first = new(BooruContentProfileStore.DefaultProfileId, null, initialSettings);
+        BooruNamedContentProfile second = new(secondId, "Strict Filtering for Shared Narrow Displays", strictSettings);
+        BooruContentProfileSnapshot snapshot = new(BooruContentProfileState.Ready, initialSettings,
+            new BooruContentFilter(1, initialSettings))
+        {
+            ActiveProfileId = first.Id, Profiles = [first, second], UsesNamedProfiles = true
+        };
+        BooruWorkspaceContent content = new(snapshot);
+        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+        harness.Watchers.CatalogUsage = new(80, 2, 100);
+        using BooruPage page = new(services);
+        List<Guid> switches = [];
+        page.View.SwitchContentProfile = (id, revision) =>
+        {
+            switches.Add(id);
+            BooruNamedContentProfile chosen = content.Snapshot.Profiles.Single(profile => profile.Id == id);
+            long nextRevision = revision + 1;
+            content.Publish(content.Snapshot with
+            {
+                Settings = chosen.Settings,
+                Filter = new BooruContentFilter(nextRevision, chosen.Settings),
+                ActiveProfileId = chosen.Id
+            });
+            return Task.CompletedTask;
+        };
+        Window window = new() { Content = page, Width = 1360, Height = 600 };
+        try
+        {
+            window.Show();
+            window.Activate();
+            page.View.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
+            Button button = FindWatchersButton(page);
+            HelpButton help = page.View.Header.GetVisualDescendants().OfType<HelpButton>()
+                .Single(control => control.Name == BooruWorkbenchView.SearchHelpName);
+            TextBlock title = page.View.Header.GetVisualDescendants().OfType<TextBlock>()
+                .Single(text => text.Classes.Contains("page-title"));
+            WrapPanel actions = Assert.IsType<WrapPanel>(help.GetVisualParent());
+            ComboBox profiles = FindVisual<ComboBox>(actions, "BooruContentProfileQuickSelect");
+            Button contentRules = FindVisual<Button>(actions, "BooruContentSettings");
+            ToggleButton privacy = FindVisual<ToggleButton>(actions, "BooruPreviewPrivacy");
+            Button more = FindVisual<Button>(actions, "BooruMore");
+            Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
+
+            foreach (string language in new[] { "en", "de", "pl", "ja" })
+            {
+                Texts.SetLanguage(language);
+                foreach (double width in new[] { 1360d, 760d })
+                {
+                    BooruReviewTestPlatform.Resize(window, width);
+                    Assert.True(profiles.IsEffectivelyVisible);
+                    Assert.True(profiles.IsEffectivelyEnabled);
+                    Rect profilesBox = InPage(profiles);
+                    Rect contentBox = InPage(contentRules);
+                    Rect browserBox = InPage(browser);
+                    Rect titleBox = InPage(title);
+                    Rect actionsBox = InPage(actions);
+                    Rect buttonBox = InPage(button);
+                    Assert.True(profilesBox.Width >= profiles.MinWidth - 0.5 && profilesBox.Width <= profiles.MaxWidth + 0.5);
+                    Assert.True(profilesBox.Left >= browserBox.Left - 0.5 && profilesBox.Right <= browserBox.Right + 0.5);
+                    Assert.False(profilesBox.Intersects(contentBox));
+                    Assert.Equal(8, browserBox.Top - Math.Max(actionsBox.Bottom, buttonBox.Bottom), 0);
+                    Assert.True(actionsBox.Bottom <= browserBox.Top);
+                    if (width <= 760)
+                        Assert.True(actionsBox.Top >= titleBox.Bottom + 7.5);
+
+                    IFocusManager focus = window.FocusManager!;
+                    Assert.True(contentRules.Focus());
+                    Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+                    Assert.Same(profiles, focus.GetFocusedElement());
+                    foreach (Control next in new Control[] { contentRules, privacy, more, help, button })
+                    {
+                        Press(PhysicalKey.Tab);
+                        Assert.Same(next, focus.GetFocusedElement());
+                    }
+                    foreach (Control previous in new Control[] { help, more, privacy, contentRules, profiles })
+                    {
+                        Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+                        Assert.Same(previous, focus.GetFocusedElement());
+                    }
+                }
+            }
+
+            Texts.SetLanguage("en");
+            BooruReviewTestPlatform.Resize(window, 760);
+            IFocusManager keyboardFocus = window.FocusManager!;
+            Assert.True(contentRules.Focus());
+            Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
+
+            // Open via keyboard and cancel with Escape: active profile stays unchanged.
+            Press(PhysicalKey.Space);
+            Assert.True(profiles.IsDropDownOpen);
+            Press(PhysicalKey.Escape);
+            Assert.False(profiles.IsDropDownOpen);
+            Assert.Equal(first.Id, content.Snapshot.ActiveProfileId);
+            Assert.Empty(switches);
+
+            // Select the long-named profile via keyboard (open, Down, Enter) and verify focus and bounded width remain intact.
+            Press(PhysicalKey.Space);
+            Assert.True(profiles.IsDropDownOpen);
+            Press(PhysicalKey.ArrowDown);
+            Press(PhysicalKey.Enter);
+            Assert.False(profiles.IsDropDownOpen);
+            Assert.Equal(second.Id, content.Snapshot.ActiveProfileId);
+            Assert.Equal([second.Id], switches);
+            Assert.Same(profiles, keyboardFocus.GetFocusedElement());
+            Assert.True(InPage(profiles).Width <= profiles.MaxWidth + 0.5);
+
+            Rect InPage(Control control) => new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
+
+            void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+            {
+                window.KeyPressQwerty(key, modifiers);
+                window.KeyReleaseQwerty(key, modifiers);
+                Settle(window);
+            }
         }
         finally { window.Close(); }
     });

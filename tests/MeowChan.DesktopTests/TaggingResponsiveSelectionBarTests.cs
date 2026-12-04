@@ -1,4 +1,5 @@
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -24,6 +25,8 @@ public sealed class TaggingResponsiveSelectionBarTests
         StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
         StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
         Assert.Same(selectionEnd, row.TrailingChild);
+        Assert.Equal(AutomationControlType.Group, AutomationProperties.GetControlTypeOverride(selectionEnd));
+        Assert.Equal(Texts.T("media.selection.exportScope"), AutomationProperties.GetName(selectionEnd));
         Assert.Equal(new Control[] { page.SelectionText, page.SelectionClearButton }, selectionEnd.Children);
         Button suggestions = Assert.Single(actions.Children.OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) == "tagging.selection.suggestions");
@@ -63,6 +66,35 @@ public sealed class TaggingResponsiveSelectionBarTests
         Assert.False(page.SelectionBar.IsVisible);
         Assert.Equal(0, page.SelectedCount);
     });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void NarrowWidthWrapsSelectionGroupToSecondRowAndKeepsItRightAligned(string language) => TaggingPageSelectionTests.WithPage((page, window, _) =>
+    {
+        Texts.SetLanguage(language);
+        Dispatcher.UIThread.RunJobs();
+        page.ShownList.Selection.Select(0);
+        page.ShownList.Selection.Select(1);
+        TaggingControlRow row = Assert.IsType<TaggingControlRow>(page.SelectionBar.Child);
+        StackPanel actions = Assert.IsType<StackPanel>(row.Children[0]);
+        StackPanel selectionEnd = Assert.IsType<StackPanel>(row.Children[1]);
+
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+
+        Assert.True(page.SelectionBar.IsVisible);
+        Assert.True(selectionEnd.Bounds.Top >= actions.Bounds.Bottom,
+            $"Expected selection end group to wrap below actions at narrow width (actions={actions.Bounds}, end={selectionEnd.Bounds}).");
+        Assert.Equal(row.Bounds.Width, selectionEnd.Bounds.Right, precision: 1);
+        Assert.True(page.SelectionText.Bounds.Right <= page.SelectionClearButton.Bounds.Left);
+        Assert.Equal(selectionEnd.Bounds.Width, page.SelectionClearButton.Bounds.Right, precision: 1);
+
+        page.SelectionClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.SelectionBar.IsVisible);
+        Assert.Equal(0, page.SelectedCount);
+    }, width: 220);
 
     private static string CommandLabel(string id) => MeowChan.Desktop.Commands.CommandCatalog.Label(id);
 }

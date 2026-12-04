@@ -136,7 +136,7 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private static TextBlock CreateListFacts(BooruPostView post)
+    internal static TextBlock CreateListFacts(BooruPostView post)
     {
         List<string> values = [];
         List<string> descriptions = [];
@@ -172,7 +172,7 @@ internal sealed partial class BooruWorkbenchView
         if (post.Score is { } score) Add("score", score.ToString(Texts.Culture), Texts.T("booru.ui.result.short.score", score));
         if (post.FavoriteCount is { } favorites)
             Add("favorites", favorites.ToString(Texts.Culture), Texts.T("booru.ui.result.short.favorites", favorites));
-        if (post.CreatedAt is { } created) Add("created", created.ToLocalTime().ToString("d", Texts.Culture));
+        if (post.CreatedAt is { } created) Add("created", TimestampText.Detail(created), TimestampText.List(created));
 
         TextBlock details = new()
         {

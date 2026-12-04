@@ -564,7 +564,7 @@ internal sealed class SwitchProfileDialog : Window, IDisposable
             ProfileRowStatus.Missing => Texts.T("profile.state.missing"),
             ProfileRowStatus.InUse => Texts.T("profile.state.inUse"),
             ProfileRowStatus.Unknown => Texts.T("profile.state.unknown"),
-            _ => entry.LastOpenedUtc is { } opened ? Texts.T("profile.state.lastOpened", opened.ToLocalTime().ToString("g", Texts.Culture)) : Texts.T("profile.state.never")
+            _ => entry.LastOpenedUtc is { } opened ? Texts.T("profile.state.lastOpened", TimestampText.List(opened)) : Texts.T("profile.state.never")
         };
         bool problem = !state.IsCurrent && state.Status is ProfileRowStatus.Missing or ProfileRowStatus.Unknown;
         state.StatusText.Text = text;

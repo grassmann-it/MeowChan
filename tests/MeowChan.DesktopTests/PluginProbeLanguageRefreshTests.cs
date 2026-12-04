@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MeowChan;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
 using ProbePresentation = MeowChan.PluginsPage.PluginProbePresentation;
@@ -110,8 +111,8 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
     public static IEnumerable<object[]> StatusCases()
     {
         const string reason = "plugins.notFound {0} raw-reason";
-        yield return new object[] { new ThreadDeferred(ThreadId, RetryAt, reason), "plugins.deferred", new object?[] { RetryAt, reason } };
-        yield return new object[] { new CatalogDeferred(BoardId, RetryAt, reason), "plugins.deferred", new object?[] { RetryAt, reason } };
+        yield return new object[] { new ThreadDeferred(ThreadId, RetryAt, reason), "plugins.deferred", reason };
+        yield return new object[] { new CatalogDeferred(BoardId, RetryAt, reason), "plugins.deferred", reason };
         yield return new object[] { new ThreadNotFound(ThreadId, 404), "plugins.notFound", new object?[] { 404 } };
         yield return new object[] { new ThreadNotFound(ThreadId), "plugins.notFound", new object?[] { null } };
         yield return new object[] { new ThreadUnchanged(ThreadId, new()), "plugins.unchanged", Array.Empty<object?>() };
@@ -120,13 +121,16 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
 
     [Theory]
     [MemberData(nameof(StatusCases))]
-    public void StatusDiscriminatorRendersCurrentLanguageWithCapturedDateAndCode(object result, string key, object?[] args)
+    public void StatusDiscriminatorRendersCurrentLanguageWithCapturedDateAndCode(object result, string key, object? argsOrReason)
     {
         var state = ProbePresentation.Capture(result);
         string english = state.Render();
-        foreach (string language in new[] { "es", "fr", "ru", "en" })
+        foreach (string language in new[] { "es", "fr", "ru", "ja", "de", "en" })
         {
             Texts.SetLanguage(language);
+            object?[] args = state.Kind == ProbePresentation.ResultKind.Deferred
+                ? new object?[] { TimestampText.Detail(RetryAt), argsOrReason }
+                : (object?[])argsOrReason!;
             Assert.Equal(Texts.T(key, args), state.Render());
             if (state.Kind == ProbePresentation.ResultKind.Deferred)
             {

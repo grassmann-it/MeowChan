@@ -177,13 +177,29 @@ public sealed class PhilomenaSourceTests
     }
 
     [Fact]
-    public async Task HostDeferralRemainsAWaitAnd404RemainsVerifiedAbsence()
+    public async Task HostDeferralRemainsAWaitAnd404RequiresProviderAbsenceSignal()
     {
         DateTimeOffset retry = DateTimeOffset.Parse("2026-01-01T00:00:05Z", System.Globalization.CultureInfo.InvariantCulture);
         FixtureHttp wait = new(new HostHttpDeferred(retry, "provider-challenge", 501));
         var deferred = Assert.IsType<BooruPostDeferred>(await Plugin.ReadPostAsync(Post, wait.Context));
         Assert.Equal((retry, "provider-challenge", (int?)501), (deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode));
-        Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(Post, new FixtureHttp(new JsonObject(), 404).Context));
+
+        Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(Post,
+            new FixtureHttp(new JsonObject { ["message"] = "Not Found" }, 404).Context));
+        Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(Post,
+            new FixtureHttp(new JsonObject { ["errors"] = new JsonObject { ["detail"] = "Not Found" } }, 404).Context));
+
+        BooruPostFailure html = Assert.IsType<BooruPostFailure>(await Plugin.ReadPostAsync(Post,
+            new FixtureHttp("<html><body>404 Not Found</body></html>", "text/html", 404).Context));
+        Assert.Equal(("http-404", (int?)404), (html.Failure.Code, html.Failure.HttpStatusCode));
+
+        BooruPostFailure empty = Assert.IsType<BooruPostFailure>(await Plugin.ReadPostAsync(Post,
+            new FixtureHttp(new JsonObject(), 404).Context));
+        Assert.Equal(("http-404", (int?)404), (empty.Failure.Code, empty.Failure.HttpStatusCode));
+
+        BooruPostFailure withImage = Assert.IsType<BooruPostFailure>(await Plugin.ReadPostAsync(Post,
+            new FixtureHttp(new JsonObject { ["message"] = "Not Found", ["image"] = Image() }, 404).Context));
+        Assert.Equal(("http-404", (int?)404), (withImage.Failure.Code, withImage.Failure.HttpStatusCode));
     }
 
     private static JsonObject Image() => ReadFixture("image.json")["image"]!.DeepClone().AsObject();
@@ -201,6 +217,9 @@ public sealed class PhilomenaSourceTests
         internal FixtureHttp(JsonObject payload, int status = 200) =>
             _make = request => new HostHttpResponse(status, request.Url,
                 new Dictionary<string, string> { ["Content-Type"] = "application/json" }, Encoding.UTF8.GetBytes(payload.ToJsonString()));
+        internal FixtureHttp(string body, string contentType, int status) =>
+            _make = request => new HostHttpResponse(status, request.Url,
+                new Dictionary<string, string> { ["Content-Type"] = contentType }, Encoding.UTF8.GetBytes(body));
 
         internal List<HostHttpRequest> Requests { get; } = [];
         internal PluginCallContext Context => new(new("test", new("1", []), new Dictionary<string, SettingsSnapshot>()),

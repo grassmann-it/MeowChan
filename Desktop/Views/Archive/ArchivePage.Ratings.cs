@@ -74,8 +74,12 @@ public partial class ArchivePage
         catch (Exception error) { if (!_ended) Message(error.Message, true); }
         finally
         {
-            if (!_ended && ArchiveMediaTab.IsSelected && TopLevel.GetTopLevel(VisibleMediaList)?.FocusManager?.GetFocusedElement() is null)
-                FocusSelectedMedia();
+            if (!_ended && ArchiveMediaTab.IsSelected)
+            {
+                Avalonia.Input.IInputElement? focused = TopLevel.GetTopLevel(VisibleMediaList)?.FocusManager?.GetFocusedElement();
+                if (focused is null || focused is Avalonia.Visual visual && ReaderMediaActions.IsVisualAncestorOf(visual))
+                    FocusSelectedMedia();
+            }
         }
     }
     // The button is "Rate and tag" (Tom's decision of 15.11.: no rating menu): the popover with the stars on top and the tag field under them, for the
