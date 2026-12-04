@@ -14,7 +14,7 @@ public static partial class WorkViewPolicy
         // The page heading: the selected footer destination names the page where the heading is off.
         new("downloads.header.heading", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "shell.footer.downloads"),
-        // Search and Details stay longest on a tight header. Copy session URLs follows the measured space.
+        // Search and Details stay longest on a tight header. Copy list URLs follows the measured space.
         // The bar itself appears only once the list has rows or a search runs (state, not view).
         new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "input.focus-download-search", OverflowOrder: 5),
