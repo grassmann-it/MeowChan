@@ -108,6 +108,25 @@ internal static class BooruTabDocument
         return changed;
     }
 
+    internal static System.Collections.Generic.IEnumerable<(BooruPostKey, BooruPostClaimPresence)> CachedContent(string directory)
+    {
+        if (RegularProfileFile.ReadBoundedText(Path.Combine(directory, FileName), MaximumFileBytes) is not { } text) yield break;
+        var document = Parse(text);
+        Normalize(document);
+        foreach (var target in ReadTabs((JsonObject)document["state"]!).OfType<JsonObject>())
+        {
+            if (target["rows"] is not JsonArray rows) continue;
+            foreach (var row in rows.OfType<JsonObject>())
+            {
+                if (row["post"] is not JsonObject post || post["id"] is not JsonObject id
+                    || String(id, "sourceId") is not { } source || String(id, "postId") is not { } postId) throw InvalidDocument();
+                var fields = (BooruPostClaimPresence)(Integer(post, "fields") ?? 0);
+                yield return (new(source, String(target, "instanceId") ?? BooruPostKey.DefaultInstance, postId),
+                    fields & (BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags | BooruPostClaimPresence.Score));
+            }
+        }
+    }
+
     private static bool IsKeyOnly(JsonObject row, JsonObject post) =>
         row.Count == 2 && row.ContainsKey("preview") && row["preview"] is null && Integer(post, "fields") == 0
         && post.All(property => property.Key switch

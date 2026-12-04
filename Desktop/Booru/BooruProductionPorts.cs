@@ -45,6 +45,8 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _originals.ContentChangedForResults += RaiseLocalStatesChanged;
     }
 
+    public IDisposable BeginContentRequest() => _catalog.BeginContentRequest();
+
     public event Action? LocalStatesChanged;
 
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>

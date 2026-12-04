@@ -317,7 +317,9 @@ internal sealed class BooruOriginalQueue
                 bool pendingWithdrawal = withdraw || (previous.PendingWithdrawal
                     && _originalObservationStamps.GetValueOrDefault(key) == UnavailableSince(key, false));
                 _contentObservations[post.Identity] = next with { NeedsPersistence = true, PendingWithdrawal = pendingWithdrawal };
-                changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken);
+                changed = PersistObservedContent(post.Identity, previous, next.Known, pendingWithdrawal, cancellationToken,
+                    post.Fields.HasFlag(BooruPostClaimPresence.Media) && observationStamp >= _originalObservationStamps.GetValueOrDefault(key, _startupStamp)
+                        ? post : null);
                 _contentObservations[post.Identity] = next with { NeedsPersistence = false, PendingWithdrawal = false };
             }
         }
@@ -335,7 +337,7 @@ internal sealed class BooruOriginalQueue
     }
 
     private bool PersistObservedContent(BooruPostKey key, ContentObservation previous, BooruPostClaim? known,
-        bool withdraw, CancellationToken cancellationToken)
+        bool withdraw, CancellationToken cancellationToken, BooruPostClaim? observedMedia)
     {
         var attempted = known?.Fields ?? BooruPostClaimPresence.None;
         try
@@ -350,7 +352,7 @@ internal sealed class BooruOriginalQueue
             var update = known is null || attempted == 0 ? null : WithContent(ContentIdentity(known), known, attempted);
             if (update is null && !withdraw && !_catalog.NeedsContentConfirmation(key)) return false;
             return _catalog.SaveObservedContent(key, _timeProvider.GetUtcNow(), cancellationToken,
-                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None);
+                update, withdraw, known?.Fields ?? BooruPostClaimPresence.None, observedMedia);
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)
             || exception is OperationCanceledException)

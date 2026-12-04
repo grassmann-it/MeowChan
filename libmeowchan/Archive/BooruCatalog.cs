@@ -435,13 +435,32 @@ internal sealed class BooruCatalogStore
     internal bool IsContentUnconfirmed(BooruPostKey key) =>
         _changes.ObservingPage.GetValueOrDefault(key) > 0 || NeedsContentConfirmation(key);
 
+    internal IDisposable BeginContentRequest()
+    {
+        using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
+        return _lease.RunStoreWrite(admission, () =>
+        {
+            _changes.PendingContent.Begin(() => Read().Posts);
+            return new ContentRequest(this);
+        });
+    }
+
+    private sealed class ContentRequest(BooruCatalogStore store) : IDisposable
+    {
+        public void Dispose() => store._lease.RunExclusive(() =>
+        {
+            store._changes.PendingContent.End();
+            return true;
+        });
+    }
+
     internal bool NeedsContentConfirmation(BooruPostKey key)
     {
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
         try
         {
             // A successful replacement holds the lease through removal of its temporary fence.
-            return _changes.PendingContent.For(key) != 0 && _lease.RunExclusive(() => _changes.PendingContent.For(key) != 0);
+            return _lease.RunExclusive(() => _changes.PendingContent.Interrupted || _changes.PendingContent.For(key) != 0);
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
     }
@@ -449,12 +468,15 @@ internal sealed class BooruCatalogStore
     internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
     {
         if (_changes.FailedContentWrites.TryAdd(key, 0)) PublishContentConfirmationChanged(key);
+        // Preserve the request marker even if the admission domain refuses the following writer.
+        _lease.RunExclusive(() => { _changes.PendingContent.RequireDurability(key); return true; });
         // A catalog read can itself fail before the normal write-ahead fence is installed.
         using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
         _lease.RunStoreWrite(admission, () =>
         {
             var pending = _changes.PendingContent;
             pending.Set(key, pending.For(key) | fields);
+            pending.ConfirmDurability(key);
             return true;
         });
     }
@@ -716,7 +738,7 @@ internal sealed class BooruCatalogStore
 
     /// <summary>Fences changed fields before replacing the catalog and releases only confirmed fields afterward.</summary>
     internal bool SaveObservedContent(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken,
-        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed)
+        BooruPostClaim? content, bool withdraw, BooruPostClaimPresence confirmed, BooruPostClaim? observedMedia = null)
     {
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
@@ -732,6 +754,14 @@ internal sealed class BooruCatalogStore
                 var before = pending.For(identity);
                 // A failed withdrawal must retire the old original before a fresh affirmative response can admit it.
                 withdraw |= before.HasFlag(BooruPostClaimPresence.Media);
+                if (before.HasFlag(BooruPendingContentStore.RecheckOriginal) && (withdraw || observedMedia is not null))
+                {
+                    var previous = index < 0 ? null : cache.Snapshot.Posts[index].Post.Media
+                        .FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original);
+                    var current = observedMedia?.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original);
+                    withdraw |= previous != current;
+                    confirmed |= BooruPendingContentStore.RecheckOriginal;
+                }
                 var required = before | (content?.Fields ?? 0) | (withdraw ? BooruPostClaimPresence.Media : 0);
                 pending.Set(identity, required);
                 bool changed = false;
@@ -740,7 +770,7 @@ internal sealed class BooruCatalogStore
                     changed = WriteWithdrawalLocked(cache, index, identity, observedAtUtc, content, admission, cancellationToken);
                     confirmed |= BooruPostClaimPresence.Media;
                 }
-                else if (content is not null && index >= 0)
+                else if (content is not null && (index >= 0 || before != 0))
                 {
                     var next = Merged(cache, index, FreezeClaim(content), observedAtUtc);
                     WritePostLocked(cache, index, next, admission, cancellationToken);
@@ -748,6 +778,7 @@ internal sealed class BooruCatalogStore
                 }
                 var remaining = required & ~confirmed;
                 pending.Set(identity, remaining);
+                pending.ConfirmDurability(identity);
                 bool clearedFailure = remaining == 0 && _changes.FailedContentWrites.TryRemove(identity, out _);
                 if (clearedFailure || (before == 0) != (remaining == 0))
                     PublishContentConfirmationChanged(identity);

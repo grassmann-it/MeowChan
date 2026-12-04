@@ -321,9 +321,11 @@ public sealed partial class BooruOriginalWithdrawalTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task FailedObservationFencesGalleryAndRecoveryWithoutRetryBeforeRestart(bool linked, bool firstFenceFails)
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
@@ -345,7 +347,9 @@ public sealed partial class BooruOriginalWithdrawalTests
                 entry = Assert.Single((await BooruMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync)).Entries);
                 Assert.NotNull(await BooruMediaGallery.ResolveAsync(entry, catalog, MediaAssetReader.OpenAsync));
             }
-            first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
+            string stage = Path.Combine(first.Catalog.ProfileLease.ProfileDirectory, BooruPendingContentStore.TemporaryFileName);
+            if (firstFenceFails) Directory.CreateDirectory(stage);
+            else first.Catalog.BeforeAdmittedMutationForTests = _ => throw new IOException("Observation interrupted");
             try
             {
                 target.Answer = linked ? initial with { Rating = BooruRating.Explicit, RawRating = "e" }
@@ -354,7 +358,11 @@ public sealed partial class BooruOriginalWithdrawalTests
                 Assert.Equal(BooruSearchStatus.Failed, search.View.Status);
                 if (entry is not null) await AssertGalleryBlocked(first, entry);
             }
-            finally { first.Catalog.BeforeAdmittedMutationForTests = null; }
+            finally
+            {
+                first.Catalog.BeforeAdmittedMutationForTests = null;
+                if (firstFenceFails) Directory.Delete(stage);
+            }
         }
 
         await using Session reopened = new(root.Path);
