@@ -81,23 +81,24 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Space);
             ContextMenu menu = Assert.IsType<ContextMenu>(MenuFor(window, opener));
             Assert.True(menu.IsOpen);
-            string? action = id switch
+            if (id == "DiagnosticMoreButton")
             {
-                "RulesMoreButton" => "rules.templates",
-                "SourcesMoreButton" => "rules.edit-scope",
-                "DiagnosticMoreButton" => "diagnostics.retry-filtered",
-                _ => null
-            };
-            if (action != null)
+                MenuItem[] actions = menu.GetVisualDescendants().OfType<MenuItem>()
+                    .Where(item => item.IsEffectivelyVisible).ToArray();
+                Assert.Collection(actions,
+                    item => Assert.Equal("diagnostics.copy", CommandBindings.ActionId(item)),
+                    item => Assert.Equal("diagnostics.retry-filtered", CommandBindings.ActionId(item)));
+                // There is no selected diagnostic or retryable target in this fixture.
+                Assert.All(actions, item => Assert.False(item.IsEffectivelyEnabled));
+            }
+            else
             {
+                string action = id == "SourcesMoreButton" ? "rules.edit-scope" : "rules.templates";
                 MenuItem item = Find<MenuItem>(menu, action);
-                if (id != "DiagnosticMoreButton")
-                {
-                    Assert.True(item.Focus(NavigationMethod.Directional));
-                    PressAtFocus(window, Key.Enter);
-                    if (id == "SourcesMoreButton") Assert.Equal(sourceId, Assert.Single(openedSourceRules));
-                    else Assert.True(rules.FindControl<Border>("RuleTemplatesCard")!.IsEffectivelyVisible);
-                }
+                Assert.True(item.Focus(NavigationMethod.Directional));
+                PressAtFocus(window, Key.Enter);
+                if (id == "SourcesMoreButton") Assert.Equal(sourceId, Assert.Single(openedSourceRules));
+                else Assert.True(rules.FindControl<Border>("RuleTemplatesCard")!.IsEffectivelyVisible);
             }
             if (menu.IsOpen) PressAtFocus(window, Key.Escape);
             Assert.False(menu.IsOpen);
