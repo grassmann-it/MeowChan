@@ -46,6 +46,15 @@ public sealed class ActionToolBarOverflowContractTests
     });
 
     [Fact]
+    public void TheOverflowToggleDrawsTheSameHorizontalMoreIconAsEveryOtherMoreButton() => Run(fixture =>
+    {
+        // A4 (P53 polish C, rule 2.3): "…" instead of the template's vertical "⋮".
+        fixture.AddAction();
+        fixture.Layout();
+        Assert.Equal(MeowChan.Desktop.Controls.WorkspaceIcons.More, MeowChan.Desktop.Controls.WorkspaceIcons.KeyOf(fixture.More.Content));
+    });
+
+    [Fact]
     public void HiddenPermissionFilteredAndViewOmittedActionsDoNotCount() => Run(fixture =>
     {
         fixture.AddAction().IsVisible = false; // context/permission filtering owns IsVisible, not IsEnabled

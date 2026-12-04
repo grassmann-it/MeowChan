@@ -247,9 +247,12 @@ public sealed class ActionToolBar : ToolBar
                 presenter.HorizontalAlignment = HorizontalAlignment.Stretch;
         OverflowHost = e.NameScope.Find<Panel>(PART_OverflowPanel);
         More = e.NameScope.Find<ToggleButton>("button");
-        // Toolbar UX review 15.11.: "⋮" stands one item gap after the last item on the bar, with no line before it. The gap is the
+        // Toolbar UX review 15.11.: "More" stands one item gap after the last item on the bar, with no line before it. The gap is the
         // toggle's own left margin, so MoreWidth (which counts the margin) reserves it and the bar's items end flush without it.
         if (More != null) More.Margin = MoreMargin(More.Margin);
+        // A4 (P53 polish C, rule 2.3): one overflow sign in the whole app, the horizontal "…" every other More button draws,
+        // instead of the template's vertical "⋮".
+        if (More != null) More.Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.More);
         if (More?.Parent is Panel panel) _popup = panel.Children.OfType<Popup>().FirstOrDefault();
         if (_popup != null) { _popup.Opened += OnPopupOpened; }
         if (OverflowHost != null)
@@ -651,7 +654,7 @@ public sealed class ActionToolBarPanel : StackPanel
     private double LayoutActions(ActionToolBar owner, Control[] items, double directSlot, bool commit)
     {
         int count = items.Length;
-        // One measure of the More content per pass: it lives in another subtree and is measured mid-pass. It holds the gap before "⋮".
+        // One measure of the More content per pass: it lives in another subtree and is measured mid-pass. It holds the gap before "More".
         double moreWidth = owner.MoreWidth();
         double available = directSlot + (owner.More?.IsVisible == true ? moreWidth : 0);
         double? fullWidth = null;
