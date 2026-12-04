@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
@@ -73,7 +74,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             try
             {
                 string identity = ValidateDestination(request.DestinationRoot, verifiedRoot, expectedTargetIdentity);
-                RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token, includeRootEntries: true);
+                RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token,
+                    includeRootEntries: true, fingerprintSources: true);
                 long available = _freeBytes(request.DestinationRoot);
                 StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, identity);
                 long bytes = inventory.Plans.Sum(plan => plan.Bytes);
@@ -82,9 +84,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     findings = [..findings, SpaceIssue(request.DestinationRoot)];
                 return new StorageRelocationPreview(request.DestinationRoot, Array.AsReadOnly(inventory.Plans.Select(plan =>
                     new StorageRelocationCandidate(plan.Directory, Array.AsReadOnly(plan.Threads), plan.Files.Length, plan.Bytes,
-                        plan.Waiting, plan.Booru.Length != 0, plan.Ownership != null && !plan.Shared)).ToArray()),
+                        plan.Waiting, plan.Booru.Length != 0, OperatingSystem.IsWindows() && plan.Ownership != null && !plan.Shared)).ToArray()),
                     Array.AsReadOnly(inventory.Roots),
-                    bytes, available, reserve, Array.AsReadOnly(findings)) { TargetIdentity = identity };
+                    bytes, available, reserve, Array.AsReadOnly(findings))
+                    { TargetIdentity = identity, SourceFingerprint = inventory.SourceFingerprint };
             }
             catch (Exception error) when (ExpectedFailure(error))
             {
@@ -94,7 +97,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }, token);
 
     internal Task<StorageRelocationStatus> StartAsync(StorageRelocationRequest request, CancellationToken token = default,
-        bool releaseSources = false, string? expectedTargetIdentity = null)
+        bool releaseSources = false, string? expectedTargetIdentity = null, string? expectedSourceFingerprint = null)
     {
         Guid operationId = Guid.NewGuid();
         return RunAsync((previous, admission, cancellation) =>
@@ -104,15 +107,27 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             request = Normalize(request);
             RequireCurrentDestination(request);
             string identity = ValidateDestination(request.DestinationRoot, expectedTargetIdentity: expectedTargetIdentity);
-            RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot, null, cancellation);
-            StorageRelocationIssue[] issues = inventory.Findings;
-            if (_freeBytes(request.DestinationRoot) - _reserveBytes() < inventory.Plans.Sum(plan => plan.Bytes))
-                issues = [..issues, SpaceIssue(request.DestinationRoot)];
-            StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, identity);
-            var next = new RelocationJournal(1, operationId, request, ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
-                identity, inventory.Identities, inventory.Selection, [], null,
-                issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying, releaseSources, issues);
-            Save(next, admission);
+            // Read the catalog and validate the confirmation in the same profile write
+            // scope that records the initial selection. Process uses this exact inventory.
+            var (next, inventory) = _lease.RunStoreWrite(admission, () =>
+            {
+                RelocationInventory confirmed = _inventory.Read(request, request.PreviousRoot, null, cancellation,
+                    fingerprintSources: expectedSourceFingerprint != null);
+                if (expectedSourceFingerprint != null && confirmed.SourceFingerprint != expectedSourceFingerprint)
+                    throw new StorageRelocationFileException(StorageRelocationIssueCode.InventoryChanged, request.DestinationRoot,
+                        "The source inventory changed. Preview and confirm the transfer again.");
+                StorageRelocationIssue[] issues = confirmed.Findings;
+                if (_freeBytes(request.DestinationRoot) - _reserveBytes() < confirmed.Plans.Sum(plan => plan.Bytes))
+                    issues = [..issues, SpaceIssue(request.DestinationRoot)];
+                StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, identity);
+                cancellation.ThrowIfCancellationRequested();
+                RelocationJournal started = Save(new RelocationJournal(1, operationId, request,
+                    ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
+                    identity, confirmed.Identities, confirmed.Selection, [], null,
+                    issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying,
+                    releaseSources, issues), admission);
+                return (started, confirmed);
+            });
             return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
         }, token, newOperationId: operationId);
     }
@@ -533,10 +548,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             markSwitching?.Invoke();
             StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
             StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
-        });
+        }, recovering: markSwitching is null);
         return Save(journal with
         {
-            Completed = [..journal.Completed, stage],
+            Completed = [..journal.Completed, stage with { GalleryMetadataRecoveryIssue = updates.GalleryMetadataRecoveryIssue }],
             Current = null,
             State = StorageRelocationState.Copying
         }, admission);
@@ -554,7 +569,6 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         string root = journal.Request.DestinationRoot;
         List<StorageRelocationIssue> findings = journal.Findings.Where(issue => issue.Code != StorageRelocationIssueCode.ProtectedSource).ToList();
-        var operation = new ProfileCopyOperation(null, null, token);
         for (int i = 0; i < journal.Completed.Length; i++)
         {
             token.ThrowIfCancellationRequested();
@@ -571,6 +585,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 journal = _lease.RunStoreWrite(admission, () =>
                 {
                     _journal.EnsureOwner(journal);
+                    if (stage.GalleryMetadataRecoveryIssue != null) return journal;
                     if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return journal; }
                     VerifySource(journal, stage.Source, stage.SourceIdentity);
                     if (stage.SourceOwnership is not { } proof ||
@@ -579,36 +594,12 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                         Protect("No current exclusive assignment for these files (legacy, shared, or revoked by a profile backup).");
                         return journal;
                     }
-                    foreach (RelocationFile file in stage.Files)
+                    if (!OperatingSystem.IsWindows())
                     {
-                        string path = Path.Combine(stage.Source, file.Name);
-                        ProfileSnapshot.CheckProfileEntry(path);
-                        if (!stage.Releasing || StorageRelocationPaths.Exists(path)) VerifyFile(operation, path, file);
+                        findings.Add(StorageRelocationIssues.SourceReleaseUnsupported(stage.Source));
+                        return journal;
                     }
-                    token.ThrowIfCancellationRequested();
-                    if (!stage.Releasing)
-                    {
-                        stage = stage with { Releasing = true };
-                        journal = ReplaceCompleted(journal, stage, i, admission);
-                    }
-
-                    // No recursive cleanup. The ownership receipt remains for safe
-                    // replay, and unrelated files/locks are never release candidates.
-                    bool firstRemoval = true;
-                    foreach (RelocationFile file in stage.Files.OrderBy(file =>
-                        file.Name is MediaStore.ManifestFileName or ".ochan-manifest.json"))
-                    {
-                        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-                        StorageRelocationPaths.VerifyDirectory(stage.Target(root), stage.TargetIdentity);
-                        VerifySource(journal, stage.Source, stage.SourceIdentity);
-                        _journal.EnsureOwner(journal);
-                        string path = Path.Combine(stage.Source, file.Name);
-                        if (!StorageRelocationPaths.Exists(path)) continue;
-                        File.Delete(path);
-                        if (firstRemoval) AfterFirstSourceRemovalForTests?.Invoke();
-                        firstRemoval = false;
-                    }
-                    return ReplaceCompleted(journal, stage with { Released = true }, i, admission);
+                    return ReleaseVerifiedWindowsFiles(ref journal, stage, i, admission, token);
                 });
             }
             catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
@@ -621,6 +612,74 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }
         return Save(journal with { Findings = findings.ToArray() }, admission);
     }
+
+    [SupportedOSPlatform("windows")]
+    private RelocationJournal ReleaseVerifiedWindowsFiles(ref RelocationJournal journal, RelocationStage stage, int index,
+        ProfileAdmissionToken admission, CancellationToken token)
+    {
+        string root = journal.Request.DestinationRoot;
+        string target = stage.Target(root);
+        using var sourceDirectory = LegacyMediaWindowsFile.OpenRelocationDirectory(stage.Source, stage.SourceIdentity);
+        using var targetDirectory = LegacyMediaWindowsFile.OpenRelocationDirectory(target, stage.TargetIdentity);
+        ProfileCopyOperation operation = new(null, null, token);
+        Dictionary<string, RelocationReleaseEvidence>? verified = stage.ReleaseEvidence;
+        if (verified == null)
+        {
+            if (stage.Releasing)
+                throw new InvalidDataException("An older release checkpoint has no verified file identities. The remaining sources were kept.");
+            verified = new(StringComparer.Ordinal);
+            foreach (RelocationFile file in stage.Files)
+            {
+                string path = Path.Combine(stage.Source, file.Name);
+                using FileStream sourceFile = RegularProfileFile.OpenReadRelative(sourceDirectory, file.Name, pinName: true);
+                using FileStream targetFile = RegularProfileFile.OpenReadRelative(targetDirectory, file.Name, pinName: true);
+                verified.Add(file.Name, new(VerifyReleaseFile(operation, path, sourceFile, file),
+                    VerifyReleaseFile(operation, Path.Combine(target, file.Name), targetFile, file)));
+            }
+            token.ThrowIfCancellationRequested();
+            stage = stage with { Releasing = true, ReleaseEvidence = verified };
+            journal = ReplaceCompleted(journal, stage, index, admission);
+        }
+
+        // Keep the manifest until last, and keep the ownership receipt for replay.
+        bool firstRemoval = true;
+        foreach (RelocationFile file in stage.Files.OrderBy(file =>
+            file.Name is MediaStore.ManifestFileName or ".ochan-manifest.json"))
+        {
+            string path = Path.Combine(stage.Source, file.Name);
+            if (!StorageRelocationPaths.Exists(path)) continue;
+            RelocationReleaseEvidence expected = verified[file.Name];
+            using (FileStream sourceFile = RegularProfileFile.OpenReadRelative(sourceDirectory, file.Name, forRename: true))
+            using (FileStream targetFile = RegularProfileFile.OpenReadRelative(targetDirectory, file.Name, pinName: true))
+            {
+                string targetPath = Path.Combine(target, file.Name);
+                if (VerifyReleaseFile(operation, targetPath, targetFile, file) != expected.Target) throw ReleaseFileChanged(targetPath);
+                if (VerifyReleaseFile(operation, path, sourceFile, file) != expected.Source) throw ReleaseFileChanged(path);
+                StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+                VerifySource(journal, stage.Source, stage.SourceIdentity);
+                _journal.EnsureOwner(journal);
+                token.ThrowIfCancellationRequested();
+                if (RegularProfileFile.TryGetIdentity(targetFile) != expected.Target) throw ReleaseFileChanged(targetPath);
+                if (RegularProfileFile.TryGetIdentity(sourceFile) != expected.Source) throw ReleaseFileChanged(path);
+                LegacyMediaWindowsFile.DeleteVerifiedHandle(sourceFile.SafeFileHandle);
+            }
+            if (firstRemoval) AfterFirstSourceRemovalForTests?.Invoke();
+            firstRemoval = false;
+        }
+        return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
+    }
+
+    private static RegularProfileFileIdentity VerifyReleaseFile(ProfileCopyOperation operation, string path, FileStream input, RelocationFile file)
+    {
+        if (RegularProfileFile.TryGetIdentity(input) is not { } identity || identity.Size != file.Length
+            || operation.Hash(path, input) != file.Sha256 || RegularProfileFile.TryGetIdentity(input) != identity)
+            throw ReleaseFileChanged(path);
+        return identity;
+    }
+
+    private static InvalidDataException ReleaseFileChanged(string path) =>
+        new($"The file '{path}' changed or could not be verified immediately before source release.");
 
     private RelocationJournal ReplaceCompleted(RelocationJournal journal, RelocationStage stage, int index,
         ProfileAdmissionToken admission)
@@ -767,10 +826,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         Guid? epoch = ProfileDirectoryIdentity.TryCapture(_lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity
             ? _ownership.CurrentEpoch() : null;
         bool IsOwned(RelocationStage stage) => epoch != null && stage.SourceOwnership == epoch;
-        bool canRelease = journal.Completed.Any(stage => !stage.Released && IsOwned(stage));
+        bool canRelease = OperatingSystem.IsWindows() && journal.Completed.Any(stage => !stage.Released
+            && stage.GalleryMetadataRecoveryIssue == null && IsOwned(stage));
         StorageRelocationIssue[] findings = journal.Findings.Concat(journal.Completed
             .Where(stage => !stage.Released && !IsOwned(stage))
             .Select(stage => new StorageRelocationIssue(StorageRelocationIssueCode.UnownedSource, stage.Source, "")))
+            .Concat(journal.Completed.Where(stage => stage.GalleryMetadataRecoveryIssue != null).Select(stage =>
+                new StorageRelocationIssue(StorageRelocationIssueCode.ProtectedSource, stage.Source,
+                    stage.GalleryMetadataRecoveryIssue + " The gallery metadata and source files were kept in place.")))
             .Distinct().ToArray();
         return new(journal.Id, journal.Request, journal.State, switched + (journal.Current is { Copied: true } stage ? stage.Bytes : 0),
             switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(findings), canRelease);

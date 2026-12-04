@@ -9,7 +9,7 @@ internal enum StorageRelocationIssueCode
 {
     UnsafePath, DeviceChanged, InsufficientSpace, PendingTransfer, MissingMedia, SharedDirectory,
     UnmanagedEntries, ProfileOwned, ExternalFolder, Collision, UnresolvedReference, ProtectedSource, StoppedByUser, IoFailure,
-    UnownedSource, LegacyTrashReservation
+    UnownedSource, LegacyTrashReservation, InventoryChanged
 }
 
 internal sealed record StorageRelocationRequest(string DestinationRoot, StorageRelocationScope Scope,
@@ -27,7 +27,8 @@ internal sealed record StorageRelocationPreview(string DestinationRoot, IReadOnl
     IReadOnlyList<StorageRelocationIssue> Findings)
 {
     internal string? TargetIdentity { get; init; }
-    internal bool CanStart => TargetIdentity != null && !Findings.AnyBlocksStart();
+    internal string? SourceFingerprint { get; init; }
+    internal bool CanStart => TargetIdentity != null && SourceFingerprint != null && !Findings.AnyBlocksStart();
 }
 
 internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocationRequest Request,
@@ -36,6 +37,10 @@ internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocati
 
 internal static class StorageRelocationIssues
 {
+    internal static StorageRelocationIssue SourceReleaseUnsupported(string directory) =>
+        new(StorageRelocationIssueCode.ProtectedSource, directory,
+            "This platform cannot delete the verified source by file identity. The source remains in place.");
+
     internal static StorageRelocationIssue LegacyTrashReservation(string directory) =>
         new(StorageRelocationIssueCode.LegacyTrashReservation, directory,
             "A name in this folder is reserved by the recycle bin. Restore parked originals there, then preview the transfer again.");

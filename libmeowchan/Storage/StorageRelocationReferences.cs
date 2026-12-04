@@ -20,7 +20,8 @@ internal sealed record RelocationArchiveOwner(ResourceId Id, string Url, string 
 internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<MediaWork> Media);
 internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
     BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
-internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue, MediaPersonSnapshot? Persons);
+internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue, MediaPersonSnapshot? Persons,
+    string? GalleryMetadataRecoveryIssue);
 internal sealed record RelocatedWorkOriginal(MediaAssetReference Asset, IReadOnlySet<AttachmentRevisionReference> Bindings);
 
 internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
@@ -72,7 +73,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
     });
 
     internal RelocationSwitchUpdates Switch(ProfileAdmissionToken admission, RelocationStage stage, string target,
-        Action beforeWrite)
+        Action beforeWrite, bool recovering)
     {
         HashSet<string> allowed = stage.RequestedNames.Concat(stage.Files.Select(file => file.Name))
             .ToHashSet(StorageRelocationPaths.Comparer);
@@ -82,7 +83,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
             .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
             .ToHashSet();
-        // The caller holds the profile write lock. Check both document changes before
+        // The caller holds the profile write lock. Check document changes before
         // recording Switching or updating the archive. Replay uses the same checks
         // and prepares only the references that still name the source.
         Func<PrivateTagStoreSnapshot>? publishTags = null;
@@ -97,8 +98,17 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 ?? _persons.ReadSnapshot;
             publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
         }
-        beforeWrite();
+        Action? publishGallery = null;
+        string? galleryIssue = null;
+        try { publishGallery = new GalleryFileMetadataStore(lease).PrepareStorageDirectorySwitch(stage.Source, target, switchedThreads, stage.Files); }
+        catch (GalleryMetadataRelocationException error) when (recovering)
+        {
+            // Older checkpoints could already have published other references before
+            // failing this check. Finish replay and retain the metadata and its source.
+            galleryIssue = error.Message;
+        }
         var (targetVolume, copiedWorkOriginals) = ReadCopiedWorkOriginals(stage, target);
+        beforeWrite();
         // Each store commits separately after the durable marker. Repeating any
         // prefix converges to the same paths.
         using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadWrite))
@@ -119,8 +129,8 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
-        new GalleryFileMetadataStore(lease).SwitchStorageDirectory(stage.Source, target, switchedThreads, stage.Files);
-        return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke());
+        publishGallery?.Invoke();
+        return new(publishTags?.Invoke(), publishQueue?.Invoke(), publishPersons?.Invoke(), galleryIssue);
     }
 
     private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadCopiedWorkOriginals(

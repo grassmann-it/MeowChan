@@ -168,8 +168,9 @@ public sealed class GalleryFileMetadataStoreTests
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
         lease.RunStoreWrite(admission, () =>
         {
-            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
-            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
+            var threads = new HashSet<ResourceId> { image.Key.Thread };
+            Assert.IsType<Action>(store.PrepareStorageDirectorySwitch(source, target, threads, files))();
+            Assert.Null(store.PrepareStorageDirectorySwitch(source, target, threads, files));
             return true;
         });
 
@@ -179,6 +180,32 @@ public sealed class GalleryFileMetadataStoreTests
         Assert.Equal(0, await store.ReadRotationAsync(Entry(profile.Path, target, "equal-copy", "copy.jpg"), CancellationToken.None));
         Assert.Equal(333L, Assert.Single(await store.ReadVideoMarksAsync(Entry(profile.Path, target, "video", "clip.webm"),
             CancellationToken.None)).PositionMs);
+    }
+
+    [Fact]
+    public async Task RelocationMergesBothVideoMarkSetsAndReplayKeepsEachMarkOnce()
+    {
+        using TempDirectory profile = new();
+        string source = Path.Combine(profile.Path, "source"), target = Path.Combine(profile.Path, "target");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+        GalleryEntry original = Entry(profile.Path, source, "video", "clip.webm");
+        GalleryEntry relocated = Entry(profile.Path, target, "video", "clip.webm");
+        GalleryVideoMark later = Assert.Single(await store.AddVideoMarkAsync(original, 5_000, "Source mark", CancellationToken.None));
+        GalleryVideoMark earlier = Assert.Single(await store.AddVideoMarkAsync(relocated, 2_000, "Destination mark", CancellationToken.None));
+        RelocationFile[] files = [new("clip.webm", original.Asset.Length, original.Asset.Sha256)];
+        var threads = new HashSet<ResourceId> { original.Key.Thread };
+
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        lease.RunStoreWrite(admission, () =>
+        {
+            Assert.IsType<Action>(store.PrepareStorageDirectorySwitch(source, target, threads, files))();
+            Assert.Null(store.PrepareStorageDirectorySwitch(source, target, threads, files));
+            return true;
+        });
+
+        Assert.Empty(await store.ReadVideoMarksAsync(original, CancellationToken.None));
+        Assert.Equal(new[] { earlier, later }, await store.ReadVideoMarksAsync(relocated, CancellationToken.None));
     }
 
     private static GalleryEntry Entry(string profile, string directory, string id, string name, char digestDigit = 'A',

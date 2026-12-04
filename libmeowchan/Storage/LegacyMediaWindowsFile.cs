@@ -166,14 +166,38 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     public void Purge()
     {
         RequireConfirmedFile();
-        uint flags = PosixDelete;
-        if (!SetDisposition(_file, FileDispositionInfoEx, ref flags, sizeof(uint)))
-            throw NativeError("The confirmed trash file could not be purged.", Marshal.GetLastPInvokeError());
+        DeleteVerifiedHandle(_file);
         _finished = true;
         // POSIX disposition removes this opened link when its handle closes, even if a metadata handle remains open.
         _file.Dispose();
         if (InspectRelative(_directory, _name).Kind != LegacyTrashEntryKind.Missing)
             throw new IOException("The former trash name is occupied after purge.");
+    }
+
+    internal static SafeFileHandle OpenRelocationDirectory(string path, string expectedIdentity)
+    {
+        SafeFileHandle directory = OpenDirectory(path, 0, expectedToken: null, captureIdentity: true);
+        try
+        {
+            if (ProfileDirectoryIdentity.Capture(directory).RelocationToken != expectedIdentity)
+                throw new InvalidDataException("The verified relocation directory changed.");
+            return directory;
+        }
+        catch
+        {
+            directory.Dispose();
+            throw;
+        }
+    }
+
+    // The caller holds a verified handle opened with DELETE access and denying writes and renames.
+    internal static void DeleteVerifiedHandle(SafeFileHandle file)
+    {
+        if (ReadVersion(file).LinkCount != 1)
+            throw new InvalidDataException("The selected file is shared by multiple filesystem links.");
+        uint flags = PosixDelete;
+        if (!SetDisposition(file, FileDispositionInfoEx, ref flags, sizeof(uint)))
+            throw NativeError("The verified file could not be deleted.", Marshal.GetLastPInvokeError());
     }
 
     public void Dispose()
