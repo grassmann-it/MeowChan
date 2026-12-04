@@ -18,9 +18,13 @@ using MeowChan.Storage;
 
 namespace MeowChan.SourceAdapter.Tests;
 
+[CollectionDefinition("PerformanceDiagnostics", DisableParallelization = true)]
+public sealed class PerformanceDiagnosticsCollection { }
+
 // Real Registry -> PluginSourceThread -> linked source lifetime -> Catalog.
 // Only the worker result is synthetic. No copied admission or provider implementation.
 // Reflection observes/calls existing internal seams; no new friend-assembly grant.
+[Collection("PerformanceDiagnostics")]
 public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
