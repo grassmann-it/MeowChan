@@ -1895,7 +1895,7 @@
     "work.retryNoneQueued": "Nie ma czego ponawiać: wszystkie brakujące media są już w kolejce.",
     "work.retryNoneUnavailable": "Ponowienie nie jest teraz możliwe: ta obserwacja nie jest aktywna w sesji.",
     "work.nextStep": "Następny krok: {0}.",
-    "work.retryFailed": "Nie udało się zaplanować ponowienia mediów: {0}",
+    "work.retryFailed": "Nie udało się zaplanować ponowienia mediów.",
     "watch.removed": "Zakończono obserwowanie: {0} · wpisy w archiwum i pobrane pliki pozostają",
     "watch.undo": "Cofnij",
     "watch.undoDone": "Ponownie obserwowane: {0}. Dodano jako nową obserwację; pozycja i priorytet nie zostały przywrócone.",

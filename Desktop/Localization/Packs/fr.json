@@ -2344,7 +2344,7 @@
     "work.retry": "Réessayer les médias manquants",
     "work.retryAccepted": "Nouvelle tentative demandée pour {0} fichiers médias. Les limites de la file d’attente et des sources restent applicables.",
     "work.retryPaused": "Nouvelle tentative demandée pour {0} fichiers médias. Les transferts attendent la reprise de la session ; les limites des sources restent applicables.",
-    "work.retryFailed": "Impossible de planifier la nouvelle tentative de média : {0}",
+    "work.retryFailed": "Impossible de planifier la nouvelle tentative de média.",
     "work.retryNoneRemoved": "Rien à relancer : cette surveillance a été retirée.",
     "work.retryNoneStopped": "Rien à relancer : la surveillance de ce fil est arrêtée.",
     "work.retryNoneComplete": "Rien à relancer : ce fil n’a plus de médias manquants.",

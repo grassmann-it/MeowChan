@@ -386,7 +386,8 @@ public partial class MainWindow
         { e.Handled = true; if (boards) OnOpenBoardInBrowserClick(sender, new RoutedEventArgs()); else OnOpenThreadInBrowserClick(sender, new RoutedEventArgs()); }
     }
 
-    private async Task RunSelectionCommandAsync<T>(IReadOnlyList<T> frozen, Func<T, Task> command)
+    private async Task RunSelectionCommandAsync<T>(IReadOnlyList<T> frozen, Func<T, Task> command,
+        Func<Exception, string>? describeFailure = null)
     {
         if (_selectionCommandRunning || !_restoreCompleted || RowCommandBusy || frozen.Count == 0) return;
         _selectionCommandRunning = true;
@@ -402,7 +403,8 @@ public partial class MainWindow
                 } while (_sessionRowsApplying && !_isClosing);
                 if (_isClosing) return;
                 try { await command(id); }
-                catch (Exception error) { failures.Add(error.Message); }
+                catch (OperationCanceledException) when (describeFailure != null) { }
+                catch (Exception error) { failures.Add(describeFailure?.Invoke(error) ?? error.Message); }
             }
             if (failures.Count > 0) ShowNotification(Texts.T("notification.error"),
                 Texts.Count("selection.failed", frozen.Count, failures.Count, frozen.Count, string.Join("; ", failures.Distinct())), NotificationType.Error, context: string.Join(",", frozen), operation: "selection.command");
@@ -523,7 +525,7 @@ public partial class MainWindow
                     throw new InvalidOperationException(CheckActionText.ForResult(result, target.Kind));
                 responses.Add((target, result));
             }
-        });
+        }, retry ? DescribeMediaRetryFailure : null);
         if (responses.Count > 0)
         {
             string text = CheckActionText.ForResult(responses[0].Status, responses[0].Target.Kind);

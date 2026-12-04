@@ -39,7 +39,7 @@ internal static class WorkCatalog
         ("work.retryNoneUnavailable", "Retry not possible right now: this watch is not active in the session.", "Wiederholen gerade nicht möglich: Diese Beobachtung ist in der Sitzung nicht aktiv."),
         ("work.scopeSummary", "Retry scope: {0} media files in {1} threads. Untouched: {2} of {3} already saved, {4} already queued.", "Umfang: {0} Mediendateien in {1} Threads. Unberührt: {2} von {3} schon gespeichert, {4} schon eingereiht."),
         ("work.nextStep", "Next step: {0}.", "Nächster Schritt: {0}."),
-        ("work.retryFailed", "The media retry could not be scheduled: {0}", "Der Medienversuch konnte nicht geplant werden: {0}"),
+        ("work.retryFailed", "The media retry could not be scheduled.", "Der Medienversuch konnte nicht geplant werden."),
         ("watch.removed", "Stopped watching: {0} · archive entries and downloaded files are kept", "Beobachtung beendet: {0} · Archiveinträge und heruntergeladene Dateien bleiben erhalten"),
         ("watch.undo", "Undo", "Rückgängig"),
         ("watch.undoDone", "Watching again: {0}. Added as a new watch; position and priority are not restored.", "Wieder in Beobachtung: {0}. Als neue Beobachtung aufgenommen; Position und Priorität werden nicht wiederhergestellt."),

@@ -1896,7 +1896,7 @@
     "work.retryNoneQueued": "Není co opakovat: všechna chybějící média už jsou ve frontě.",
     "work.retryNoneUnavailable": "Opakování teď není možné: toto sledování není v relaci aktivní.",
     "work.nextStep": "Další krok: {0}.",
-    "work.retryFailed": "Opakování médií se nepodařilo naplánovat: {0}",
+    "work.retryFailed": "Opakování médií se nepodařilo naplánovat.",
     "watch.removed": "Sledování ukončeno: {0} · záznamy v archivu a stažené soubory zůstanou",
     "watch.undo": "Zpět",
     "watch.undoDone": "Znovu sledováno: {0}. Přidáno jako nové sledování; pozice a priorita se neobnovují.",

@@ -2209,7 +2209,7 @@
     "work.retry": "重试缺失的媒体",
     "work.retryAccepted": "已为 {0} 个媒体文件请求一次重试。队列和来源限制仍然适用。",
     "work.retryPaused": "已为 {0} 个媒体文件请求一次重试。传输将等到会话恢复后进行；来源限制仍然适用。",
-    "work.retryFailed": "无法安排媒体重试：{0}",
+    "work.retryFailed": "无法安排媒体重试。",
     "work.retryNoneRemoved": "无可重试：此关注项已被移除。",
     "work.retryNoneStopped": "无可重试：已停止关注此串。",
     "work.retryNoneComplete": "无可重试：此串已没有缺失的媒体。",

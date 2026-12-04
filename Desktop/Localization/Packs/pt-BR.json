@@ -1874,7 +1874,7 @@
     "work.retryNoneQueued": "Nada a tentar de novo: todas as mídias ausentes já estão na fila.",
     "work.retryNoneUnavailable": "Não é possível tentar de novo agora: este acompanhamento não está ativo na sessão.",
     "work.nextStep": "Próximo passo: {0}.",
-    "work.retryFailed": "Não foi possível agendar a nova tentativa de mídia: {0}",
+    "work.retryFailed": "Não foi possível agendar a nova tentativa de mídia.",
     "watch.removed": "Acompanhamento encerrado: {0} · os registros arquivados e os arquivos baixados serão mantidos",
     "watch.undo": "Desfazer",
     "watch.undoDone": "Acompanhando de novo: {0}. Adicionado como novo acompanhamento; posição e prioridade não são restauradas.",

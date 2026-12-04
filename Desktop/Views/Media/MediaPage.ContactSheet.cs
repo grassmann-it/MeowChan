@@ -194,10 +194,11 @@ public sealed partial class MediaPage
                     : Texts.T("media.selection.contactSheet.skipped", missing);
                 if (!closed) dialog.Close();
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (OperationCanceledException) { }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
                 or InvalidOperationException or NotSupportedException or ArgumentException)
             {
+                Serilog.Log.Warning("Could not save the media contact sheet ({FailureType}).", error.GetType().Name);
                 if (!closed) Report(Texts.T("media.selection.contactSheet.failed"));
             }
             finally

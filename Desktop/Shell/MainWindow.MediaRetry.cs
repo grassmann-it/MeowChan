@@ -40,9 +40,10 @@ public partial class MainWindow
                 : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
                 NotificationType.Information, context: watch.ToString(), operation: "media.retry");
         }
+        catch (OperationCanceledException) { }
         catch (Exception exception)
         {
-            ShowNotification(Texts.T("notification.error"), Texts.T("work.retryFailed", exception.Message), NotificationType.Error,
+            ShowNotification(Texts.T("notification.error"), DescribeMediaRetryFailure(exception), NotificationType.Error,
                 context: watch.ToString(), operation: "media.retry");
         }
         finally
@@ -50,6 +51,12 @@ public partial class MainWindow
             _mediaRetryCommands.Remove(watch);
             if (!_isClosing) RefreshWorkspace();
         }
+    }
+
+    private static string DescribeMediaRetryFailure(Exception failure)
+    {
+        Serilog.Log.Warning("Could not schedule the media retry ({FailureType}).", failure.GetType().Name);
+        return Texts.T("work.retryFailed");
     }
 
     private async Task<int> RetryMissingMediaWithTargetConfirmationAsync(long watch)
