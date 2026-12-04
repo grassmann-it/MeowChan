@@ -56,10 +56,10 @@ internal sealed class FrameCodec : IDisposable
     {
         // The frame is serialized once into a pooled buffer behind its length prefix. The
         // limit applies while serializing, so an oversized payload stops near 16 MiB.
-        FrameBuffer frame = FrameBuffer.Serialize(envelope);
-        bool started = false;
+        FrameBuffer? pendingFrame = null;
         try
         {
+            pendingFrame = FrameBuffer.Serialize(envelope);
             await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
             // Once started, a frame is always finished: a partial frame would desynchronize the peer.
             // A cancelled caller stops waiting; the lock stays held until the write ends or the
@@ -87,14 +87,14 @@ internal sealed class FrameCodec : IDisposable
 
             void StartWrite()
             {
-                started = true;
-                write = WriteFrameAsync(frame);
+                write = WriteFrameAsync(pendingFrame!);
+                pendingFrame = null;
             }
         }
         finally
         {
             // A started write owns the buffer until the stream has actually consumed it.
-            if (!started) frame.Dispose();
+            pendingFrame?.Dispose();
         }
     }
 
