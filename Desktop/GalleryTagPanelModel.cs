@@ -231,9 +231,7 @@ internal sealed class GalleryTagPanelController : IDisposable
     internal void RestrictToEntries(IReadOnlyList<GalleryEntry> entries)
     {
         // Stop commands bound to the previous selection, including queued decision writes.
-        using CancellationTokenSource previousWrites = _writes;
-        _writes = new CancellationTokenSource();
-        previousWrites.Cancel();
+        RenewWriteContext();
         _selection = null;
 
         // Keep complete undo steps in their original order. A grouped change is one undo step.
@@ -242,6 +240,21 @@ internal sealed class GalleryTagPanelController : IDisposable
         // A local registration may have been created by the change itself. Match its observation here and
         // leave the recorded registration on the undo step for the tag store to verify.
         Session.RetainUndoSubjects(subject => subjects.Contains(MediaTagSubjects.WithoutRegistration(subject)));
+    }
+
+    internal void RenewWriteContext()
+    {
+        using CancellationTokenSource previousWrites = _writes;
+        _writes = new CancellationTokenSource();
+        previousWrites.Cancel();
+    }
+
+    internal void RetirePanelWork()
+    {
+        RenewWriteContext();
+        _fill?.Cancel();
+        _fill?.Dispose();
+        _fill = null;
     }
 
     internal static HashSet<MediaTagSubject> TagSubjectsOfEntries(IGalleryTagPanelOwner owner, IReadOnlyList<GalleryEntry> entries) =>

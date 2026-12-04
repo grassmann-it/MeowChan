@@ -75,7 +75,13 @@ internal sealed partial class GalleryViewer
         }
         _marks ??= new GalleryMarks(owner.Options.MarkedMediaLimit);
         TrackThreadDockEntry(entry);
-        GalleryTagPanelController controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
+        GalleryTagPanelController controller;
+        if (_tagging != null && _taggingUndoController is { } retained)
+        {
+            controller = retained;
+            controller.Session.Retarget(controller.Frame(entry).Target);
+        }
+        else controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
         QuickTagSurface surface = new(controller.Session, owner.Options, TagPanelName)
         { NavigationEnabled = true, FillSuggestions = true, ReadSourceTags = owner.ReadSourceTags, WriteToken = controller.WriteToken };
         surface.FilterMediaByTag = MediaTagFilterRequested;
@@ -142,11 +148,16 @@ internal sealed partial class GalleryViewer
         if (_tagPanelOpen) SetContextOpen(false, notify: false);
     }
 
-    // Called when the slot closes or the viewer stops: gives the slot back to the post panel and ends every background step.
+    // Closing the slot retires the panel controls and writes. A running walk still owns the controller and its undo stacks.
     // True when a tag panel was released, so closing it does not rewrite the post panel's "open" preference.
     private bool ReleaseTagPanel()
     {
-        if (!_tagPanelOpen) return false;
+        if (!_tagPanelOpen)
+        {
+            if (_terminalRetirement) ReleaseClosedTaggingController();
+            return false;
+        }
+        bool keepUndo = _tagging != null && !_terminalRetirement;
         _tagPanelOpen = false;
         ReleaseGalleryStampBar();
         _filmstrip.SetTaggingViewOpen(false);
@@ -155,14 +166,22 @@ internal sealed partial class GalleryViewer
         _tagSurface = null; _tagController = null;
         if (surface != null)
         {
-            UncoupleTaggingPanel(surface);
+            UncoupleTaggingPanel(surface, keepUndo);
             surface.CloseRequested -= CloseTagPanel;
             surface.AdvancedRequested -= OnTagAdvancedRequested;
             surface.NavigationRequested -= OnTagNavigationRequested;
             surface.MarksClearRequested -= OnTagMarksClearRequested;
             surface.ThreadSectionRequested -= OnTagThreadSectionRequested;
         }
-        if (controller != null) controller.Suggestions.Ready -= OnTagSuggestionsReady;
+        if (controller != null)
+        {
+            controller.Suggestions.Ready -= OnTagSuggestionsReady;
+            if (keepUndo)
+            {
+                controller.RetirePanelWork();
+                BindTaggingUndo(controller);
+            }
+        }
         if (controller?.Decisions != null) controller.Decisions.Updated -= OnDecisionsUpdated;
         if (_decisionRow != null)
         {
@@ -176,7 +195,7 @@ internal sealed partial class GalleryViewer
         if (_threadSection != null) _threadSection.Refreshed -= RefreshThreadDockSummary;
         _threadSection?.Dispose();
         surface?.Dispose();
-        controller?.Dispose();
+        if (!keepUndo) controller?.Dispose();
         _threadSection = null;
         if (_threadDock != null) _threadDock.Restored -= RefreshThreadDock;
         _threadDock = null; _tagReason = null;
@@ -193,6 +212,13 @@ internal sealed partial class GalleryViewer
         TrackThreadDockEntry(current);
         _marks?.RetainEntries(entries);
         _tagController?.RestrictToEntries(entries);
+        if (_tagController == null && _taggingUndoController is { } retained)
+        {
+            retained.RestrictToEntries(entries);
+            retained.Session.Retarget(retained.Frame(current).Target);
+            BindTaggingUndo(retained);
+            RefreshTaggingBack();
+        }
         if (_galleryStampRun is { } run && _tagOwner is { } owner)
             run.RetainUndoSubjects(GalleryTagPanelController.TagSubjectsOfEntries(owner, entries));
         if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
@@ -220,7 +246,13 @@ internal sealed partial class GalleryViewer
     internal void RetargetTagPanel(GalleryEntry entry)
     {
         TrackThreadDockEntry(entry);
-        if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
+        if (!_tagPanelOpen)
+        {
+            if (_taggingUndoController is { } retained && retained.Entry.EntryKey != entry.EntryKey)
+                retained.Session.Retarget(retained.Frame(entry).Target);
+            return;
+        }
+        if (_tagController is not { } controller || _tagSurface is not { } surface) return;
         UpdateGalleryStampBar();
         bool sameMedium = controller.Entry.EntryKey == entry.EntryKey;
         if (sameMedium)
