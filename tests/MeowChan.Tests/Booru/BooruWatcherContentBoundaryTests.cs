@@ -7,6 +7,40 @@ namespace MeowChan.Tests.Booru;
 public sealed class BooruWatcherContentBoundaryTests
 {
     [Theory]
+    [InlineData((int)BooruPostClaimPresence.IsDeleted)]
+    [InlineData((int)BooruPostClaimPresence.IsBanned)]
+    [InlineData((int)BooruPostClaimPresence.Media)]
+    public async Task WatcherBaselineWithdrawsAPreviouslyQueuedOriginal(int field)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using HttpClient client = new(cdn, disposeHandler: false);
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        SchedulerClock clock = new(DateTimeOffset.UnixEpoch);
+        BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client);
+        await profile.Queue!.SetPausedAsync(true);
+        var original = cdn.Claim(42);
+        var pending = await originals.AdmitAsync(original, BooruFindingKind.Search, query: "cat");
+        var fields = (BooruPostClaimPresence)field;
+        BooruPostClaim withdrawn = new(original.SourceId, original.PostId, fields,
+            IsDeleted: fields == BooruPostClaimPresence.IsDeleted, IsBanned: fields == BooruPostClaimPresence.IsBanned);
+        FakeDanbooruSearch search = new(clock);
+        search.Next((_, _) => new DanbooruWatcherSearchSnapshot("cat", null, [withdrawn], true));
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search,
+            new DanbooruWatcherQueueAdmission(originals, profile.Catalog), clock);
+        scheduler.Load();
+        Assert.True(scheduler.AddWatcher("cat").Accepted);
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+        await profile.Queue.SetPausedAsync(false);
+        await pending.Completion.WaitAsync(TestWait.Timeout);
+        var stored = profile.Catalog.TryGetPost(original.Identity)!;
+        Assert.True(stored.OriginalWasWithdrawn);
+        Assert.Equal(BooruOriginalIntent.Unavailable, stored.OriginalIntent);
+        Assert.Null(stored.LocalAssetId);
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task WatcherPageAndForegroundObservationProtectAPausedOriginal(bool olderWatcherPage)

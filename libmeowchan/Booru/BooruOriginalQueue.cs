@@ -287,6 +287,8 @@ internal sealed class BooruOriginalQueue
     {
         if (!Owns(post.Identity) || !post.Identity.IsValid)
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
+        withdrawOriginal |= post.IsDeleted || post.IsBanned || (post.Fields.HasFlag(BooruPostClaimPresence.Media)
+            && !post.Media.Any(variant => variant.Role == BooruPostClaimMediaRole.Original && variant.Url is not null));
         PostOwner? withdrawn = null;
         bool changed;
         try
