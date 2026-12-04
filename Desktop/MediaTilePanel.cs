@@ -7,6 +7,7 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Ursa.Controls;
@@ -351,7 +352,15 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         if (count == 0 || fromIndex < 0 && direction is not NavigationDirection.First and not NavigationDirection.Last) return -1;
         int pageRows = Math.Max(1, (int)Math.Floor(_viewport.Height / ItemHeight));
         int lastRow = (count - 1) / Columns;
-        int toIndex = direction switch
+        NavigationDirection logical = FlowDirection == FlowDirection.RightToLeft
+            ? direction switch
+            {
+                NavigationDirection.Left => NavigationDirection.Right,
+                NavigationDirection.Right => NavigationDirection.Left,
+                _ => direction
+            }
+            : direction;
+        int toIndex = logical switch
         {
             NavigationDirection.First => 0,
             NavigationDirection.Last => count - 1,

@@ -175,7 +175,7 @@ internal sealed partial class GalleryVideoPlayer
         name.TextChanged += (_, _) => RefreshActions();
         name.KeyDown += async (_, e) =>
         {
-            if (e.Key != Key.Enter) return;
+            if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
             e.Handled = true;
             await AddAsync();
         };

@@ -112,7 +112,9 @@ public partial class ArchivePage
                     && TopLevel.GetTopLevel(list)?.FocusManager?.GetFocusedElement() is Control focused) return focused;
                 DataGridRow? row = ArchiveMediaGrid.GetVisualDescendants().OfType<DataGridRow>()
                     .FirstOrDefault(item => ReferenceEquals(item.DataContext, lead));
-                DataGridCell? cell = row?.GetVisualDescendants().OfType<DataGridCell>().FirstOrDefault(item => item.IsEffectivelyVisible);
+                DataGridCell? cell = row?.GetVisualDescendants().OfType<DataGridCell>()
+                    .FirstOrDefault(item => item.IsEffectivelyVisible && item.Classes.Contains(":current"))
+                    ?? row?.GetVisualDescendants().OfType<DataGridCell>().FirstOrDefault(item => item.IsEffectivelyVisible);
                 if (cell != null)
                 {
                     cell.Focusable = true;

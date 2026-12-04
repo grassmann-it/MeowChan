@@ -673,6 +673,7 @@ public sealed class SavedMediaReaderTests
     // Help.md, "In a thread's media tab you select several files as on the Media page: Ctrl/Cmd+click".
     private static void ToggleSelection(Window window, Control row, Point position, bool macOS)
     {
+        PlatformHotkeyConfiguration? previousHotkeys = AvaloniaLocator.Current.GetService<PlatformHotkeyConfiguration>();
         KeyModifiers command = macOS ? KeyModifiers.Meta : KeyModifiers.Control;
         AvaloniaLocator.CurrentMutable.Bind<PlatformHotkeyConfiguration>().ToConstant(new PlatformHotkeyConfiguration(command));
         bool? previous = ContextClick.MacOSForTests;
@@ -681,7 +682,12 @@ public sealed class SavedMediaReaderTests
             ContextClick.MacOSForTests = macOS;
             Click(window, row, macOS ? RawInputModifiers.Meta : RawInputModifiers.Control, position);
         }
-        finally { ContextClick.MacOSForTests = previous; }
+        finally
+        {
+            ContextClick.MacOSForTests = previous;
+            if (previousHotkeys != null)
+                AvaloniaLocator.CurrentMutable.Bind<PlatformHotkeyConfiguration>().ToConstant(previousHotkeys);
+        }
     }
 
     [Theory]
@@ -1196,6 +1202,64 @@ public sealed class SavedMediaReaderTests
         Assert.True(manageFromMenu.Focus());
         PressKey(window, PhysicalKey.Enter);
         Assert.Equal(3, clicks);
+    }, additionalRevisions: true);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SavedMediaAsyncFooterAndOverflowKeepTheRangeLeadInBothViews(bool tilesShown) => Run((page, window) =>
+    {
+        TaskCompletionSource? pending = null;
+        int clicks = 0;
+        page.ManageMediaRatingsAsync = () =>
+        {
+            clicks++;
+            pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return pending.Task;
+        };
+        page.ArchiveColumnModePreference = WorkViewSetting.AdvancedName;
+        page.MediaTilesPreference = tilesShown;
+        Layout(window);
+        ListBox tiles = page.FindControl<ListBox>("ArchiveMediaTiles")!;
+        DataGrid grid = page.FindControl<DataGrid>("ArchiveMediaGrid")!;
+        Control list = tilesShown ? tiles : grid;
+        ArchiveAssetRow[] rows = ShownRows(page, tilesShown);
+        if (tilesShown) Click(window, (Control)tiles.ContainerFromIndex(0)!);
+        else SelectTableRow(window, grid, rows[0]);
+        PhysicalKey next = tilesShown ? PhysicalKey.ArrowRight : PhysicalKey.ArrowDown;
+        PressKey(window, next, RawInputModifiers.Shift);
+        PressKey(window, next, RawInputModifiers.Shift);
+        Assert.Equal(rows[..3], page.SelectedMediaRows());
+
+        Button manage = VisibleById<Button>(window, "ArchiveManageRatingsButton");
+        Click(window, manage);
+        Assert.Equal(1, clicks);
+        window.FocusManager!.ClearFocus();
+        pending!.SetResult();
+        Layout(window);
+        Assert.True(list.IsKeyboardFocusWithin);
+        if (tilesShown) Assert.True(((Control)tiles.ContainerFromItem(rows[2])!).IsFocused);
+        else Assert.Same(rows[2], Assert.IsType<RowFocusDataGrid>(grid).CurrentRowItem);
+
+        PressKey(window, next, RawInputModifiers.Shift);
+        Assert.Equal(rows, page.SelectedMediaRows());
+
+        // Invoking the same action from overflow must not strand focus on More after an async dialog closes.
+        ActionToolBar bar = ById<ActionToolBar>(window, "ReaderMediaActions");
+        bar.Width = bar.MoreWidth();
+        Layout(window);
+        Assert.True(bar.More!.Focus(NavigationMethod.Tab));
+        PressKey(window, PhysicalKey.Space);
+        PressKey(window, PhysicalKey.End);
+        Assert.True(manage.IsFocused);
+        PressKey(window, PhysicalKey.Enter);
+        Assert.Equal(2, clicks);
+        bar.More.Focus(NavigationMethod.Tab);
+        pending!.SetResult();
+        Layout(window);
+        Assert.True(list.IsKeyboardFocusWithin);
+        if (tilesShown) Assert.True(((Control)tiles.ContainerFromItem(rows[3])!).IsFocused);
+        else Assert.Same(rows[3], Assert.IsType<RowFocusDataGrid>(grid).CurrentRowItem);
     }, additionalRevisions: true);
 
     private static ArchiveAssetRow[] ShownRows(ArchivePage page, bool grid) =>

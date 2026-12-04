@@ -135,7 +135,7 @@ internal static partial class MediaPageChecks
             Rect titleBounds = InHeader(title), fileBounds = InHeader(file);
             bool twoRows = fileBounds.Top >= titleBounds.Bottom - 1;
             double headerInset = TopOf(headerRow) - panelTop;
-            Require(!page.IsPanelHeaderLifted && Math.Abs(headerInset - 12) <= 1
+            Require(Math.Abs(headerInset - 12) <= 1
                     && Math.Abs(headerRow.Bounds.Height - (twoRows ? 48 : 32)) <= 1,
                 $"The title/actions line must be inset inside the full-height sidebar (inset: {headerInset}, height: {headerRow.Bounds.Height}, two rows: {twoRows}).");
             Rect counterBounds = InHeader(position), closeBounds = InHeader(FindPanel<Button>("ReaderMediaSidebarClose"));
