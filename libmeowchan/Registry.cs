@@ -842,7 +842,8 @@ public sealed partial class Registry : IAsyncDisposable
                 if (admitted && (!_workResources.TryGetValue(resource.Key, out WorkResource? current)
                         || current.Intent != WorkIntent.Repairing))
                 {
-                    lock (_state) _watches.TryGetValue(resource.Key, out Watch? watch);
+                    Watch? watch;
+                    lock (_state) _watches.TryGetValue(resource.Key, out watch);
                     if (watch != null)
                     {
                         DetachObservers(watch);
