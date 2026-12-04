@@ -275,8 +275,8 @@ public partial class MainWindow
                 _settingsEditor.Updates = _session.Updates;
                 _settingsEditor.FolderSources = CreateFolderSourceServices();
                 _settingsEditor.DanbooruUserAgent = _session.Plugins?.DanbooruUserAgent;
-                if (_session.Plugins is { } plugins)
-                    _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts, plugins.LocalBooruAccounts);
+                if (_session.Plugins is not null || BooruAccountsForTests is not null)
+                    _settingsEditor.SetBooruAccountsSource(GetBooruAccounts, _session.Plugins?.LocalBooruAccounts);
                 _settingsEditor.BusyChanged += OnSettingsBusyChanged;
                 // The page is built after the first frame: it starts in the window's view and follows every later change (WV8).
                 _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
@@ -445,7 +445,7 @@ public partial class MainWindow
         }
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
-        RefreshDownloadsWatcherVisit();
+        RefreshWatcherVisits();
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
         if (page == WorkspacePage.Downloads) RefreshWorkspaceInspector();

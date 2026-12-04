@@ -24,6 +24,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using Serilog;
 using SkiaSharp;
@@ -685,6 +686,29 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     }
 
     internal const string CatalogStorageName = "BooruCatalogStorage";
+    internal const string WatcherAccountPrefix = "BooruWatcherAccount:";
+    private bool _watcherSessionPaused;
+    private BooruAccountScope? _renderedWatcherAccountScope;
+    private readonly TextBlock _watcherSessionPause = new()
+    {
+        Name = "BooruWatcherSessionPause",
+        Classes = { "workspace-meta" },
+        TextWrapping = TextWrapping.Wrap,
+        IsVisible = false
+    };
+
+    internal Func<BooruWorkbenchServices, (BooruAccountScope? Scope, string? CheckProblem)>? ResolveWatcherAccount { get; set; }
+    internal Action<BooruAccountScope, Func<bool>>? OpenWatcherAccount { get; set; }
+
+    internal void RefreshWatcherPresentation() => OnModelChanged();
+
+    internal void SetWatcherSessionPaused(bool paused)
+    {
+        if (_watcherSessionPaused == paused) return;
+        _watcherSessionPaused = paused;
+        RefreshWatcherPresentation();
+    }
+
     // Shown from 75 % of the configured catalog limit on (S2); the text names the setting that raises it.
     private readonly Border _storageHost = new() { Name = CatalogStorageName, IsVisible = false };
     private readonly TextBlock _storageText = new() { TextWrapping = TextWrapping.Wrap };
@@ -706,6 +730,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         tab.Children.Add(BuildWatcherRepair());
         tab.Children.Add(_removeNoteHost);
         tab.Children.Add(_watcherNoticeHost);
+        tab.Children.Add(_watcherSessionPause);
         tab.Children.Add(_storageHost);
         tab.Children.Add(_resetCooldown);
         tab.Children.Add(_watchersState);
@@ -985,6 +1010,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         BooruWatcherListModel model = binding.List;
         string provider = binding.Source.ProviderName;
+        var account = ResolveWatcherAccount?.Invoke(binding.Services) ?? default;
+        _watcherSessionPause.IsVisible = _watcherSessionPaused && !view.Rows.IsEmpty;
+        if (_watcherSessionPause.IsVisible) _watcherSessionPause.Text = BooruText.CodeText(BooruCodes.SessionPaused);
         _watchersIntro.Text = Texts.T("booru.ui.watchers.intro", provider);
         RenderWatcherRepair();
         _removeNote.Text = Texts.T("booru.ui.watchers.removeNote");
@@ -1035,7 +1063,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         _cooling = string.Join('|', view.Rows.Where(row => model.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
         string key = string.Join('\n', Texts.Language, binding.Source.ProviderId,
-            binding.Source.InstanceId, _cooling, string.Join('|',
+            binding.Source.InstanceId, _cooling, _watcherSessionPaused, account.CheckProblem, string.Join('|',
             view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, WatcherFindingsCurrent(binding, row.Watcher),
                 row.Busy, row.ConfirmingRemoval,
                 row.Message?.Key, row.Message is { } message
@@ -1048,9 +1076,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             moveTo = confirming is not null ? RemoveCancelPrefix + confirming : RemovePrefix + _confirmingId;
             _confirmingId = confirming;
         }
-        if (force || key != _watchersKey || !ReferenceEquals(_checkReportBinding, binding))
+        if (force || key != _watchersKey || _renderedWatcherAccountScope != account.Scope || !ReferenceEquals(_checkReportBinding, binding))
         {
             _watchersKey = key;
+            _renderedWatcherAccountScope = account.Scope;
             if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
             {
                 PopupToggle.Close(_more);
@@ -1061,7 +1090,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             bool sameBinding = ReferenceEquals(_checkReportBinding, binding);
             _checkReportBinding = binding;
             _watcherCheckReports = new(StringComparer.Ordinal);
-            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row,
+            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row, account.Scope, account.CheckProblem,
                 sameBinding && previousReports.TryGetValue(row.WatcherId, out var report) && report.IsExpanded)).ToList()),
                 moveTo, () => _watchersTab, waitWhileDisabled: true);
         }
@@ -1459,7 +1488,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         watcher.FindingsRevision == binding.List.FindingsRevision
         && ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
 
-    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row, bool checkReportExpanded)
+    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row,
+        BooruAccountScope? accountScope, string? accountCheckProblem, bool checkReportExpanded)
     {
         BooruWatcherListModel model = binding.List;
         BooruWatcherView watcher = row.Watcher;
@@ -1474,9 +1504,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Text = watcher.Query, Classes = { "mono", "card-title" }, TextWrapping = TextWrapping.Wrap
         });
-        Border chip = new() { Child = new TextBlock { Text = BooruText.WatcherStatus(row, cooling is not null) }, VerticalAlignment = VerticalAlignment.Top };
+        bool pausedBySession = BooruWatcherPresentation.PausedBySession(watcher, _watcherSessionPaused);
+        Border chip = new()
+        {
+            Child = new TextBlock { Text = BooruText.WatcherStatus(row, cooling is not null, pausedBySession) },
+            VerticalAlignment = VerticalAlignment.Top
+        };
         chip.Classes.Add("workspace-status");
-        chip.Classes.Add(watcher.Status switch
+        chip.Classes.Add((pausedBySession ? BooruWatcherStatus.Paused : watcher.Status) switch
         {
             BooruWatcherStatus.Active or BooruWatcherStatus.Checking => "workspace-status-active",
             BooruWatcherStatus.Cooldown => cooling is not null ? "workspace-status-warning" : "workspace-status-active",
@@ -1489,13 +1524,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
             : BooruText.Time(watcher.NextCheckAt, "booru.ui.watcher.notScheduled");
-        string schedule = watcher.PauseUntilUtc is { } pauseUntil
+        string? schedule = watcher.PauseUntilUtc is { } pauseUntil
             ? Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil))
-            : Texts.T("booru.ui.watcher.nextCheck", next);
+            : _watcherSessionPaused ? null : Texts.T("booru.ui.watcher.nextCheck", next);
         panel.Children.Add(new TextBlock
         {
             Text = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"))
-                + " · " + schedule,
+                + (schedule is null ? string.Empty : " · " + schedule),
             Classes = { "workspace-meta" }
         });
         BooruWatcherCheckReportExpander checkReport = new()
@@ -1557,10 +1592,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
 
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        bool Current() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+        bool CurrentTarget() => !_closed && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
             && ReferenceEquals(DisplayedWatcherBinding, binding)
             && binding.List.View is { Status: BooruWatcherListStatus.Ready } current
             && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.Query == watcher.Query);
+        bool Current() => IsEffectivelyVisible && CurrentTarget();
         bool CanNavigate() => CanNavigateWatcher?.Invoke(binding.Source) ?? true;
         void ReportUnavailable()
         {
@@ -1583,9 +1619,24 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 }, "list", ghost: true));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
         Button check = WatcherButton(CheckPrefix + watcher.WatcherId, BooruText.WatcherCheckLabel(watcher), BooruText.WatcherCheckName(watcher),
-            watcher.Query, checkBlock, cooling, async () => await model.CheckNowAsync(watcher.WatcherId), CommandCatalog.Get("watch.check").Icon);
+            watcher.Query, checkBlock, cooling, async () =>
+            {
+                if (ResolveWatcherAccount?.Invoke(binding.Services).CheckProblem is null)
+                    await model.CheckNowAsync(watcher.WatcherId);
+            }, CommandCatalog.Get("watch.check").Icon,
+            unavailableReason: accountCheckProblem is null ? null : Texts.T(accountCheckProblem));
         RegisterWorkViewAction(check, "booru.watcher.check-now", _watcherWorkViewActions);
         actions.Children.Add(check);
+        if (accountScope is { } scope && OpenWatcherAccount is { } openAccount)
+        {
+            bool StillRequested() => CurrentTarget() && ResolveWatcherAccount?.Invoke(binding.Services).Scope == scope;
+            actions.Children.Add(WatcherButton(WatcherAccountPrefix + watcher.WatcherId, "booru.accounts.title",
+                "plugins.list.accountFor", binding.Source.ProviderName, BooruWatcherBlock.None, null, () =>
+                {
+                    if (IsEffectivelyVisible && CanNavigate() && StillRequested()) openAccount(scope, StillRequested);
+                    return Task.CompletedTask;
+                }, "settings"));
+        }
         if (watcher.Status == BooruWatcherStatus.Paused)
         {
             bool timed = watcher.PauseUntilUtc is not null;
@@ -1653,19 +1704,19 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     }
 
     private static Button WatcherButton(string name, string labelKey, string nameKey, string query, BooruWatcherBlock block,
-        DateTimeOffset? cooling, Func<Task> action, string icon, bool ghost = false)
+        DateTimeOffset? cooling, Func<Task> action, string icon, bool ghost = false, string? unavailableReason = null)
     {
-        Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = block == BooruWatcherBlock.None };
+        string? why = unavailableReason ?? (block == BooruWatcherBlock.None ? null : BooruText.WatcherBlock(block, cooling));
+        Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = why is null };
         CommandBindings.EnsureIconBeforeText(button, icon);
         // Check and Run search keep their outlines. Remove has its own danger style.
         if (ghost) button.Classes.Add("ghost");
         string accessible = Texts.T(nameKey, query);
         AutomationProperties.SetAutomationId(button, name);
         AutomationProperties.SetName(button, accessible);
-        string why = BooruText.WatcherBlock(block, cooling);
-        ToolTip.SetTip(button, block == BooruWatcherBlock.None ? accessible : why);
+        ToolTip.SetTip(button, why ?? accessible);
         ToolTip.SetShowOnDisabled(button, true);
-        if (block != BooruWatcherBlock.None) AutomationProperties.SetHelpText(button, why);
+        if (why is not null) AutomationProperties.SetHelpText(button, why);
         button.Click += async (_, _) => await action();
         return button;
     }

@@ -73,6 +73,7 @@ public partial class MainWindow
         CloseGallery(restoreOrigin: false);
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
+        EndWatcherAccountVisit();
         EndDownloadsWatcherVisit();
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
@@ -368,7 +369,7 @@ public partial class MainWindow
     private void RefreshWorkspace()
     {
         if (!_workspaceInitialized) return;
-        RefreshDownloadsWatcherVisit();
+        RefreshWatcherVisits();
         if (_galleryCoversWorkspace || _sessionRowsApplying)
         {
             // Covered by the gallery: only the small always-visible shell state stays current. Filtering,

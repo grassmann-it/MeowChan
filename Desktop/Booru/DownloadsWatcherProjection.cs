@@ -5,7 +5,6 @@ using System.Linq;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
-using MeowChan.PluginHost.Secrets;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -30,10 +29,11 @@ internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, 
 internal static class DownloadsWatcherProjection
 {
     internal static DownloadsWatcherFilter State(BooruWatcherView watcher, DateTimeOffset? retry,
-        bool blocked) => watcher.Status switch
+        bool blocked, bool pausedBySession = false) => watcher.Status switch
     {
         BooruWatcherStatus.Checking => DownloadsWatcherFilter.Checking,
         BooruWatcherStatus.Paused => DownloadsWatcherFilter.Paused,
+        _ when pausedBySession => DownloadsWatcherFilter.Paused,
         BooruWatcherStatus.Error => DownloadsWatcherFilter.Blocked,
         _ when retry.HasValue || blocked => DownloadsWatcherFilter.Blocked,
         _ => DownloadsWatcherFilter.Waiting
@@ -68,34 +68,6 @@ internal static class DownloadsWatcherProjection
         DateTimeOffset? cooldown = watcher.CooldownUntil;
         DateTimeOffset? retry = cooldown > unavailable ? cooldown : unavailable ?? cooldown;
         return retry > now ? retry : null;
-    }
-
-    internal static string? AccountProblem(BooruAccountStatus? status, string? errorCode)
-    {
-        if (status is { } account)
-        {
-            switch (account.State)
-            {
-                case BooruAccountState.StoreLocked:
-                    return "booru.accounts.locked";
-                case BooruAccountState.StoreUnavailable:
-                case BooruAccountState.StoreDisabled:
-                    return "booru.accounts.storeUnavailable";
-                case BooruAccountState.ProfileUnavailable:
-                    return "booru.accounts.unavailable";
-                case BooruAccountState.Ready when account.Grants.HasFlag(BooruAccountGrant.Watcher):
-                    break;
-                default:
-                    return "downloads.watcher.accountRequired";
-            }
-        }
-        return errorCode switch
-        {
-            "account_required" => "downloads.watcher.accountRequired",
-            BooruCodes.AccountUnavailable => "booru.failure.booru-account-unavailable",
-            "http-401" or "http-403" => "booru.accounts.rejected",
-            _ => null
-        };
     }
 
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,

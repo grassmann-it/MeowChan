@@ -213,9 +213,13 @@ internal static class BooruText
 
     // ---- watchers -----------------------------------------------------------------------------------
 
-    internal static string WatcherStatus(BooruWatcherRowView row, bool coolingDown) => row.Watcher.Status == BooruWatcherStatus.Cooldown && !coolingDown
-        ? Texts.T(Prefix + "watcher.status.CooldownOver")
-        : Texts.T(Prefix + "watcher.status." + row.Watcher.Status);
+    internal static string WatcherStatus(BooruWatcherRowView row, bool coolingDown, bool pausedBySession = false)
+    {
+        BooruWatcherStatus status = pausedBySession ? BooruWatcherStatus.Paused : row.Watcher.Status;
+        return status == BooruWatcherStatus.Cooldown && !coolingDown
+            ? Texts.T(Prefix + "watcher.status.CooldownOver")
+            : Texts.T(Prefix + "watcher.status." + status);
+    }
 
     internal static string WatcherCheckLabel(BooruWatcherView watcher) => watcher.Status == BooruWatcherStatus.Paused
         ? "downloads.watcher.checkWhilePaused" : "booru.ui.watcher.checkNow";

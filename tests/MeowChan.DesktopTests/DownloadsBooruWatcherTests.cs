@@ -107,7 +107,7 @@ public sealed class DownloadsBooruWatcherTests
     public void AForegroundApprovalAloneDoesNotUnlockGelbooruWatchers()
     {
         BooruAccountStatus foreground = new(BooruAccountState.Ready, BooruAccountGrant.Foreground, false);
-        string? Problem(BooruAccountStatus? status, string? failure = null) => DownloadsWatcherProjection.AccountProblem(status, failure);
+        string? Problem(BooruAccountStatus? status, string? failure = null) => BooruWatcherPresentation.AccountProblem(status, failure);
         Assert.Equal("downloads.watcher.accountRequired", Problem(foreground));
         Assert.Equal("downloads.watcher.accountRequired", Problem(null, "account_required"));
         Assert.Null(Problem(foreground with { Grants = BooruAccountGrant.Watcher }));
@@ -901,9 +901,11 @@ public sealed class DownloadsBooruWatcherTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PendingRequiredAccountStatusBlocksOneTimeCheckUntilResolved(bool grantWatcher) => BooruComponentDispatcher.Run(async () =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void PendingRequiredAccountStatusBlocksOneTimeCheckUntilResolved(bool grantWatcher, bool booruPage) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.Initialize();
@@ -919,7 +921,8 @@ public sealed class DownloadsBooruWatcherTests
 
         BooruUiHarness harness = new();
         harness.Watchers.Seed(BooruUiFixtures.Watcher("w-paused", "gel", BooruWatcherStatus.Paused, harness.Clock));
-        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        FakeBooruSearchPort search = new() { ProviderId = "gelbooru", ProviderName = "Gelbooru" };
+        BooruWorkbenchServices services = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
         {
             PluginId = "meowchan.official.gelbooru"
         };
@@ -944,11 +947,15 @@ public sealed class DownloadsBooruWatcherTests
         secretStore.Release();
         BooruAccountBinding binding = new(session.ProfileLeaseForTests, secretStore);
         BooruAccountManagement management = new(sourceDesc, descriptor, scope, binding, null!);
+        BooruAccountManagement sibling = management with
+        {
+            Scope = BooruAccountScope.Create(services.PluginId!, "rev1", services.Search.ProviderId, "other", new Uri("https://other.invalid/"))
+        };
 
         await using MainWindow window = new(session)
         {
             Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass },
-            DownloadsWatcherAccountForTests = current => ReferenceEquals(current, services) ? management : null
+            BooruAccountsForTests = () => [sibling, management]
         };
         window.Show();
         window.PlatformImpl!.Activated?.Invoke();
@@ -960,6 +967,53 @@ public sealed class DownloadsBooruWatcherTests
             (await binding.GrantAsync(scope, descriptor,
                 grantWatcher ? BooruAccountGrant.Watcher : BooruAccountGrant.Foreground)).State);
         secretStore.Block();
+
+        if (booruPage)
+        {
+            Press(window.FindControl<Button>("BooruNavigationButton")!);
+            BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
+            await page.ActivateAsync();
+            Assert.True(await page.View.ShowWatcherAsync(services.Search, "w-paused", () => true));
+            Button CardButton(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(), b => b.Name == prefix + "w-paused");
+            Button CheckButton() => CardButton(BooruWorkbenchView.CheckPrefix);
+            Assert.False(CheckButton().IsEffectivelyEnabled);
+            Assert.Equal(Texts.T("booru.ui.watchers.loading"), ToolTip.GetTip(CheckButton()));
+
+            secretStore.Release();
+            if (!grantWatcher)
+            {
+                string problem = Texts.T("downloads.watcher.accountRequired");
+                await BooruTestSupport.WaitAsync(() => Equals(ToolTip.GetTip(CheckButton()), problem), "watcher approval tooltip");
+                Assert.False(CheckButton().IsEffectivelyEnabled);
+                Assert.Equal(problem, AutomationProperties.GetHelpText(CheckButton()));
+                Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+
+                Press(CardButton(BooruWorkbenchView.WatcherAccountPrefix));
+                ContentControl settings = window.FindControl<ContentControl>("SettingsPageHost")!;
+                await BooruTestSupport.WaitAsync(() => settings.IsEffectivelyVisible, "Settings opened from the watcher card");
+                ComboBox? picker = null;
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    picker = settings.GetVisualDescendants().OfType<ComboBox>()
+                        .SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "BooruAccountSource");
+                    return picker is { IsEffectivelyVisible: true }
+                        && picker.SelectedItem?.ToString()?.EndsWith(" · gelbooru.com", StringComparison.Ordinal) == true;
+                }, "the exact instance selected in Booru Accounts");
+                await BooruTestSupport.WaitAsync(() => ReferenceEquals(window.FocusManager?.GetFocusedElement(), picker),
+                    "focus on the Booru account picker");
+                Button grant = Assert.Single(settings.GetVisualDescendants().OfType<Button>(),
+                    b => AutomationProperties.GetAutomationId(b) == "BooruAccountGrantWatcher");
+                await BooruTestSupport.WaitAsync(() => grant.IsEffectivelyVisible && grant.IsEffectivelyEnabled, "watcher grant in Settings");
+
+                Assert.Equal(BooruAccountState.Ready, (await binding.GrantAsync(scope, descriptor, BooruAccountGrant.Watcher)).State);
+                Press(window.FindControl<Button>("BooruNavigationButton")!);
+            }
+            await BooruTestSupport.WaitAsync(() => CheckButton().IsEffectivelyEnabled, "Booru Check once unlocked");
+            Press(CheckButton());
+            await BooruTestSupport.WaitAsync(() => harness.Watchers.Calls.Contains("check:w-paused"), "manual check through the Booru card");
+            Assert.Single(harness.Watchers.Calls, call => call == "check:w-paused");
+            return;
+        }
 
         window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
         ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
@@ -986,6 +1040,14 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(check.IsEnabled);
         }
         Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+
+        void Press(Button button)
+        {
+            window.UpdateLayout();
+            Assert.True(button.Focus());
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        }
     });
 
     [Theory]

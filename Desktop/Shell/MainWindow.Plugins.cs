@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using MeowChan.PluginHost.Secrets;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Localization;
 
@@ -48,15 +50,20 @@ public partial class MainWindow
         _sourcesPage.SetSourceSiteEnabled = _session.SetSourceSiteEnabledAsync;
         AttachPluginServices();
     }
+    internal Func<IReadOnlyList<BooruAccountManagement>>? BooruAccountsForTests { get; set; }
+
+    private IReadOnlyList<BooruAccountManagement> GetBooruAccounts() =>
+        BooruAccountsForTests?.Invoke() ?? _session.Plugins?.GetBooruAccounts() ?? [];
+
     private BooruAccountScope? ResolveBooruAccountScope(string owner, string sourceId) =>
-        _session.Plugins?.GetBooruAccounts().FirstOrDefault(entry => entry.Scope.PluginId == owner && entry.Scope.SourceId == sourceId)?.Scope;
+        GetBooruAccounts().FirstOrDefault(entry => entry.Scope.PluginId == owner && entry.Scope.SourceId == sourceId)?.Scope;
 
     private void OpenBooruAccount(BooruAccountScope scope) => OpenBooruAccount(scope, null);
 
     private void OpenBooruAccount(BooruAccountScope scope, Func<bool>? stillRequested)
     {
         var session = _session;
-        bool ScopeCurrent() => session.Plugins?.GetBooruAccounts().Any(entry => entry.Scope == scope) == true;
+        bool ScopeCurrent() => ReferenceEquals(session, _session) && GetBooruAccounts().Any(entry => entry.Scope == scope);
         if (!ScopeCurrent() || !NavigateWorkspace(WorkspacePage.Settings)) return;
         int navigation = _mediaPageNavigationRevision;
         long watcherNavigation = _downloadsWatcherNavigationRevision;

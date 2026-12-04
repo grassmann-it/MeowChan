@@ -80,6 +80,7 @@ internal sealed partial class BooruWorkbenchView
         else AddButtonItem(menu, ButtonOf(card, PausePrefix + watcherId), MenuPause, CardMenuIcons.Pause);
         AddButtonItem(menu, ButtonOf(card, RestartPrefix + watcherId), MenuRestart, CardMenuIcons.Restart);
         menu.Section();
+        AddButtonItem(menu, ButtonOf(card, WatcherAccountPrefix + watcherId), "booru.accounts.title", "settings");
         AddShowInMedia(menu, ButtonOf(card, WatcherShowInMediaPrefix + watcherId));
         AddLinkItems(menu, ButtonOf(card, WatcherOpenPrefix + watcherId), ButtonOf(card, WatcherCopyPrefix + watcherId));
         // Removing a watcher is the last entry and asks inline first, like its button; it never touches local media.

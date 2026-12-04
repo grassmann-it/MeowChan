@@ -345,21 +345,39 @@ internal static class DownloadsBooruWatcherChecks
                 await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible, PauseState);
                 await window.SessionHost.SetPausedAsync(true);
                 Require(window.SessionHost.Projection.IsPaused, "The host did not publish the real pause. " + PauseState());
-                await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 0 && !reason.IsEffectivelyVisible, PauseState);
+                SelectFilter("Paused");
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 3 && watchers.SelectedIndex == 0
                     && inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
                     && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) == true
                     && RowDisplays(" · " + paused) && !RowDisplays(nextCheck)
                     && timing.Text is { } pausedTiming && pausedTiming.Contains(" · " + paused, StringComparison.Ordinal)
                     && !pausedTiming.Contains(nextCheck, StringComparison.Ordinal), PauseState);
                 await Program.WaitUntilAsync(() => check.IsEffectivelyEnabled, PauseState);
+                await ClickAsync(Find<Button>("DownloadsWatcherOpenBooru"));
+                bool CardDisplays(string text) => window.BooruPageForTests is { IsEffectivelyVisible: true } page
+                    && page.GetVisualDescendants().OfType<Border>().FirstOrDefault(card => card.Name == "BooruWatcher:w-first")
+                        ?.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible && block.Text?.Contains(text, StringComparison.Ordinal) == true) == true;
+                await Program.WaitUntilAsync(() => CardDisplays(Texts.T("booru.ui.watcher.status.Paused"))
+                    && !CardDisplays(nextCheck)
+                    && window.BooruPageForTests!.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible && block.Text == sessionPause));
+                Require(window.BooruPageForTests!.GetVisualDescendants().OfType<Button>().Single(button =>
+                    button.Name == BooruWorkbenchView.CheckPrefix + "w-first").IsEffectivelyEnabled,
+                    "Session pause disabled a manual check on the Booru page.");
                 await window.SessionHost.SetPausedAsync(false);
+                await Program.WaitUntilAsync(() => CardDisplays(Texts.T("booru.ui.watcher.status.Active")) && CardDisplays(nextCheck));
+                await ClickAsync(Find<Button>("DownloadsNavigationButton"));
+                SelectFilter("Waiting");
                 await Program.WaitUntilAsync(() => watchers.ItemCount == 1 && watchers.SelectedIndex == 0
                     && RowDisplays(" · " + waiting) && RowDisplays(nextCheck)
                     && timing.Text?.Contains(nextCheck, StringComparison.Ordinal) == true
                     && reason.Text?.Contains(sessionPause, StringComparison.Ordinal) != true, PauseState);
                 await window.SessionHost.SetPausedAsync(true);
                 SelectFilter("Paused");
-                watchers.SelectedIndex = 0;
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 3);
+                watchers.SelectedIndex = 1;
                 await Program.WaitUntilAsync(() => inspector.IsEffectivelyVisible && reason.IsEffectivelyVisible
                     && reason.Text is { } text && text.Contains(sessionPause, StringComparison.Ordinal)
                     && text.Contains(Texts.T("downloads.watcher.pausedHelp"), StringComparison.Ordinal), PauseState);

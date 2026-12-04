@@ -350,6 +350,7 @@ public partial class MainWindow : Window
                 epoch: projection.Epoch, revision: projection.Version,
                 value: (long)System.Diagnostics.Stopwatch.GetElapsedTime(projection.CapturedAtTimestamp).TotalMicroseconds);
         UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
+        _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
         RefreshWorkspaceStatusText();
