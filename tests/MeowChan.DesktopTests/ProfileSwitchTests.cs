@@ -181,7 +181,7 @@ public sealed class ProfileSwitchTests
     }
 
     private static string AppImageMount(string appDir, string image) =>
-        $@"19 1 0:7 / {appDir} ro,nosuid,nodev - fuse {image.Replace(" ", @" ")} rw";
+        $@"19 1 0:7 / {appDir} ro,nosuid,nodev - fuse {image.Replace(" ", @"\040")} rw";
 
     [Fact]
     public void FoldersAreClassifiedWithoutWritingAnything()

@@ -184,28 +184,24 @@ internal sealed class ProcessProfileLauncher : IProfileLauncher
 
     private static void StartExtractedImage(ProcessStartInfo info)
     {
-        // The runtime otherwise shares one extraction directory per image and removes it on exit.
-        DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-appimage-");
-        info.Environment["TMPDIR"] = temp.FullName;
-        Process process;
-        try
-        {
-            process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
-        }
-        catch
-        {
-            DeleteEmptyTempDirectory(temp);
-            throw;
-        }
-
-        _ = ReleaseExtractionAsync(process, temp);
+        Task running = StartAndWaitForExtractionAsync(info);
+        if (running.IsCompleted)
+            running.GetAwaiter().GetResult();
+        else
+            OpenActions.Start(() => running, "profile.appImageExtraction");
     }
 
-    private static async Task ReleaseExtractionAsync(Process process, DirectoryInfo temp)
+    private static async Task StartAndWaitForExtractionAsync(ProcessStartInfo info)
     {
-        using (process)
+        // The runtime otherwise shares one extraction directory per image and removes it on exit.
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("meowchan-appimage-");
+        try
+        {
+            info.Environment["TMPDIR"] = temp.FullName;
+            using Process process = Process.Start(info) ?? throw new InvalidOperationException("The new window could not be started.");
             await process.WaitForExitAsync().ConfigureAwait(false);
-        DeleteEmptyTempDirectory(temp);
+        }
+        finally { DeleteEmptyTempDirectory(temp); }
     }
 
     private static void DeleteEmptyTempDirectory(DirectoryInfo temp)
