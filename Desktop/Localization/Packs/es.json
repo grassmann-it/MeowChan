@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Contraer detalles",
     "budgets.boardArchiveCacheLimit": "Archivos de tablones en caché",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de archivos de tablones en memoria por origen. Valor predeterminado: {0}. Intervalo: {1}–{2}.",
+    "budgets.trayHostProbeMinutes": "Comprobación del host de la bandeja (minutos)",
+    "budgets.trayHostProbeMinutesHint": "Solo Linux: mientras la ventana está en la bandeja, MeowChan mantiene una conexión con el servicio de bandeja del escritorio y reacciona al instante si el panel se reinicia o desaparece. Esta comprobación se ejecuta además para paneles que no notifican cambios. Valor predeterminado: {0} min. Intervalo: {1}–{2} min.",
     "budgets.booruHiddenTagTooltipLimit": "Etiquetas ocultas de Booru en la ayuda emergente",
     "budgets.booruHiddenTagTooltipLimitHint": "Número máximo de etiquetas ocultas que se nombran en la ayuda emergente de la lista de resultados de Booru. Valor predeterminado: {0}. Intervalo: {1}–{2}.",
     "downloads.searchClearQuery": "Borrar el texto de búsqueda",

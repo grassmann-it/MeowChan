@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Recolher detalhes",
     "budgets.boardArchiveCacheLimit": "Arquivos de fóruns em cache",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de arquivos de fóruns mantidos em memória por fonte. Padrão: {0}. Intervalo: {1}–{2}.",
+    "budgets.trayHostProbeMinutes": "Verificação do host da bandeja (minutos)",
+    "budgets.trayHostProbeMinutesHint": "Somente Linux: enquanto a janela estiver na bandeja, o MeowChan mantém uma conexão com o serviço de bandeja da área de trabalho e reage imediatamente quando o painel reinicia ou desaparece. Esta verificação é executada adicionalmente para painéis que não informam alterações. Padrão: {0} min. Intervalo: {1}–{2} min.",
     "budgets.booruHiddenTagTooltipLimit": "Tags ocultas do Booru na dica",
     "budgets.booruHiddenTagTooltipLimitHint": "Número máximo de nomes de tags ocultas exibidos na dica da lista de resultados do Booru. Padrão: {0}. Intervalo: {1}–{2}.",
     "downloads.searchClearQuery": "Limpar o texto da busca",

@@ -342,6 +342,8 @@
     "media.sidebar.unpin": "Sbalit podrobnosti",
     "budgets.boardArchiveCacheLimit": "Archivy nástěnek v mezipaměti",
     "budgets.boardArchiveCacheLimitHint": "Nejvyšší počet archivů nástěnek uchovávaných v paměti pro každý zdroj. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
+    "budgets.trayHostProbeMinutes": "Kontrola hostitele oznamovací oblasti (minuty)",
+    "budgets.trayHostProbeMinutesHint": "Pouze Linux: Dokud je okno v oznamovací oblasti, MeowChan udržuje jedno spojení se službou oznamovací oblasti a reaguje okamžitě, když se panel restartuje nebo zmizí. Tato kontrola běží navíc pro panely, které změny nehlásí. Výchozí hodnota: {0} min. Rozsah: {1}–{2} min.",
     "budgets.booruHiddenTagTooltipLimit": "Skryté značky Booru v popisku",
     "budgets.booruHiddenTagTooltipLimitHint": "Nejvyšší počet názvů skrytých značek v popisku seznamu výsledků Booru. Výchozí hodnota: {0}. Rozsah: {1}–{2}.",
     "downloads.searchClearQuery": "Vymazat hledaný text",

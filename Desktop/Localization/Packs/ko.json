@@ -330,6 +330,8 @@
     "media.sidebar.unpin": "세부 정보 접기",
     "budgets.boardArchiveCacheLimit": "캐시할 게시판 아카이브",
     "budgets.boardArchiveCacheLimitHint": "소스마다 메모리에 보관할 게시판 아카이브의 최대 개수입니다. 기본값은 {0}이며 범위는 {1}~{2}입니다.",
+    "budgets.trayHostProbeMinutes": "트레이 호스트 확인 간격(분)",
+    "budgets.trayHostProbeMinutesHint": "Linux 전용: 창이 트레이에 있는 동안 MeowChan은 데스크톱 트레이 서비스와 연결 하나를 유지하고 패널이 다시 시작되거나 사라지면 즉시 반응합니다. 변경을 알리지 않는 패널을 위해 이 확인도 추가로 실행됩니다. 기본값은 {0}분이며 범위는 {1}~{2}분입니다.",
     "budgets.booruHiddenTagTooltipLimit": "도구 설명에 표시할 숨겨진 Booru 태그",
     "budgets.booruHiddenTagTooltipLimitHint": "Booru 검색 결과 목록의 도구 설명에 이름을 표시할 숨겨진 태그의 최대 개수입니다. 기본값은 {0}이며 범위는 {1}~{2}입니다.",
     "downloads.searchClearQuery": "검색어 지우기",

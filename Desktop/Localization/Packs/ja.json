@@ -330,6 +330,8 @@
     "media.sidebar.unpin": "詳細を閉じる",
     "budgets.boardArchiveCacheLimit": "板アーカイブのキャッシュ件数",
     "budgets.boardArchiveCacheLimitHint": "ソースごとにメモリに保持する板アーカイブの最大件数です。既定値は {0}、範囲は {1}～{2} です。",
+    "budgets.trayHostProbeMinutes": "トレイホストの確認間隔（分）",
+    "budgets.trayHostProbeMinutesHint": "Linux のみ：ウィンドウがトレイにある間、MeowChan はデスクトップのトレイサービスへの接続を 1 本保持し、パネルの再起動や消失にすぐ反応します。変更を通知しないパネルのために、この確認も追加で行います。既定値は {0} 分、範囲は {1}～{2} 分です。",
     "budgets.booruHiddenTagTooltipLimit": "ツールチップに表示する非表示の Booru タグ",
     "budgets.booruHiddenTagTooltipLimitHint": "Booru の検索結果一覧のツールチップに名前を表示する非表示タグの最大数です。既定値は {0}、範囲は {1}～{2} です。",
     "downloads.searchClearQuery": "検索テキストを消去",

@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Replier les détails",
     "budgets.boardArchiveCacheLimit": "Archives de forums en cache",
     "budgets.boardArchiveCacheLimitHint": "Nombre maximal d’archives de forums conservées en mémoire par source. Valeur par défaut : {0}. Plage : {1}–{2}.",
+    "budgets.trayHostProbeMinutes": "Contrôle de l’hôte de la zone de notification (minutes)",
+    "budgets.trayHostProbeMinutesHint": "Linux uniquement : tant que la fenêtre est dans la zone de notification, MeowChan garde une connexion au service de zone de notification du bureau et réagit immédiatement si le panneau redémarre ou disparaît. Ce contrôle s’exécute en plus pour les panneaux qui ne signalent pas les changements. Valeur par défaut : {0} min. Plage : {1}–{2} min.",
     "budgets.booruHiddenTagTooltipLimit": "Tags Booru masqués dans l’infobulle",
     "budgets.booruHiddenTagTooltipLimitHint": "Nombre maximal de tags masqués nommés dans l’infobulle de la liste des résultats Booru. Valeur par défaut : {0}. Plage : {1}–{2}.",
     "downloads.searchClearQuery": "Effacer le texte de recherche",

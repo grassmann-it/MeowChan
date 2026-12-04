@@ -135,6 +135,7 @@ public static class SettingsTransfer
             BoardSuggestionScanThreads = source.BoardSuggestionScanThreads,
             BoardArchiveCacheLimit = source.BoardArchiveCacheLimit,
             BooruHiddenTagTooltipLimit = source.BooruHiddenTagTooltipLimit,
+            TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             SlashTagSuggestionCount = source.SlashTagSuggestionCount,
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,

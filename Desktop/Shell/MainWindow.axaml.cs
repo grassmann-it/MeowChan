@@ -40,10 +40,10 @@ public partial class MainWindow : Window
     private IDisposable? _trayLogo;
     private TrayIcons? _applicationTrayIcons;
     private NativeMenuItem? _clipboardMenuItem;
-    private DispatcherTimer? _trayHostMonitor;
+    // P-083: one held session-bus connection with owner-change signals and a rare control probe while hidden.
+    private LinuxTrayHostMonitor? _trayHost;
     private CancellationTokenSource? _trayHostLifetime = new();
     private int _trayMinimizeRequest;
-    private bool _trayHostCheckRunning;
     private bool _hasOpened;
     private ThemeOverridesApplyResult? _startupThemeColors;
     private bool _restoreCompleted;
@@ -908,7 +908,7 @@ public partial class MainWindow : Window
         // The window hides when the shutdown starts; the tray must not bring back a window whose controls have stopped answering.
         if (_shutdownRunning) return;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
+        _trayHost?.StopWatching();
         ShowInTaskbar = true;
         Show();
         if (WindowState == WindowState.Minimized)
@@ -931,7 +931,8 @@ public partial class MainWindow : Window
             Log.Information("Tray minimization requested, but no native tray icon is available; keeping taskbar access.");
             return;
         }
-        bool available = !OperatingSystem.IsLinux() || await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
+        bool available = !OperatingSystem.IsLinux()
+            || await (TrayHostMonitor()?.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true)) ?? Task.FromResult(false));
         if (request != _trayMinimizeRequest || _isClosing || _trayIcon?.IsVisible != true) return;
         if (!available)
         {
@@ -941,29 +942,29 @@ public partial class MainWindow : Window
         Hide();
         ShowInTaskbar = false;
         if (OperatingSystem.IsLinux())
-        {
-            _trayHostMonitor ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background,
-                OnTrayHostMonitorTick);
-            _trayHostMonitor.Start();
-        }
+            TrayHostMonitor()?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), OnTrayHostLost);
     }
 
-    private async void OnTrayHostMonitorTick(object? sender, EventArgs e)
+    private LinuxTrayHostMonitor? TrayHostMonitor()
     {
-        if (_trayHostCheckRunning || IsVisible || _isClosing) return;
-        _trayHostCheckRunning = true;
-        try
-        {
-            bool available = await LinuxTrayHost.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true));
-            if (!available && !IsVisible && !_isClosing) RestoreWindow();
-        }
-        finally { _trayHostCheckRunning = false; }
+        if (_trayHostLifetime == null || _isClosing) return null;
+        return _trayHost ??= LinuxTrayHostMonitor.CreateForSessionBus();
     }
+
+    // Runs on a bus or timer thread: a vanished panel, a restarted bus without a host or a missing icon brings the window back.
+    private void OnTrayHostLost() => Dispatcher.UIThread.Post(() =>
+    {
+        if (IsVisible || _isClosing || _trayHostLifetime == null) return;
+        Log.Information("The Linux StatusNotifier host or the registered application icon disappeared; showing the window again.");
+        RestoreWindow();
+    });
 
     private void OnTrayWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         // Hidden or minimized claims the statistics for the tooltip; shown releases it again (the window samples for itself).
         if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty) && _trayIcon != null) RefreshTray();
+        // Any way back to a visible window ends the tray watch: no timer, no subscriptions while shown.
+        if (e.Property == IsVisibleProperty && IsVisible) _trayHost?.StopWatching();
         // A user can restore from the taskbar while the host check is pending.
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
@@ -991,8 +992,9 @@ public partial class MainWindow : Window
         _trayUpdateKey = string.Empty;
         _trayPauseIconPaused = null;
         _trayMinimizeRequest++;
-        _trayHostMonitor?.Stop();
-        _trayHostMonitor = null;
+        // Releases the timer, both signal subscriptions and the held bus connection.
+        _trayHost?.Dispose();
+        _trayHost = null;
         _trayHostLifetime?.Cancel();
         _trayHostLifetime?.Dispose();
         _trayHostLifetime = null;

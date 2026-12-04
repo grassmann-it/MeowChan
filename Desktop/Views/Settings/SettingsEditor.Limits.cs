@@ -15,7 +15,7 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private sealed record LimitRow(SettingsNumberInput Input, TextBlock Label, TextBlock Hint, TextBlock Error,
-        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write);
+        string Key, int Default, int Minimum, int Maximum, Func<Config, int> Read, Action<Config, int> Write, string UnitKey);
     private readonly List<LimitRow> _catalogLimitRows = [];
 
     private void InitializeCatalogLimitRows()
@@ -26,11 +26,15 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.BooruHiddenTagTooltipLimit), "budgets.booruHiddenTagTooltipLimit",
             Config.BooruHiddenTagTooltipLimitDefault, Config.BooruHiddenTagTooltipLimitMinimum, Config.BooruHiddenTagTooltipLimitMaximum,
             config => config.BooruHiddenTagTooltipLimit, (config, value) => config.BooruHiddenTagTooltipLimit = value);
+        // P53-PERF-V3 operating limits: visible, reset/exported with the other limits.
+        AddCatalogLimitRow(nameof(Config.TrayHostProbeMinutes), "budgets.trayHostProbeMinutes",
+            Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum,
+            config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value, "settings.unitMinutes");
         UpdateCatalogLimitTexts();
     }
 
     private void AddCatalogLimitRow(string name, string key, int defaultValue, int minimum, int maximum,
-        Func<Config, int> read, Action<Config, int> write)
+        Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount")
     {
         SettingsNumberInput input = new() { Name = name + "Input", Minimum = minimum, Maximum = maximum };
         input.PropertyChanged += (_, change) =>
@@ -55,7 +59,7 @@ public partial class SettingsEditor
         StackPanel editor = new() { Spacing = 4, Children = { input, error } };
         Controls rows = SettingsLimitsBody.Children;
         rows.Insert(rows.IndexOf(LimitsQuickTagHeading), SettingsRowFactory.Create([label, hint], editor));
-        _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write));
+        _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write, unitKey));
     }
 
     private void UpdateCatalogLimitTexts()
@@ -72,7 +76,8 @@ public partial class SettingsEditor
     private void UpdateCatalogLimitHelp()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!, row.Hint.Text!));
+            AutomationProperties.SetHelpText(row.Input, FieldHelp(row.Input.Name!,
+                row.UnitKey == "settings.unitCount" ? row.Hint.Text! : Texts.T(row.UnitKey) + ". " + row.Hint.Text!));
     }
 
     private TextBlock? CatalogLimitError(string name) => _catalogLimitRows.FirstOrDefault(row => row.Error.Name == name)?.Error;
@@ -189,7 +194,7 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> LimitsNumericFields()
     {
         foreach (LimitRow row in _catalogLimitRows)
-            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T("settings.unitCount"), row.Minimum, row.Maximum, true);
+            yield return (row.Input, row.Input.Value, row.Label.Text!, Texts.T(row.UnitKey), row.Minimum, row.Maximum, true);
         yield return (ArchiveTagFilterTagsPerListInput, ArchiveTagFilterTagsPerList, ArchiveTagFilterTagsPerListLabel, Texts.T("settings.unitCount"), Config.ArchiveTagFilterTagsPerListMinimum, Config.ArchiveTagFilterTagsPerListMaximum, true);
         yield return (UrlTextExportLimitMiBInput, UrlTextExportLimitMiB, UrlTextExportLimitMiBLabel, Texts.T("settings.unitMiB"), Config.UrlTextExportLimitMiBMinimum, Config.UrlTextExportLimitMiBMaximum, true);
         yield return (ExportHistorySizeMiBInput, ExportHistorySizeMiB, ExportHistorySizeMiBLabel, Texts.T("settings.unitMiB"), Config.ExportHistorySizeMiBMinimum, Config.ExportHistorySizeMiBMaximum, true);
