@@ -35,7 +35,7 @@ namespace MeowChan.DesktopSmoke;
 // details, provider tags (apart from private tags) and every finding, group by equal bytes, open in the gallery with the
 // provider context, share favorites with the gallery, and stay exactly the same after the watchers are removed and the
 // app is restarted without any provider. Managed input only; screenshots in Light and Dark.
-internal static class BooruMediaChecks
+internal static partial class BooruMediaChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
     private static readonly ResourceId Chan = new("booru-media-fixture", "g", "900");

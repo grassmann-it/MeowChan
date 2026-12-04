@@ -1,0 +1,134 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Testing;
+
+namespace MeowChan.DesktopSmoke;
+
+internal static partial class BooruMediaChecks
+{
+    internal static async Task RunComparisonContentAsync(MainWindow owner)
+    {
+        string language = Texts.Language;
+        string profile = TemporaryWorkspacePaths.CreateDirectory("media-comparison-content-");
+        try
+        {
+            Texts.SetLanguage("en");
+            await SeedAsync(profile);
+            var (host, shell, page) = await OpenAsync(owner, profile);
+            try
+            {
+                string[] expected = Rows(page)
+                    .Where(row => row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan)
+                    .Select(row => row.Entry.Name ?? throw new InvalidOperationException("The selected fixture original has no name."))
+                    .ToArray();
+                Require(expected is ["124.png", "chan.png"] or ["chan.png", "124.png"],
+                    "The fixture must expose one Questionable original and one channel original in the media grid.");
+
+                MediaComparisonDialog open = await OpenComparisonAsync(shell, page);
+                ComparisonPane[] openPanes = Panes(open);
+                await UntilAsync(() => openPanes.All(pane => pane.Image.Source != null));
+                Require(openPanes.Select(pane => pane.Caption.Text).SequenceEqual(expected)
+                    && openPanes.Select(pane => AutomationProperties.GetName(pane.Viewport)).SequenceEqual(expected)
+                    && openPanes.Select(pane => ToolTip.GetTip(pane.Caption) as string).SequenceEqual(expected),
+                    "The two admitted originals must publish their names and pixels in raster order.");
+
+                await SetComparisonCeilingAsync(host, BooruPostClaimRating.General);
+                await UntilAsync(() => !open.IsVisible && Rows(page).All(row => row.Entry.BooruPostId != "124"));
+                RequireComparisonCleared(openPanes, "revocation after display");
+
+                await SetComparisonCeilingAsync(host, BooruPostClaimRating.Questionable);
+                await UntilAsync(() => Rows(page).Any(row => row.Entry.BooruPostId == "124"));
+                var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Only the first foreground comparison decode is held. The gate runs on the decoder worker.
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Action<GalleryDecodeRequest>? previous = GalleryImageDecoder.DecodeStarted;
+                MediaComparisonDialog pending;
+                ComparisonPane[] pendingPanes;
+                try
+                {
+                    GalleryImageDecoder.DecodeStarted = _ =>
+                    {
+                        if (started.TrySetResult()) release.Task.Wait(Deadline);
+                    };
+                    pending = await OpenComparisonAsync(shell, page);
+                    await started.Task.WaitAsync(Deadline);
+                    pendingPanes = Panes(pending);
+                    RequireComparisonCleared(pendingPanes, "decode in flight before admission");
+
+                    await SetComparisonCeilingAsync(host, BooruPostClaimRating.General);
+                    await UntilAsync(() => !pending.IsVisible && Rows(page).All(row => row.Entry.BooruPostId != "124"));
+                    RequireComparisonCleared(pendingPanes, "revocation while decoding");
+                }
+                finally
+                {
+                    GalleryImageDecoder.DecodeStarted = previous;
+                    release.TrySetResult();
+                }
+
+                // Reopen under the relaxed policy. Completing both decodes drains the same decoder gate
+                // and gives the detached, canceled comparison a chance to publish stale data.
+                await SetComparisonCeilingAsync(host, BooruPostClaimRating.Questionable);
+                await UntilAsync(() => Rows(page).Any(row => row.Entry.BooruPostId == "124"));
+                MediaComparisonDialog fresh = await OpenComparisonAsync(shell, page);
+                ComparisonPane[] freshPanes = Panes(fresh);
+                await UntilAsync(() => freshPanes.All(pane => pane.Image.Source != null));
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Require(!pending.IsVisible, "A canceled comparison must stay closed after the decoder is released.");
+                RequireComparisonCleared(pendingPanes, "after releasing the canceled decode");
+                fresh.Close();
+                Console.WriteLine("SMOKE media comparison content PASS: real content-profile revocation after display and during decode, with both pixels and names cleared.");
+            }
+            finally { await CloseAsync(host, shell); }
+        }
+        finally
+        {
+            Texts.SetLanguage(language);
+            try { Directory.Delete(profile, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private static async Task<MediaComparisonDialog> OpenComparisonAsync(MainWindow shell, MediaPage page)
+    {
+        page.Grid.Selection.Clear();
+        foreach (MediaLibraryTileRow row in Rows(page).Where(row => row.Entry.BooruPostId == "124" || row.Entry.Thread == Chan))
+            page.Grid.Selection.Select(row.Index);
+        Button compare = C<Button>(page, "MediaSelectionCompare");
+        await UntilAsync(() => compare.IsEffectivelyVisible && compare.IsEffectivelyEnabled);
+        compare.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await UntilAsync(() => shell.OwnedWindows.OfType<MediaComparisonDialog>().Any(dialog => dialog.IsVisible));
+        return shell.OwnedWindows.OfType<MediaComparisonDialog>().Single(dialog => dialog.IsVisible);
+    }
+
+    private static async Task SetComparisonCeilingAsync(DesktopSessionHost host, BooruPostClaimRating ceiling)
+    {
+        BooruContentProfileSnapshot before = await host.ReadBooruContentForEditAsync().WaitAsync(Deadline);
+        BooruContentProfileSnapshot after = await host.SaveBooruContentAsync(new BooruContentEdit(before, ceiling, null)).WaitAsync(Deadline);
+        Require(after.Settings.MaximumRating == ceiling && after.Revision > before.Revision,
+            $"The real profile store did not publish the {ceiling} ceiling.");
+    }
+
+    private sealed record ComparisonPane(Canvas Viewport, TextBlock Caption, Image Image);
+
+    private static ComparisonPane[] Panes(MediaComparisonDialog dialog) =>
+        new[] { "MediaCompareLeft", "MediaCompareRight" }.Select(id =>
+        {
+            Canvas viewport = dialog.GetVisualDescendants().OfType<Canvas>()
+                .Single(canvas => AutomationProperties.GetAutomationId(canvas) == id);
+            TextBlock caption = dialog.GetVisualDescendants().OfType<TextBlock>()
+                .Single(text => AutomationProperties.GetAutomationId(text) == id + "Caption");
+            return new ComparisonPane(viewport, caption, viewport.Children.OfType<Image>().Single());
+        }).ToArray();
+
+    private static void RequireComparisonCleared(IEnumerable<ComparisonPane> panes, string phase)
+    {
+        Require(panes.All(pane => pane.Image.Source == null && string.IsNullOrEmpty(pane.Caption.Text)
+            && ToolTip.GetTip(pane.Caption) == null && string.IsNullOrEmpty(AutomationProperties.GetName(pane.Viewport))),
+            phase + ": comparison pixels, filenames, tooltips and accessibility names must all be absent.");
+    }
+}
