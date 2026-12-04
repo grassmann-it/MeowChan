@@ -144,7 +144,7 @@ internal sealed class MediaAlbumsDialog : Window
         lists.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
         lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 0) };
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
         body.Children.Add(_status);
         Grid.SetRow(lists, 1);
         body.Children.Add(lists);

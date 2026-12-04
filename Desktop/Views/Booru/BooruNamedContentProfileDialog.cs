@@ -61,7 +61,7 @@ internal sealed class BooruNamedContentProfileDialog : Window
         StackPanel removePrompt = new()
         {
             Spacing = 4, IsVisible = false,
-            Children = { removeQuestion, new WrapPanel { ItemSpacing = 6, Children = { yes, keep } } }
+            Children = { removeQuestion, new WrapPanel { ItemSpacing = 8, Children = { yes, keep } } }
         };
         TextBlock status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false, Classes = { "workspace-error" } };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Assertive);
@@ -150,7 +150,7 @@ internal sealed class BooruNamedContentProfileDialog : Window
             {
                 picker, Label("booru.content.profiles.name"), name, Label("booru.content.prompt"), maximum,
                 Label("booru.content.blacklist"), blacklist, Label("booru.content.profiles.preview"), preview,
-                new WrapPanel { ItemSpacing = 6, Children = { clone, remove } }, removePrompt
+                new WrapPanel { ItemSpacing = 8, Children = { clone, remove } }, removePrompt
             }
         };
         confirm.Click += async (_, _) =>

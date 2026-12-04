@@ -15,19 +15,26 @@ internal static class ThemePresetColors
 
     internal static IReadOnlyDictionary<string, string> For(string preset) => Presets[preset];
 
-    private static FrozenDictionary<string, FrozenDictionary<string, string>> Read()
+    internal static IReadOnlyDictionary<string, string> FixedColors(string resourceKey) => ReadColors(ReadDictionary(resourceKey));
+
+    private static FrozenDictionary<string, FrozenDictionary<string, string>> Read() =>
+        ReadDictionary("Workspace.PresetColors").Elements(Avalonia + "ResourceDictionary")
+            .ToFrozenDictionary(preset => (string)preset.Attribute(Key)!, ReadColors, StringComparer.Ordinal);
+
+    private static FrozenDictionary<string, string> ReadColors(XElement dictionary) =>
+        dictionary.Elements(Avalonia + "Color").ToFrozenDictionary(color => (string)color.Attribute(Key)!,
+            color => color.Value.Trim(), StringComparer.Ordinal);
+
+    private static XElement ReadDictionary(string resourceKey)
     {
         using var stream = typeof(ThemePresetColors).Assembly.GetManifestResourceStream("MeowChan.WorkspaceStyles.axaml")
             ?? throw new InvalidOperationException("The embedded workspace styles are missing.");
         using var reader = XmlReader.Create(stream);
         while (reader.ReadToFollowing("ResourceDictionary", Avalonia.NamespaceName))
         {
-            if (reader.GetAttribute(Key.LocalName, Key.NamespaceName) != "Workspace.PresetColors") continue;
-            var presets = (XElement)XNode.ReadFrom(reader);
-            return presets.Elements(Avalonia + "ResourceDictionary").ToFrozenDictionary(preset => (string)preset.Attribute(Key)!,
-                preset => preset.Elements(Avalonia + "Color").ToFrozenDictionary(color => (string)color.Attribute(Key)!,
-                    color => color.Value.Trim(), StringComparer.Ordinal), StringComparer.Ordinal);
+            if (reader.GetAttribute(Key.LocalName, Key.NamespaceName) == resourceKey)
+                return (XElement)XNode.ReadFrom(reader);
         }
-        throw new InvalidOperationException("Workspace.PresetColors is missing from the workspace styles.");
+        throw new InvalidOperationException(resourceKey + " is missing from the workspace styles.");
     }
 }
