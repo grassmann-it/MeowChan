@@ -42,6 +42,14 @@ internal sealed partial class DesktopSessionHost
     /// <summary>The error that makes the queue unreadable, or null. It is cleared by a successful load or by clearing the queue.</summary>
     internal Exception? TagQueueError { get { lock (_tagQueueSync) return _tagQueueError; } }
 
+    // The media view displays the committed snapshot or the unavailable state.
+    internal object? PublishedTagQueueState
+    {
+        get { lock (_tagQueueSync) return _tagQueueError is null ? _tagQueueSnapshot : UnreadableTagQueue; }
+    }
+
+    private static readonly object UnreadableTagQueue = new();
+
     /// <summary>How many steps the current walk can undo.</summary>
     internal int TagQueueUndoDepth => _tagQueueDecisions.Count;
 

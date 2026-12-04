@@ -583,9 +583,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     {
         if (language == "en") return BuiltInCatalog.English;
         if (language == "de") return BuiltInCatalog.German;
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")
-            ?? throw new InvalidOperationException("Missing real embedded catalog: " + language);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         return document.RootElement.GetProperty("strings").EnumerateObject()

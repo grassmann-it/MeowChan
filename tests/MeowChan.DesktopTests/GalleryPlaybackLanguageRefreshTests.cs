@@ -35,8 +35,7 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         {
             string code = language.Code;
             Texts.SetLanguage(code);
-            using Stream? stream = code is "en" or "de" ? null : typeof(Texts).Assembly.GetManifestResourceStream(
-                Texts.BundledPackResourcePrefix + code + ".json") ?? throw new InvalidOperationException("Missing bundled pack: " + code);
+            using Stream? stream = code is "en" or "de" ? null : Texts.OpenBundledPack(code);
             using var pack = stream == null ? null : JsonDocument.Parse(stream);
             foreach (var entry in GalleryPlaybackCatalog.Entries)
             {
@@ -211,9 +210,9 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
         var expected = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).Order(StringComparer.Ordinal).ToArray();
         foreach (string language in new[] { "es", "fr", "ru" })
         {
-            string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json";
+            string resource = "MeowChan.Desktop.Localization.Packs." + language + ".json.gz";
             Assert.Contains(resource, typeof(Texts).Assembly.GetManifestResourceNames());
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)!;
+            using Stream stream = Texts.OpenBundledPack(language);
             Assert.NotNull(stream);
             using var pack = JsonDocument.Parse(stream);
             Assert.Equal(language, pack.RootElement.GetProperty("code").GetString());

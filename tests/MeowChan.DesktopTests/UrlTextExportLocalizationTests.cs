@@ -28,8 +28,7 @@ public sealed class UrlTextExportLocalizationTests : IDisposable
         {
             if (language is not ("en" or "de"))
             {
-                using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                    "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+                using Stream stream = Texts.OpenBundledPack(language);
                 Assert.NotNull(stream);
                 pack = JsonDocument.Parse(stream);
                 var strings = pack.RootElement.GetProperty("strings");

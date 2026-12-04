@@ -19,8 +19,8 @@ public sealed class ShortcutIssueBundledPackTests : IDisposable
     public void BundledPreviewHasExactIssueKeysAndUsesThemForEveryReason(string language)
     {
         var assembly = typeof(Texts).Assembly;
-        string resource = Assert.Single(assembly.GetManifestResourceNames().Where(n => n.EndsWith("." + language + ".json", StringComparison.Ordinal)));
-        using var stream = assembly.GetManifestResourceStream(resource)!;
+        Assert.Single(assembly.GetManifestResourceNames().Where(n => n.EndsWith("." + language + ".json.gz", StringComparison.Ordinal)));
+        using var stream = Texts.OpenBundledPack(language);
         using var pack = JsonDocument.Parse(stream);
         var strings = pack.RootElement.GetProperty("strings");
         Assert.Equal(ShortcutIssueCatalog.Entries.Select(e => e.Key).Order(),

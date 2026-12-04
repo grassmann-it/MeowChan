@@ -113,6 +113,25 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual(self.png, icon[16:])
         self.assertEqual(self.png, packaging.validate_icns(icon))
 
+    @unittest.skipUnless(sys.platform == "darwin" or shutil.which("llvm-lipo"), "lipo is unavailable")
+    def test_selects_each_native_slice_in_staging_and_keeps_other_binaries(self):
+        lipo = "/usr/bin/lipo" if sys.platform == "darwin" else shutil.which("llvm-lipo")
+        x64 = self.root / "thin-x64"
+        arm64 = self.root / "thin-arm64"
+        # Minimal Mach-O object headers are enough for the real lipo tool.
+        x64.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x01000007, 3, 1, 0, 0, 0, 0))
+        arm64.write_bytes(struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 1, 0, 0, 0, 0))
+        fat = self.root / "universal"
+        subprocess.run([lipo, "-create", x64, arm64, "-output", fat], check=True)
+        for name in (*packaging.THIN_LIBRARIES, "libUntouched.dylib"):
+            shutil.copyfile(fat, self.publish / name)
+        for runtime, thin in (("osx-x64", x64), ("osx-arm64", arm64)):
+            bundle, _ = self.package(output_directory=self.root / runtime, runtime=runtime)
+            for name in packaging.THIN_LIBRARIES:
+                self.assertEqual(thin.read_bytes(), (bundle / "Contents/MacOS" / name).read_bytes())
+                self.assertEqual(fat.read_bytes(), (self.publish / name).read_bytes())
+            self.assertEqual(fat.read_bytes(), (bundle / "Contents/MacOS/libUntouched.dylib").read_bytes())
+
     def test_roundtrip_manifest_binds_whole_second_mtimes_only_for_cached_intel_plugins(self):
         bundle = self.root / packaging.BUNDLE_NAME
         native = bundle / "Contents/Resources/application/libvlc"
@@ -363,9 +382,10 @@ int main(int argc, char **argv) {
         self.symlink("libvlccore.dylib", native / "libvlccore-alias.dylib")
         plugin = plugins / "libfixture_plugin.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@rpath/libvlccore.dylib", "-o", str(core)], check=True)
-        # Portable fixtures use a text placeholder here. Apple's bundle signer
-        # correctly treats a .dylib sibling as code, so native fixtures need code.
-        subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@loader_path/libAvaloniaNative.dylib", "-o", str(self.publish / "libAvaloniaNative.dylib")], check=True)
+        # Exercise slice selection before the real signing and ZIP round trip.
+        subprocess.run(["/usr/bin/clang", "-arch", "x86_64", "-arch", "arm64", "-dynamiclib", str(core_source),
+                        "-install_name", "@loader_path/libAvaloniaNative.dylib", "-o", str(self.publish / "libAvaloniaNative.dylib")],
+                       check=True)
         plugin_name = f"@executable_path/libvlc/{runtime}/lib/vlc/plugins/libfixture_plugin.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(plugin_source), str(core), "-install_name", plugin_name, "-o", str(plugin)], check=True)
         payload_dependency = self.publish / "native.dylib"
@@ -380,6 +400,9 @@ int main(int argc, char **argv) {
         self.assertTrue(archive.is_file())
         report = packaging.signing_module().validate(bundle, runtime)
         self.assertEqual(5, report["macho_files"])
+        ui_library = bundle / "Contents/Resources/application/libAvaloniaNative.dylib"
+        self.assertEqual([platform.machine()],
+                         subprocess.check_output(["/usr/bin/lipo", "-archs", ui_library], text=True).split())
         dependencies, _ = packaging.signing_module().load_commands(packaging.signing_module().run("/usr/bin/otool", "-l", bundle / "Contents/Resources/application/libvlc" / runtime / "lib/vlc/plugins/libfixture_plugin.dylib"))
         self.assertIn("@loader_path/../../libvlccore.dylib", dependencies)
         extracted = self.root / "extracted ZIP with spaces"

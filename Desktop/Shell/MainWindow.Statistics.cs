@@ -8,16 +8,21 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private void InitializeStatisticsPage()
+    private void InitializeHeaderStatistics()
     {
         // The header gets a recent-window scale, not a peak from the entire retained page history.
         TransferSpeedGraph.SampleIntervalMs = () => _session.IoStats.Options.SampleIntervalMs;
         TransferDiskGraph.SampleIntervalMs = () => _session.IoStats.Options.SampleIntervalMs;
+        InitializeHeaderIoMenu();
+    }
+
+    private void EnsureStatisticsPage()
+    {
+        if (_statisticsPage != null) return;
         _statisticsPage = new StatisticsPage();
         _statisticsPage.Attach(_session.IoStats, SourceDisplayName);
         _statisticsPage.DiagnosticsRequested += OnStatisticsDiagnosticsRequested;
         _statusPage?.AttachStatistics(_statisticsPage); // the statistics segment of the Status page
-        InitializeHeaderIoMenu(); // right-click / Menu key on the header display (MainWindow.HeaderMenu.cs)
     }
 
     // An error count of the statistics table leads to the diagnostics segment: the source's problems (the source filter set,

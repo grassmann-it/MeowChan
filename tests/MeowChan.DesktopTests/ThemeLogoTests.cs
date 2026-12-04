@@ -60,6 +60,18 @@ public sealed class ThemeLogoTests
         Assert.True(RedOverBlue(grey) < 46, "The dark-theme logo is not the grey cat.");
     }
 
+    [Theory]
+    [InlineData("meowchan-source.png")]
+    [InlineData("meowchan-dark-source.png")]
+    public void BrandingMastersArePresentOnlyInTheSourceTree(string filename)
+    {
+        string path = "Assets/branding/" + filename;
+        Assert.True(File.Exists(Path.Combine(Repository(), path)));
+        using IDisposable scope = AvaloniaLocator.EnterScope();
+        AvaloniaLocator.CurrentMutable.Bind<IAssetLoader>().ToConstant(new StandardAssetLoader());
+        Assert.False(AssetLoader.Exists(new Uri("avares://MeowChan/" + path)));
+    }
+
     [Fact]
     public void AnAlreadyCreatedConsumerSwitchesLiveAndFollowsOnlyOnce() => OnOwnedDispatcher(() =>
     {

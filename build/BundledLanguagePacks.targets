@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <_LanguagePackTaskProject>$(MSBuildThisFileDirectory)BundledLanguagePacks/BundledLanguagePacks.csproj</_LanguagePackTaskProject>
+    <_LanguagePackTaskRemoveProperties>RuntimeIdentifier;RuntimeIdentifiers;SelfContained;PublishSingleFile;EnableCompressionInSingleFile;PublishTrimmed;UseAppHost</_LanguagePackTaskRemoveProperties>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(_LanguagePackTaskProject)" ReferenceOutputAssembly="false" Private="false"
+                      PrivateAssets="all" ExcludeAssets="all"
+                      GlobalPropertiesToRemove="$(_LanguagePackTaskRemoveProperties)" />
+  </ItemGroup>
+  <Target Name="EmbedBundledLanguagePacks" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_LanguagePackOutput>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)bundled-languages', '$(MSBuildProjectDirectory)'))</_LanguagePackOutput>
+    </PropertyGroup>
+    <MSBuild Projects="$(_LanguagePackTaskProject)" Targets="PrepareLanguagePackResources"
+             RemoveProperties="$(_LanguagePackTaskRemoveProperties)"
+             Properties="LanguagePackSourceDirectory=$(MSBuildProjectDirectory)/Desktop/Localization/Packs;LanguagePackOutputDirectory=$(_LanguagePackOutput)">
+      <Output TaskParameter="TargetOutputs" ItemName="EmbeddedResource" />
+      <Output TaskParameter="TargetOutputs" ItemName="FileWrites" />
+    </MSBuild>
+  </Target>
+  <Target Name="ValidateBundledLanguagePacks" AfterTargets="CoreCompile" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(IntermediateAssembly)" Outputs="$(IntermediateOutputPath)bundled-languages.validated">
+    <MSBuild Projects="$(_LanguagePackTaskProject)" Targets="ValidateLanguagePackResources"
+             RemoveProperties="$(_LanguagePackTaskRemoveProperties)"
+             Properties="LanguagePackDesktopAssembly=@(IntermediateAssembly->'%(FullPath)')" />
+    <Touch Files="$(IntermediateOutputPath)bundled-languages.validated" AlwaysCreate="true" />
+  </Target>
+</Project>

@@ -63,8 +63,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [MemberData(nameof(BundledLanguagePackCompletenessTests.BundledCodes), MemberType = typeof(BundledLanguagePackCompletenessTests))]
     public void BundledPackHasNoDuplicatePropertiesAndItsExactEnglishTextIsAllowlisted(string code)
     {
-        string packResource = Texts.BundledPackResourcePrefix + code + ".json";
-        using Stream? packStream = typeof(Texts).Assembly.GetManifestResourceStream(packResource);
+        using Stream? packStream = Texts.OpenBundledPack(code);
         Assert.NotNull(packStream);
         using JsonDocument pack = JsonDocument.Parse(packStream, StrictJson);
 

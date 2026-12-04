@@ -1874,7 +1874,7 @@ public sealed class HelpDocumentationTests
         List<string> embedded = new();
         foreach (string code in Texts.BundledPackCodes())
         {
-            using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(Texts.BundledPackResourcePrefix + code + ".json")!;
+            using Stream stream = Texts.OpenBundledPack(code);
             Assert.NotNull(stream);
             using JsonDocument pack = JsonDocument.Parse(stream);
             Assert.Equal(code, pack.RootElement.GetProperty("code").GetString());

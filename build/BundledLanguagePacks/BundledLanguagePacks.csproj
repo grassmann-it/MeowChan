@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildToolsPath)/Microsoft.Build.Framework.dll" Private="false" />
+    <Reference Include="Microsoft.Build.Utilities.Core" HintPath="$(MSBuildToolsPath)/Microsoft.Build.Utilities.Core.dll" Private="false" />
+  </ItemGroup>
+
+  <UsingTask TaskName="MeowChan.Build.BundleLanguagePacks" AssemblyFile="$(TargetPath)" />
+  <Target Name="PrepareLanguagePackResources" DependsOnTargets="Build" Returns="@(LanguagePackResources)">
+    <BundleLanguagePacks SourceDirectory="$(LanguagePackSourceDirectory)" OutputDirectory="$(LanguagePackOutputDirectory)">
+      <Output TaskParameter="Resources" ItemName="LanguagePackResources" />
+    </BundleLanguagePacks>
+  </Target>
+
+  <UsingTask TaskName="MeowChan.Build.ValidateLanguagePacks" AssemblyFile="$(TargetPath)" />
+  <Target Name="ValidateLanguagePackResources" DependsOnTargets="Build">
+    <ValidateLanguagePacks DesktopAssembly="$(LanguagePackDesktopAssembly)" />
+  </Target>
+</Project>

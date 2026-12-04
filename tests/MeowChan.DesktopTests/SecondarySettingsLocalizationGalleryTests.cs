@@ -56,8 +56,7 @@ public sealed class SecondarySettingsLocalizationGalleryTests : IDisposable
 
         // Compare the actual Settings-facing getters against the embedded pack, not
         // just Texts.T(key) against itself. A surviving EN/DE helper bypass must fail.
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(
-            "MeowChan.Desktop.Localization.Packs." + language + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument pack = JsonDocument.Parse(stream);
         JsonElement strings = pack.RootElement.GetProperty("strings");
         foreach (var (suffix, read) in Labels)

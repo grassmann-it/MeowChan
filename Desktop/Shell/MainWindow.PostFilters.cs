@@ -45,8 +45,15 @@ public partial class MainWindow
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)
     {
-        if (Dispatcher.UIThread.CheckAccess()) RefreshSettingsPostFilters();
-        else Dispatcher.UIThread.Post(RefreshSettingsPostFilters);
+        if (Dispatcher.UIThread.CheckAccess()) ApplyPostFilterChange();
+        else Dispatcher.UIThread.Post(ApplyPostFilterChange);
+    }
+
+    private void ApplyPostFilterChange()
+    {
+        if (_postFilterSession?.Current != null)
+            _session.StateChanged -= OnPostFilterSessionStateChanged;
+        RefreshSettingsPostFilters();
     }
 
     private void RefreshSettingsPostFilters()
@@ -57,7 +64,11 @@ public partial class MainWindow
             RefreshWorkspaceInspector();
     }
 
-    private void OnPostFilterSessionStateChanged() => Dispatcher.UIThread.Post(LoadPostFiltersWhenReady);
+    private void OnPostFilterSessionStateChanged()
+    {
+        if (_session.State == DesktopSessionState.Ready)
+            Dispatcher.UIThread.Post(LoadPostFiltersWhenReady);
+    }
 
     private void LoadPostFiltersWhenReady()
     {

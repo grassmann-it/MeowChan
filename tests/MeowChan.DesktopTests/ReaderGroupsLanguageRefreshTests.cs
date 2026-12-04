@@ -30,8 +30,7 @@ public sealed class ReaderGroupsLanguageRefreshTests : IDisposable
         foreach (string language in new[] { "es", "fr", "ru" })
         {
             Assert.Contains("(Untested)", Texts.Languages.Single(item => item.Code == language).NativeName);
-            using var stream = typeof(Texts).Assembly.GetManifestResourceStream(
-                "MeowChan.Desktop.Localization.Packs." + language + ".json");
+            using var stream = Texts.OpenBundledPack(language);
             Assert.NotNull(stream);
             using var document = JsonDocument.Parse(stream!);
             JsonElement strings = document.RootElement.GetProperty("strings");

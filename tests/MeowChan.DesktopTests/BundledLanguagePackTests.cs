@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using MeowChan.Desktop.Localization;
 
@@ -25,7 +26,7 @@ public sealed class BundledLanguagePackTests : IDisposable
     {
         // The loader would refuse a pack at the ceiling and the language would silently vanish from the choice.
         // This fails at 75 % so the ceilings are raised, with a reason, long before that happens.
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream("MeowChan.Desktop.Localization.Packs." + code + ".json")!;
+        using Stream stream = Texts.OpenBundledPack(code);
         Assert.True(stream.Length <= Texts.MaximumPackBytes * 3 / 4,
             code + " pack is " + stream.Length + " bytes of " + Texts.MaximumPackBytes + " allowed; raise the ceiling in Texts.cs.");
         using JsonDocument document = JsonDocument.Parse(stream);
@@ -39,6 +40,32 @@ public sealed class BundledLanguagePackTests : IDisposable
     {
         Assert.True(BuiltInCatalog.English.Count <= Texts.MaximumPackKeys * 3 / 4,
             "The English catalog has " + BuiltInCatalog.English.Count + " keys of " + Texts.MaximumPackKeys + " a pack may hold.");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void BundledDecompressionChecksTheUncompressedByteCeiling(int extra, bool fits)
+    {
+        using MemoryStream resource = new();
+        using (GZipStream gzip = new(resource, CompressionLevel.Fastest, leaveOpen: true))
+            gzip.Write(new byte[Texts.MaximumPackBytes + extra]);
+        Assert.True(resource.Length < Texts.MaximumPackBytes);
+        resource.Position = 0;
+
+        if (fits)
+        {
+            using Stream bytes = Texts.DecompressPack(resource);
+            Assert.Equal(Texts.MaximumPackBytes, bytes.Length);
+            Assert.Equal(0, bytes.Position);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() =>
+            {
+                using Stream bytes = Texts.DecompressPack(resource);
+            });
+        }
     }
 
     [Theory]
@@ -102,9 +129,9 @@ public sealed class BundledLanguagePackTests : IDisposable
     public void RealAssemblyResourceLoadsEveryTranslationThroughNormalStartup(string code, string name, string title)
     {
         // No source-tree path, manual copy or Assembly.Location (empty in single-file apps).
-        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json";
+        string resource = "MeowChan.Desktop.Localization.Packs." + code + ".json.gz";
         Assert.Contains(resource, typeof(Texts).Assembly.GetManifestResourceNames());
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resource)!;
+        using Stream stream = Texts.OpenBundledPack(code);
         Assert.NotNull(stream);
         using JsonDocument document = JsonDocument.Parse(stream);
         var translations = document.RootElement.GetProperty("strings").EnumerateObject()

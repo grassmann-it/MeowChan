@@ -20,12 +20,12 @@ public partial class MainWindow
     private StatusSegment _statusSegment;
     private bool _statusSegmentLoaded;
 
-    /// <summary>The Status page (built after the first frame like the pages it holds).</summary>
+    /// <summary>The Status page and its Diagnostics segment.</summary>
     internal StatusPage StatusPage
     {
         get
         {
-            EnsureDeferredWorkspacePages();
+            EnsureStatusPage();
             return _statusPage ?? throw new InvalidOperationException("The status page is not initialized.");
         }
     }
@@ -61,7 +61,7 @@ public partial class MainWindow
     private StatusSegment EffectiveStatusSegment(StatusSegment requested) =>
         requested == StatusSegment.Statistics && !StatisticsSegmentAvailable ? StatusSegment.Diagnostics : requested;
 
-    // Built in the deferred step with the diagnostics page; the statistics page is attached when it is built.
+    // The statistics segment is attached when first used.
     private void InitializeStatusPage()
     {
         _statusPage = new StatusPage();
@@ -133,6 +133,7 @@ public partial class MainWindow
         }
         else
         {
+            EnsureStatisticsPage();
             RefreshDiagnosticPage(); // the status line's counts
             _statisticsPage?.ApplyWorkView(ConfiguredWorkView);
             ShowStatisticsPage(focusContent: false);

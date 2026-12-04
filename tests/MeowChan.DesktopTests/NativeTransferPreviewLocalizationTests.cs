@@ -144,9 +144,7 @@ public sealed class NativeTransferPreviewLocalizationTests : IDisposable
 
     private static IReadOnlyDictionary<string, string> ReadBundledStrings(string language)
     {
-        string resourceName = "MeowChan.Desktop.Localization.Packs." + language + ".json";
-        using Stream stream = typeof(Texts).Assembly.GetManifestResourceStream(resourceName)
-            ?? throw new InvalidOperationException("Missing embedded preview language: " + language);
+        using Stream stream = Texts.OpenBundledPack(language);
         using JsonDocument document = JsonDocument.Parse(stream);
         Assert.Equal(language, document.RootElement.GetProperty("code").GetString());
         return document.RootElement.GetProperty("strings").EnumerateObject()
