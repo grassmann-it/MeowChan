@@ -1615,7 +1615,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
         }
-        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.openBooru",
+        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.runSearch",
             "downloads.watcher.runSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
             {
                 if (!Current()) return;

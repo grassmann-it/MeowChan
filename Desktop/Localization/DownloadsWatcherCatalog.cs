@@ -19,6 +19,7 @@ internal static class DownloadsWatcherCatalog
         ("downloads.watcher.setupHint", "Opens Booru search so you can set up a watcher.", "Öffnet die Booru-Suche, damit du einen Watcher anlegen kannst."),
         ("downloads.watcher.checkWhilePausedFor", "Check watcher “{0}” once (stays paused)", "Suchbeobachtung „{0}“ einmal prüfen (bleibt pausiert)"),
         ("downloads.watcher.runSearchFor", "Run the search “{0}”", "Suche „{0}“ ausführen"),
+        ("downloads.watcher.runSearch", "Run search", "Suche ausführen"),
         ("downloads.watcher.viewFindings", "View findings in Downloads", "Funde in Downloads ansehen"),
         ("downloads.watcher.viewFindingsFor", "View findings for “{0}” in Downloads", "Funde für „{0}“ in Downloads ansehen"),
         ("downloads.watcher.fetchPost", "Open post", "Post öffnen"),

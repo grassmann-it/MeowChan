@@ -4033,6 +4033,7 @@
     "booru.ui.input.placeholder.tags": "Np. cat blue_eyes",
     "booru.ui.input.placeholder.post": "Np. 12345",
     "booru.ui.search": "Szukaj",
+    "downloads.watcher.runSearch": "Szukaj",
     "booru.ui.lookup": "Wyszukaj post",
     "booru.ui.cancel": "Anuluj",
     "booru.ui.query.aibooruGeneralOnly": "Przy ograniczeniu treści „{0}” wyszukiwanie i obserwacje w AIBooru używają rating:g.",

@@ -4192,6 +4192,7 @@
     "booru.ui.input.placeholder.tags": "例 cat blue_eyes",
     "booru.ui.input.placeholder.post": "例 12345",
     "booru.ui.search": "検索",
+    "downloads.watcher.runSearch": "検索",
     "booru.ui.lookup": "投稿を照会",
     "booru.ui.cancel": "キャンセル",
     "booru.ui.query.aibooruGeneralOnly": "コンテンツの上限が「{0}」の場合、AIBooru の検索と監視には rating:g が使われます。",

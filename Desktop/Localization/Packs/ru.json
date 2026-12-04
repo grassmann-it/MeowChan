@@ -4414,6 +4414,7 @@
     "booru.ui.input.placeholder.tags": "Напр. cat blue_eyes",
     "booru.ui.input.placeholder.post": "Напр. 12345",
     "booru.ui.search": "Искать",
+    "downloads.watcher.runSearch": "Искать",
     "booru.ui.lookup": "Запросить публикацию",
     "booru.ui.cancel": "Отмена",
     "booru.ui.query.aibooruGeneralOnly": "При ограничении контента «{0}» поиск и отслеживание в AIBooru используют rating:g.",

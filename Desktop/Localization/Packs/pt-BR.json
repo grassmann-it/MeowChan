@@ -4005,6 +4005,7 @@
     "booru.ui.input.placeholder.tags": "Ex. cat blue_eyes",
     "booru.ui.input.placeholder.post": "Ex. 12345",
     "booru.ui.search": "Pesquisar",
+    "downloads.watcher.runSearch": "Pesquisar",
     "booru.ui.lookup": "Buscar postagem",
     "booru.ui.cancel": "Cancelar",
     "booru.ui.query.aibooruGeneralOnly": "Com o limite de conteúdo “{0}”, as buscas e o monitoramento no AIBooru usam rating:g.",

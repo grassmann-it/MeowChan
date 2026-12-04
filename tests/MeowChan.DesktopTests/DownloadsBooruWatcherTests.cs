@@ -538,7 +538,8 @@ public sealed class DownloadsBooruWatcherTests
         Button booruCheck = CardAction(BooruWorkbenchView.CheckPrefix);
         Assert.Equal(downloadsCheck.Content, booruCheck.Content);
         Assert.Equal(AutomationProperties.GetName(downloadsCheck), AutomationProperties.GetName(booruCheck));
-        Assert.Equal(openBooru.Content, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
+        Assert.Equal(Texts.T("downloads.watcher.runSearch"), CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
+        Assert.NotEqual(openBooru.Content, CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
         Assert.Equal(Texts.T("downloads.watcher.viewFindings"), CardAction(BooruWorkbenchView.WatcherFindingsPrefix).Content);
         TextBlock footer = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == BooruWorkbenchView.LinkNoteName);

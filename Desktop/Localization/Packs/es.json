@@ -4393,6 +4393,7 @@
     "booru.ui.input.placeholder.tags": "P. ej. cat blue_eyes",
     "booru.ui.input.placeholder.post": "P. ej. 12345",
     "booru.ui.search": "Buscar",
+    "downloads.watcher.runSearch": "Buscar",
     "booru.ui.lookup": "Consultar publicación",
     "booru.ui.cancel": "Cancelar",
     "booru.ui.query.aibooruGeneralOnly": "Con el límite de contenido «{0}», las búsquedas y el seguimiento en AIBooru usan rating:g.",
