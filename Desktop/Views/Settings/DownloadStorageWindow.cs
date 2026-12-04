@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using Serilog;
 
 namespace MeowChan;
@@ -38,6 +39,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly StackPanel _selection = new() { Spacing = 4 };
     private readonly StackPanel _choices = new() { Spacing = 8 };
     private readonly TextBlock _target = TextLine();
+    private readonly TextBlock _volumeStatus = TextLine("DownloadStorageVolumeStatus");
+    private readonly Button _checkVolume = Action("CheckVolume", "downloadStorage.checkVolume");
     private readonly TextBlock _previewText = TextLine("DownloadStoragePreview");
     private readonly TextBlock _statusText = TextLine("DownloadStorageStatus");
     private readonly TextBlock _error = TextLine("DownloadStorageError");
@@ -60,7 +63,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
 
     internal bool DestinationSaved { get; private set; }
 
-    internal DownloadStorageWindow(string destination, DownloadStorageActions? actions, Func<Task>? saveDestination = null)
+    internal DownloadStorageWindow(string destination, DownloadStorageActions? actions, Func<Task>? saveDestination = null,
+        DownloadRootBinding? confirmedRoot = null)
     {
         _destination = destination;
         _actions = actions;
@@ -75,6 +79,11 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_previewText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_working, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_volumeStatus, AutomationLiveSetting.Polite);
+        _volumeStatus.IsVisible = saveDestination == null;
+        _volumeStatus.Text = Texts.T(confirmedRoot == null ? "downloadStorage.volumeUnconfirmed" : "downloadStorage.volumeNotChecked");
+        _checkVolume.IsVisible = saveDestination == null && confirmedRoot != null;
+        if (confirmedRoot != null) _checkVolume.Click += async (_, _) => await CheckVolumeAsync(confirmedRoot);
         _threads.ItemTemplate = new FuncDataTemplate<DownloadStorageThread>((row, _) => row == null ? null : ThreadRow(row));
         _selection.Children.Add(_threadHint);
         _selection.Children.Add(_threads);
@@ -100,7 +109,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
 
         var statusActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _resume, _pause, _end, _release } };
         var body = new StackPanel { Margin = new Thickness(16, 0, 16, 16), Spacing = 12,
-            Children = { _target, _statusText, statusActions, _destinationBlocked, _choices, _previewText } };
+            Children = { _target, _volumeStatus, _checkVolume, _statusText, statusActions, _destinationBlocked, _choices, _previewText } };
         Button close = Action("Close", "action.close");
         close.Click += (_, _) => Close();
         _save.Classes.Add("primary");
@@ -136,6 +145,28 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _release.Click += async (_, _) => await ConfirmReleaseAsync();
         RenderStatus();
         UpdateControls();
+    }
+
+    private async Task CheckVolumeAsync(DownloadRootBinding confirmedRoot)
+    {
+        if (_closed || !_checkVolume.IsEnabled) return;
+        _checkVolume.IsEnabled = false;
+        _volumeStatus.Text = Texts.T("downloadStorage.volumeChecking");
+        try
+        {
+            DownloadDestinationResult observed = await DownloadDestinationValidator.Shared.ReadVolumeAsync(
+                confirmedRoot, TimeSpan.FromSeconds(5), _reads.Token);
+            if (_closed) return;
+            string key = observed.VerifiedRoot is { } actual
+                ? actual.Volume == confirmedRoot.Volume ? "volumeMatched" : "volumeMismatch"
+                : observed.Status is DownloadDestinationStatus.Busy or DownloadDestinationStatus.TimedOut
+                    ? "volumeCheckIncomplete" : "volumeUnavailable";
+            _volumeStatus.Text = Texts.T("downloadStorage." + key);
+        }
+        finally
+        {
+            if (!_closed) _checkVolume.IsEnabled = true;
+        }
     }
 
     public void Dispose()

@@ -22,7 +22,8 @@ public partial class MainWindow
         if (!_restoreCompleted || _isClosing || WorkspaceCommandBusy) return;
         await OpenActions.RunAsync(async () =>
         {
-            using var dialog = new DownloadStorageWindow(_config.DownloadPath, CreateDownloadStorageActions());
+            using var dialog = new DownloadStorageWindow(_config.DownloadPath, CreateDownloadStorageActions(),
+                confirmedRoot: _session.ConfirmedDownloadRoot);
             await dialog.ShowDialog(this);
         }, "downloads.storage");
     }
