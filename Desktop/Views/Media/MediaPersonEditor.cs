@@ -195,6 +195,7 @@ internal sealed class MediaPersonEditor : Window
         _add.IsEnabled = browsing && selected != null && carried < included.Length;
         _remove.IsEnabled = browsing && selected != null && carried > 0;
         _form.IsEnabled = ready;
+        _save.IsEnabled = _editing != null || included.Length > 0;
         _undo.IsEnabled = browsing && _lastChange != null;
         _close.IsEnabled = !_busy;
         foreach (var item in _occurrences)
@@ -230,12 +231,14 @@ internal sealed class MediaPersonEditor : Window
         _form.IsVisible = false;
         _message = null;
         RefreshControls();
-        (_editing == null ? _new : _edit).Focus();
+        Control origin = _editing == null ? _new : _edit;
+        if (!origin.Focus() && !_search.Focus()) _close.Focus();
         return true;
     }
 
     private async Task SaveAsync()
     {
+        if (!_form.IsVisible || !_save.IsEffectivelyEnabled) return;
         string? qualifier = string.IsNullOrWhiteSpace(_qualifier.Text) ? null : _qualifier.Text;
         string[] aliases = (_aliases.Text ?? string.Empty).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Where(item => !string.IsNullOrWhiteSpace(item)).ToArray();
