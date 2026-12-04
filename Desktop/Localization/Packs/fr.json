@@ -1456,7 +1456,7 @@
     "settings.interface": "Interface",
     "settings.downloadPath": "Chemin de téléchargement",
     "settings.pathHint": "Les changements de chemin s’appliquent aux nouveaux fils et tableaux ajoutés.",
-    "settings.browse": "Parcourir",
+    "settings.browse": "Parcourir…",
     "settings.recheckSeconds": "Intervalle de vérification (secondes)",
     "settings.adaptiveRecheckEnabled": "Vérification adaptative des fils",
     "settings.adaptiveRecheckHint": "Les fils sont vérifiés plus tôt après de nouveaux messages. Le délai augmente en cas d’inactivité ou d’erreur.",

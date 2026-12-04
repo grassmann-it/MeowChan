@@ -1435,7 +1435,7 @@
     "settings.interface": "界面",
     "settings.downloadPath": "下载路径",
     "settings.pathHint": "路径更改仅适用于新添加的串和版块。",
-    "settings.browse": "浏览",
+    "settings.browse": "浏览…",
     "settings.recheckSeconds": "重新检查间隔（秒）",
     "settings.adaptiveRecheckEnabled": "自适应检查帖子串",
     "settings.adaptiveRecheckHint": "出现新回复时会提前检查帖子串。没有新动态或遇到错误时会延长等待时间。",

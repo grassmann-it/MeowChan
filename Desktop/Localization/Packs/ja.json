@@ -1435,7 +1435,7 @@
     "settings.interface": "インターフェース",
     "settings.downloadPath": "ダウンロード先のパス",
     "settings.pathHint": "パスの変更は新しく追加したスレッドと板に適用されます。",
-    "settings.browse": "参照",
+    "settings.browse": "参照…",
     "settings.recheckSeconds": "再確認の間隔（秒）",
     "settings.adaptiveRecheckEnabled": "スレッドの確認間隔を自動調整",
     "settings.adaptiveRecheckHint": "新しい投稿があると早めに確認し、投稿がないときやエラーが発生したときは間隔を長くします。",

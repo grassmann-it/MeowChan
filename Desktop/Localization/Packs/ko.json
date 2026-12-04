@@ -1435,7 +1435,7 @@
     "settings.interface": "인터페이스",
     "settings.downloadPath": "다운로드 경로",
     "settings.pathHint": "경로 변경은 새로 추가하는 스레드와 게시판에 적용됩니다.",
-    "settings.browse": "찾아보기",
+    "settings.browse": "찾아보기…",
     "settings.recheckSeconds": "재확인 간격(초)",
     "settings.adaptiveRecheckEnabled": "스레드 확인 간격 자동 조정",
     "settings.adaptiveRecheckHint": "새 게시물이 있으면 더 일찍 확인하고, 활동이 없거나 오류가 발생하면 더 오래 기다립니다.",

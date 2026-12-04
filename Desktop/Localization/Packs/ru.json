@@ -1471,7 +1471,7 @@
     "settings.interface": "Интерфейс",
     "settings.downloadPath": "Путь загрузки",
     "settings.pathHint": "Изменение пути применяется к новым тредам и доскам.",
-    "settings.browse": "Обзор",
+    "settings.browse": "Обзор…",
     "settings.recheckSeconds": "Таймер повторной проверки (секунды)",
     "settings.adaptiveRecheckEnabled": "Адаптивная проверка тредов",
     "settings.adaptiveRecheckHint": "После новых сообщений тред проверяется раньше. При паузе в обсуждении или ошибках время ожидания увеличивается.",

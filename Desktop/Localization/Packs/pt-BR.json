@@ -1220,7 +1220,7 @@
     "settings.interface": "Interface",
     "settings.downloadPath": "Caminho de download",
     "settings.pathHint": "Alterações de caminho valem para tópicos e boards adicionados a partir de agora.",
-    "settings.browse": "Procurar",
+    "settings.browse": "Procurar…",
     "settings.recheckSeconds": "Intervalo de verificação (segundos)",
     "settings.adaptiveRecheckEnabled": "Verificação adaptativa de tópicos",
     "settings.adaptiveRecheckHint": "Os tópicos são verificados mais cedo após novas postagens. A espera aumenta quando não há atividade ou quando ocorrem erros.",

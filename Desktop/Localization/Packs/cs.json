@@ -1238,7 +1238,7 @@
     "settings.interface": "Rozhraní",
     "settings.downloadPath": "Cesta pro stahování",
     "settings.pathHint": "Změny cesty platí pro nově přidaná vlákna a boardy.",
-    "settings.browse": "Procházet",
+    "settings.browse": "Procházet…",
     "settings.recheckSeconds": "Interval kontroly (sekundy)",
     "settings.adaptiveRecheckEnabled": "Adaptivní kontrola vláken",
     "settings.adaptiveRecheckHint": "Po nových příspěvcích se vlákna kontrolují dříve, při nečinnosti nebo chybách později.",

@@ -1220,7 +1220,7 @@
     "settings.interface": "Interfaccia",
     "settings.downloadPath": "Percorso di download",
     "settings.pathHint": "Le modifiche al percorso valgono per i thread e le board aggiunti in seguito.",
-    "settings.browse": "Sfoglia",
+    "settings.browse": "Sfoglia…",
     "settings.recheckSeconds": "Intervallo di ricontrollo (secondi)",
     "settings.adaptiveRecheckEnabled": "Controllo adattivo delle discussioni",
     "settings.adaptiveRecheckHint": "Dopo nuovi messaggi le discussioni vengono controllate prima. L’attesa aumenta in caso di inattività o errori.",
