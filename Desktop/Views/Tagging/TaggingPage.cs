@@ -471,11 +471,21 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         var focus = TopLevel.GetTopLevel(this)?.FocusManager;
         Control? origin = focus?.GetFocusedElement() as Control;
         TagQueueKey? focusedKey = FocusedResultKey();
+        HashSet<TagQueueKey> selected = SelectedKeys().ToHashSet();
+        TagQueueKey? lead = Lead?.Key;
         bool Current() => isCurrent() && !_queueWork.Ended && IsEffectivelyVisible;
+
+        void RestoreSelection()
+        {
+            // A decision can hide a selected row during the walk and undo can make it visible again.
+            if (!SelectedKeys().ToHashSet().SetEquals(_rows.Where(row => selected.Contains(row.Key)).Select(row => row.Key)))
+                Render(selected.ToArray(), lead, keepScroll: true);
+        }
 
         void RestoreStart(IInputElement? waitingFocus)
         {
             if (!Current() || (focus?.GetFocusedElement() is { } current && !ReferenceEquals(current, waitingFocus))) return;
+            RestoreSelection();
             if (_start.Focus()) return;
             // Loading or a queue command can keep Start disabled across the close. Resume after UpdateActions.
             if (IsBusy) _pendingStartReturn = () => RestoreStart(waitingFocus);
@@ -490,13 +500,14 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             {
                 if (!Current()) return;
                 if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
-                if (focusedKey is { } key && _rows.FirstOrDefault(row => row.Key == key) is { } result
-                    && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
                 if (ReferenceEquals(origin, _start))
                 {
                     RestoreStart(focus?.GetFocusedElement());
                     return;
                 }
+                RestoreSelection();
+                if (focusedKey is { } key && _rows.FirstOrDefault(row => row.Key == key) is { } result
+                    && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
                 if (focusedKey == null && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                     && origin.FindAncestorOfType<TaggingPage>() == this && origin.Focus()) return;
                 FocusContent(focusedKey);

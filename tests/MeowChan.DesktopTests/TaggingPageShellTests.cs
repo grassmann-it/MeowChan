@@ -130,6 +130,34 @@ public sealed class TaggingPageShellTests
         }, includeSecondImage: true);
 
     [Fact]
+    public void UndoInTheFocusWalkRestoresASelectionThatTemporarilyLeftTheFilter() => WithTaggingPage(false, async (window, _, _) =>
+    {
+        TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+        page.Filter = TaggingQueueFilter.Open;
+        page.ShownList.SelectedIndex = 0;
+        TagQueueKey selected = Assert.IsType<TaggingQueueRow>(page.ShownList.SelectedItem).Key;
+        Assert.True(page.StartButton.Focus());
+        Press(window, PhysicalKey.Space);
+
+        ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+        await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true, IsKeyboardFocusWithin: true }, "the walk over the open entries");
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+        Press(window, PhysicalKey.S);
+        await WaitAsync(window, () => window.GalleryTagging is { Busy: false, Steps: 1 }
+            && page.Rows.All(row => row.Key != selected), "the skipped row leaving the open filter");
+        Assert.Equal(0, page.SelectedCount);
+
+        Press(window, PhysicalKey.Backspace);
+        await WaitAsync(window, () => window.GalleryTagging is { Busy: false, Steps: 0 }
+            && page.Rows.Any(row => row.Key == selected), "undo putting the row back in the open filter");
+        CloseQueueWithEscape(window, viewer);
+
+        await WaitAsync(window, () => !host.IsVisible && page.StartButton.IsFocused, "focus returning to Start after undo");
+        Assert.Equal(TaggingQueueFilter.Open, page.Filter);
+        Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(Assert.Single(page.ShownList.Selection.SelectedItems)).Key);
+    }, extraDecidedState: TagQueueState.Done);
+
+    [Fact]
     public void ContinuingAtAQueueRowReturnsSelectionAndFocusToThatRow() => WithTaggingPage(false, async (window, _, _) =>
     {
         TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);

@@ -1010,7 +1010,10 @@ internal static class TaggingPageChecks
                 && (selected is { } key
                     ? tagging.StartButton.IsFocused && tagging.SelectedCount == 1
                         && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == key
-                    : tagging.SelectedCount == 0));
+                    : tagging.SelectedCount == 0), () =>
+                $"gallery visible={host.IsVisible}, page={window.SelectedPage}, focus={(window.FocusManager?.GetFocusedElement() as Control)?.Name}, "
+                + $"Start enabled={tagging.StartButton.IsEffectivelyEnabled}, selection={tagging.SelectedCount}, "
+                + $"return row visible={tagging.Rows.Any(row => row.Key == selected)}, filter={tagging.Filter}");
             await window.GalleryCleanupTask;
         }
 
