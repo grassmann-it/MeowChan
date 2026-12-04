@@ -46,7 +46,8 @@ public partial class MainWindow
     /// is not shown but stays in the queue. When nothing can be walked a sentence says why.
     /// </summary>
     internal Task OpenTagQueueGalleryAsync(string? groupId = null, bool ungrouped = false) =>
-        OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, ungrouped));
+        OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, ungrouped),
+            _selectedPage == WorkspacePage.Media ? CaptureMediaPageMenuGuard() : null);
 
     private Task OpenFocusTaggingWalkAsync(TaggingWalkScope scope)
     {
@@ -60,7 +61,7 @@ public partial class MainWindow
 
     private async Task OpenTagQueueGalleryAsync(TaggingWalkScope scope, Func<bool>? isCurrent = null, Action? returnToQueue = null)
     {
-        if (!CanOpenTagQueue) return;
+        if (!CanOpenTagQueue || isCurrent?.Invoke() == false) return;
         _tagQueueOpening = true;
         try
         {
@@ -68,7 +69,8 @@ public partial class MainWindow
             try { queue = await _session.LoadTagQueueAsync(); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
             {
-                if (!_isClosing) ShowNotification(Texts.T("queue.title"), TagQueueActions.DescribeFailure(error), NotificationType.Warning, operation: "media.queue.open");
+                if (!_isClosing && isCurrent?.Invoke() != false)
+                    ShowNotification(Texts.T("queue.title"), TagQueueActions.DescribeFailure(error), NotificationType.Warning, operation: "media.queue.open");
                 return;
             }
             if (_isClosing || _gallery != null || isCurrent?.Invoke() == false) return;
@@ -100,7 +102,8 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("queue.title"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.queue.open");
+            if (!_isClosing && isCurrent?.Invoke() != false)
+                ShowNotification(Texts.T("queue.title"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "media.queue.open");
         }
         finally { _tagQueueOpening = false; }
     }
