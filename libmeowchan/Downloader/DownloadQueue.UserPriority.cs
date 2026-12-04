@@ -58,6 +58,24 @@ public partial class DownloadQueue
         lock (_stateLock) return GetUserPriorityLocked(thread);
     }
 
+    /// <summary>
+    /// P-055: the watch IDs whose thread has the user priority High, read under one lock for the whole projection
+    /// instead of one lock per watch. Ascending, like the per-thread reads it replaces.
+    /// </summary>
+    internal long[] GetHighUserPriorityWatches(IReadOnlyList<KeyValuePair<long, IThread>> handles)
+    {
+        ArgumentNullException.ThrowIfNull(handles);
+        List<long>? high = null;
+        lock (_stateLock)
+        {
+            foreach (KeyValuePair<long, IThread> pair in handles)
+                if (GetUserPriorityLocked(pair.Value) == UserDownloadPriority.High) (high ??= new()).Add(pair.Key);
+        }
+        if (high == null) return Array.Empty<long>();
+        high.Sort();
+        return high.ToArray();
+    }
+
     private UserDownloadPriority GetUserPriorityLocked(IThread thread) =>
         GetPriorityOverrideLocked(thread) ?? UserDownloadPriority.Normal;
 

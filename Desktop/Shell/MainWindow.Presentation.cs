@@ -140,7 +140,7 @@ public partial class MainWindow
         RememberNormalGeometry();
         QueueWindowPreferences();
         UpdateWorkspaceLayout();
-        UpdateDownloadsHeaderLayout();
+        UpdateDownloadsHeaderLayout(geometryChanged: true);
         // A compact intake/results panel can change the grid viewport without changing
         // the selected item. Keep that item reachable after a resize or an expanded
         // admission report instead of leaving selection below the clipped viewport.
@@ -360,7 +360,7 @@ public partial class MainWindow
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
         UpdateWindowControls();
         RefreshSourcesPage();
-        UpdateDownloadsHeaderLayout();
+        UpdateDownloadsHeaderLayout(geometryChanged: true);
     }
 
     private static void LocalizeWorkspaceControl(Control control)

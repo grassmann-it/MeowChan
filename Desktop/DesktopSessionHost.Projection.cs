@@ -47,6 +47,8 @@ internal sealed record DesktopSessionProjection(long Epoch, long Version, Deskto
         for (int index = 0; index < current.View.Threads.Count; index++)
         {
             DesktopThreadEntry before = previous.View.Threads[index], after = current.View.Threads[index];
+            // P-055: an unchanged thread keeps its snapshot instance.
+            if (before.WatchId == after.WatchId && ReferenceEquals(before.Snapshot, after.Snapshot)) continue;
             if (before.WatchId != after.WatchId || PromptActivityChange(before.Snapshot.Activity, after.Snapshot.Activity)
                 || before.Snapshot.SourceState != after.Snapshot.SourceState
                 || before.Snapshot.MediaFailures.Count != after.Snapshot.MediaFailures.Count
@@ -243,8 +245,7 @@ internal sealed partial class DesktopSessionHost
                             .Select(pair => new DiagnosticTarget(DiagnosticTargetKind.Board, pair.Key))).ToArray();
                 KeyValuePair<long, MeowChan.Interfaces.IThread>[] handles;
                 lock (_projection) handles = _threadHandles.ToArray();
-                long[] highPriority = handles.Where(pair => _downloadQueue.GetUserPriority(pair.Value) == MeowChan.Downloader.UserDownloadPriority.High)
-                    .Select(pair => pair.Key).OrderBy(id => id).ToArray();
+                long[] highPriority = _downloadQueue.GetHighUserPriorityWatches(handles); // P-055: one lock for all watches
                 ProviderDescriptor[] providers = _registry.GetProviderDescriptors().Select(provider => provider with
                 { SupportedHosts = Array.AsReadOnly(provider.SupportedHosts.ToArray()) }).ToArray();
                 result = new DesktopSessionProjection(_epoch, 0, view, _registry.IsPaused,

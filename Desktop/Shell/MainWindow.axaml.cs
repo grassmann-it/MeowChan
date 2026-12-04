@@ -161,6 +161,7 @@ public partial class MainWindow : Window
             finally { RecordStartupTiming(StartupTimingPoint.TrayEnd); }
             InitializeClipboardMonitor();
             InitializeUrlDrop();
+            InitializeHiddenShell();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
             _restoreTask = RestoreSessionAsync();
@@ -173,6 +174,7 @@ public partial class MainWindow : Window
                 DetachStartupTiming();
                 Texts.Changed -= OnLanguageChanged;
                 _session.ProjectionPublished -= OnSessionChanged;
+                DisposeHiddenShell();
                 _session.StartupPreviewChanged -= OnStartupPreviewChanged;
                 _session.CatalogReadableChanged -= OnCatalogReadableChanged;
                 DisposeWorkspace();
@@ -211,6 +213,7 @@ public partial class MainWindow : Window
         RecordStartupTiming(StartupTimingPoint.Opened);
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
+        UpdateShellHidden();
         _mainWindowOpened.TrySetResult();
         PlatformSummary.LogOnce(this);
         RefreshClipboardMonitor();
@@ -365,6 +368,8 @@ public partial class MainWindow : Window
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
+        // P-008: hidden in the tray or minimized only the tray and urgent notices stay current; restore applies once.
+        if (DeferSessionWhileHidden()) return;
         RefreshWorkspaceStatusText();
         if (_galleryCoversWorkspace)
         {
@@ -388,6 +393,7 @@ public partial class MainWindow : Window
             return;
         }
         _pendingSessionProjection = null;
+        SessionRowFramesBegun++;
         try { BeginSessionRows(projection); }
         catch (Exception error)
         {
