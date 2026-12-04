@@ -32,6 +32,10 @@
         <Style Selector="TextBlock.settings-subheading">
             <Setter Property="Margin" Value="0,16,0,4" />
         </Style>
+        <!-- A subsection whose heading shares a row with its help button: the panel takes the subheading's space above. -->
+        <Style Selector="StackPanel.settings-subsection">
+            <Setter Property="Margin" Value="0,16,0,0" />
+        </Style>
         <Style Selector="Border.settings-conditional">
             <Setter Property="Margin" Value="24,0,0,0" />
         </Style>
@@ -162,7 +166,7 @@
                         </Grid>
                     </Border>
                     <!-- Footer (F1): heading and explanation are the search entry "FooterLayoutSection"; the list below is built in code (FooterLayoutEditor). -->
-                    <StackPanel x:Name="FooterLayoutSection" Spacing="{StaticResource Workspace.Space.4}" Margin="0,16,0,0">
+                    <StackPanel x:Name="FooterLayoutSection" Classes="settings-subsection" Spacing="{StaticResource Workspace.Space.4}">
                         <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
                             <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <controls:HelpButton x:Name="FooterLayoutHelpButton" />
