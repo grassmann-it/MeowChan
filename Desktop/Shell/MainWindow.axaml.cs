@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         InitializeGlyphIcons();
         _session = session ?? createSession();
         _config = _session.Config;
+        _playbackGate = new PlaybackArbitrationGate { VideoDecoding = _session.VideoDecoding };
         try
         {
             InitializeStartupWindowSize();
@@ -215,6 +216,9 @@ public partial class MainWindow : Window
         {
             ShowNotification(Texts.T("notification.settings"), loadWarning, NotificationType.Warning, operation: "config.load");
         }
+        if (_session.VideoDecoding.TakeRecoveryNotice())
+            ShowNotification(Texts.T("settings.videoDecoding.label"), Texts.T("video.decoding.recovered"),
+                NotificationType.Warning, operation: "video.decoding.recovery");
         NotifyThemeContrastFallback(_startupThemeColors);
         _startupThemeColors = null;
 

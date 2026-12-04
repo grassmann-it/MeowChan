@@ -33,7 +33,7 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
     private readonly CancellationTokenSource _show = new();
     private bool _failed, _disposed;
 
-    internal GalleryVideoPlayer Player { get; } = new() { Name = "ReaderInlineVideoPlayer" };
+    internal GalleryVideoPlayer Player { get; }
     internal event Action<string>? Failed;
     internal event Action<bool>? UserPlayback;
     internal event Action? Clicked;
@@ -42,8 +42,10 @@ internal sealed class GalleryInlineVideoPlayer : IReaderInlineVideoPlayer
     internal event Action? ShortcutFocusRequested;
 
     internal GalleryInlineVideoPlayer(Panel area, Control below, Panel transportHost, GalleryEntry entry, ReaderInlineVideoOptions options, bool startMuted,
-        string name, Action? openGallery = null, bool viewer = false, VideoScrubPreviewCache? scrubCache = null, string shortcutContext = "reader")
+        string name, Action? openGallery = null, bool viewer = false, VideoScrubPreviewCache? scrubCache = null, string shortcutContext = "reader",
+        VideoDecodingSession? videoDecoding = null)
     {
+        Player = new GalleryVideoPlayer { Name = "ReaderInlineVideoPlayer", VideoDecoding = videoDecoding ?? new() };
         Player.ShortcutContext = shortcutContext;
         _area = area;
         _entry = entry;
@@ -358,7 +360,8 @@ internal sealed class ReaderInlineVideoSlot : IReaderInlineVideoOwner
                 GalleryInlineVideoPlayer player = new(_area, Activator, _transportHost, entry, options,
                     _activatorWhenIdle ? ReaderInlineVideoRules.StartMutedViewer(options, controller.SessionMuted)
                         : ReaderInlineVideoRules.StartMuted(options, controller.SessionMuted, autoplay: muted),
-                    _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery, viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache, shortcutContext: ShortcutContext);
+                    _name.Length > 0 ? _name : Texts.T("reader.video.unnamed"), _openGallery, viewer: _activatorWhenIdle, scrubCache: controller.ScrubCache,
+                    shortcutContext: ShortcutContext, videoDecoding: controller.PlaybackGate?.VideoDecoding);
                 player.MuteChosen += muted => controller.SessionMuted = muted;
                 player.Failed += message => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_player, player)) ShowError(message); });
                 player.UserPlayback += playing => { if (ReferenceEquals(_player, player)) controller.OnUserPlayback(this, playing); };

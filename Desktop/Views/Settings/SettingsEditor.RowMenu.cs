@@ -100,6 +100,8 @@ public partial class SettingsEditor
 
     private Dictionary<string, DefaultSetting> DefaultSettings() => _defaultSettings ??= new DefaultSetting[]
     {
+            new(VideoHardwareDecodingInput.Name!, config => SelectedVideoDecoding?.Value == config.VideoHardwareDecoding,
+                config => SelectVideoDecoding(config.VideoHardwareDecoding)),
             Number(RecheckTimerInput, () => RecheckTimer, value => RecheckTimer = value, config => config.RecheckTimer),
             Flag(AdaptiveRecheckEnabledInput, () => AdaptiveRecheckEnabled, value => AdaptiveRecheckEnabled = value, config => config.AdaptiveRecheckEnabled),
             Number(AdaptiveRecheckStartSecondsInput, () => AdaptiveRecheckStartSeconds, value => AdaptiveRecheckStartSeconds = value, config => config.AdaptiveRecheckStartSeconds),

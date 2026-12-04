@@ -14,7 +14,7 @@ using LibVLCSharp.Shared;
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// Presents LibVLC software-decoded frames through Avalonia on macOS and Linux,
+/// Presents LibVLC memory-output frames through Avalonia on macOS and Linux,
 /// avoiding native CGL/GLX and VAAPI/VDPAU output dependencies across compositor
 /// changes. One pending frame keeps the latest picture available when the UI is busy.
 /// </summary>
@@ -43,7 +43,7 @@ internal sealed class SoftwareVideoSurface : IDisposable
     private GCHandle _root;
     // The allocation lock also serializes display callbacks and ownership of the pending copy.
     private (byte[] Bytes, FrameBuffer Buffer)? _pending;
-    private int _disposed, _presented, _nonUniform;
+    private int _disposed, _presented, _nonUniform, _captured, _blackProbe;
     private WriteableBitmap? _bitmap;
 
     private sealed record FrameBuffer(IntPtr Allocation, IntPtr Pixels, int Width, int Height, int Pitch)
@@ -54,6 +54,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
 
     internal int PresentedFrames => Volatile.Read(ref _presented);
     internal bool NonUniform => Volatile.Read(ref _nonUniform) != 0;
+    internal int CapturedFrames => Volatile.Read(ref _captured);
+    internal bool HasNonBlackFrame => Volatile.Read(ref _blackProbe) == 2;
+    internal void ResetBlackProbe() => Volatile.Write(ref _blackProbe, 1);
 
     private SoftwareVideoSurface(Image image)
     {
@@ -176,6 +179,9 @@ internal sealed class SoftwareVideoSurface : IDisposable
                 int length = checked(buffer.Pitch * buffer.Height);
                 bytes = ArrayPool<byte>.Shared.Rent(length);
                 Marshal.Copy(buffer.Pixels, bytes, 0, length);
+                if (Volatile.Read(ref _blackProbe) == 1 && HasVisiblePixels(bytes, buffer))
+                    Volatile.Write(ref _blackProbe, 2);
+                Interlocked.Increment(ref _captured);
                 // A populated slot already has a dispatcher job waiting to take it.
                 if (_pending is { } replaced)
                     ArrayPool<byte>.Shared.Return(replaced.Bytes);
@@ -188,6 +194,18 @@ internal sealed class SoftwareVideoSurface : IDisposable
                 if (bytes != null) ArrayPool<byte>.Shared.Return(bytes);
             }
         }
+    }
+
+    private static bool HasVisiblePixels(byte[] bytes, FrameBuffer buffer)
+    {
+        for (int row = 0; row < buffer.Height; row += Math.Max(1, buffer.Height / 24))
+            for (int column = 0; column < buffer.Width; column += Math.Max(1, buffer.Width / 24))
+            {
+                int offset = row * buffer.Pitch + column * 4;
+                if (Math.Max(bytes[offset], Math.Max(bytes[offset + 1], bytes[offset + 2])) > VideoStartupProbe.BlackLevel)
+                    return true;
+            }
+        return false;
     }
 
     private void PresentPending()
@@ -215,8 +233,13 @@ internal sealed class SoftwareVideoSurface : IDisposable
                 _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
             }
             using (ILockedFramebuffer frame = _bitmap.Lock())
-                for (int row = 0; row < height; row++)
-                    Marshal.Copy(bytes, row * pitch, IntPtr.Add(frame.Address, row * frame.RowBytes), width * 4);
+            {
+                if (pitch == frame.RowBytes && pitch == width * 4)
+                    Marshal.Copy(bytes, 0, frame.Address, checked(pitch * height));
+                else
+                    for (int row = 0; row < height; row++)
+                        Marshal.Copy(bytes, row * pitch, IntPtr.Add(frame.Address, row * frame.RowBytes), width * 4);
+            }
             _visibleBuffer = buffer;
             _image.Source = _bitmap;
             _image.InvalidateVisual();

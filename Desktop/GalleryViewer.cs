@@ -82,6 +82,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, MinWidth = 44 };
     private readonly List<Control> _secondaryTools = new();
     private readonly ToggleButton _toolsToggle;
+    internal VideoDecodingSession? VideoDecoding { get; init; }
+
     private bool _mediaFocus;
     private readonly TextBlock _quality = new() { TextWrapping = TextWrapping.Wrap };
     private readonly MediaPanelSections _context = new();
@@ -1421,7 +1423,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         {
             if (_video == null)
             {
-                _video = new GalleryVideoPlayer();
+                _video = new GalleryVideoPlayer { VideoDecoding = VideoDecoding ?? new() };
                 _video.ConfigureVideoMarks(FileMetadata);
                 _video.ConfigureScrubPreview(_scrubPreviewCache);
                 _video.ConfigureSeekStep(_videoSeekStepSeconds);
