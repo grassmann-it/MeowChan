@@ -41,7 +41,9 @@ public sealed partial class MediaPage
             {
                 // Keep the work view's primary actions longest, then use the selection bar's action order within each tier.
                 Button[] demotionOrder = [_selCopyTable, _selContactSheet, _selExport, _selAddToAlbum, _selStamp, _selCompare, _selGallery, _selTag, _selQueue];
-                foreach (Button button in demotionOrder.Where(widths.ContainsKey).OrderBy(button => WorkViewGate.Visible(button, _workView)))
+                foreach (Button button in demotionOrder.Where(widths.ContainsKey)
+                             .OrderBy(button => WorkViewGate.Visible(button, _workView))
+                             .ThenBy(button => WorkViewPolicy.Resolve(WorkViewElement.GetId(button)!, _workView) == Presence.Required))
                 {
                     overflow.Add(button);
                     direct.Remove(button);
