@@ -63,6 +63,10 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         // active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "rules");
         InitializeComponent();
+        RuleMegabytesHelpButton.Source = () => new HelpContent(
+            Texts.T("rules.megabytes"),
+            [Texts.T("rules.megabytesDetails")],
+            []);
         InitializeWorkViewPresentation();
         InitializeRuleSuggestions();
         InitializeRuleRowEdges();
