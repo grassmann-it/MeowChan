@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -18,6 +19,7 @@ public sealed partial class MediaPage
         if (Included(MediaFilterField.Orientation) is not { Value: string wanted }) return null;
         // The text tally and the result rows can refer to the same saved asset, even through different occurrences.
         Dictionary<(string Directory, string AssetId, string Sha256, long Length), string?> orientations = new();
+        RecentManifestViews manifests = new(_manifests);
         return (entry, token) =>
         {
             token.ThrowIfCancellationRequested();
@@ -28,7 +30,9 @@ public sealed partial class MediaPage
             var assetKey = (entry.Directory, entry.AssetId, entry.Sha256, length);
             if (!orientations.TryGetValue(assetKey, out string? orientation))
             {
-                orientation = ProbeOrientation(entry, assetKey.Directory, token);
+                // The filter engine is synchronous and runs on the background presentation's pool thread; the probe
+                // itself is asynchronous, so this is its only wait.
+                orientation = ProbeOrientationAsync(manifests, entry, assetKey.Directory, token).GetAwaiter().GetResult();
                 orientations.Add(assetKey, orientation);
             }
             return string.Equals(orientation, wanted, StringComparison.Ordinal);
@@ -36,14 +40,16 @@ public sealed partial class MediaPage
     }
 
     // Only the background presentation calls this, after projecting the current content boundary.
-    private string? ProbeOrientation(MediaLibraryEntry entry, string directory, CancellationToken token)
+    private async Task<string?> ProbeOrientationAsync(RecentManifestViews manifests, MediaLibraryEntry entry, string directory,
+        CancellationToken token)
     {
         try
         {
-            MediaAssetSnapshot manifest = OpenManifestAsync(directory, token).GetAwaiter().GetResult();
+            MediaAssetSnapshot manifest = await manifests.ReadAsync(directory, token).ConfigureAwait(false);
             if (MediaTileThumbnails.Matching(manifest, entry) is not { } asset) return "unknown";
             token.ThrowIfCancellationRequested();
-            using Stream bytes = manifest.OpenSessionVerifiedReadAsync(asset.AssetId, _orientationVerification, token).GetAwaiter().GetResult();
+            await using Stream bytes = await manifest.OpenSessionVerifiedReadAsync(asset.AssetId, _orientationVerification, token)
+                .ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return ReadImageOrientation(bytes, token);
         }

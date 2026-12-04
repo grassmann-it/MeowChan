@@ -194,7 +194,7 @@ public sealed partial class MediaPage : UserControl
         AutomationProperties.SetAutomationId(_status, "MediaStatus");
         AutomationProperties.SetAutomationId(_empty, "MediaEmpty");
         // Only the real manifest reader is checked by file identity; a supplied opener keeps the per-build behavior.
-        _manifests = new MediaManifestCache(openManifest, _lifetime, profileDirectory: profileDirectory);
+        _manifests = new MediaManifestCache(openManifest, _lifetime, profileDirectory: profileDirectory, budget: ManifestBudget);
         _cacheFile = cachePath == null ? null : new MediaLibraryIndexCacheFile(cachePath);
         Name = "MediaPage";
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
@@ -896,6 +896,9 @@ public sealed partial class MediaPage : UserControl
         TileThumbnailDecoder?.Invoke(tile, token) ?? MediaTileThumbnails.LoadAsync(tile, OpenManifestAsync, PosterCacheDirectory, token);
 
     private Task<MediaAssetSnapshot> OpenManifestAsync(string directory, CancellationToken token) => _manifests.OpenAsync(directory, token);
+
+    /// <summary>How many manifest views (and roughly how much memory) a media page keeps for its tiles and menus.</summary>
+    internal static MediaManifestBudget ManifestBudget { get; set; } = MediaManifestBudget.Default;
 
     private MediaLibraryTileRow? SelectedRow => _grid.SelectedItem as MediaLibraryTileRow;
 
