@@ -51,6 +51,50 @@ public sealed class ArchiveCatalogSqliteSessionTests
     }
 
     [Fact]
+    public async Task JournalAndCatalogReadsDoNotWaitForTheLeaseMonitorHeldByAnotherStoresWrite()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        await catalog.RegisterThreadAsync(new ArchiveThreadRegistration(Thread, "https://boards.4chan.org/g/thread/123",
+            "Title", Path.Combine(temp.Path, "media"), CaptureEnabled: true));
+        WorkStateStore work = new(temp.Path, lease);
+        WorkResource resource = work.CommitIntent(new WorkResource
+        {
+            Url = "https://boards.4chan.org/g/thread/123", OutputRoot = temp.Path, Generation = 1,
+            Intent = WorkIntent.Watching, IsThread = true
+        });
+        using ManualResetEventSlim held = new(), release = new();
+        Task writer = Task.Run(() => lease.RunExclusive(() =>
+        {
+            held.Set();
+            return release.Wait(TimeSpan.FromSeconds(30));
+        }));
+        try
+        {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
+            // Both reads finish while the monitor is still held: they wait only for their own database session.
+            Assert.Equal(resource, Assert.Single(work.LoadResources()));
+            Assert.Equal(resource, WorkStateAccess.For(work).FindResource(resource.Url));
+            Assert.True(await catalog.GetCaptureEnabledAsync(Thread).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.False(writer.IsCompleted);
+
+            // Writes still queue behind the monitor.
+            Task write = catalog.SetCaptureEnabledAsync(Thread, false);
+            await Task.Delay(200);
+            Assert.False(write.IsCompleted);
+            release.Set();
+            await write.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(await catalog.GetCaptureEnabledAsync(Thread));
+        }
+        finally
+        {
+            release.Set();
+            await writer.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public async Task AReopenedConnectionIsValidatedAgainAndAnExternalReaderSeesEveryCommit()
     {
         using TempDirectory temp = new();

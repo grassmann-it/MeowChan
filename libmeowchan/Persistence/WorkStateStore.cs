@@ -140,12 +140,20 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             return true;
         });
 
-    public IReadOnlyList<WorkResource> LoadResources() => _lease.RunExclusive(() => LoadResourcesCore(unreadable: null));
+    // Reads wait only for this journal's own session, not for the lease monitor that every other store's writes hold
+    // (P53-PERF-3, like the folder source catalog). Writes keep the monitor; the session serializes both on this file.
+    private T RunRead<T>(Func<T> operation)
+    {
+        ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
+        return operation();
+    }
+
+    public IReadOnlyList<WorkResource> LoadResources() => RunRead(() => LoadResourcesCore(unreadable: null));
 
     // Restore and the presentation cache read every row they can and report the others by key.
     // Unreadable rows stay in place: LoadResources, point reads and archive cleanup keep
     // rejecting them, so a row of unknown state is never treated as absent or overwritten.
-    internal WorkResourceLoad LoadReadableResources() => _lease.RunExclusive(() =>
+    internal WorkResourceLoad LoadReadableResources() => RunRead(() =>
     {
         List<UnreadableWorkRow> unreadable = new();
         IReadOnlyList<WorkResource> resources = LoadResourcesCore(unreadable);
@@ -182,7 +190,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return result;
     }
 
-    public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => _lease.RunExclusive(() =>
+    public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => RunRead(() =>
     {
         Interlocked.Increment(ref _mediaBatchReads);
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
@@ -204,14 +212,14 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return (IReadOnlyList<MediaWork>)result;
     });
 
-    WorkResource? IConditionalWorkStateStore.FindResource(string url) => _lease.RunExclusive(() =>
+    WorkResource? IConditionalWorkStateStore.FindResource(string url) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
         return FindResource(db, transaction, url);
     });
 
-    MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => _lease.RunExclusive(() =>
+    MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);

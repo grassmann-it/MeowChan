@@ -404,9 +404,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         finally { admission.Dispose(); }
     }
 
+    // Reads wait only for the catalog's own session, not for the lease monitor every other store's writes hold
+    // (P53-PERF-3). A read never takes the monitor while it holds the session, so the lock order stays acyclic.
     internal Task<T> ReadAsync<T>(Func<SqliteConnection, T> operation, CancellationToken cancellationToken = default)
-        => Task.Run(() => _lease.RunExclusive(() =>
+        => Task.Run(() =>
         {
+            ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
             using ProfileSqliteSession.SessionConnection session = Session.Read();
@@ -415,7 +418,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             T result = operation(connection);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
-        }), cancellationToken);
+        }, cancellationToken);
 
     // The catalog's connections close at once (they reopen for another catalog of the same lease), so its file is a
     // single closed rollback-journal file again before the lease itself ends.
