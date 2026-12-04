@@ -67,6 +67,7 @@ public partial class DownloadQueue : IAsyncDisposable
     private readonly BandwidthLimiter _bandwidthLimiter;
     private readonly MediaStore _mediaStore;
     internal void SetWriterManifestCacheMiB(int mebibytes) => _mediaStore.SetWriterManifestCacheMiB(mebibytes);
+    internal void SetVerificationHistoryLimit(int limit) => _mediaStore.SetVerificationHistoryLimit(limit);
     internal void ReleaseWriterManifests() => _mediaStore.ReleaseWriterManifests();
     private readonly TimeSpan _bodyIdleTimeout;
     private readonly TimeProvider _timeProvider;

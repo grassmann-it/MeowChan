@@ -57,12 +57,15 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
 internal sealed class VerifiedManifestStamp(RegularProfileFileIdentity identity)
 {
     private readonly object _sync = new();
-    // Every revision of the unbroken chain of own publications, with the position at which it was published.
+    internal const int HistoryDefault = 4096, HistoryMinimum = 1, HistoryMaximum = 65_536;
+
+    // Recent revisions of the unbroken chain of own publications, with their publication positions.
     private readonly Dictionary<RegularProfileFileIdentity, long> _revisions = new() { [identity] = 0 };
     // The position of the latest own publication that changed an asset's entry.
     private readonly Dictionary<string, long> _changedAssets = new(StringComparer.Ordinal);
     private RegularProfileFileIdentity _identity = identity;
     private long _position;
+    private bool _historyExhausted;
 
     internal RegularProfileFileIdentity Identity
     {
@@ -85,14 +88,25 @@ internal sealed class VerifiedManifestStamp(RegularProfileFileIdentity identity)
                 && (!_changedAssets.TryGetValue(assetId, out long changed) || changed <= at);
     }
 
-    internal void Advance(RegularProfileFileIdentity identity, string? changedAssetId)
+    internal void Advance(RegularProfileFileIdentity identity, string? changedAssetId, int historyLimit)
     {
         lock (_sync)
         {
-            _position++;
-            if (changedAssetId != null) _changedAssets[changedAssetId] = _position;
-            _revisions.TryAdd(identity, _position); // a repeated identity keeps its earliest, most conservative position
             _identity = identity;
+            if (_historyExhausted) return;
+            if (++_position >= historyLimit)
+            {
+                // Fall back to exact-revision receipts for the rest of this chain. Starting a new history
+                // here could treat a repeated identity as newer than an asset change we just forgot.
+                _revisions.Clear();
+                _revisions.TrimExcess();
+                _changedAssets.Clear();
+                _changedAssets.TrimExcess();
+                _historyExhausted = true;
+                return;
+            }
+            if (changedAssetId != null) _changedAssets[changedAssetId] = _position;
+            _revisions.TryAdd(identity, _position); // a repeated identity keeps its earliest position in this chain
         }
     }
 }

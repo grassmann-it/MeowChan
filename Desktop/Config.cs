@@ -179,6 +179,9 @@ namespace MeowChan
         [JsonInclude]
         internal int CompletedMediaVerificationsPerMinute { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationsDefaultPerMinute;
 
+        /// <summary>Publications per live manifest chain before receipts must match the exact revision again.</summary>
+        public int MediaVerificationHistoryLimit { get; set; } = Storage.VerifiedManifestStamp.HistoryDefault;
+
         public bool SaveUrlsOnExit { get; set; } = true;
         public bool ShowBoardAdmissionWizard { get; set; } = true;
         /// <summary>
@@ -2006,6 +2009,8 @@ namespace MeowChan
             ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationHours, Downloader.DownloadQueue.CompletedMediaVerificationMaxHours);
             ArgumentOutOfRangeException.ThrowIfLessThan(CompletedMediaVerificationsPerMinute, DownloadQueue.CompletedMediaVerificationsMinPerMinute);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(CompletedMediaVerificationsPerMinute, Downloader.DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
+            if (MediaVerificationHistoryLimit is < Storage.VerifiedManifestStamp.HistoryMinimum or > Storage.VerifiedManifestStamp.HistoryMaximum)
+                throw new ArgumentOutOfRangeException(nameof(MediaVerificationHistoryLimit));
             if (BandwidthLimiter <= 0 || BandwidthLimiter > BandwidthLimiterMaximumBytes)
                 throw new ArgumentOutOfRangeException(nameof(BandwidthLimiter), "The bandwidth limit must be greater than zero and at most " + BandwidthLimiterMaximumMiB + " MiB/s.");
             if (MaxParallelDownloads is < MaxParallelDownloadsMinimum or > MaxParallelDownloadsMaximum)
@@ -2346,6 +2351,7 @@ namespace MeowChan
                 AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
                 CompletedMediaVerificationHours = CompletedMediaVerificationHours,
                 CompletedMediaVerificationsPerMinute = CompletedMediaVerificationsPerMinute,
+                MediaVerificationHistoryLimit = MediaVerificationHistoryLimit,
                 SaveUrlsOnExit = SaveUrlsOnExit,
                 ShowBoardAdmissionWizard = ShowBoardAdmissionWizard,
                 WorkViewNoticePending = WorkViewNoticePending,
@@ -2703,6 +2709,7 @@ namespace MeowChan
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
+            MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewNoticePending = source.WorkViewNoticePending;
@@ -3006,6 +3013,7 @@ namespace MeowChan
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
+            MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
             SaveUrlsOnExit = source.SaveUrlsOnExit;
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard;
             WorkViewSwitchNoticeSeconds = source.WorkViewSwitchNoticeSeconds;

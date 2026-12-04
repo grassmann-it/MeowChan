@@ -28,6 +28,14 @@ public sealed partial class MediaStore
     internal const int WriterManifestCacheMinMiB = 0;
     internal const int WriterManifestCacheMaxMiB = MaximumManifestBytes / (1024 * 1024);
     private long _writerManifestBudget = WriterManifestCacheDefaultMiB * 1024L * 1024;
+    private int _verificationHistoryLimit = VerifiedManifestStamp.HistoryDefault;
+
+    internal void SetVerificationHistoryLimit(int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, VerifiedManifestStamp.HistoryMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, VerifiedManifestStamp.HistoryMaximum);
+        Volatile.Write(ref _verificationHistoryLimit, limit);
+    }
     private readonly OrderedDictionary<string, ManifestRead> _writerManifests = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly object _writerManifestSync = new();
@@ -491,7 +499,8 @@ public sealed partial class MediaStore
                 catch (FileNotFoundException) { throw new ManifestChangedException(); }
                 catch (DirectoryNotFoundException) { throw new ManifestChangedException(); }
             }
-            if (canAdvanceVerification && stamp is { } published) verifiedManifest!.Advance(published, changedAssetId);
+            if (canAdvanceVerification && stamp is { } published)
+                verifiedManifest!.Advance(published, changedAssetId, Volatile.Read(ref _verificationHistoryLimit));
             RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, generation, manifestRead.Manifest.Version)
             {
                 Identity = stamp, Canonical = true
