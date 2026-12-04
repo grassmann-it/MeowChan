@@ -462,20 +462,33 @@ internal sealed class PostFilterDialog : Window
     // The keyboard stays where the user was. Refreshing never replaces a line that is still there; if a line is gone, its action
     // moves to the next line (which took its place), else the previous one, and with no line left to the tab. While the dialog is
     // busy the lines are disabled (the focused control then loses the focus); the focus returns on the refresh that enables them.
+    // A line can disappear during that busy time (the model reports the stored change before it is idle again), so the successor
+    // is chosen on the refresh that removes the line and kept as the wanted place; the refresh that ends the busy time applies it.
     private void RestoreRowFocus(bool rules, IReadOnlyList<string> before, IReadOnlyList<string> after)
     {
         if (_rowFocus is not { } wanted || wanted.Rules != rules) return;
+        if (wanted.Key.Length > 0 && IndexOfKey(after, wanted.Key) < 0)
+        {
+            if (after.Count == 0) wanted = new RowFocus(rules, string.Empty, wanted.Slot);
+            else
+            {
+                int removedAt = Math.Max(0, IndexOfKey(before, wanted.Key));
+                wanted = new RowFocus(rules, after[Math.Min(removedAt, after.Count - 1)], wanted.Slot);
+            }
+            _rowFocus = wanted;
+        }
         if (_model.IsBusy || !_model.CanWrite) return;
         IInputElement? focused = FocusManager?.GetFocusedElement();
         bool lost = focused == null || ReferenceEquals(focused, this)
             || focused is Visual visual && (visual.GetVisualRoot() == null || focused is InputElement { IsEffectivelyEnabled: false });
         if (!lost) return;
         string key = wanted.Key;
-        if (!after.Contains(key))
+        if (key.Length == 0)
         {
-            int at = Math.Max(0, IndexOfKey(before, key));
-            if (after.Count == 0) { _rowFocus = null; (rules ? _rulesTab : _postsTab).Focus(); return; }
-            key = after[Math.Min(at, after.Count - 1)];
+            // The list was emptied: the tab, unless lines came back meanwhile (then nothing is left to restore).
+            _rowFocus = null;
+            if (after.Count == 0) (rules ? _rulesTab : _postsTab).Focus();
+            return;
         }
         Control[] actions = rules ? _ruleLines[Guid.ParseExact(key, "N")].Actions : _postLines[key].Actions;
         Control? target = actions.ElementAtOrDefault(wanted.Slot) is { IsEffectivelyEnabled: true } same ? same

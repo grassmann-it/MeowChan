@@ -13,7 +13,7 @@ public sealed class PostFilterDialogModelTests
     private static readonly ResourceId Thread = new("4chan", "g", "100");
 
     // The store directly, as the session host would run it (without the host's queue).
-    private sealed class StoreService(PostFilterStore store) : IPostFilterService
+    internal sealed class StoreService(PostFilterStore store) : IPostFilterService
     {
         public Task<PostFilterSnapshot> LoadAsync(CancellationToken token) => Run(() => store.Load());
         public Task<PostFilterSnapshot> RecoverAsync(long revision, CancellationToken token) => Run(() => store.Recover(revision, token));
