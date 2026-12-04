@@ -46,24 +46,24 @@ public partial class MainWindow
     private StatisticsPage? _statisticsPage;
     private WorkspacePage _selectedPage;
     private int _mediaPageNavigationRevision;
-    // Built after the first frame; asking for the page is reason enough to build it now.
+    // Page accessors are also used by deep links and UI fixtures.
     internal SettingsEditor SettingsEditor
     {
         get
         {
-            EnsureDeferredWorkspacePages();
+            EnsureSettingsPage();
             return _settingsEditor ?? throw new InvalidOperationException("The settings page has not been initialized.");
         }
     }
     internal bool SettingsPageVisible => _selectedPage == WorkspacePage.Settings;
     internal WorkspacePage SelectedPage => _selectedPage;
     internal DesktopSessionHost SessionHost => _session;
-    // Built after the first frame; asking for the page is reason enough to build it now.
+    // Page accessors are also used by deep links and UI fixtures.
     internal RulesPage RulesPage
     {
         get
         {
-            EnsureDeferredWorkspacePages();
+            EnsureRulesPage();
             return _rulesPage ?? throw new InvalidOperationException("The rules page is not initialized.");
         }
     }
@@ -249,123 +249,90 @@ public partial class MainWindow
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "resume-bookmarks-booru-done");
     }
 
-    private int _deferredPageStep;
-    private bool _deferredWorkspacePages;
-
-    /// <summary>
-    /// Pages whose control trees are built after the shell's first frame. No gate offers any of them
-    /// before the shell is interactive: Status, Rules, Plugins stay behind
-    /// <c>navigationReady</c>/<c>diagnosticsReady</c>, and the early Settings choice reaches its page only
-    /// through <see cref="NavigateWorkspace"/>, which builds it first. Keeping them out of the constructor
-    /// takes their construction off the path to the first frame.
-    /// </summary>
-    private bool BuildNextDeferredWorkspacePage()
+    private void EnsureSettingsPage()
     {
-        switch (_deferredPageStep++)
+        if (_isClosing || _settingsEditor != null) return;
+        _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
+            closeOnDiscard: false, applySettingsPublishesConfig: true);
+        _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
+        _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
+        RefreshSettingsPostFilters();
+        _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
+        _settingsEditor.GetMarketplace = () => DesktopFeatureFlags.MarketplaceEnabled ? _session.Plugins?.Marketplace : null;
+        _settingsEditor.Updates = _session.Updates;
+        _settingsEditor.FolderSources = CreateFolderSourceServices();
+        _settingsEditor.DanbooruUserAgent = _session.Plugins?.DanbooruUserAgent;
+        if (_session.Plugins is { } plugins)
+            _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts, plugins.LocalBooruAccounts);
+        _settingsEditor.BusyChanged += OnSettingsBusyChanged;
+        _settingsEditor.IsAvailable = WorkspaceEditorsAvailable;
+        _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
+        _workViews.Changed += OnSettingsWorkViewChanged;
+        SettingsPageHost.Content = _settingsEditor;
+        RegisterSettingsCommands();
+    }
+
+    private void EnsureStatusPage()
+    {
+        if (_isClosing || _statusPage != null) return;
+        _diagnosticsPage = new DiagnosticsPage(OpenDiagnosticWatch, async text =>
         {
-            case 0:
-                DisposeSettingsEditor();
-                _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
-                    closeOnDiscard: false, applySettingsPublishesConfig: true);
-                _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
-                _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
-                RefreshSettingsPostFilters();
-                _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
-                _settingsEditor.GetMarketplace = () => DesktopFeatureFlags.MarketplaceEnabled ? _session.Plugins?.Marketplace : null;
-                _settingsEditor.Updates = _session.Updates;
-                _settingsEditor.FolderSources = CreateFolderSourceServices();
-                _settingsEditor.DanbooruUserAgent = _session.Plugins?.DanbooruUserAgent;
-                if (_session.Plugins is { } plugins)
-                    _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts, plugins.LocalBooruAccounts);
-                _settingsEditor.BusyChanged += OnSettingsBusyChanged;
-                // The page is built after the first frame: it starts in the window's view and follows every later change (WV8).
-                _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
-                _workViews.Changed += OnSettingsWorkViewChanged;
-                SettingsPageHost.Content = _settingsEditor;
-                return true;
-            case 1:
-                _diagnosticsPage = new DiagnosticsPage(OpenDiagnosticWatch, async text =>
-                {
-                    if (_isClosing) return;
-                    if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
-                    await Clipboard.SetTextAsync(text);
-                }, _session.RequestCheckAsync, _session.CanRequestCheck);
-                _diagnosticsPage.LoadDiagnosticLayout = view => _config.GetLayoutProfile(view.ToSetting());
-                _diagnosticsPage.SaveDiagnosticLayoutAsync = (view, problems, collapsed) => _session.SaveViewPreferencesAsync(config =>
-                {
-                    PresentationProfile profile = config.GetLayoutProfile(view.ToSetting());
-                    if (problems) profile.DiagnosticsProblemsCollapsed = collapsed;
-                    else profile.DiagnosticsActivityCollapsed = collapsed;
-                });
-                _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
-                    ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
-                _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
-                    && _session.CanRetryMissingMedia(target.WatchId);
-                _diagnosticsPage.AttachFeedback(_feedback);
-                InitializeStatusPage();
-                _statusPage!.AttachDiagnostics(_diagnosticsPage);
-                return true;
-            case 2:
-                _rulesPage = new RulesPage(() => _session.MediaRules, _session.SaveRulesAsync);
-                _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
-                _rulesPage.AttachTemplateServices(_session.LoadRuleTemplatesAsync, _session.SaveRuleTemplatesAsync);
-                _rulesPage.BusyChanged += OnSettingsBusyChanged;
-                _rulesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-                RulesPageHost.Content = _rulesPage;
-                return true;
-            case 3:
-                _sourcesPage = new SourcesPage(OpenDiagnosticWatch, source =>
-                {
-                    if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage!.EditScope(Rules.MediaRuleScope.ForSource(source));
-                }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
-                {
-                    OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
-                    CanOpenBooruWatchers = () => CanOpenBooru,
-                    GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
-                    // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
-                    OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
-                };
-                _sourcesPage.BusyChanged += OnSettingsBusyChanged;
-                _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-                SourcesPageHost.Content = _sourcesPage;
-                return true;
-            case 4:
-                InitializePluginPage();
-                InitializeStatisticsPage();
-                // The registrations the constructor used to install, now that their owners exist.
-                RegisterSectionCommands();
-                RegisterRuleTemplateCommands();
-                _deferredWorkspacePages = true;
-                return false;
-            default:
-                _deferredWorkspacePages = true;
-                return false;
-        }
+            if (_isClosing) return;
+            if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
+            await Clipboard.SetTextAsync(text);
+        }, _session.RequestCheckAsync, _session.CanRequestCheck);
+        _diagnosticsPage.LoadDiagnosticLayout = view => _config.GetLayoutProfile(view.ToSetting());
+        _diagnosticsPage.SaveDiagnosticLayoutAsync = (view, problems, collapsed) => _session.SaveViewPreferencesAsync(config =>
+        {
+            PresentationProfile profile = config.GetLayoutProfile(view.ToSetting());
+            if (problems) profile.DiagnosticsProblemsCollapsed = collapsed;
+            else profile.DiagnosticsActivityCollapsed = collapsed;
+        });
+        _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
+            ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
+        _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
+            && _session.CanRetryMissingMedia(target.WatchId);
+        _diagnosticsPage.AttachFeedback(_feedback);
+        _diagnosticsPage.GetTargetWaitStates = _session.GetTargetWaitStates;
+        _diagnosticsPage.CheckTargetsAsync = () => _session.CheckTargetsAsync();
+        InitializeStatusPage();
+        _statusPage!.AttachDiagnostics(_diagnosticsPage);
+        _statusPage.SetStatisticsAvailable(StatisticsSegmentAvailable);
     }
 
-    /// <summary>Builds every page that is still missing, right now. Idempotent.</summary>
-    private void EnsureDeferredWorkspacePages()
+    private void EnsureRulesPage()
     {
-        if (_deferredWorkspacePages || _isClosing) return;
-        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.pages.deferred"))
-            while (BuildNextDeferredWorkspacePage()) { }
-        if (!_isClosing) UpdateInteractionState();
+        if (_isClosing || _rulesPage != null) return;
+        _rulesPage = new RulesPage(() => _session.MediaRules, _session.SaveRulesAsync);
+        _rulesPage.GetSuggestionContexts = GetRuleSuggestionContexts;
+        _rulesPage.AttachTemplateServices(_session.LoadRuleTemplatesAsync, _session.SaveRuleTemplatesAsync);
+        _rulesPage.BusyChanged += OnSettingsBusyChanged;
+        _rulesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        _rulesPage.IsAvailable = WorkspaceEditorsAvailable;
+        if (CreatePluginManagementServices() is { } services) _rulesPage.AttachPluginServices(services);
+        RulesPageHost.Content = _rulesPage;
+        RegisterRuleTemplateCommands();
     }
 
-    /// <summary>
-    /// Builds one page per background dispatcher pass, so the shell that has just shown its first frame
-    /// stays responsive instead of blocking in one long construction. Any earlier demand (navigation, the
-    /// page accessors, the end of restoration) completes the rest synchronously through
-    /// <see cref="EnsureDeferredWorkspacePages"/>.
-    /// </summary>
-    private void PumpDeferredWorkspacePages()
+    private void EnsureSourcesPage()
     {
-        if (_deferredWorkspacePages || _isClosing) return;
-        bool more;
-        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.pages.deferred.slice"))
-            more = BuildNextDeferredWorkspacePage();
-        if (more) Dispatcher.UIThread.Post(PumpDeferredWorkspacePages, DispatcherPriority.Background);
-        else if (!_isClosing) UpdateInteractionState();
+        if (_isClosing || _sourcesPage != null) return;
+        _sourcesPage = new SourcesPage(OpenDiagnosticWatch, source =>
+        {
+            if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage!.EditScope(Rules.MediaRuleScope.ForSource(source));
+        }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
+        {
+            OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
+            CanOpenBooruWatchers = () => CanOpenBooru,
+            GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
+            // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
+            OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)
+        };
+        _sourcesPage.BusyChanged += OnSettingsBusyChanged;
+        _sourcesPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        SourcesPageHost.Content = _sourcesPage;
+        InitializePluginPage();
+        RegisterPluginCommands();
     }
 
     private void ApplyArchiveModePreferences()
@@ -403,12 +370,13 @@ public partial class MainWindow
                 && !(EarlyPageChoice && IsEarlyPage(page)))
             || WorkspaceCommandBusy) return false;
         if (page == WorkspacePage.Booru && !CanOpenBooru) return false;
-        // Settings is an early page and the recovery-failure route reaches Status (its Diagnostics segment) without a
-        // completed restore: both can arrive before the background pass has built their page. Booru is deliberately
-        // independent of the deferred legacy page batch and is created only by its own lazy host hook.
-        if (page != WorkspacePage.Downloads && page != WorkspacePage.Archive && page != WorkspacePage.Media
-            && page != WorkspacePage.Booru)
-            EnsureDeferredWorkspacePages();
+        switch (page)
+        {
+            case WorkspacePage.Settings: EnsureSettingsPage(); break;
+            case WorkspacePage.Status: EnsureStatusPage(); break;
+            case WorkspacePage.Rules: EnsureRulesPage(); break;
+            case WorkspacePage.Sources: EnsureSourcesPage(); break;
+        }
         if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
         if (!preserveReader && page != WorkspacePage.Settings && _readerSettingsVisit != null)
         {

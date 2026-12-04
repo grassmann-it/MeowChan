@@ -24,41 +24,33 @@ public partial class MainWindow
             Priority: 100, AllowInTextInput: true));
         ShortcutService.Changed += OnShortcutsChanged;
     }
-    // Settings and Plugins are built after the first frame, so their registrations are installed with them.
-    private void RegisterSectionCommands()
+    private void RegisterSettingsCommands()
+    {
+        if (_shortcutRouter == null || _settingsEditor is not { } settings) return;
+        bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen
+            && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended);
+        _shortcutRouter.RegisterOwned(new CommandRegistration("sections.open-navigation", settings, SettingsActive,
+            () => settings.CanOpenSectionNavigation, settings.ToggleSectionNavigation, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("sections.go-to", settings, SettingsActive,
+            () => settings.SelectedSectionId is string id && settings.CanGoToSection(id),
+            () => { if (settings.SelectedSectionId is string id) settings.GoToSection(id); }, Priority: 100));
+        _shortcutRouter.RegisterOwned(new CommandRegistration("input.focus-settings-search", settings,
+            SettingsActive, () => true, settings.FocusSearch, Priority: 100, AllowInTextInput: true));
+        _shortcutRouter.RegisterOwned(new CommandRegistration(SettingsEditor.MoreActionsCommandId, settings,
+            SettingsActive, () => settings.IsEditable, settings.ToggleSettingsMore, Priority: 100));
+    }
+
+    private void RegisterPluginCommands()
     {
         if (_shortcutRouter == null) return;
-        void Register(Control owner, Func<bool> active, Func<bool> canOpen, Action open,
-            Func<string?> selected, Func<string, bool> canGo, Action<string> go)
-        {
-            _shortcutRouter.RegisterOwned(new CommandRegistration("sections.open-navigation", owner, active,
-                canOpen, open, Priority: 100));
-            _shortcutRouter.RegisterOwned(new CommandRegistration("sections.go-to", owner, active,
-                () => selected() is string id && canGo(id),
-                () => { if (selected() is string id) go(id); }, Priority: 100));
-        }
-        if (_settingsEditor is { } settings)
-        {
-            bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen
-                && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended);
-            Register(settings, SettingsActive, () => settings.CanOpenSectionNavigation, settings.ToggleSectionNavigation,
-                () => settings.SelectedSectionId, settings.CanGoToSection, settings.GoToSection);
-            _shortcutRouter.RegisterOwned(new CommandRegistration("input.focus-settings-search", settings,
-                SettingsActive, () => true, settings.FocusSearch, Priority: 100, AllowInTextInput: true));
-            _shortcutRouter.RegisterOwned(new CommandRegistration(SettingsEditor.MoreActionsCommandId, settings,
-                SettingsActive, () => settings.IsEditable, settings.ToggleSettingsMore, Priority: 100));
-        }
-        if (_pluginsPage != null)
-        {
-            PluginsPage? VisiblePlugins() => (SourcesPageHost.Content as SourcesPage)?.PluginManagement is { IsEffectivelyVisible: true } page
-                ? page : null;
-            foreach (string id in PluginsPage.PluginActionCommandIds)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, SourcesPageHost,
-                    () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null && VisiblePlugins() != null,
-                    () => VisiblePlugins()?.CanExecutePluginAction(id) == true,
-                    () => _ = VisiblePlugins()?.ExecutePluginShortcutAsync(id),
-                    () => VisiblePlugins()?.PluginActionDisabledReason(id), Priority: 100));
-        }
+        PluginsPage? VisiblePlugins() => (SourcesPageHost.Content as SourcesPage)?.PluginManagement is { IsEffectivelyVisible: true } page
+            ? page : null;
+        foreach (string id in PluginsPage.PluginActionCommandIds)
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, SourcesPageHost,
+                () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null && VisiblePlugins() != null,
+                () => VisiblePlugins()?.CanExecutePluginAction(id) == true,
+                () => _ = VisiblePlugins()?.ExecutePluginShortcutAsync(id),
+                () => VisiblePlugins()?.PluginActionDisabledReason(id), Priority: 100));
     }
 
     // Tags and the archive filter surface act on a target that exists several times (list rows, reader thread,

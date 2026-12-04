@@ -1107,7 +1107,7 @@ jobs:
       - name: Restore selected runtime
         run: dotnet restore MeowChan.csproj -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Publish self-contained application
-        run: dotnet publish MeowChan.csproj --configuration Release --runtime ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output publish-output/${{ matrix.runtime }}
+        run: dotnet publish MeowChan.csproj --configuration Release --runtime ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output publish-output/${{ matrix.runtime }}
       - name: Validate slim distribution and selected external video runtime
         run: |
           python scripts/check-desktop-package.py publish-output/${{ matrix.runtime }} ${{ matrix.runtime }}
@@ -1340,7 +1340,7 @@ jobs:
       - name: Restore the actual release package contract
         run: dotnet restore MeowChan.csproj --artifacts-path artifacts/media-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Publish self-contained single-file application
-        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/media-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/media-publish
+        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/media-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/media-publish
       - name: Verify media assembly smoke boundary
         run: python scripts/apphost-acceptance-boundary.py artifacts/media-publish/MeowChan.exe --configuration Release
       - name: Validate slim distribution and selected native video runtime
@@ -1372,7 +1372,7 @@ jobs:
       - name: Debug acceptance - Restore the non-shipping acceptance contract
         run: dotnet restore MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Debug -p:MeowChanAcceptancePublish=true --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
       - name: Debug acceptance - Publish self-contained single-file application
-        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/acceptance-media-publish
+        run: dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-media-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/acceptance-media-publish
       - name: Verify acceptance-media assembly smoke boundary
         run: python scripts/apphost-acceptance-boundary.py artifacts/acceptance-media-publish/MeowChan.exe --configuration Debug
       - name: Debug acceptance - Validate slim distribution and selected native video runtime
@@ -1524,7 +1524,7 @@ jobs:
         shell: bash
         run: |
           dotnet restore MeowChan.csproj --artifacts-path artifacts/linux-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Release --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
-          dotnet publish MeowChan.csproj --artifacts-path artifacts/linux-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/linux-publish
+          dotnet publish MeowChan.csproj --artifacts-path artifacts/linux-build -c Release -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/linux-publish
           # Single-file bundles embed the .NET native runtime, but custom DllImport("System.Native")
           # calls cannot resolve an embedded library. Deliver the exact RID runtime copy next to
           # the apphost so profile safety checks stay available in the release package.
@@ -1548,7 +1548,7 @@ jobs:
         shell: bash
         run: |
           dotnet restore MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -p:RuntimeIdentifier=${{ matrix.runtime }} -p:Configuration=Debug -p:MeowChanAcceptancePublish=true --locked-mode -p:SelfContained=true -p:PublishSingleFile=true -warnaserror:NU1900
-          dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true --output artifacts/acceptance-linux-publish
+          dotnet publish MeowChan.csproj --artifacts-path artifacts/acceptance-linux-build -c Debug -p:MeowChanAcceptancePublish=true -r ${{ matrix.runtime }} --self-contained true --no-restore -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true --output artifacts/acceptance-linux-publish
           # Single-file bundles embed the .NET native runtime, but custom DllImport("System.Native")
           # calls cannot resolve an embedded library. Deliver the exact RID runtime copy next to
           # the apphost so profile safety checks stay available in the release package.

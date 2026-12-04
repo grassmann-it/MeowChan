@@ -147,13 +147,12 @@ public partial class MainWindow : Window
             RegisterReaderGroupCommands();
             RegisterPostBookmarkCommands();
             RegisterTagQueueCommands();
-            // Section and rule-template registrations belong to pages built after the first frame
-            // (EnsureDeferredWorkspacePages installs them there).
             RegisterTagAndFilterCommands();
             RegisterMediaSidebarInfoCommands();
             WireWorkspaceCommands();
             InitializeSelectionCommands();
             InitializeStatusColumnRedundancy();
+            InitializeHeaderStatistics();
             Texts.Changed += OnLanguageChanged;
             RecordStartupTiming(StartupTimingPoint.TrayBegin);
             try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon(); }
@@ -162,8 +161,6 @@ public partial class MainWindow : Window
             InitializeUrlDrop();
             Opened += OnMainWindowOpened;
             UpdateInteractionState();
-            // Pages no gate offers before the shell is interactive follow the first frame, one per pass.
-            Dispatcher.UIThread.Post(PumpDeferredWorkspacePages, DispatcherPriority.Background);
             _restoreTask = RestoreSessionAsync();
             RecordStartupTiming(StartupTimingPoint.ConstructorEnd);
         }
@@ -269,11 +266,13 @@ public partial class MainWindow : Window
     private static bool IsEarlyPage(WorkspacePage page) =>
         page is WorkspacePage.Downloads or WorkspacePage.Archive or WorkspacePage.Settings;
 
+    private bool WorkspaceEditorsAvailable => _restoreCompleted && !_isClosing && !_applyingPreferences;
+
     private void UpdateInteractionState()
     {
         RefreshStartupPreview();
         RefreshClipboardMonitor();
-        bool ready = _restoreCompleted && !_isClosing && !_applyingPreferences;
+        bool ready = WorkspaceEditorsAvailable;
         bool navigationReady = ready && !WorkspaceCommandBusy;
         // Choosing a page is not engine readiness. While the session is still being prepared the pages that
         // need neither plugins nor the registry can already be chosen; their own actions stay gated.
@@ -532,8 +531,6 @@ public partial class MainWindow : Window
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (_isClosing) return;
-            // Never let a restored session offer a page that has not been built yet.
-            EnsureDeferredWorkspacePages();
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
