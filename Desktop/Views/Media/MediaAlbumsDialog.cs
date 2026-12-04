@@ -42,6 +42,8 @@ internal sealed class MediaAlbumsDialog : Window
             Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable")))
     };
     private readonly TextBlock _status = Label(null);
+    private readonly WorkspaceEmptyState _albumsEmpty = WorkspaceEmptyState.Create("MediaAlbumsEmpty", Texts.T("media.albums.empty"),
+        sentenceName: "MediaAlbumsEmptyText");
     private readonly TextBlock _prompt = Label(null);
     private readonly TextBlock _memberStatus = Label(null);
     private readonly TextBox _name = new() { MaxLength = 240 };
@@ -90,7 +92,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open], status: _status), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -142,26 +144,30 @@ internal sealed class MediaAlbumsDialog : Window
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
         Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
-        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _rename, _delete));
+        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _rename, _delete), empty: _albumsEmpty);
         Grid memberPane = Pane("media.albums.members", _members, Actions(_up, _down, _remove), _memberStatus);
         lists.Children.Add(albumPane);
         Grid.SetColumn(memberPane, 1);
         lists.Children.Add(memberPane);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
-        body.Children.Add(_status);
-        Grid.SetRow(lists, 1);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
         body.Children.Add(lists);
-        Grid.SetRow(_editor, 2);
+        Grid.SetRow(_editor, 1);
         body.Children.Add(_editor);
         return body;
     }
 
-    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null)
+    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null, Control? empty = null)
     {
         Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
         pane.Children.Add(Label(Texts.T(key)));
         Grid.SetRow(list, 1);
         pane.Children.Add(list);
+        if (empty is not null)
+        {
+            empty.IsVisible = false;
+            Grid.SetRow(empty, 1);
+            pane.Children.Add(empty);
+        }
         Grid.SetRow(actions, 3);
         pane.Children.Add(actions);
         if (status is not null)
@@ -207,7 +213,7 @@ internal sealed class MediaAlbumsDialog : Window
         {
             MediaAlbumSnapshot snapshot = await _store.ReadAsync(_lifetime);
             if (_closed) return;
-            SetStatus(snapshot.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+            SetStatus(null);
             await ShowSnapshotAsync(snapshot, null);
         }
         catch (Exception error) when (IsAlbumError(error))
@@ -346,7 +352,7 @@ internal sealed class MediaAlbumsDialog : Window
     {
         _edit = Edit.None;
         _editAlbum = null;
-        SetStatus(_snapshot?.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+        SetStatus(null);
         RefreshActions();
         FocusAlbums();
     }
@@ -447,6 +453,9 @@ internal sealed class MediaAlbumsDialog : Window
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
         bool album = ready && browsing && SelectedAlbum is not null;
         bool member = album && _resolution is null && SelectedMember is not null;
+        bool empty = _snapshot is not null && _snapshot.Albums.Count == 0;
+        _albumsEmpty.IsVisible = empty;
+        _albums.IsVisible = !empty;
         _albums.IsEnabled = ready && browsing;
         _members.IsEnabled = album && _resolution is null;
         _editor.IsVisible = !browsing;

@@ -80,19 +80,15 @@ internal sealed class MediaCollectionsDialog : Window
         }
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
-        body.Children.Add(_status);
-        Grid.SetRow(_list, 1);
+        Grid body = new() { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Margin = new Thickness(16, 0) };
         body.Children.Add(_list);
         _empty.IsVisible = false;
-        Grid.SetRow(_empty, 1);
         body.Children.Add(_empty);
-        Grid.SetRow(_comparison, 1);
         body.Children.Add(_comparison);
-        Grid.SetRow(_editor, 2);
+        Grid.SetRow(_editor, 1);
         body.Children.Add(_editor);
         DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_confirm, [_close, _cancel, _open], leading: [_save, _rename, _replace, _delete]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _open], status: _status, leading: [_save, _rename, _replace, _delete]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
