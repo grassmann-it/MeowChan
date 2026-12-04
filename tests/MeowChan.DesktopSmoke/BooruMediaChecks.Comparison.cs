@@ -26,10 +26,8 @@ internal static partial class BooruMediaChecks
             Texts.SetLanguage("en");
             string contactSheetPath = Path.Combine(profile, "contact-sheet.png");
             using IDisposable storageScope = AvaloniaLocator.EnterScope();
-            var storage = new SettingsChecks.FixtureStorageProvider
-            {
-                PickedSaveFile = new MediaPageChecks.ContactSheetDestination(contactSheetPath)
-            };
+            using MediaPageChecks.ContactSheetDestination destination = new(contactSheetPath);
+            var storage = new SettingsChecks.FixtureStorageProvider { PickedSaveFile = destination };
             AvaloniaLocator.CurrentMutable.Bind<IStorageProviderFactory>()
                 .ToConstant(new SettingsChecks.FixtureStorageProviderFactory(storage));
             await SeedAsync(profile, comparisonLocalPair: true);

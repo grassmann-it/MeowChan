@@ -44,7 +44,7 @@ public sealed class ValidatorRestartTests(ITestOutputHelper output)
             await content.InitializeAsync();
             Clock clock = new();
             using ConditionalTransport handler = new();
-            using HttpClient client = new(handler);
+            using HttpClient client = new(handler, disposeHandler: false);
             FourChanPlugin plugin = new();
             var description = plugin.Describe();
             using PluginHostHttp host = new(client, new RequestPolicyState(clock), description.Sources);

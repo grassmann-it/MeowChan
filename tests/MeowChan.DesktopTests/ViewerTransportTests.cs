@@ -99,9 +99,10 @@ public sealed class ViewerTransportTests : IDisposable
             void Invoke(string name, params object[] args) =>
                 typeof(GalleryVideoPlayer).GetMethod(name, privateInstance)!.Invoke(player, args);
 
-            DispatcherTimer timer = Read<DispatcherTimer>("_loopJumpTimer");
+            DispatcherTimer? timer = null;
             try
             {
+                timer = Read<DispatcherTimer>("_loopJumpTimer");
                 const long length = 12_000;
                 const long start = 4_000;
                 const long end = start + VideoAbLoop.MinimumSpanMs;
@@ -147,7 +148,7 @@ public sealed class ViewerTransportTests : IDisposable
             }
             finally
             {
-                timer.Stop();
+                timer?.Stop();
                 BooruComponentDispatcher.Wait(player.DisposeAsync().AsTask());
             }
         });

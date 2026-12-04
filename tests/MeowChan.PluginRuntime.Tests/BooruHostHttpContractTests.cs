@@ -417,10 +417,11 @@ public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
     [Fact]
     public async Task TransportThatFollowedARedirectIsRejectedEvenWithOkStatus()
     {
+        using HttpRequestMessage redirectedRequest = new(HttpMethod.Get, "https://evil.test/posts.json");
         using Rig rig = new((_, _, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.OK, "{}");
-            response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://evil.test/posts.json");
+            response.RequestMessage = redirectedRequest;
             return Task.FromResult(response);
         });
         BooruJob job = rig.Services.OpenJob();
@@ -1181,7 +1182,7 @@ public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
     public async Task HeadersCompletingAfterResponseDeadlineCannotReadBodyRetryOrStartCooldown(HttpStatusCode status)
     {
         ManualClock clock = new();
-        TrackingContent content = new();
+        using TrackingContent content = new();
         int sends = 0;
         using Handler transportHandler = new((_, token) =>
         {

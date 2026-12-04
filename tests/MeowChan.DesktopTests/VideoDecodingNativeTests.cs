@@ -49,11 +49,13 @@ public sealed class VideoDecodingNativeTests(ITestOutputHelper output)
         GalleryEntry dark = await EntryAsync(fixtures, profile.Path, "black-intro.mp4", token);
         GalleryEntry invalid = await EntryAsync(fixtures, profile.Path, "invalid.mp4", token);
         VideoDecodingSession session = new(profile.Path);
-        GalleryVideoPlayer player = new() { VideoDecoding = session };
-        player.Configure(autoplay: true, startMuted: true, volume: 0);
-        Window window = new() { Width = 1280, Height = 800, Content = player };
+        Window window = new() { Width = 1280, Height = 800 };
+        GalleryVideoPlayer player = new();
         try
         {
+            player.VideoDecoding = session;
+            player.Configure(autoplay: true, startMuted: true, volume: 0);
+            window.Content = player;
             window.Show();
             foreach (GalleryEntry entry in new[] { h264, vp9 })
             {

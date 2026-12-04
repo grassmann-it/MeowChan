@@ -59,7 +59,9 @@ public sealed class BooruWatcherRealWorkerTests
                 }
             return page.ToJsonString();
         });
-        using Rewriting rewriting = new(server.Port);
+        using HttpClientHandler loopbackHandler = new() { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.None };
+        using HttpClient loopbackClient = new(loopbackHandler, disposeHandler: false);
+        using Rewriting rewriting = new(server.Port, loopbackClient);
         using HttpClient transport = new(rewriting, disposeHandler: false);
         SourceDescription source = new("danbooru", "Danbooru", new("https://danbooru.donmai.us/"),
             SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews, [],
@@ -161,20 +163,18 @@ public sealed class BooruWatcherRealWorkerTests
             => throw new InvalidOperationException();
     }
 
-    private sealed class Rewriting(int port) : HttpMessageHandler
+    private sealed class Rewriting(int port, HttpClient client) : HttpMessageHandler
     {
-        private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.None });
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Uri original = request.RequestUri!;
             using HttpRequestMessage forwarded = new(request.Method, new UriBuilder(Uri.UriSchemeHttp, "127.0.0.1", port)
             { Path = original.AbsolutePath, Query = original.Query }.Uri);
             foreach ((string name, IEnumerable<string> values) in request.Headers) forwarded.Headers.TryAddWithoutValidation(name, values);
-            HttpResponseMessage response = await _client.SendAsync(forwarded, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            HttpResponseMessage response = await client.SendAsync(forwarded, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.RequestMessage = request;
             return response;
         }
-        protected override void Dispose(bool disposing) { if (disposing) _client.Dispose(); base.Dispose(disposing); }
     }
 
     private sealed record Request(string Target, Dictionary<string, string> Headers, DateTimeOffset At);

@@ -301,22 +301,33 @@ public sealed class DiagnosticRetryHostTests
         internal DesktopSessionHost Host { get; }
         private Fixture(bool paused, bool seedMedia)
         {
-            _client = new(_transport, disposeHandler: false); Provider = new(_client, Calls);
-            string output = Path.Combine(Directory.Path, "media");
-            new Config { DownloadPath = output, DownloadsPaused = paused, AutomaticUpdateChecks = false,
-                SaveUrlsOnExit = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(Directory.Path);
-            foreach (string url in new[] { FirstUrl, SecondUrl })
+            _client = new(_transport, disposeHandler: false);
+            try
             {
-                Store.CommitIntent(new WorkResource { Url = url, OutputRoot = output, Generation = 1,
-                    Intent = WorkIntent.Watching, IsThread = true });
-                if (seedMedia) foreach (string id in new[] { "a", "b" })
-                    Assert.True(Store.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = id,
-                        DestinationPath = Path.Combine(output, url == FirstUrl ? "123" : "456", id + ".jpg"),
-                        TargetVolume = DownloadVolumeIdentity.Read(Directory.Path),
-                        DownloadUrl = "https://fixture.invalid/" + id + ".jpg", Status = MediaWorkStatus.NeedsIntervention,
-                        Attempts = 2, HttpStatus = 429, Failure = "controlled prior failure" }));
+                Provider = new(_client, Calls);
+                string output = Path.Combine(Directory.Path, "media");
+                new Config { DownloadPath = output, DownloadsPaused = paused, AutomaticUpdateChecks = false,
+                    SaveUrlsOnExit = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(Directory.Path);
+                foreach (string url in new[] { FirstUrl, SecondUrl })
+                {
+                    Store.CommitIntent(new WorkResource { Url = url, OutputRoot = output, Generation = 1,
+                        Intent = WorkIntent.Watching, IsThread = true });
+                    if (seedMedia) foreach (string id in new[] { "a", "b" })
+                        Assert.True(Store.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = id,
+                            DestinationPath = Path.Combine(output, url == FirstUrl ? "123" : "456", id + ".jpg"),
+                            TargetVolume = DownloadVolumeIdentity.Read(Directory.Path),
+                            DownloadUrl = "https://fixture.invalid/" + id + ".jpg", Status = MediaWorkStatus.NeedsIntervention,
+                            Attempts = 2, HttpStatus = 429, Failure = "controlled prior failure" }));
+                }
+                Host = new(Directory.Path, new[] { Provider }, workStoreFactory: (_, _) => Store);
             }
-            Host = new(Directory.Path, new[] { Provider }, workStoreFactory: (_, _) => Store);
+            catch
+            {
+                _client.Dispose();
+                _transport.Dispose();
+                Directory.Dispose();
+                throw;
+            }
         }
         internal static async Task<Fixture> CreateAsync(bool paused, bool seedMedia = false)
         {
@@ -347,7 +358,12 @@ public sealed class DiagnosticRetryHostTests
         public async ValueTask DisposeAsync()
         {
             try { await Host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-            finally { _client.Dispose(); _transport.Dispose(); Directory.Dispose(); }
+            finally
+            {
+                _client.Dispose();
+                _transport.Dispose();
+                Directory.Dispose();
+            }
         }
     }
 
