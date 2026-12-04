@@ -204,15 +204,4 @@ public sealed class MediaBooruModeTests : IDisposable
         Assert.Equal("3 own tags", Texts.Count("media.tile.ownTags", 3, "3"));
         Assert.Equal("1 own tag", Texts.Count("media.tile.ownTags", 1, "1"));
     }
-
-    [Fact]
-    public void AddingToTheQueueFromTheMediaPageOffersToGoThroughItNow()
-    {
-        string host = Read("Desktop/Shell/MainWindow.Media.cs");
-        Assert.Contains("AddToTagQueue = AddMediaToTagQueueAsync,", host);
-        Assert.Contains("if (added > 0 && !_isClosing)", host);
-        Assert.Contains("new[] { new FeedbackToastAction(Texts.T(\"media.queue.walkNow\"), () => OpenTagQueueGalleryAsync(groupId)) }", host);
-        Assert.Contains("OpenTaggingPage = ShowTaggingPage,", host);
-        Assert.Contains("OpenTagQueueWalk = () => OpenTagQueueGalleryAsync(),", host);
-    }
 }

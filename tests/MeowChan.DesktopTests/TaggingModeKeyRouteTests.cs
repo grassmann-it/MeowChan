@@ -162,7 +162,7 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         string queue = Source("Desktop", "Shell", "MainWindow.TagQueue.cs");
         Assert.Contains("await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);", queue);
         Assert.Contains("TaggingWalk.Pair(walk, entries)", queue);
-        Assert.Contains("StartGalleryTagging(tagging, entries);", queue);
+        // The tagging-mode native smoke checks the startup focus and visible queue position.
         Assert.Contains("_session.SetTagQueueCursorAsync(position)", queue);
         string gallery = Source("Desktop", "Shell", "MainWindow.Gallery.cs");
         Assert.Contains("EndGalleryTagging(persist: true);", gallery);
