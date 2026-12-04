@@ -347,7 +347,10 @@ public sealed class NarrowShellLayoutTests : IDisposable
         string shortcuts = Source("Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs");
         Assert.Contains("var title = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center };", shortcuts);
         Assert.DoesNotContain("new ColumnDefinitions(\"Auto,Auto,*,Auto\")", shortcuts);
-        Assert.Contains("TextTrimming = TextTrimming.CharacterEllipsis });", Source("Desktop/Views/Collections/TagManagerDialog.cs"));
+        // The merge target selector shortens only its closed field (with the full name as its tooltip); the opened list wraps whole names.
+        // TagManagerDialogMergeTargetTests proves both on the shown dialog.
+        string tags = Source("Desktop/Views/Collections/TagManagerDialog.cs");
+        Assert.Contains("SelectionBoxItemTemplate = new FuncDataTemplate<TagManagerRow>((row, _) => new TrimTipTextBlock", tags);
     }
 
     [Fact]

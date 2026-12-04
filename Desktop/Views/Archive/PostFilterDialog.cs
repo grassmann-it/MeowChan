@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -127,6 +128,7 @@ internal sealed class PostFilterDialog : Window
         _model.Changed += OnModelChanged;
         Texts.Changed += OnTextsChanged;
         KeyDown += OnKeyDown;
+        GotFocus += OnGotFocus;
         // Escape first leaves the edit of a rule (back to adding one), and only then closes the dialog.
         DialogEscape.Attach(this, () =>
         {
@@ -281,62 +283,206 @@ internal sealed class PostFilterDialog : Window
         finally { _refreshing = false; }
     }
 
+    // The two lists keep one line (and its controls) per rule / hidden post, found again by identity on every refresh. A model or
+    // language change then updates the lines in place, so the control a keyboard user is on is never replaced; only a line
+    // whose rule or post is gone is removed, and the keyboard focus moves on to a predictable place (RestoreRowFocus).
+    private sealed class RuleLine
+    {
+        internal required Guid Id;
+        internal required Grid Line;
+        internal required CheckBox Enabled;
+        internal required TextBlock Label;
+        internal required TextBlock Details;
+        internal required Button Edit;
+        internal required Button Remove;
+        internal Control[] Actions => new Control[] { Enabled, Edit, Remove };
+    }
+
+    private sealed class PostLine
+    {
+        internal required string Key;
+        internal required HiddenPost Post;
+        internal required Grid Line;
+        internal required TextBlock Label;
+        internal required Button Show;
+        internal Control[] Actions => new Control[] { Show };
+    }
+
+    // Where the keyboard was last in a list: the list, the line and which of its actions (check box / edit / remove / show).
+    private readonly record struct RowFocus(bool Rules, string Key, int Slot);
+
+    private readonly Dictionary<Guid, RuleLine> _ruleLines = new();
+    private readonly Dictionary<string, PostLine> _postLines = new();
+    private TextBlock? _noRules, _noPosts;
+    private RowFocus? _rowFocus;
+
+    private static string PostKey(HiddenPost post) => post.Thread.Source + "/" + post.Thread.Board + "/" + post.Thread.Thread + "/" + post.Post;
+
+    private void OnGotFocus(object? sender, GotFocusEventArgs e)
+    {
+        RowFocus? found = null;
+        foreach (RuleLine line in _ruleLines.Values)
+        {
+            int slot = Array.IndexOf(line.Actions, e.Source);
+            if (slot >= 0) found = new RowFocus(true, line.Id.ToString("N"), slot);
+        }
+        foreach (PostLine line in _postLines.Values)
+        {
+            int slot = Array.IndexOf(line.Actions, e.Source);
+            if (slot >= 0) found = new RowFocus(false, line.Key, slot);
+        }
+        _rowFocus = found;
+    }
+
+    private static void Sync(Panel panel, IReadOnlyList<Control> wanted)
+    {
+        for (int index = panel.Children.Count - 1; index >= 0; index--)
+            if (!wanted.Contains(panel.Children[index])) panel.Children.RemoveAt(index);
+        for (int index = 0; index < wanted.Count; index++)
+        {
+            if (index < panel.Children.Count && ReferenceEquals(panel.Children[index], wanted[index])) continue;
+            int at = panel.Children.IndexOf(wanted[index]);
+            if (at >= 0) panel.Children.Move(at, index);
+            else panel.Children.Insert(index, wanted[index]);
+        }
+    }
+
     private void RenderRules(bool idle)
     {
-        _rules.Children.Clear();
+        List<string> before = _rules.Children.OfType<Grid>().Select(line => ((RuleLine)line.Tag!).Id.ToString("N")).ToList();
         IReadOnlyList<PostFilterDialogModel.RuleRow> rows = _model.Rules;
-        if (rows.Count == 0) { _rules.Children.Add(new TextBlock { Text = Texts.T("postFilter.noRules"), Classes = { "muted" } }); return; }
         Guid? editingId = _model.EditingRule?.Id;
+        List<Control> wanted = new();
+        HashSet<Guid> live = new();
         foreach (PostFilterDialogModel.RuleRow row in rows)
         {
             Guid id = row.Rule.Id;
-            CheckBox enabled = new()
-            {
-                Content = new TextBlock { Text = row.Label, TextWrapping = TextWrapping.Wrap }, IsChecked = row.Supported && row.Rule.Enabled,
-                IsEnabled = idle && row.Supported && !_model.IsEditingRule(id), Tag = id
-            };
-            AutomationProperties.SetName(enabled, Texts.T("postFilter.enabled") + ": " + row.Label);
-            enabled.IsCheckedChanged += (_, _) => { if (!_refreshing) _ = _model.SetEnabledAsync(id, enabled.IsChecked == true, _lifetime); };
-            Button edit = new() { Content = Texts.T("postFilter.edit"), IsEnabled = idle && row.Supported && editingId != id, Tag = id, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(edit, Texts.T("postFilter.edit") + ": " + row.Label);
+            live.Add(id);
+            if (!_ruleLines.TryGetValue(id, out RuleLine? line)) _ruleLines[id] = line = NewRuleLine(id);
+            line.Label.Text = row.Label;
+            line.Details.Text = row.Details;
+            line.Enabled.IsChecked = row.Supported && row.Rule.Enabled;
+            line.Enabled.IsEnabled = idle && row.Supported && !_model.IsEditingRule(id);
+            AutomationProperties.SetName(line.Enabled, Texts.T("postFilter.enabled") + ": " + row.Label);
+            line.Edit.Content = Texts.T("postFilter.edit");
+            line.Edit.IsEnabled = idle && row.Supported && editingId != id;
+            AutomationProperties.SetName(line.Edit, Texts.T("postFilter.edit") + ": " + row.Label);
             if (!row.Supported)
             {
                 // Read-only rule: the disabled button says why, for the pointer and for screen readers.
-                ToolTip.SetTip(edit, Texts.T("postFilter.editUnsupported"));
-                AutomationProperties.SetHelpText(edit, Texts.T("postFilter.editUnsupported"));
+                ToolTip.SetTip(line.Edit, Texts.T("postFilter.editUnsupported"));
+                AutomationProperties.SetHelpText(line.Edit, Texts.T("postFilter.editUnsupported"));
             }
-            edit.Click += (_, _) => BeginEdit(id);
-            Button remove = new() { Content = Texts.T("postFilter.remove"), IsEnabled = idle, Tag = id, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(remove, Texts.T("postFilter.remove") + ": " + row.Label);
-            remove.Click += async (_, _) => await _model.RemoveAsync(id, _lifetime);
-            StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            buttons.Children.Add(edit); buttons.Children.Add(remove);
-            TextBlock details = new() { Text = row.Details, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-            StackPanel text = new() { Spacing = 2 };
-            text.Children.Add(enabled); text.Children.Add(details);
-            Grid line = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Tag = id };
-            line.Children.Add(text);
-            line.Children.Add(buttons); Grid.SetColumn(buttons, 1);
-            _rules.Children.Add(line);
+            else
+            {
+                line.Edit.ClearValue(ToolTip.TipProperty);
+                line.Edit.ClearValue(AutomationProperties.HelpTextProperty);
+            }
+            line.Remove.Content = Texts.T("postFilter.remove");
+            line.Remove.IsEnabled = idle;
+            AutomationProperties.SetName(line.Remove, Texts.T("postFilter.remove") + ": " + row.Label);
+            wanted.Add(line.Line);
         }
+        foreach (Guid gone in _ruleLines.Keys.Where(id => !live.Contains(id)).ToList()) _ruleLines.Remove(gone);
+        if (rows.Count == 0)
+        {
+            _noRules ??= new TextBlock { Classes = { "muted" } };
+            _noRules.Text = Texts.T("postFilter.noRules");
+            wanted.Add(_noRules);
+        }
+        Sync(_rules, wanted);
+        RestoreRowFocus(true, before, rows.Select(row => row.Rule.Id.ToString("N")).ToList());
+    }
+
+    private RuleLine NewRuleLine(Guid id)
+    {
+        CheckBox enabled = new() { Tag = id };
+        TextBlock label = new() { TextWrapping = TextWrapping.Wrap };
+        enabled.Content = label;
+        enabled.IsCheckedChanged += (_, _) => { if (!_refreshing) _ = _model.SetEnabledAsync(id, enabled.IsChecked == true, _lifetime); };
+        Button edit = new() { Tag = id, VerticalAlignment = VerticalAlignment.Center };
+        edit.Click += (_, _) => BeginEdit(id);
+        Button remove = new() { Tag = id, VerticalAlignment = VerticalAlignment.Center };
+        remove.Click += async (_, _) => await _model.RemoveAsync(id, _lifetime);
+        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        buttons.Children.Add(edit); buttons.Children.Add(remove);
+        TextBlock details = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+        StackPanel text = new() { Spacing = 2 };
+        text.Children.Add(enabled); text.Children.Add(details);
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        grid.Children.Add(text);
+        grid.Children.Add(buttons); Grid.SetColumn(buttons, 1);
+        RuleLine line = new() { Id = id, Line = grid, Enabled = enabled, Label = label, Details = details, Edit = edit, Remove = remove };
+        grid.Tag = line;
+        return line;
     }
 
     private void RenderPosts(bool idle)
     {
-        _posts.Children.Clear();
+        List<string> before = _posts.Children.OfType<Grid>().Select(line => ((PostLine)line.Tag!).Key).ToList();
         IReadOnlyList<PostFilterDialogModel.HiddenRow> rows = _model.HiddenPosts;
-        if (rows.Count == 0) { _posts.Children.Add(new TextBlock { Text = Texts.T("postFilter.noPosts"), TextWrapping = TextWrapping.Wrap, Classes = { "muted" } }); return; }
+        List<Control> wanted = new();
+        HashSet<string> live = new();
         foreach (PostFilterDialogModel.HiddenRow row in rows)
         {
-            HiddenPost post = row.Post;
-            Button show = new() { Content = Texts.T("command.post.unhide"), IsEnabled = idle, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(show, Texts.T("command.post.unhide") + ": " + row.Label);
-            show.Click += async (_, _) => await _model.UnhideAsync(post, _lifetime);
-            Grid line = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            line.Children.Add(new TextBlock { Text = row.Label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-            line.Children.Add(show); Grid.SetColumn(show, 1);
-            _posts.Children.Add(line);
+            string key = PostKey(row.Post);
+            live.Add(key);
+            if (!_postLines.TryGetValue(key, out PostLine? line)) _postLines[key] = line = NewPostLine(key, row.Post);
+            line.Post = row.Post;
+            line.Label.Text = row.Label;
+            line.Show.Content = Texts.T("command.post.unhide");
+            line.Show.IsEnabled = idle;
+            AutomationProperties.SetName(line.Show, Texts.T("command.post.unhide") + ": " + row.Label);
+            wanted.Add(line.Line);
         }
+        foreach (string gone in _postLines.Keys.Where(key => !live.Contains(key)).ToList()) _postLines.Remove(gone);
+        if (rows.Count == 0)
+        {
+            _noPosts ??= new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+            _noPosts.Text = Texts.T("postFilter.noPosts");
+            wanted.Add(_noPosts);
+        }
+        Sync(_posts, wanted);
+        RestoreRowFocus(false, before, rows.Select(row => PostKey(row.Post)).ToList());
+    }
+
+    private PostLine NewPostLine(string key, HiddenPost post)
+    {
+        Button show = new() { VerticalAlignment = VerticalAlignment.Center };
+        TextBlock label = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        grid.Children.Add(label);
+        grid.Children.Add(show); Grid.SetColumn(show, 1);
+        PostLine line = new() { Key = key, Post = post, Line = grid, Label = label, Show = show };
+        show.Click += async (_, _) => await _model.UnhideAsync(line.Post, _lifetime);
+        grid.Tag = line;
+        return line;
+    }
+
+    // The keyboard stays where the user was. Refreshing never replaces a line that is still there; if a line is gone, its action
+    // moves to the next line (which took its place), else the previous one, and with no line left to the tab. While the dialog is
+    // busy the lines are disabled (the focused control then loses the focus); the focus returns on the refresh that enables them.
+    private void RestoreRowFocus(bool rules, IReadOnlyList<string> before, IReadOnlyList<string> after)
+    {
+        if (_rowFocus is not { } wanted || wanted.Rules != rules) return;
+        if (_model.IsBusy || !_model.CanWrite) return;
+        IInputElement? focused = FocusManager?.GetFocusedElement();
+        bool lost = focused == null || ReferenceEquals(focused, this)
+            || focused is Visual visual && (visual.GetVisualRoot() == null || focused is InputElement { IsEffectivelyEnabled: false });
+        if (!lost) return;
+        string key = wanted.Key;
+        if (!after.Contains(key))
+        {
+            int at = Math.Max(0, before.IndexOf(key));
+            if (after.Count == 0) { _rowFocus = null; (rules ? _rulesTab : _postsTab).Focus(); return; }
+            key = after[Math.Min(at, after.Count - 1)];
+        }
+        Control[] actions = rules ? _ruleLines[Guid.ParseExact(key, "N")].Actions : _postLines[key].Actions;
+        Control? target = actions.ElementAtOrDefault(wanted.Slot) is { IsEffectivelyEnabled: true } same ? same
+            : actions.FirstOrDefault(action => action.IsEffectivelyEnabled);
+        if (target == null) return;
+        target.Focus();
+        _rowFocus = new RowFocus(rules, key, Array.IndexOf(actions, target));
     }
 
     private void Detach()
@@ -347,5 +493,6 @@ internal sealed class PostFilterDialog : Window
         Texts.Changed -= OnTextsChanged;
         _pattern.PropertyChanged -= OnPatternChanged;
         KeyDown -= OnKeyDown;
+        GotFocus -= OnGotFocus;
     }
 }
