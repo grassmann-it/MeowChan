@@ -87,7 +87,7 @@ internal sealed class MediaCollectionsDialog : Window
         Grid.SetRow(_editor, 2);
         body.Children.Add(_editor);
         DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_confirm, [_save, _rename, _replace, _delete, _close, _cancel, _open]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _open], leading: [_save, _rename, _replace, _delete]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
