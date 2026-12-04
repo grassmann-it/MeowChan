@@ -43,7 +43,8 @@ internal sealed partial class GalleryViewer
     private SpreadMode _spreadMode;
     private bool _singleSpreadCover = true;
     private GalleryEntry? _spreadNeighborEntry;
-    private CancellationTokenSource? _spreadDecode;
+    // The async load owns the source until the decoder has exited. The viewer can only cancel it.
+    private Action? _cancelSpreadDecode;
     private Bitmap? _spreadBitmap;
     private bool _spreadNeighborUnavailable;
     private bool _galleryPreviousAvailable, _galleryNextAvailable, _galleryHasContinuation;
@@ -118,11 +119,16 @@ internal sealed partial class GalleryViewer
         _next.IsEnabled = _galleryNextAvailable && SpreadTurnDelta(1) != 0;
     }
 
-    private void UpdateSpreadStage()
+    internal void UpdateSpreadStage()
     {
+        if (_terminalRetirement || _viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
+            || !CanPairPages || _image.Source == null || _entry is not { } primary || AllowsMedia?.Invoke(primary) == false)
+        {
+            ClearSpread();
+            return;
+        }
         int current = _filmstrip.CurrentIndex;
-        int? partner = CanPairPages && _image.Source != null
-            ? GallerySpreadPlan.PartnerIndex(_slideshowEntries, current, _singleSpreadCover, SpreadSourcePosition) : null;
+        int? partner = GallerySpreadPlan.PartnerIndex(_slideshowEntries, current, _singleSpreadCover, SpreadSourcePosition);
         if (partner is not int index || _filmstrip.EntryAt(index) is not { } entry || AllowsMedia?.Invoke(entry) == false)
         {
             ClearSpread();
@@ -140,15 +146,18 @@ internal sealed partial class GalleryViewer
         {
             ClearSpread();
             _spreadNeighborEntry = entry;
-            _ = LoadSpreadNeighborAsync(entry);
+            _ = LoadSpreadNeighborAsync(primary, entry);
         }
         PresentSpreadStage();
     }
 
-    private async Task LoadSpreadNeighborAsync(GalleryEntry entry)
+    private async Task LoadSpreadNeighborAsync(GalleryEntry primary, GalleryEntry entry)
     {
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_sessionCancellation);
-        _spreadDecode = request;
+        Action cancel = request.Cancel;
+        _cancelSpreadDecode = cancel;
+        bool IsCurrent() => ReferenceEquals(_cancelSpreadDecode, cancel) && !request.IsCancellationRequested
+            && AllowsMedia?.Invoke(primary) != false && AllowsMedia?.Invoke(entry) != false;
         try
         {
             int rotation = 0;
@@ -162,7 +171,7 @@ internal sealed partial class GalleryViewer
             double width = available.Width * DisplayScale / 2, height = available.Height * DisplayScale;
             GalleryDecodeRequest.Fit target = GalleryRotation.IsQuarterTurn(rotation) ? new(height, width) : new(width, height);
             (Bitmap bitmap, _) = await DecodeImageAsync(entry, target, request.Token);
-            if (request.IsCancellationRequested || !ReferenceEquals(_spreadDecode, request) || AllowsMedia?.Invoke(entry) == false)
+            if (!IsCurrent())
             {
                 GalleryImageCache.Shared.Release(bitmap);
                 return;
@@ -173,7 +182,7 @@ internal sealed partial class GalleryViewer
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error)
         {
-            if (ReferenceEquals(_spreadDecode, request) && !request.IsCancellationRequested)
+            if (IsCurrent())
             {
                 _spreadNeighborUnavailable = true;
                 Serilog.Log.Debug(error, "Could not decode gallery spread page {AssetId}", entry.Asset.AssetId);
@@ -181,9 +190,9 @@ internal sealed partial class GalleryViewer
         }
         finally
         {
-            if (ReferenceEquals(_spreadDecode, request))
+            if (ReferenceEquals(_cancelSpreadDecode, cancel))
             {
-                _spreadDecode = null;
+                _cancelSpreadDecode = null;
                 PresentSpreadStage();
             }
         }
@@ -201,9 +210,9 @@ internal sealed partial class GalleryViewer
 
     private void ClearSpread()
     {
-        CancellationTokenSource? pending = _spreadDecode;
-        _spreadDecode = null;
-        pending?.Cancel();
+        Action? cancel = _cancelSpreadDecode;
+        _cancelSpreadDecode = null;
+        cancel?.Invoke();
         _spreadNeighborEntry = null;
         Bitmap? bitmap = _spreadBitmap;
         _spreadBitmap = null;

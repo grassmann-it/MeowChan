@@ -79,14 +79,18 @@ public partial class MainWindow
     {
         if (_gallery is not { AllowsMedia: not null } viewer) return false;
         if (_galleryContent?.Generation == GalleryContentGeneration()) return false;
+        viewer.UpdateSpreadStage();
         bool Current() => !_isClosing && ReferenceEquals(_gallery, viewer);
         GalleryContentSnapshot? snapshot = await LoadGalleryContentAsync(Current);
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
         viewer.Filmstrip.RefreshPreviewTreatment();
-        if (snapshot.Boundary is not { } boundary) return false;
-        if (_galleryEntries.All(entry => boundary.Allows(entry.Key.Thread))) return false;
+        if (snapshot.Boundary is not { } boundary || _galleryEntries.All(entry => boundary.Allows(entry.Key.Thread)))
+        {
+            viewer.UpdateSpreadStage();
+            return false;
+        }
 
         List<GalleryEntry> entries = _galleryEntries.Where(entry => boundary.Allows(entry.Key.Thread)).ToList();
         int index = entries.FindIndex(entry => entry.EntryKey == viewer.CurrentEntry?.EntryKey);
