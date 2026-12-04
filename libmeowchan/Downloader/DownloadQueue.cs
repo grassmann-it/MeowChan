@@ -1802,6 +1802,25 @@ public partial class DownloadQueue
                 cancellation.Token, volume: job.Item.ExpectedTargetVolume, profile: expectedLease,
                 allowSmallerReserveProbe: initialPartial != null).ConfigureAwait(false)).Ready;
             if (targetBlocked) return;
+            if (initialPartial is { PrefixSha256: null } legacy)
+            {
+                // Older profiles have exact file evidence but no digest for the confirmed
+                // prefix. Upgrade that receipt before an append can invalidate its stamp.
+                using var input = RegularProfileFile.OpenRead(legacy.Path);
+                if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
+                string sha = Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(input,
+                    cancellation.Token).ConfigureAwait(false));
+                if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
+                var upgraded = legacy with { PrefixSha256 = sha };
+                using var transition = EnterDurable(job.Item, producerAdmission, continuation: true);
+                var access = WorkStateAccess.For(JournalFor(job.Item)!);
+                var saved = access.FindMedia(new(ResourceUrl(job.Item), legacy.Item.WorkGeneration!.Value,
+                    job.Item.MediaIdentifier, job.Item.Variant, job.Item.DestinationPath));
+                if (saved == null || saved.ResumeReceipt != legacy.ToReceipt()
+                    || !access.TryCommitMedia(saved with { ResumeReceipt = upgraded.ToReceipt() }, saved, producerAdmission))
+                    throw new StaleMediaWorkException();
+                worker.PartialDownload = initialPartial = upgraded;
+            }
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
             await worker.ExecuteAdmittedAsync(expectedLease, producerAdmission, cancellation.Token).ConfigureAwait(false);

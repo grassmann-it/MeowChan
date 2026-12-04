@@ -285,7 +285,11 @@ public sealed partial class MediaStore
             && MediaIntegrityValidation.Acquisition(item) == partial.Revision
             && (item.MaximumActualBytes == null || partial.Validator.Length <= item.MaximumActualBytes)
             && MatchesTargetVolume(Path.GetDirectoryName(partial.Path)!, item)
-            && RegularProfileFile.TryGetIdentity(partial.Path) == partial.Identity;
+            && MatchesDownloadPrefix(partial, RegularProfileFile.TryGetIdentity(partial.Path));
+
+    private static bool MatchesDownloadPrefix(MediaDownloadPartial prefix, RegularProfileFileIdentity? observed) =>
+        observed == prefix.Identity || prefix.PrefixSha256 is { Length: 64 } && observed is { } current
+        && NamesSameLocalFile(current, prefix.Identity) && current.Size >= prefix.Offset && current.Size <= prefix.Validator.Length;
 
     internal MediaDownloadPartial? RestoreDownloadPartial(DownloadItem item, MediaDownloadResumeReceipt receipt, bool mayRetry)
     {
@@ -302,7 +306,7 @@ public sealed partial class MediaStore
             && item.ExpectedTargetVolume == receipt.TargetVolume && receipt.ReadValidator() is { } validator
             && receipt.Revision == MediaIntegrityValidation.Acquisition(item))
         {
-            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity);
+            MediaDownloadPartial partial = new(path, item, receipt.Revision, validator, receipt.Identity, receipt.PrefixSha256);
             // A missing mount is a storage wait. Recheck the file when its volume returns.
             if (!MatchesTargetVolume(directory, item) || CanResumeDownload(item, partial)) return partial;
         }
@@ -340,6 +344,8 @@ public sealed partial class MediaStore
         string temporaryPath = prefix?.Path ?? Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
         RegularProfileFileIdentity? interruptedFile = null;
+        FileDigest? interruptedDigest = null;
+        bool committedPrefix = false;
         RegularProfileFileIdentity? stagedStamp = null;
         RegularProfileFileIdentity? localTemporaryIdentity = null;
         RegularProfileFileIdentity? localFlushedIdentity = null;
@@ -362,12 +368,14 @@ public sealed partial class MediaStore
                 try
                 {
                     digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync,
-                        item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length).ConfigureAwait(false);
+                        item.MaximumActualBytes, counters, prefix?.Offset ?? 0, validator?.Length, prefix?.PrefixSha256,
+                        validator == null ? null : partial => interruptedDigest = partial).ConfigureAwait(false);
                 }
                 catch (Exception error) when (validator != null && retain != null && !cancellationToken.IsCancellationRequested
                     && error is HttpIOException or HttpRequestException or TimeoutException)
                 {
                     await temporaryStream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                    temporaryStream.Flush(flushToDisk: true);
                     interruptedFile = RegularProfileFile.TryGetIdentity(temporaryStream);
                     throw;
                 }
@@ -660,6 +668,7 @@ public sealed partial class MediaStore
                         continue;
                     }
                     if (stagedFile != null) verifyLocalManifest!();
+                    committedPrefix = prefix != null;
                     return ToResult(item, publishedPath, digest, reused) with
                     {
                         AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal, PublishedFile = publishedStamp,
@@ -681,11 +690,12 @@ public sealed partial class MediaStore
         {
             // Some filesystems settle timestamps when the last write handle closes.
             if (validator != null && retain != null && interruptedFile is { } written
+                && interruptedDigest is { } measured && written.Size == measured.Length
                 && written.Size > 0 && written.Size < validator.Length
                 && MatchesTargetVolume(directory, item) && RegularProfileFile.TryGetIdentity(temporaryPath) is { } named
                 && written.Size == named.Size && NamesSameLocalFile(written, named))
             {
-                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item), validator, named));
+                retain(new MediaDownloadPartial(temporaryPath, item, MediaIntegrityValidation.Acquisition(item), validator, named, measured.Sha256));
                 ownsTemporary = false;
             }
             throw;
@@ -694,7 +704,8 @@ public sealed partial class MediaStore
         {
             // A refused local attempt may have found that this spelling now reaches another
             // directory. It only owns the staging name if it still identifies its own file.
-            if (ownsTemporary && MatchesTargetVolume(directory, item)
+            if (ownsTemporary && (prefix == null || committedPrefix)
+                && MatchesTargetVolume(directory, item)
                 && localTemporaryIdentity is { } written && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current
                 && NamesSameLocalFile(written, current)
                 && ((localFlushedIdentity ?? stagedStamp) is not { } flushed || current == flushed))
@@ -722,7 +733,7 @@ public sealed partial class MediaStore
         try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         { throw new ResumeMediaFromStartException(); }
-        if (RegularProfileFile.TryGetIdentity(stream) == prefix.Identity) return stream;
+        if (MatchesDownloadPrefix(prefix, RegularProfileFile.TryGetIdentity(stream))) return stream;
         stream.Dispose();
         throw new ResumeMediaFromStartException();
     }
@@ -836,7 +847,8 @@ public sealed partial class MediaStore
 
     private static async Task<FileDigest> CopyAndHashAsync(Stream source, Stream destination,
         CancellationToken cancellationToken, Func<int, CancellationToken, Task>? throttleAsync = null, long? maximumBytes = null,
-        SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null)
+        SourceCounters? counters = null, long prefixLength = 0, long? downloadLength = null, string? prefixSha256 = null,
+        Action<FileDigest>? interrupted = null)
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
@@ -853,6 +865,12 @@ public sealed partial class MediaStore
                 hasher.Append(buffer.AsSpan(0, count));
             }
 
+            if (prefixSha256 != null && hasher.CurrentSha256 != prefixSha256)
+                throw new ResumeMediaFromStartException();
+            // The previous run may have appended bytes after the last journal receipt.
+            // Compare their retransmission before extending the held object.
+            long unconfirmed = prefixLength == 0 ? 0 : destination.Length - prefixLength;
+            byte[]? previousTail = unconfirmed > 0 ? new byte[bufferSize] : null;
             int bytesRead;
             while ((bytesRead = await source.ReadAsync(buffer.AsMemory(0, bufferSize), cancellationToken).ConfigureAwait(false)) != 0)
             {
@@ -866,8 +884,17 @@ public sealed partial class MediaStore
                 }
                 if (maximumBytes is long maximum && nextLength > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
-                await destination.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
-                Interlocked.Add(ref counters.DiskWritten, bytesRead);
+                int existing = (int)Math.Min(unconfirmed, bytesRead);
+                if (existing != 0)
+                {
+                    await destination.ReadExactlyAsync(previousTail!.AsMemory(0, existing), cancellationToken).ConfigureAwait(false);
+                    Interlocked.Add(ref counters.DiskRead, existing);
+                    if (!previousTail.AsSpan(0, existing).SequenceEqual(buffer.AsSpan(0, existing)))
+                        throw new ResumeMediaFromStartException();
+                    unconfirmed -= existing;
+                }
+                await destination.WriteAsync(buffer.AsMemory(existing, bytesRead - existing), cancellationToken).ConfigureAwait(false);
+                Interlocked.Add(ref counters.DiskWritten, bytesRead - existing);
                 hasher.Append(buffer.AsSpan(0, bytesRead));
             }
 
@@ -875,6 +902,11 @@ public sealed partial class MediaStore
             if (downloadLength is long total && hasher.Length < total)
                 throw new HttpIOException(HttpRequestError.ResponseEnded, "The media response ended before its advertised length.");
             return hasher.Complete();
+        }
+        catch (Exception error) when (interrupted != null && error is HttpIOException or HttpRequestException or TimeoutException)
+        {
+            interrupted(hasher.Complete());
+            throw;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
@@ -950,6 +982,7 @@ public sealed partial class MediaStore
             ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
 
         internal long Length { get; private set; }
+        internal string CurrentSha256 => Convert.ToHexStringLower(_sha256.GetCurrentHash());
 
         internal void Append(ReadOnlySpan<byte> bytes)
         {
