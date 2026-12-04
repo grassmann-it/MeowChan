@@ -406,12 +406,19 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             }
             OnPropertyChanged();
             // A switched-off source moves every watched thread of it at once; the source itself reports that single
-            // transition, so entering or leaving the state is only a debug detail per thread.
-            Logger.Write(value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
-                ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information,
-                "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
+            // transition, so entering or leaving the state is only a debug detail per thread. Every recheck flips
+            // between the routine states, so only entering or leaving an error, gone or stopped state is information.
+            Logger.Write(ActivityLogLevel(previous, value), "Thread {ThreadId} activity changed to: {Activity}", ThreadId, value);
         }
     }
+
+    internal static Serilog.Events.LogEventLevel ActivityLogLevel(ThreadActivity previous, ThreadActivity value) =>
+        value == ThreadActivity.SourceUnavailable || previous == ThreadActivity.SourceUnavailable
+            || IsRoutineActivity(previous) && IsRoutineActivity(value)
+            ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
+
+    private static bool IsRoutineActivity(ThreadActivity activity) => activity is ThreadActivity.Pending
+        or ThreadActivity.Checking or ThreadActivity.Downloading or ThreadActivity.Finished or ThreadActivity.NoMedia;
 
     public int TotalMediaCount
     {

@@ -240,7 +240,8 @@ public partial class DownloadQueue
 
     internal void NotifyAdmissionTargetsChanged()
     {
-        lock (_stateLock) PulseCapacityLocked();
+        // Every waiter rechecks its own admission target, not only the next selected one.
+        lock (_stateLock) PulseCapacityLocked(everyWaiter: true);
     }
 
     private static void RequireCurrentAdmissionTarget(DownloadItem item)
@@ -937,7 +938,7 @@ public partial class DownloadQueue
                             cleanup = CleanupWaitLocked(item);
                             if (cleanup == null)
                             {
-                                created = new AdmissionWaiter(item);
+                                created = new AdmissionWaiter(item, parkBlocked);
                                 createdNode = _admissionWaiters.AddLast(created);
                                 PulseCapacityLocked();
                                 admitted = true;
@@ -980,7 +981,7 @@ public partial class DownloadQueue
                     if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
                     blocked = parkBlocked && IsTargetBlocked(item);
                     selected = !blocked && ReferenceEquals(NextWaiterLocked(), waiter);
-                    changed = _capacityChanged.Task;
+                    changed = waiter.Woken;
                 }
                 if (item.QueueProfileFailure == null) RequireCurrentAdmissionTarget(item);
                 if (blocked)
@@ -1026,7 +1027,7 @@ public partial class DownloadQueue
         lock (_stateLock)
         {
             if (!ReferenceEquals(waiter.Item, item)) { waiter.Item = item; PulseCapacityLocked(); }
-            changed = _capacityChanged.Task;
+            changed = waiter.Woken;
         }
         // A target change may have completed the previous signal. Recheck before a full queue can send us to sleep.
         if (item.QueueProfileFailure == null) RequireCurrentAdmissionTarget(item);
@@ -1550,28 +1551,51 @@ public partial class DownloadQueue
     private AdmissionWaiter? NextWaiterLocked()
     {
         DownloadPriority preferred = _preferManualAdmission ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
-        AdmissionWaiter[] eligible = _admissionWaiters.Where(waiter => waiter.TargetReady
-            && !IsTargetBlocked(waiter.Item)).ToArray();
-        UserDownloadPriority? group = PreferredUserGroupLocked(
-            eligible.Any(waiter => GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.High),
-            eligible.Any(waiter => GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.Normal), admission: true);
+        // Runs on every capacity pulse; walk the waiters in place instead of materializing them.
+        bool high = false, normal = false;
+        foreach (AdmissionWaiter waiter in _admissionWaiters)
+        {
+            if (!waiter.TargetReady || IsTargetBlocked(waiter.Item)) continue;
+            if (GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.High) high = true;
+            else normal = true;
+            if (high && normal) break;
+        }
+        UserDownloadPriority? group = PreferredUserGroupLocked(high, normal, admission: true);
         if (group == null) return null;
         AdmissionWaiter? fallback = null;
-        foreach (AdmissionWaiter waiter in eligible)
+        foreach (AdmissionWaiter waiter in _admissionWaiters)
         {
-            if (GetUserPriorityLocked(waiter.Thread) != group) continue;
+            if (!waiter.TargetReady || IsTargetBlocked(waiter.Item) || GetUserPriorityLocked(waiter.Thread) != group) continue;
             fallback ??= waiter;
             if (GetPriorityLocked(waiter.Thread) == preferred) return waiter;
         }
         return fallback;
     }
 
-    private void PulseCapacityLocked()
+    /// <summary>
+    /// Wakes target probes and parked producers, but only the admission waiter that would be selected now,
+    /// plus parking waiters whose target is blocked. Every selection change pulses again, so the next
+    /// waiter is woken when its predecessor is admitted, leaves or sleeps on a full queue.
+    /// </summary>
+    private void PulseCapacityLocked(bool everyWaiter = false)
     {
         TaskCompletionSource previous = _capacityChanged;
         _capacityChanged = CreateCompletionSource();
         previous.TrySetResult();
+        AdmissionWaiter? selected = everyWaiter ? null : NextWaiterLocked();
+        long woken = 0;
+        if (selected != null) { selected.Wake(); woken++; }
+        foreach (AdmissionWaiter waiter in _admissionWaiters)
+        {
+            if (ReferenceEquals(waiter, selected)) continue;
+            if (everyWaiter || waiter.ParkBlocked && waiter.TargetReady && IsTargetBlocked(waiter.Item)) { waiter.Wake(); woken++; }
+        }
+        Interlocked.Add(ref _admissionWakeups, woken);
     }
+
+    /// <summary>Total admission-waiter wakeups; a pulse wakes the selected waiter, not every waiter.</summary>
+    internal long AdmissionWakeupsForTests => Interlocked.Read(ref _admissionWakeups);
+    private long _admissionWakeups;
 
     private List<QueuedDownload> ReserveWorkersLocked()
     {
@@ -2327,12 +2351,25 @@ public partial class DownloadQueue
 
     private sealed class PriorityState { public DownloadPriority Priority { get; set; } }
     private sealed record ScheduledWork(DownloadItem Item, MediaWork Work);
-    private sealed class AdmissionWaiter(DownloadItem item)
+    private sealed class AdmissionWaiter(DownloadItem item, bool parkBlocked)
     {
+        private TaskCompletionSource _woken = CreateCompletionSource();
         public DownloadItem Item { get; set; } = item;
         public IThread Thread => Item.Thread;
         public bool TargetReady { get; set; }
+        public bool ParkBlocked { get; } = parkBlocked;
         public CancellationTokenSource Closed { get; } = new();
+
+        /// <summary>Read under the queue state lock, together with the selection check it guards.</summary>
+        public Task Woken => _woken.Task;
+
+        /// <summary>Called under the queue state lock.</summary>
+        public void Wake()
+        {
+            TaskCompletionSource previous = _woken;
+            _woken = CreateCompletionSource();
+            previous.TrySetResult();
+        }
     }
     private readonly record struct PreparedDownload(ThreadIdentity Thread, JobIdentity Job);
 
