@@ -298,6 +298,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(config);
             LoadShutdownLimitDraft(config);
             LoadAdaptiveRecheckDraft(config);
+            LoadMediaVerificationDraft(config);
             LoadFooterDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
@@ -897,6 +898,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1048,6 +1050,7 @@ namespace MeowChan
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseShutdownLimitTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
+                RaiseMediaVerificationTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
@@ -1280,6 +1283,7 @@ namespace MeowChan
                 candidate.DownloadPath = normalizedPath!;
                 candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
                 ApplyAdaptiveRecheckDraft(candidate);
+                ApplyMediaVerificationDraft(candidate);
                 candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
                 candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
                 candidate.SaveUrlsOnExit = SaveUrlsOnExit;
@@ -1479,6 +1483,7 @@ namespace MeowChan
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
+            LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);

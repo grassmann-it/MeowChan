@@ -13,6 +13,7 @@ public partial class DownloadQueue
     internal const int CompletedMediaVerificationMinHours = 1;
     internal const int CompletedMediaVerificationDefaultHours = 72;
     internal const int CompletedMediaVerificationMaxHours = 30 * 24;
+    internal const int CompletedMediaVerificationsMinPerMinute = 1;
     internal const int CompletedMediaVerificationsDefaultPerMinute = 60;
     internal const int CompletedMediaVerificationsMaxPerMinute = 600;
 
@@ -35,7 +36,7 @@ public partial class DownloadQueue
         get { lock (_stateLock) return _completedMediaVerificationsPerMinute; }
         set
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, CompletedMediaVerificationsMinPerMinute);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, CompletedMediaVerificationsMaxPerMinute);
             lock (_stateLock)
             {
@@ -55,17 +56,17 @@ public partial class DownloadQueue
         lock (_stateLock)
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
 
-        TimeSpan age = now - receipt.VerifiedAt;
         string directory = TargetPath(item);
-        if (age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)
-            || !Path.IsPathFullyQualified(stamp.OriginalPath ?? string.Empty)
+        if (!Path.IsPathFullyQualified(stamp.OriginalPath ?? string.Empty)
             || !ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(stamp.OriginalPath), directory)
             || _targets.ReadVolume(directory) != receipt.Volume
             || LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, stamp.OriginalPath))
             return false;
         // A known changed original is a repair. Ordinary renewal or a changed manifest uses the background lane.
-        repairNeeded = !stamp.OriginalMatches()
-            || item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
+        repairNeeded = !stamp.OriginalMatches();
+        TimeSpan age = now - receipt.VerifiedAt;
+        if (repairNeeded || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
+        repairNeeded = item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
         return !repairNeeded && stamp.ManifestMatches();
     }
 

@@ -1523,6 +1523,38 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                <TextBlock x:Name="CompletedMediaVerificationHoursFieldLabel" Text="{Binding CompletedMediaVerificationHoursLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationHoursInput" AutomationProperties.AutomationId="CompletedMediaVerificationHoursInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationHoursFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationHoursLabel}"
+                                    AutomationProperties.HelpText="{Binding CompletedMediaVerificationHoursHelp}" Value="{Binding CompletedMediaVerificationHours, Mode=TwoWay}"
+                                    Minimum="{Binding CompletedMediaVerificationHoursMinimum}" Maximum="{Binding CompletedMediaVerificationHoursMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationHoursHint}">
+                                    <ToolTip.Tip><TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding #CompletedMediaVerificationHoursInput.Tag}" /></ToolTip.Tip>
+                                </desktop:SettingsNumberInput>
+                                <TextBlock x:Name="CompletedMediaVerificationHoursInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" VerticalAlignment="Center">
+                                <TextBlock x:Name="CompletedMediaVerificationsPerMinuteFieldLabel" Text="{Binding CompletedMediaVerificationsPerMinuteLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationsPerMinuteInput" AutomationProperties.AutomationId="CompletedMediaVerificationsPerMinuteInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationsPerMinuteFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationsPerMinuteLabel}"
+                                    AutomationProperties.HelpText="{Binding CompletedMediaVerificationsPerMinuteHelp}" Value="{Binding CompletedMediaVerificationsPerMinute, Mode=TwoWay}"
+                                    Minimum="{Binding CompletedMediaVerificationsPerMinuteMinimum}" Maximum="{Binding CompletedMediaVerificationsPerMinuteMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationsPerMinuteHint}">
+                                    <ToolTip.Tip><TextBlock MaxWidth="360" TextWrapping="Wrap" Text="{Binding #CompletedMediaVerificationsPerMinuteInput.Tag}" /></ToolTip.Tip>
+                                </desktop:SettingsNumberInput>
+                                <TextBlock x:Name="CompletedMediaVerificationsPerMinuteInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <!-- P9: the filename template of exported originals; empty keeps the current naming. -->
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,0,0,12">
                         <TextBlock x:Name="ExportFilenameTemplateFieldLabel" Text="{Binding ExportFilenameTemplateLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
