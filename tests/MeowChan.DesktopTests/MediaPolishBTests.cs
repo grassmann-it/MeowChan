@@ -99,6 +99,33 @@ public sealed class MediaPolishBTests : IDisposable
         Assert.DoesNotContain(" …", text, StringComparison.Ordinal);
         if (code != "en") Assert.NotEqual("More suggestions…", text);
     }
+
+    [Fact]
+    public void DefaultImportBatchNameUsesDisplayTimeInActiveAppLanguage()
+    {
+        DateTimeOffset instant = new(2026, 12, 4, 14, 55, 0, TimeSpan.Zero);
+
+        Texts.SetLanguage("en");
+        string english = ManualImportSession.DefaultBatchName(instant);
+        Assert.Equal(Texts.T("import.batch.default", DisplayTime.Exact(instant)), english);
+        Assert.DoesNotContain("2026-12-04", english, StringComparison.Ordinal);
+
+        Texts.SetLanguage("de");
+        string german = ManualImportSession.DefaultBatchName(instant);
+        Assert.Equal(Texts.T("import.batch.default", DisplayTime.Exact(instant)), german);
+        Assert.NotEqual(english, german);
+    }
+
+    private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative)));
+
+    [Fact]
+    public void MediaPanelSourceFactsFormatPostedAtWithDisplayTimeExact()
+    {
+        string panelSource = Source("Desktop/Views/Media/MediaPage.Panel.cs");
+        Assert.Contains("DisplayTime.Exact(posted)", panelSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("entry.PostedAt?.ToString(\"g\"", panelSource, StringComparison.Ordinal);
+    }
 }
 
 [Collection("Avalonia global state")]

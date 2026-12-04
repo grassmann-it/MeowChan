@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -88,7 +87,7 @@ internal sealed class ManualImportSession
         && NewCount + LinkedCount > 0 && BatchNameValid;
 
     internal static string DefaultBatchName(DateTimeOffset now) =>
-        Texts.T("import.batch.default", now.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        Texts.T("import.batch.default", DisplayTime.Exact(now));
 
     /// <summary>Adds files or folders (each once) and checks the selection again.</summary>
     internal void AddRoots(IEnumerable<string> paths)
