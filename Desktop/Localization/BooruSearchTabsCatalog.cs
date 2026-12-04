@@ -52,6 +52,7 @@ internal static class BooruSearchTabsCatalog
         ("settings.booru.newSearchTarget.new", "New tab", "Neuer Tab"),
         ("settings.booru.newSearchTarget.current", "Current tab", "Aktueller Tab"),
         ("booru.tabs.new", "New search tab", "Neuer Such-Tab"),
+        ("booru.tabs.menuHint", "Right-click or press Shift+F10 to open the tab menu.", "Rechtsklick oder Umschalt+F10 öffnet das Tab-Menü."),
         ("booru.tabs.rename", "Rename tab", "Tab umbenennen"),
         ("booru.tabs.rename.name", "Tab name", "Tab-Name"),
         ("booru.tabs.rename.hint", "Leave the name blank to use the automatic title.", "Lass den Namen leer, um den automatischen Titel zu verwenden."),
