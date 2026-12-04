@@ -16,7 +16,7 @@ internal sealed partial class BooruAccountBinding
         {
             if (!_scoped.TryGetValue(slot, out BooruAccountBinding? binding))
             {
-                binding = new(_lease, _store, _enabled) { _slot = slot, _active = _active };
+                binding = new(_lease, _store, _enabled) { _slot = slot, _active = _active, _root = this };
                 _scoped.Add(slot, binding);
             }
             return binding;
@@ -76,17 +76,32 @@ internal sealed partial class BooruAccountBinding
         });
     }
 
+    /// <summary>
+    /// The selection this session last read or wrote. Hops of an operation compare against this published value instead
+    /// of rereading the profile file. Every write through this binding republishes it and any failed or foreign write
+    /// (the legacy reference changed by a scoped binding) retires it, so the next check reads the file once more.
+    /// </summary>
     private bool TryReadReference(out BooruAccountSelection selection)
     {
+        long revision = Interlocked.Read(ref _selectionRevision);
+        if (Volatile.Read(ref _published) is { } published && published.Revision == revision)
+        {
+            selection = published.Value;
+            return true;
+        }
+
+        Interlocked.Increment(ref _selectionReads);
         if (_slot is null)
         {
             bool readable = TryReadLegacyReference(out Guid? id);
             selection = BooruAccountSelection.Empty with { Reference = id };
+            if (readable) Volatile.Write(ref _published, new(selection, revision));
             return readable;
         }
         try
         {
             selection = BooruAccountSelection.Read(_lease, _slot);
+            Volatile.Write(ref _published, new(selection, revision));
             return true;
         }
         catch (Exception error) when (IsProfileFailure(error))
@@ -94,6 +109,59 @@ internal sealed partial class BooruAccountBinding
             selection = BooruAccountSelection.Empty;
             return false;
         }
+    }
+
+    private sealed record PublishedSelection(BooruAccountSelection Value, long Revision);
+    private PublishedSelection? _published;
+    private long _selectionRevision;
+    private long _selectionReads;
+    private BooruAccountBinding? _root;
+
+    /// <summary>Profile reads of the account selection by this binding and its scopes (tests and diagnostics).</summary>
+    internal long SelectionReads
+    {
+        get
+        {
+            long reads = Interlocked.Read(ref _selectionReads);
+            lock (_gate) foreach (BooruAccountBinding binding in _scoped.Values) reads += binding.SelectionReads;
+            return reads;
+        }
+    }
+
+    /// <summary>A capture that started before this call will not be reused; the next check reads the file.</summary>
+    private void ForgetSelection() => Interlocked.Increment(ref _selectionRevision);
+
+    private void PublishSelection(BooruAccountSelection value)
+    {
+        // Mirror BooruAccountSelection.Write, which deletes an empty file that reads back as Empty.
+        if (value.Reference is null && value.PendingDeletion.Length == 0) value = BooruAccountSelection.Empty;
+        long revision = Interlocked.Increment(ref _selectionRevision);
+        Volatile.Write(ref _published, new(value, revision));
+    }
+
+    private void WriteSelection(BooruAccountSelection value)
+    {
+        try { BooruAccountSelection.Write(_lease, _slot!, value); }
+        catch
+        {
+            ForgetSelection();
+            throw;
+        }
+        PublishSelection(value);
+    }
+
+    /// <summary>Changes the profile-wide legacy reference and retires the root's published copy.</summary>
+    private void ChangeLegacyReference(Guid? previous, Guid? next)
+    {
+        BooruAccountBinding owner = _root ?? this;
+        try { BooruSecretReference.Change(_lease, previous, next); }
+        catch
+        {
+            owner.ForgetSelection();
+            throw;
+        }
+        if (ReferenceEquals(owner, this)) PublishSelection(BooruAccountSelection.Empty with { Reference = next });
+        else owner.ForgetSelection();
     }
 
     private BooruAccountStatus GetStatus(BooruAccountScope scope, BooruAccountDescriptor descriptor, CancellationToken token)
@@ -169,7 +237,8 @@ internal sealed partial class BooruAccountBinding
         if (selection.PendingDeletion.Length >= BooruAccountSelection.MaximumPending - 1)
         {
             Clean(selection);
-            selection = BooruAccountSelection.Read(_lease, _slot!);
+            ForgetSelection();
+            if (!TryReadReference(out selection)) return new(BooruAccountState.ProfileUnavailable);
             if (selection.PendingDeletion.Length >= BooruAccountSelection.MaximumPending - 1)
                 return new(BooruAccountState.StoreUnavailable, SecretStoreStatus.Unavailable);
         }
@@ -180,7 +249,7 @@ internal sealed partial class BooruAccountBinding
         {
             if (generation != _generation || !_active || !_enabled) return new(BooruAccountState.ProfileUnavailable);
             // Keep an opaque cleanup entry if the process exits after the keyring write.
-            BooruAccountSelection.Write(_lease, _slot!, staged);
+            WriteSelection(staged);
         }
 
         bool written = false;
@@ -190,7 +259,7 @@ internal sealed partial class BooruAccountBinding
             SecretStoreStatus status = _store.Write(target, payload, token);
             if (status != SecretStoreStatus.Available)
             {
-                BooruAccountSelection.Write(_lease, _slot!, selection);
+                WriteSelection(selection);
                 return new(StateOf(status));
             }
             written = true;
@@ -199,7 +268,7 @@ internal sealed partial class BooruAccountBinding
             {
                 if (generation != _generation || !_active || !_enabled) return new(BooruAccountState.ProfileUnavailable);
                 selection = DetachReference(selection) with { Reference = next };
-                BooruAccountSelection.Write(_lease, _slot!, selection);
+                WriteSelection(selection);
                 _revocationPending = false;
                 committed = true;
             }
@@ -224,7 +293,7 @@ internal sealed partial class BooruAccountBinding
                 return new(BooruAccountState.ProfileUnavailable);
             if (state != BooruAccountState.Ready) return new(state);
             var grants = (BooruAccountGrant)selection.Grants | grant;
-            BooruAccountSelection.Write(_lease, _slot!, selection with { Grants = (int)grants });
+            WriteSelection(selection with { Grants = (int)grants });
             return new(BooruAccountState.Ready, Grants: grants);
         }
     }
@@ -240,10 +309,10 @@ internal sealed partial class BooruAccountBinding
             {
                 if (!selection.PendingDeletion.Contains(id))
                     selection = selection with { PendingDeletion = [.. selection.PendingDeletion, id] };
-                BooruAccountSelection.Write(_lease, _slot!, selection);
-                BooruSecretReference.Change(_lease, legacy, null);
+                WriteSelection(selection);
+                ChangeLegacyReference(legacy, null);
             }
-            else BooruAccountSelection.Write(_lease, _slot!, selection);
+            else WriteSelection(selection);
         }
         catch (Exception error) when (IsProfileFailure(error))
         {
@@ -287,7 +356,7 @@ internal sealed partial class BooruAccountBinding
             result ??= status;
         }
         if (pending.Count != selection.PendingDeletion.Length)
-            BooruAccountSelection.Write(_lease, _slot!, selection with { PendingDeletion = [.. pending] });
+            WriteSelection(selection with { PendingDeletion = [.. pending] });
         return result;
     }
 

@@ -175,7 +175,7 @@ internal sealed partial class BooruAccountBinding
         bool detached = false;
         try
         {
-            BooruSecretReference.Change(_lease, previous, null);
+            ChangeLegacyReference(previous, null);
             detached = true;
         }
         catch (Exception error) when (IsProfileFailure(error)) { }
@@ -202,7 +202,7 @@ internal sealed partial class BooruAccountBinding
             {
                 if (!_active || !_enabled || generation != _generation)
                     return new(BooruAccountState.ProfileUnavailable);
-                BooruSecretReference.Change(_lease, previous, next);
+                ChangeLegacyReference(previous, next);
                 _revocationPending = false;
                 committed = true;
             }
