@@ -318,7 +318,7 @@ internal sealed class PostFilterDialog : Window
 
     private static string PostKey(HiddenPost post) => post.Thread.Source + "/" + post.Thread.Board + "/" + post.Thread.Thread + "/" + post.Post;
 
-    private void OnGotFocus(object? sender, GotFocusEventArgs e)
+    private void OnGotFocus(object? sender, FocusChangedEventArgs e)
     {
         RowFocus? found = null;
         foreach (RuleLine line in _ruleLines.Values)
