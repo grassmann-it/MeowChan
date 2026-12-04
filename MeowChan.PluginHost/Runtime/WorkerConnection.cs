@@ -13,6 +13,8 @@ namespace MeowChan.PluginHost.Runtime;
 
 internal sealed class WorkerConnection : IAsyncDisposable
 {
+    private static readonly TimeSpan TemporaryMonitorInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan TemporaryWatcherCoalesceDelay = TimeSpan.FromMilliseconds(100);
     private readonly Process _process;
     private readonly int _processId;
     private readonly OwnedProcessTree _processTree;
@@ -23,12 +25,21 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly PluginWorkerOptions _options;
     private readonly IPluginHostServices _services;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationToken _lifetimeToken;
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
     private readonly ConcurrentDictionary<string, Task> _serviceTasks = new();
     private readonly Task _reader;
     private readonly Task _logs;
     private readonly Task _temporaryMonitor;
     private readonly Channel<byte> _temporaryActivity = Channel.CreateBounded<byte>(1);
+    private readonly object _temporaryScanGate = new();
+    private readonly List<(long Target, TaskCompletionSource Waiter)> _temporaryScanWaiters = new();
+    private long _temporaryScanRequested;
+    private long _temporaryScanCompleted;
+    private bool _temporaryWatcherDirty;
+    private bool _temporaryMonitorCompleted;
+    private int _watcherFallbackPolling;
+    private FileSystemWatcher? _workspaceWatcher;
     private readonly string _workingDirectory;
     private long _observedTemporaryBytes;
     private readonly BoundedLog _log;
@@ -72,8 +83,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _process = process; _processId = process.Id; Identity = identity; _options = options; _services = services; _processLease = processLease;
         _codec = new(process.StandardOutput.BaseStream, process.StandardInput.BaseStream);
         _log = new(options.MaximumLogBytes);
+        _lifetimeToken = _lifetime.Token;
         _logs = ReadLogsAsync();
         _reader = ReadLoopAsync();
+        _workspaceWatcher = TryStartWorkspaceWatcher(_workingDirectory);
         _temporaryMonitor = MonitorTemporaryAsync();
     }
 
@@ -195,6 +208,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             ? Http.PluginHostHttp.MetadataHistory.BindOperation(context, lifetime.Token, TimeProvider.System) : null;
         if (!_pending.TryAdd(id, pending)) { booruOperation?.Dispose(); throw new InvalidOperationException(); }
         _temporaryActivity.Writer.TryWrite(0);
+        TResponse result;
         try
         {
             await _codec.WriteAsync(envelope, lifetime.Token).ConfigureAwait(false);
@@ -207,7 +221,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                     throw new InvalidDataException("Malformed worker failure payload.");
                 throw new PluginWorkerException(error.Code, error.Message);
             }
-            return WireJson.Read<TResponse>(response.Payload);
+            result = WireJson.Read<TResponse>(response.Payload);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
         {
@@ -239,7 +253,12 @@ internal sealed class WorkerConnection : IAsyncDisposable
             // operation abort, and no later service call can reserve another send.
             booruOperation?.Dispose();
             await lifetime.CancelAsync().ConfigureAwait(false);
+            if (_pending.IsEmpty && !_lifetimeToken.IsCancellationRequested)
+                await FlushTemporaryCheckAsync().ConfigureAwait(false);
         }
+        if (Volatile.Read(ref _failure) is Exception failure)
+            throw failure as PluginWorkerException ?? new PluginWorkerException("stopped", "Worker call was invalidated.", failure);
+        return result;
     }
 
     internal static bool IsBooruOperation(string operation) => operation is "booru.search" or "booru.post";
@@ -398,7 +417,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         catch (Exception exception) when (exception is OperationCanceledException or IOException or ObjectDisposedException) { }
     }
     public long GetTemporaryBytes() => Interlocked.Read(ref _observedTemporaryBytes);
-    private long ScanTemporaryBytes() => ScanWorkspaceBytes(_workingDirectory, _options.MaximumTemporaryBytes, _lifetime.Token);
+    private long ScanTemporaryBytes() => ScanWorkspaceBytes(_workingDirectory, _options.MaximumTemporaryBytes, _lifetimeToken);
     internal static long ScanWorkspaceBytes(string path, long maximum, CancellationToken token = default)
     {
         try
@@ -442,35 +461,235 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OverflowException) { return maximum + 1; }
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "WorkerConnection owns the returned watcher and disposes it in MonitorTemporaryAsync and DisposeCoreAsync.")]
+    private FileSystemWatcher? TryStartWorkspaceWatcher(string workingDirectory)
+    {
+        FileSystemWatcher? watcher = null;
+        try
+        {
+            watcher = new FileSystemWatcher(workingDirectory)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite
+            };
+            watcher.Created += OnWorkspaceChanged;
+            watcher.Changed += OnWorkspaceChanged;
+            watcher.Deleted += OnWorkspaceChanged;
+            watcher.Renamed += OnWorkspaceRenamed;
+            watcher.Error += OnWorkspaceWatcherError;
+            watcher.EnableRaisingEvents = true;
+            return watcher;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or PlatformNotSupportedException or NotSupportedException or ArgumentException
+            or System.ComponentModel.Win32Exception)
+        {
+            watcher?.Dispose();
+            Volatile.Write(ref _watcherFallbackPolling, 1);
+            return null;
+        }
+    }
+
+    private void DisposeWorkspaceWatcher()
+    {
+        FileSystemWatcher? watcher = Interlocked.Exchange(ref _workspaceWatcher, null);
+        if (watcher == null) return;
+        try { watcher.EnableRaisingEvents = false; } catch (Exception) { }
+        watcher.Created -= OnWorkspaceChanged;
+        watcher.Changed -= OnWorkspaceChanged;
+        watcher.Deleted -= OnWorkspaceChanged;
+        watcher.Renamed -= OnWorkspaceRenamed;
+        watcher.Error -= OnWorkspaceWatcherError;
+        watcher.Dispose();
+    }
+
+    private void OnWorkspaceChanged(object sender, FileSystemEventArgs e) => RequestWatcherTemporaryScan();
+    private void OnWorkspaceRenamed(object sender, RenamedEventArgs e) => RequestWatcherTemporaryScan();
+    private void OnWorkspaceWatcherError(object sender, ErrorEventArgs e)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _lifetimeToken.IsCancellationRequested) return;
+        bool fatal = e.GetException() is not InternalBufferOverflowException;
+        if (!fatal && sender is FileSystemWatcher watcher)
+        {
+            try { fatal = !watcher.EnableRaisingEvents; }
+            catch (ObjectDisposedException) { return; }
+        }
+        if (fatal) Volatile.Write(ref _watcherFallbackPolling, 1);
+        RequestWatcherTemporaryScan();
+    }
+
+    private void RequestWatcherTemporaryScan()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _lifetimeToken.IsCancellationRequested) return;
+        bool signal;
+        lock (_temporaryScanGate)
+        {
+            if (_temporaryMonitorCompleted) return;
+            signal = !_temporaryWatcherDirty;
+            _temporaryWatcherDirty = true;
+        }
+        if (signal) _temporaryActivity.Writer.TryWrite(0);
+    }
+
+    private Task FlushTemporaryCheckAsync()
+    {
+        TaskCompletionSource waiter;
+        lock (_temporaryScanGate)
+        {
+            if (_temporaryMonitorCompleted || _lifetimeToken.IsCancellationRequested) return Task.CompletedTask;
+            long target = ++_temporaryScanRequested;
+            waiter = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _temporaryScanWaiters.Add((target, waiter));
+        }
+        _temporaryActivity.Writer.TryWrite(0);
+        return waiter.Task;
+    }
+
+    private bool HasPendingTemporaryFlush()
+    {
+        lock (_temporaryScanGate) return _temporaryScanRequested > _temporaryScanCompleted;
+    }
+
+    private void CompleteTemporaryScanWaiters(long completedGeneration)
+    {
+        List<TaskCompletionSource>? completed = null;
+        lock (_temporaryScanGate)
+        {
+            if (completedGeneration > _temporaryScanCompleted) _temporaryScanCompleted = completedGeneration;
+            for (int index = _temporaryScanWaiters.Count - 1; index >= 0; index--)
+            {
+                if (_temporaryScanWaiters[index].Target <= _temporaryScanCompleted)
+                {
+                    (completed ??= new()).Add(_temporaryScanWaiters[index].Waiter);
+                    _temporaryScanWaiters.RemoveAt(index);
+                }
+            }
+        }
+        if (completed != null)
+            foreach (TaskCompletionSource waiter in completed)
+                waiter.TrySetResult();
+    }
+
+    private void CompleteAllTemporaryScanWaiters()
+    {
+        List<TaskCompletionSource>? remaining = null;
+        lock (_temporaryScanGate)
+        {
+            _temporaryMonitorCompleted = true;
+            if (_temporaryScanWaiters.Count > 0)
+            {
+                remaining = new(_temporaryScanWaiters.Count);
+                foreach ((_, TaskCompletionSource waiter) in _temporaryScanWaiters) remaining.Add(waiter);
+                _temporaryScanWaiters.Clear();
+            }
+        }
+        if (remaining != null)
+            foreach (TaskCompletionSource waiter in remaining)
+                waiter.TrySetResult();
+    }
+
+    private async Task<bool> WaitForActivityOrTimeoutAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+        try
+        {
+            return await _temporaryActivity.Reader.WaitToReadAsync(timeoutCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private bool ObserveTemporaryBudget()
+    {
+        long ownBytes = ScanTemporaryBytes();
+        Interlocked.Exchange(ref _observedTemporaryBytes, ownBytes);
+        bool fits = _sharedBudget?.ObserveWorker(_workingDirectory, ownBytes) ?? true;
+        long totalBytes = Math.Max(_sharedBudget?.Total ?? ownBytes, _temporaryBytes?.Invoke() ?? ownBytes);
+        PerformanceDiagnostics.Record("filter.worker.temporary", fits ? "observed" : "limit", asset: Identity.InstanceId, value: ownBytes);
+        if (!fits || ownBytes > _workspaceQuota || ownBytes > _options.MaximumTemporaryBytes || totalBytes > _options.MaximumTemporaryBytes)
+        {
+            Fail(new PluginWorkerException("temporary-limit", "The shared plugin temporary workspace budget was exceeded."));
+            _processTree.Kill();
+            return false;
+        }
+        return true;
+    }
+
     private async Task MonitorTemporaryAsync()
     {
         try
         {
-            while (true)
+            long nextActiveTick = 0;
+            while (!_lifetimeToken.IsCancellationRequested)
             {
-                await _temporaryActivity.Reader.ReadAsync(_lifetime.Token).ConfigureAwait(false);
-                if (_pending.IsEmpty) continue;
-                using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
-                while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false) && !_pending.IsEmpty)
+                while (_temporaryActivity.Reader.TryRead(out _)) { }
+                bool flushRequested, watcherDirty;
+                lock (_temporaryScanGate)
                 {
-                    long ownBytes = ScanTemporaryBytes();
-                    Interlocked.Exchange(ref _observedTemporaryBytes, ownBytes);
-                    bool fits = _sharedBudget?.ObserveWorker(_workingDirectory, ownBytes) ?? true;
-                    long totalBytes = Math.Max(_sharedBudget?.Total ?? ownBytes, _temporaryBytes?.Invoke() ?? ownBytes);
-                    PerformanceDiagnostics.Record("filter.worker.temporary", fits ? "observed" : "limit", asset: Identity.InstanceId, value: ownBytes);
-                    if (!fits || ownBytes > _workspaceQuota || ownBytes > _options.MaximumTemporaryBytes || totalBytes > _options.MaximumTemporaryBytes)
+                    flushRequested = _temporaryScanRequested > _temporaryScanCompleted;
+                    watcherDirty = _temporaryWatcherDirty;
+                }
+                if (!flushRequested && !watcherDirty)
+                {
+                    bool activeOrPolling = !_pending.IsEmpty || Volatile.Read(ref _watcherFallbackPolling) != 0;
+                    if (!activeOrPolling)
                     {
-                        Fail(new PluginWorkerException("temporary-limit", "The shared plugin temporary workspace budget was exceeded."));
-                        _processTree.Kill(); return;
+                        nextActiveTick = 0;
+                        await _temporaryActivity.Reader.WaitToReadAsync(_lifetimeToken).ConfigureAwait(false);
+                        continue;
+                    }
+                    long now = Environment.TickCount64;
+                    if (nextActiveTick == 0) nextActiveTick = now + (long)TemporaryMonitorInterval.TotalMilliseconds;
+                    long remainingMs = nextActiveTick - now;
+                    if (remainingMs > 0)
+                    {
+                        bool signaled = await WaitForActivityOrTimeoutAsync(TimeSpan.FromMilliseconds(remainingMs), _lifetimeToken).ConfigureAwait(false);
+                        if (signaled) continue;
+                    }
+                    nextActiveTick = 0;
+                    if (_pending.IsEmpty && Volatile.Read(ref _watcherFallbackPolling) == 0) continue;
+                }
+                else if (!flushRequested && watcherDirty)
+                {
+                    // Coalesce bursts of filesystem events without delaying an explicit post-call flush.
+                    long deadline = Environment.TickCount64 + (long)TemporaryWatcherCoalesceDelay.TotalMilliseconds;
+                    while (true)
+                    {
+                        while (_temporaryActivity.Reader.TryRead(out _)) { }
+                        if (HasPendingTemporaryFlush()) break;
+                        long remainingMs = deadline - Environment.TickCount64;
+                        if (remainingMs <= 0) break;
+                        await WaitForActivityOrTimeoutAsync(TimeSpan.FromMilliseconds(remainingMs), _lifetimeToken).ConfigureAwait(false);
                     }
                 }
+
+                long snapshot;
+                lock (_temporaryScanGate)
+                {
+                    snapshot = _temporaryScanRequested;
+                    _temporaryWatcherDirty = false;
+                }
+                nextActiveTick = 0;
+
+                bool ok = ObserveTemporaryBudget();
+                CompleteTemporaryScanWaiters(snapshot);
+                if (!ok) return;
             }
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
         catch (Exception exception)
         {
             Fail(new PluginWorkerException("temporary-budget", "The worker temporary workspace budget could not be monitored.", exception));
             _processTree.Kill();
+        }
+        finally
+        {
+            DisposeWorkspaceWatcher();
+            CompleteAllTemporaryScanWaiters();
         }
     }
     private static bool WorkspaceIsAbsent(string path)
@@ -539,6 +758,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         finally
         {
+            DisposeWorkspaceWatcher();
             // In particular, a failed native job query must still release handles and
             // admission before propagating its diagnostic to the owner.
             _processTree.Dispose(); _process.Dispose(); _codec.Dispose(); _lifetime.Dispose(); _processLease.Dispose(); await TryDeleteWorkspaceAsync(_workingDirectory).ConfigureAwait(false);

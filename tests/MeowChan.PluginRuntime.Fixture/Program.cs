@@ -4,6 +4,17 @@ using MeowChan.PluginRuntime.Fixture;
 
 if (args.Length == 0) return 0;
 if (args[0] == "child") { await Task.Delay(Timeout.InfiniteTimeSpan); return 0; }
+if (args[0] == "child-temp")
+{
+    int bytes = int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    string gate = Path.Combine(Path.GetDirectoryName(Environment.CurrentDirectory)!, args[2] + ".go");
+    while (!File.Exists(gate)) await Task.Delay(10);
+    string dir = Path.Combine(Environment.CurrentDirectory, "idle-child");
+    Directory.CreateDirectory(dir);
+    await File.WriteAllBytesAsync(Path.Combine(dir, Guid.NewGuid().ToString("N") + ".bin"), new byte[bytes]);
+    await Task.Delay(Timeout.InfiniteTimeSpan);
+    return 0;
+}
 ProcessGroup.InitializeWorker();
 Stream output = Console.OpenStandardOutput();
 if (args[0] == "oversize")
