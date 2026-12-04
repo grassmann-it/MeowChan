@@ -10,6 +10,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.VisualTree;
 using Avalonia.Input;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -305,7 +306,19 @@ public partial class MainWindow
         host.IsVisible = true;
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
-        _gallery.Focus();
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
+        if (!preferenceOwner.Focus())
+        {
+            // The content presenter can attach the new viewer on the next layout turn.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_isClosing || _gallerySuspended || !ReferenceEquals(_gallery, preferenceOwner)
+                    || !host.IsEffectivelyVisible || preferenceOwner.IsKeyboardFocusWithin) return;
+                IInputElement? focused = FocusManager?.GetFocusedElement();
+                if (focused == null || ReferenceEquals(focused, originFocus) || origin?.IsKeyboardFocusWithin == true)
+                    preferenceOwner.Focus();
+            }, DispatcherPriority.Loaded);
+        }
         UpdateGalleryInteractionAvailability();
         UpdateGalleryScope();
         if (selectThreads != null)

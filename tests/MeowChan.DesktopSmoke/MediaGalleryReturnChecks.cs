@@ -134,14 +134,41 @@ internal static partial class MediaPageChecks
                     && filtered.Filmstrip.CurrentIndex == nextRow);
                 Require(Enumerable.Range(0, results.Length).All(index => filtered.Filmstrip.EntryAt(index)?.Post?.PostId == results[index].PostId),
                     "The gallery filmstrip must contain the filtered media in grid order, with no excluded results.");
+                await UntilAsync(() => filtered.IsKeyboardFocusWithin);
                 if (filteredCaptures != null)
                     Program.CaptureWindow(shell, "gallery-filtered-filmstrip.png", filteredCaptures);
-                await native.KeyAsync(MediaNativeInput.Left);
-                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow - 1].PostId && filtered.Filmstrip.CurrentIndex == nextRow - 1);
-                await native.KeyAsync(MediaNativeInput.Right);
-                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow].PostId && filtered.Filmstrip.CurrentIndex == nextRow);
-                await native.KeyAsync(MediaNativeInput.Right);
-                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow + 1].PostId && filtered.Filmstrip.CurrentIndex == nextRow + 1);
+                await MoveInFilmstripAsync(MediaNativeInput.Left, nextRow - 1);
+                await MoveInFilmstripAsync(MediaNativeInput.Right, nextRow);
+                await MoveInFilmstripAsync(MediaNativeInput.Right, nextRow + 1);
+
+                async Task MoveInFilmstripAsync(ulong key, int index)
+                {
+                    Require(filtered.IsKeyboardFocusWithin,
+                        "The visible gallery did not own keyboard focus before its arrow key: "
+                        + shell.FocusManager?.GetFocusedElement()?.GetType().Name);
+                    MediaLibraryEntry expected = results[index];
+                    await native.KeyAsync(key);
+                    try
+                    {
+                        await UntilAsync(() => filtered.CurrentEntry?.Key.AssetId == expected.AssetId
+                            && filtered.CurrentEntry?.Post?.PostId == expected.PostId);
+                    }
+                    catch (TimeoutException error)
+                    {
+                        throw new InvalidOperationException($"Gallery key {key:x} should display post {expected.PostId}, asset {expected.AssetId}; "
+                            + $"actual post {filtered.CurrentEntry?.Post?.PostId}, asset {filtered.CurrentEntry?.Key.AssetId}, "
+                            + $"filmstrip index {filtered.Filmstrip.CurrentIndex}, gallery focus {filtered.IsKeyboardFocusWithin}.", error);
+                    }
+                    try { await UntilAsync(() => filtered.Filmstrip.CurrentIndex == index); }
+                    catch (TimeoutException error)
+                    {
+                        throw new InvalidOperationException($"Gallery key {key:x} displayed the expected asset, "
+                            + $"but filmstrip index was {filtered.Filmstrip.CurrentIndex} instead of {index}.", error);
+                    }
+                    Require(filtered.Filmstrip.EntryAt(index)?.EntryKey == filtered.CurrentEntry?.EntryKey,
+                        "The filmstrip selected a different occurrence than the gallery displayed.");
+                }
+                Require(filtered.IsKeyboardFocusWithin, "The gallery lost keyboard focus before Escape.");
                 await native.KeyAsync(MediaNativeInput.Escape);
                 await UntilAsync(() => !galleryHost.IsVisible && mediaHost.IsVisible);
                 await shell.GalleryCleanupTask.WaitAsync(Deadline);
@@ -168,6 +195,7 @@ internal static partial class MediaPageChecks
                     && oneMatch.Filmstrip.EntryAt(0)?.EntryKey == oneMatch.CurrentEntry?.EntryKey);
                 Require(oneMatch.Filmstrip.EntryAt(0)?.Key.AssetId == occurrence.AssetId,
                     "The filmstrip must show the matching occurrence, not its filtered-out duplicate.");
+                await UntilAsync(() => oneMatch.IsKeyboardFocusWithin);
                 await native.KeyAsync(MediaNativeInput.Escape);
                 await UntilAsync(() => !galleryHost.IsVisible && mediaHost.IsVisible);
                 await shell.GalleryCleanupTask.WaitAsync(Deadline);
