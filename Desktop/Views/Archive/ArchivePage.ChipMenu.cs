@@ -28,12 +28,12 @@ public partial class ArchivePage
     /// Gives a chip that has no menu yet its menu. <paramref name="tagName"/> marks an own-tag chip; <paramref name="toggle"/> is the
     /// draft chip's switch between include and exclude (an applied chip has none). An applied chip removes its filter by a new search.
     /// </summary>
-    private ContextMenuHost AttachFilterChipMenu(ClosableTag chip, Action remove, string? tagName = null, bool excluded = false, Action? toggle = null,
+    private void AttachFilterChipMenu(ClosableTag chip, Action remove, string? tagName = null, bool excluded = false, Action? toggle = null,
         bool applied = false)
     {
         string label = FilterTagLabel(chip);
         FilterChipMenuOptions options = ChipMenuOptions(label, tagName, applied);
-        return WorkspaceChips.AttachMenu(chip, () => options.IsSuppressed!() ? null
+        WorkspaceChips.SetMenu(chip, () => options.IsSuppressed!() ? null
             : FilterChipMenu.Compose(label, tagName, excluded, toggle, remove, options, options.IsAvailable?.Invoke() ?? true));
     }
 
