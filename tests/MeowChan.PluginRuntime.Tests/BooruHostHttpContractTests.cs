@@ -9,6 +9,7 @@ using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
+using Xunit.Abstractions;
 
 namespace MeowChan.PluginRuntime.Tests;
 
@@ -18,7 +19,7 @@ namespace MeowChan.PluginRuntime.Tests;
 /// attempt timeout and cancellation, and non-interference with ordinary chan sources.
 /// Fake transports and a manual clock only; no network.
 /// </summary>
-public sealed class BooruHostHttpContractTests
+public sealed class BooruHostHttpContractTests(ITestOutputHelper output)
 {
     [Fact]
     public async Task SafebooruDapiEmptyHtml200FailsClosed()
@@ -122,7 +123,8 @@ public sealed class BooruHostHttpContractTests
                 {
                     Headers = { ETag = new("\"x\"") }
                 });
-            return Task.FromResult(Response(HttpStatusCode.OK, "{}"));
+            string? encoding = request.RequestUri.AbsolutePath == "/posts.json" ? "identity" : null;
+            return Task.FromResult(Response(HttpStatusCode.OK, "{}"u8.ToArray(), encoding));
         });
         using HttpClient transport = new(handler);
         using AccountFixture account = new(source);
@@ -142,7 +144,8 @@ public sealed class BooruHostHttpContractTests
             Assert.Equal(0, account.Store.ReadCount);
             Assert.Empty(seen);
 
-            Assert.IsType<HostHttpResponse>(await SendBoundAsync(metadata, typed));
+            HostHttpResponse authenticated = Assert.IsType<HostHttpResponse>(await SendBoundAsync(metadata, typed));
+            Assert.Equal("{}"u8.ToArray(), authenticated.Body);
             Assert.Equal((metadata.Url, credential), Assert.Single(seen));
 
             using HttpResponseMessage downloaded = await media.GetAsync(new Uri(origin, "image.jpg")).WaitAsync(Bound);
@@ -935,6 +938,117 @@ public sealed class BooruHostHttpContractTests
         finally { gz.Services.CloseJob(gzJob); }
     }
 
+    [Fact]
+    public async Task IdentityBodyIsByteExactAndAvoidsAtLeastOneBodyOfAllocationsPerResponse()
+    {
+        const int repeats = 8;
+        byte[] body = new byte[BooruHostHttp.MaximumWireBytes];
+        new Random(6302).NextBytes(body);
+        body[0] = (byte)'{';
+        using Rig rig = new((_, _, _) => Task.FromResult(Response(HttpStatusCode.OK, body, "identity")));
+        BooruJob job = rig.Services.OpenJob();
+        try
+        {
+            Assert.IsType<HostHttpResponse>(await rig.Send(job).WaitAsync(Bound)); // Warm regular host path.
+            MeasureOriginalIdentityBuffers(body);
+            long original = 0;
+            long current = 0;
+            for (int index = 0; index < repeats; index++)
+            {
+                original += MeasureOriginalIdentityBuffers(body);
+                rig.Clock.Advance(BooruHostHttp.MinimumStartSpacing);
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                Task<HostHttpResult> pending = rig.Send(job);
+                Assert.True(pending.IsCompletedSuccessfully);
+                HostHttpResult result = await pending;
+                current += GC.GetAllocatedBytesForCurrentThread() - start;
+                Assert.Equal(body, Assert.IsType<HostHttpResponse>(result).Body);
+            }
+
+            Assert.True(original - current >= (long)body.Length * repeats);
+            output.WriteLine($"{repeats} responses of {body.Length} bytes: "
+                + $"{original / repeats} allocated bytes per original buffer path -> {current / repeats} per full host call.");
+        }
+        finally { rig.Services.CloseJob(job); }
+    }
+
+    // Measure the original two-pass buffering separately. This leaves the original
+    // host overhead out of the comparison and therefore understates the saving.
+    private static long MeasureOriginalIdentityBuffers(byte[] body)
+    {
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        using MemoryStream raw = new(body, writable: false);
+        using MemoryStream wire = new();
+        byte[] chunk = new byte[64 * 1024];
+        Copy(raw, wire, chunk);
+        using MemoryStream decoded = new(wire.ToArray(), writable: false);
+        using MemoryStream output = new();
+        Copy(decoded, output, chunk);
+        GC.KeepAlive(output.ToArray());
+        return GC.GetAllocatedBytesForCurrentThread() - start;
+
+        static void Copy(MemoryStream input, MemoryStream target, byte[] chunk)
+        {
+            int count;
+            while ((count = input.Read(chunk)) != 0)
+                target.Write(chunk.AsSpan(0, count));
+        }
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("identity", 0)]
+    [InlineData("IDENTITY, identity", 200)]
+    public async Task IdentityAndAbsentEncodingPreserveHeadersWithMissingOrInaccurateLengths(string? encodings, int? length)
+    {
+        byte[] body = "{\"known\":true}"u8.ToArray();
+        DateTimeOffset modified = DateTimeOffset.UnixEpoch;
+        using Rig rig = new((_, _, _) =>
+        {
+            TrackingContent content = new() { DeclaredLength = length, Body = body };
+            foreach (string encoding in encodings?.Split(", ") ?? [])
+                content.Headers.ContentEncoding.Add(encoding);
+            content.Headers.ContentType = new("application/json");
+            content.Headers.LastModified = modified;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = content,
+                Headers = { ETag = new("\"metadata\""), CacheControl = new() { MaxAge = TimeSpan.FromSeconds(30) } }
+            });
+        });
+        BooruJob job = rig.Services.OpenJob();
+        try
+        {
+            HostHttpResponse response = Assert.IsType<HostHttpResponse>(await rig.Send(job));
+            Assert.Equal(body, response.Body);
+            Assert.Equal(new SourceValidators("\"metadata\"", modified), response.Validators);
+            Assert.Equal("application/json", response.Headers["Content-Type"]);
+            Assert.Equal("max-age=30", response.Headers["Cache-Control"]);
+            Assert.False(response.Headers.ContainsKey("Content-Length"));
+            Assert.False(response.Headers.ContainsKey("Content-Encoding"));
+        }
+        finally { rig.Services.CloseJob(job); }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1)]
+    public async Task ActualIdentityBodyOneByteOverWireLimitIsRejectedDespiteLengthHint(int? length)
+    {
+        byte[] body = new byte[BooruHostHttp.MaximumWireBytes + 1];
+        using TrackingContent content = new() { DeclaredLength = length, Body = body };
+        content.Headers.ContentEncoding.Add("identity");
+        using Rig rig = new((_, _, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
+        BooruJob job = rig.Services.OpenJob();
+        try
+        {
+            Assert.Equal("metadata-too-large", Assert.IsType<HostHttpFailure>(await rig.Send(job)).Failure.Code);
+            Assert.True(content.StreamOpened);
+            Assert.Equal(1, rig.Sends);
+        }
+        finally { rig.Services.CloseJob(job); }
+    }
+
     [Theory]
     [InlineData("gzip")]
     [InlineData("deflate")]
@@ -957,16 +1071,19 @@ public sealed class BooruHostHttpContractTests
         finally { big.Services.CloseJob(bigJob); }
     }
 
-    [Fact]
-    public async Task StackedEncodingsDecodeInReverseOrderButMoreThanTwoAreRejected()
+    [Theory]
+    [InlineData("br", "gzip")]
+    [InlineData("identity", "identity")]
+    public async Task StackedEncodingsDecodeInReverseOrderButMoreThanTwoAreRejected(string outer, string excess)
     {
         byte[] small = Encoding.UTF8.GetBytes("{\"stacked\":1}");
-        byte[] twice = Encode(Encode(small, "gzip"), "br"); // "gzip, br"
+        byte[] gzip = Encode(small, "gzip");
+        byte[] twice = outer == "identity" ? gzip : Encode(gzip, outer);
         using (Rig rig = new((_, _, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.OK, twice);
             response.Content.Headers.ContentEncoding.Add("gzip");
-            response.Content.Headers.ContentEncoding.Add("br");
+            response.Content.Headers.ContentEncoding.Add(outer);
             return Task.FromResult(response);
         }))
         {
@@ -978,7 +1095,7 @@ public sealed class BooruHostHttpContractTests
         using Rig three = new((_, _, _) =>
         {
             HttpResponseMessage response = Response(HttpStatusCode.OK, small);
-            foreach (string name in new[] { "gzip", "gzip", "gzip" }) response.Content.Headers.ContentEncoding.Add(name);
+            for (int index = 0; index < 3; index++) response.Content.Headers.ContentEncoding.Add(excess);
             return Task.FromResult(response);
         });
         BooruJob threeJob = three.Services.OpenJob();
@@ -1112,6 +1229,30 @@ public sealed class BooruHostHttpContractTests
     }
 
     [Fact]
+    public async Task CallerCancellationDuringIdentityBodyReadPropagatesWithoutRetry()
+    {
+        using BlockingIdentityBody body = new();
+        using Rig rig = new((_, _, _) =>
+        {
+            HttpResponseMessage response = new(HttpStatusCode.OK) { Content = new StreamContent(body) };
+            response.Content.Headers.ContentEncoding.Add("identity");
+            return Task.FromResult(response);
+        });
+        BooruJob job = rig.Services.OpenJob();
+        using CancellationTokenSource cancellation = new();
+        try
+        {
+            Task<HostHttpResult> pending = rig.Send(job, token: cancellation.Token);
+            await body.Started.Task.WaitAsync(Bound);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(Bound));
+            Assert.Equal(1, rig.Sends);
+            Assert.True(body.WasDisposed);
+        }
+        finally { rig.Services.CloseJob(job); }
+    }
+
+    [Fact]
     public async Task CallerCancellationDuringRetryDelayPropagatesAndNeverSendsAgain()
     {
         using Rig rig = new((_, _, _) => Task.FromResult(Response(HttpStatusCode.BadGateway, "x")));
@@ -1218,10 +1359,34 @@ public sealed class BooruHostHttpContractTests
 
     private sealed class TrackingContent : HttpContent
     {
-        internal long DeclaredLength { get; init; }
+        internal long? DeclaredLength { get; init; }
+        internal byte[] Body { get; init; } = [];
         internal bool StreamOpened { get; private set; }
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
-        protected override bool TryComputeLength(out long length) { length = DeclaredLength; return true; }
-        protected override Task<Stream> CreateContentReadStreamAsync() { StreamOpened = true; return Task.FromResult<Stream>(new MemoryStream()); }
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(Body).AsTask();
+        protected override bool TryComputeLength(out long length) { length = DeclaredLength.GetValueOrDefault(); return DeclaredLength.HasValue; }
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            StreamOpened = true;
+            return Task.FromResult<Stream>(new MemoryStream(Body, writable: false));
+        }
+    }
+
+    private sealed class BlockingIdentityBody : MemoryStream
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool WasDisposed { get; private set; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) WasDisposed = true;
+            base.Dispose(disposing);
+        }
     }
 }
