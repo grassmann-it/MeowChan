@@ -88,6 +88,49 @@ public sealed class TaggingPageShellTests
             Assert.Equal(selected.Key, Assert.IsType<TaggingQueueRow>(list.SelectedItem).Key);
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReturningToWithoutTagsReflectsAnIndependentTagWrite(bool addTag) =>
+        WithTaggingPage(false, async (window, session, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            page.Filter = TaggingQueueFilter.Untagged;
+            Assert.Equal(2, page.Rows.Count);
+            TagQueueKey tagged = page.Rows[0].Key;
+            TagQueueKey selected = page.Rows[1].Key;
+            page.ShownList.SelectedIndex = 1;
+            TagQueueSnapshot before = session.GetTagQueue()!;
+            Button start = Find<Button>(window, "TaggingStart");
+            Assert.True(start.Focus());
+            Press(window, PhysicalKey.Space);
+
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsTagPanelOpen: true }, "the untagged focus walk");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            Assert.Equal(tagged, viewer.Tagging!.Items[0].Key);
+            QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            if (addTag)
+            {
+                GalleryEntry entry = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
+                MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+                await panel.Session.AddAsync("focus-walk-tag");
+                Assert.Contains(session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject), tag => tag.Name.Display == "focus-walk-tag");
+            }
+
+            Button close = Find<Button>(viewer, "GalleryClose");
+            Assert.True(close.Focus());
+            Press(window, PhysicalKey.Enter);
+            await WaitAsync(window, () => !host.IsVisible && start.IsFocused, "the restored start button");
+            Assert.Equal(TaggingQueueFilter.Untagged, page.Filter);
+            Assert.Equal(addTag ? new[] { selected } : new[] { tagged, selected }, page.Rows.Select(row => row.Key));
+            Assert.Equal(selected, Assert.IsType<TaggingQueueRow>(page.ShownList.SelectedItem).Key);
+            TagQueueSnapshot after = session.GetTagQueue()!;
+            Assert.Equal(before.Cursor, after.Cursor);
+            Assert.Equal(before.Revision, after.Revision);
+            Assert.All(after.Items, item => Assert.Equal(TagQueueState.Open, item.State));
+        }, includeSecondImage: true);
+
     [Fact]
     public void TheFocusWalkCopiesPreviousImageTagsAfterPagingAndUndoesThemTogether() =>
         WithTaggingPage(false, async (window, session, _) =>
