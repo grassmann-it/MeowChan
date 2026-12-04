@@ -206,7 +206,7 @@ To use the added site, open **Booru**, select **AIBooru · Disabled** or
 **Gelbooru (gelbooru.com) · Disabled**, and click **Enable** in the tab.
 Account permissions stay with the original source. After its code changes,
 review account access for the new build under **Settings → Sources / Accounts**.
-Gelbooru watcher access has its own approval.
+In 1.2.0, account approval cannot enable Gelbooru.com watchers.
 
 If a startup warning offers **Review bundled repairs**, open it on the affected
 source or plugin card. Compare the endpoints, parameters and account declarations,
@@ -379,7 +379,7 @@ Um sie einzuschalten, öffne **Booru**, wähle **AIBooru · Deaktiviert** oder
 **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
 Kontofreigaben gehören weiterhin zur bisherigen Quelle. Ändert sich ihr Code,
 prüfe den Kontozugriff für den neuen Build unter **Einstellungen → Quellen / Konten**.
-Für Gelbooru-Suchbeobachtungen gibt es eine eigene Freigabe.
+In 1.2.0 kann keine Kontofreigabe Watcher für Gelbooru.com aktivieren.
 
 Bietet die Startwarnung **Gebündelte Reparaturen prüfen** an, öffne die Prüfung
 auf der betroffenen Quellen- oder Pluginkarte. Vergleiche Endpunkte, Parameter
@@ -527,7 +527,7 @@ on the page.
   details. Less common actions have a labelled **More** route. **Plugin details**
   (German: **Plugin-Details**) opens the second level; **Back to source**
   (**Zurück zur Quelle**) returns to the source without changing pages.
-  **Show plugin** (German: **Plugin anzeigen**) and **Show in Plugins** (German:
+  **Plugin details** (German: **Plugin-Details**) and **Show in Plugins** (German:
   **In Plugins zeigen**) routes refer to this same shared page, not two footer destinations.
 - **Status (Diagnostics and Statistics):** Diagnostics starts with its filters
   collapsed in Barebones; a non-default filter opens the group. **Check now**,
@@ -930,12 +930,9 @@ key at provider** opens the provider page for managing or revoking the key.
   **Gelbooru (gelbooru.com) · Disabled** in the source picker and click **Enable** in the tab.
   Then save an API key and numeric **User ID**. MeowChan
   sends DAPI requests for searches and single posts only after their approval.
-  That permission does not cover saved watches. Choose **Allow for watchers**
-  separately and confirm with **Allow**. The dialog names the fields, destination
-  and hourly checks of up to five result pages per watcher. Use **Check now** to retry a
-  check manually if the watcher shows **Error**. If it shows **Paused**, use
-  **Resume** to re-enable automatic checks. Safebooru.org is a separate, anonymous
-  source that supports tag searches and single posts without watchers.
+  Gelbooru.com watchers are unavailable in 1.2.0 even with account approval.
+  Safebooru.org is a separate, anonymous source that supports tag searches and
+  single posts without watchers.
 - **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
   numbered result pages. The query limit is eight tags plus one `rating:` term.
   Guest requests use the site's default filter. With an approved optional API
@@ -966,13 +963,9 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
 - **Gelbooru (gelbooru.com)** startet deaktiviert. Wähle in der Quellenauswahl
   von **Booru** **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
   Speichere dann einen **API-Schlüssel** und die numerische **Benutzer-ID**.
-  MeowChan sendet DAPI-Anfragen für Suchen
-  und Einzelposts erst nach deren Freigabe. Wähle für Suchbeobachtungen
-  **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
-  nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
-  je Suchbeobachtung. Steht die Suchbeobachtung nach der Freigabe auf **Fehler**,
-  starte mit **Jetzt prüfen** eine erneute manuelle Prüfung. Steht sie auf
-  **Pausiert**, aktiviere mit **Fortsetzen** die automatischen Prüfungen wieder.
+  MeowChan sendet DAPI-Anfragen für Suchen und Einzelposts erst nach deren
+  Freigabe. Watcher für Gelbooru.com sind in 1.2.0 auch mit Kontofreigabe
+  nicht verfügbar.
   Safebooru.org ist eine eigene anonyme Quelle für Tag-Suchen und Einzelposts ohne Watcher.
 - **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
   stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
@@ -1111,25 +1104,28 @@ status (**All**, **Active**, **Checking**, **Paused** and **Blocked**, each with
 its count). The filter stays hidden while there is at most one watcher and **All**
 is chosen. **+ New watcher…** opens Booru search, where you start watching.
 
-Select a row to see its source, last check and next check and its findings. Times
-are relative (for example, “5 min ago”, “in 5 min”); the tooltip shows the full
-time in your system format. The details offer **Check now**, **Pause** or
-**Resume**, **Open in Booru**, **Open latest saved file** and a **⋯** (**More
-actions**) menu. Right-click a row, or focus it and press **Shift+F10** or the
-**Menu key**, for the same actions as a context menu. Menu actions apply to that
-row. **Check now** and **Open in Booru** use the source and instance of that
-watcher; **Open in Booru** takes you to its card. If available, **Account…**
-opens the account for that source, including Gelbooru's separate watcher
-approval. A watcher that still lacks that approval cannot be checked: **Check
-now** is disabled, its tooltip gives the reason and **Account…** is offered.
-While the global session pause is on, both the Booru page and Downloads show
-automatic checks as paused.
+Select a row to see its source, last and next check, and findings. Downloads
+shows check times in a compact local format; the card on the Booru page uses
+relative times with the exact time in a tooltip. The details offer **Check
+now**, **Pause** or **Resume**, **Open in Booru**, **Open latest saved file** and
+a **⋯** (**More actions**) menu. Right-click a row, or focus it and press
+**Shift+F10** or the **Menu key**, for the row's context menu. **Check now** and
+**Open in Booru** use the watcher's source and instance; **Open in Booru** takes
+you to its card. If available, **Account…** opens the account for that source.
 
-**Remove** is available here too, so you no longer need the Booru card: choose it
-in the **⋯** menu, in the row's context menu, or press **Delete** on the focused
-row. MeowChan asks “Remove the watcher for …?” in place; confirming ends only
-that watcher and the tab count updates. Downloaded media, provider metadata,
-findings and your own tags stay, exactly as with **Remove** on the Booru card.
+MeowChan 1.2.0 does not run or create Gelbooru.com watchers. Existing watchers
+remain listed, but **Check now** is disabled and **Account…** is not offered
+for them. The API key and numeric user ID are still required for search and
+individual post lookups; no account action unlocks watchers. While the global
+session pause is on, both the Booru page and Downloads show automatic checks as
+paused.
+
+For a watcher that supports removal, choose **Remove** in the **⋯** menu or the
+row's context menu, or press **Delete** on the focused row. MeowChan asks “Remove
+the watcher for …?” in place; confirming ends only that watcher and updates the
+tab count. Downloaded media, provider metadata, findings and your own tags stay.
+If watchers are withheld for the source (as for Gelbooru.com), **Remove** is
+blocked too, including via **Delete**.
 
 **Pause for 1 hour** and **Pause until tomorrow** in the row menu set a
 deadline, which the list shows in your local time. Tomorrow starts at local
@@ -1144,8 +1140,11 @@ watchers whose saved deadlines can no longer be matched.
 
 **Findings (n)** lists posts recorded for this watcher that pass your content
 rules. The newest findings appear first, eight per page, one line each (status,
-post number and time). Use **Previous page** and **Next page** to move through
-the list. A summary line adds up all listed findings and leaves out zero values:
+post number and local time for today, or a short date for earlier finds). The
+row tooltip shows the time in the compact local format. Use **Previous page** and **Next
+page** to move through the list. The summary counts all findings allowed by your
+content rules, across pages and regardless of the **n new** filter. It omits
+zero values:
 **saved**, **queued**, **cancelled** and **not downloaded**; originals whose file
 cannot be found show as **unavailable locally**. When a saved link points to a
 missing file, its row shows **Local link, file unavailable**.
@@ -1158,7 +1157,7 @@ first allowed.
 
 Select a finding and choose **Open post** to open or reuse a post tab
 for its source, instance and post ID. A new search or post tab can make the
-usual request to that source. For a finding marked **Saved locally**,
+usual request to that source. For a finding marked **Saved**,
 **Show in Media** takes you to the saved original.
 
 Expand **Last check report** on the Booru card or at the end of the Downloads
@@ -1184,26 +1183,29 @@ und gewähltem **Alle** bleibt der Filter ausgeblendet. **+ Neuer Watcher…** �
 die Booru-Suche, von der aus du beobachten kannst.
 
 Wähle eine Zeile, um Quelle, letzte und nächste Prüfung sowie die Funde zu
-sehen. Zeiten erscheinen relativ (etwa „vor 5 Min.“, „in 5 Min.“); der Tooltip
-zeigt die volle Zeit im Systemformat. Die Details bieten **Jetzt prüfen**,
-**Pausieren** oder **Fortsetzen**, **In Booru öffnen**, **Neueste gespeicherte
-Datei öffnen** und das Menü **⋯** (**Weitere Aktionen**). Per Rechtsklick auf
-eine Zeile oder mit **Shift+F10** bzw. der **Menütaste** auf der fokussierten
-Zeile öffnest du dieselben Aktionen als Kontextmenü. Die Menüaktionen gelten für
-diese Zeile. **Jetzt prüfen** und **In Booru öffnen** verwenden Quelle und Instanz
-dieser Suchbeobachtung; **In Booru öffnen** führt zu ihrer Karte. Falls
-vorhanden, öffnet **Konto…** das Konto dieser Quelle, bei Gelbooru auch die
-separate Watcher-Freigabe. Fehlt diese Freigabe, lässt sich die Suchbeobachtung
-nicht prüfen: **Jetzt prüfen** ist deaktiviert, der Tooltip nennt den Grund und
-**Konto…** wird angeboten. Solange die globale Sitzungspause aktiv ist, zeigen
-die Booru-Seite und Downloads automatische Prüfungen als pausiert.
+sehen. Downloads zeigt Prüfzeiten in einem kompakten lokalen Format; auf der
+Booru-Karte stehen relative Zeiten mit der genauen Zeit im Tooltip. Die Details
+bieten **Jetzt prüfen**, **Pausieren** oder **Fortsetzen**, **In Booru öffnen**,
+**Neueste gespeicherte Datei öffnen** und das Menü **⋯** (**Weitere Aktionen**).
+Per Rechtsklick oder mit **Shift+F10** bzw. der **Menütaste** auf der fokussierten
+Zeile öffnest du das Kontextmenü dieser Zeile. **Jetzt prüfen** und **In Booru
+öffnen** verwenden Quelle und Instanz der Suchbeobachtung; **In Booru öffnen**
+führt zu ihrer Karte. Falls vorhanden, öffnet **Konto…** das Konto dieser Quelle.
 
-**Entfernen** gibt es auch hier, du brauchst also nicht mehr die Booru-Karte:
-Wähle es im Menü **⋯**, im Kontextmenü der Zeile oder drücke **Entf** auf der
-fokussierten Zeile. MeowChan fragt direkt an der Stelle „Suchbeobachtung für …
-entfernen?“; mit der Bestätigung endet nur diese Suchbeobachtung, und die Zahl im
-Reiter wird aktualisiert. Geladene Medien, Metadaten, Funde und eigene Tags
-bleiben erhalten, genau wie bei **Entfernen** auf der Booru-Karte.
+MeowChan 1.2.0 legt keine Watcher für Gelbooru.com an und führt keine aus.
+Gespeicherte Watcher bleiben sichtbar, aber **Jetzt prüfen** ist deaktiviert und
+**Konto…** wird für sie nicht angeboten. API-Schlüssel und numerische Nutzer-ID
+sind weiterhin für Suche und Einzelpostabrufe nötig; keine Kontoaktion schaltet
+Watcher frei. Solange die globale Sitzungspause aktiv ist, zeigen die Booru-Seite
+und Downloads automatische Prüfungen als pausiert.
+
+Wenn sich eine Suchbeobachtung entfernen lässt, wähle **Entfernen** im Menü
+**⋯** oder im Kontextmenü der Zeile oder drücke **Entf** auf der fokussierten
+Zeile. MeowChan fragt direkt an der Stelle „Suchbeobachtung für … entfernen?“;
+mit der Bestätigung endet nur diese Suchbeobachtung und die Zahl im Reiter wird
+aktualisiert. Geladene Medien, Metadaten, Funde und eigene Tags bleiben erhalten.
+Bei Quellen, deren Watcher gesperrt sind (etwa Gelbooru.com), ist auch
+**Entfernen** gesperrt, einschließlich **Entf**.
 
 **1 Stunde pausieren** und **Bis morgen pausieren** im Zeilenmenü setzen eine
 Frist. Die Liste zeigt sie in deiner Ortszeit. Morgen beginnt um Mitternacht
@@ -1218,9 +1220,12 @@ schreibt, wähle für Suchbeobachtungen ohne zuordenbare Frist **Fortsetzen**.
 
 **Funde (n)** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
 Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite,
-jeweils in einer Zeile (Status, Postnummer und Zeit). Mit **Vorherige Seite** und
-**Nächste Seite** blätterst du durch die Liste. Eine Summenzeile zählt alle
-aufgelisteten Funde zusammen und lässt Nullwerte weg: **gespeichert**, **in
+jeweils in einer Zeile (Status, Postnummer und für heutige Funde die Ortszeit,
+sonst ein kurzes Datum). Der Tooltip zeigt den Zeitpunkt im kompakten lokalen
+Format. Mit **Vorherige Seite** und **Nächste Seite** blätterst du durch
+die Liste. Die Summenzeile zählt alle nach deinen Inhaltsregeln verfügbaren
+Funde, über alle Seiten und unabhängig vom Filter **n neu**. Sie lässt
+Nullwerte weg: **gespeichert**, **in
 Warteschlange**, **abgebrochen** und **nicht geladen**; Originale, deren Datei
 nicht auffindbar ist, erscheinen als **lokal nicht verfügbar**. Ist eine
 verknüpfte Datei nicht erreichbar, steht in der Zeile **Lokal verknüpft, Datei
@@ -1235,7 +1240,7 @@ ausgefilterter Fund kann als neu zählen, wenn deine Regeln ihn erstmals zulasse
 Wähle einen Fund und dann **Post öffnen**, um einen Posttab für
 Quelle, Instanz und Post-ID zu öffnen oder wiederzuverwenden. Ein neuer Such-
 oder Posttab kann die übliche Anfrage an diese Quelle senden. Bei einem
-**Lokal gespeichert** markierten Fund führt **In Medien zeigen** zum Original.
+als **Gespeichert** markierten Fund führt **In Medien zeigen** zum Original.
 
 Klappe auf der Booru-Karte oder ganz unten in den Details unter Downloads den
 **Bericht der letzten Prüfung** auf. Dort steht für jeden sichtbaren neuen Fund, wie die Warteschlange
@@ -1269,10 +1274,10 @@ Prüfung ein Leerhinweis.
   offers **Restart from now**. That accepts the gap: it ends the watcher without
   deleting local data and creates a new one for the same search with a fresh
   baseline. Posts in the gap are not downloaded; files already downloaded stay.
-- **Remove.** Ends that watcher, but keeps downloaded media, provider metadata,
-  findings and your own tags. You can remove a watcher on the Booru card or from
-  **Downloads → Booru Watchers** (**⋯** menu, context menu or **Delete**).
-  Creating a watcher later creates a new observation.
+- **Remove.** For sources that allow watcher commands, this ends the watcher
+  but keeps downloaded media, provider metadata, findings and your own tags.
+  Use the Booru card or **Downloads → Booru Watchers** (**⋯** menu, context menu
+  or **Delete**). Creating a watcher later creates a new observation.
 - **Plugin disabled or quitting.** While the Danbooru plugin is disabled or not
   running, new searches, lookups, **Download original** and watcher commands are
   refused with a notice that the plugin is not available, and no watcher check
@@ -1360,39 +1365,38 @@ This workflow does not support uploads, remote voting or tag edits, pools, or HT
 ### Sources and plugins
 
 **English:** Open **Plugins** from the footer or **More**. In **Show**, choose **Sources**,
-**Image filters** or **All plugins**. **Sources** shows both registered sources and
-source plugins that are not active yet. The sources are listed in two groups,
-**Imageboards** and **Boorus**; each row shows the name, the status and a switch.
-A row that needs a step carries a warning mark and a short word: **Review** when a
-bundled repair waits for your approval, **Restart** when a saved change applies
-at the next start.
+**Image filters** or **All plugins**. **Sources** includes registered sources and
+source plugins that are not active yet, grouped under **Imageboards**, **Boorus**
+and, when applicable, **Other**. A row shows the name and a switch, which may
+be unavailable. The status can be blank. When a step is needed, look for a
+warning and a label such as **Review** for a bundled repair or SDK approval,
+**Restart** for a change that takes effect at next start, or **Needs attention**
+for a problem.
 
-On the right, the page shows the **Source overview** until you select a source.
-The overview names every active source that needs attention, with a one-sentence
-reason and a button for the next step (for example **Review bundled repairs**,
-**Explicitly review SDK transition** or **Details**); when only a restart is
-missing, it says so without a button. Inactive sources with an open note are
-listed separately below. If nothing is open, the overview says that all is well. The search and the
-status filter narrow the list, not the overview.
+The **Source overview** groups warnings by the saved on/off state, not by the
+list's runtime status. A switched-on source that isn't running yet can have a
+warning in the upper group and still appear under **Inactive** in the list.
+Each warning gives a reason and, where applicable, an action such as **Review
+bundled repairs**, **Explicitly review SDK transition** or **Show details**.
+A restart notice has no button. Warnings for switched-off sources are folded
+below. With sources present and no warnings, the expanded overview says all is
+well; without sources, the page shows its empty state. Search and status filters
+narrow the list, not the overview. Opening a filtered-out source from the
+overview can reset the filters.
 
 Select a source for its capabilities,
 observed watches, integrity permission and the plugin behind it. The plugin block
 shows its activation steps and next action; a plugin shared by several sources
 applies to them together. **Plugin details** opens the second level for settings,
 repair, testing and technical information; **Back to source** returns to the source.
-In narrow windows, the list and details appear one after the other, and the
-overview shrinks to a one-line summary that you can expand. Registration
-or a plugin's session status does not prove website availability.
+In narrow windows, the list and details appear one after the other. The
+collapsed overview shows only a disclosure arrow and any warning counts.
+Registration or a plugin's session status does not prove website availability.
 
-In **All plugins**, cards with current or recent request activity come first.
-They stay in that group for ten seconds after the last observed activity to avoid
-jumping between requests. Cards then sort by status (**Active**, **Disabled**,
-**Unavailable**, **Not loaded**) and name, with a stable tie-break for equal names.
-Every card has the same **Sources**, **Filters**, **Running**, **Files** footer.
-Disabled, unavailable, not-loaded or unused plugins show zeros rather than missing
-statistics; active plugins count their effective active release, not pending
-candidate capabilities. **Running** shows current request activity (0 or 1), so it
-can return to zero before the card leaves the recently active sort group.
+**All plugins** uses a grouped list, sorted within groups by localized name,
+with a stable ID to break ties. Multiple builds of one plugin share a row.
+The status card shows the selected build and any next step. If there are several
+builds, open **Older builds** under **Builds** to inspect other versions.
 
 There is no second plugins page: the former Sources & Plugins page is now simply
 called Plugins, and the command IDs are unchanged (its digit follows the footer, see [Page shortcuts and footer numbering](#page-shortcuts-and-footer-numbering); its letter is Ctrl+Shift+X). The compatibility
@@ -1408,21 +1412,24 @@ The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLAC
 
 **Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter **Quellen**
-siehst du registrierte Quellen und noch nicht aktive Quellenplugins. Die Quellen
-stehen in zwei Gruppen, **Imageboards** und **Boorus**; jede Zeile zeigt Name,
-Status und einen Schalter. Eine Zeile mit offenem Schritt trägt ein Warnzeichen
-und ein Kurzwort: **Prüfen**, wenn eine mitgelieferte Reparatur auf deine
-Freigabe wartet, **Neustart**, wenn eine gespeicherte Änderung erst beim nächsten
-Start gilt.
+stehen registrierte Quellen und noch nicht aktive Quellenplugins in den Gruppen
+**Imageboards**, **Boorus** und gegebenenfalls **Sonstige**. Der Statustext kann
+leer und der Schalter nicht bedienbar sein. Steht ein Schritt aus, erscheint ein
+Warnzeichen mit einem Hinweis wie **Prüfen** bei einer Bundle-Reparatur oder
+SDK-Freigabe, **Neustart** bei einer Änderung für den nächsten Start oder
+**Eingriff erforderlich** bei einem Problem.
 
-Rechts zeigt die Seite die **Quellenübersicht**, solange du keine Quelle
-gewählt hast. Sie nennt jede aktive Quelle, die Aufmerksamkeit braucht, mit einem
-Satz zum Grund und einer Schaltfläche für den nächsten Schritt (zum Beispiel
+Die **Quellenübersicht** gruppiert Hinweise nach dem gespeicherten Ein-/Aus-Zustand,
+nicht nach dem Laufzeitstatus der Liste. Eine eingeschaltete, noch nicht laufende
+Quelle kann oben in der Übersicht und zugleich unter **Inaktiv** in der Liste
+stehen. Jeder Hinweis nennt den Grund und bietet gegebenenfalls eine Aktion wie
 **Gebündelte Reparaturen prüfen**, **Übergang ausdrücklich freigeben** oder
-**Details**); fehlt nur ein Neustart, steht das ohne Schaltfläche da. Inaktive
-Quellen mit offenem Hinweis stehen getrennt darunter. Ist nichts offen, meldet die Übersicht, dass
-alles in Ordnung ist. Suche und Statusfilter schränken die Liste ein, nicht die
-Übersicht.
+**Details anzeigen**. Ein Neustarthinweis hat keine Schaltfläche. Hinweise zu
+ausgeschalteten Quellen sind darunter eingeklappt. Gibt es Quellen, aber keine
+Hinweise, meldet die ausgeklappte Übersicht, dass alles in Ordnung ist; ohne
+Quellen erscheint der Leerzustand. Suche und Statusfilter schränken nur die
+Liste ein. Öffnest du eine ausgefilterte Quelle aus der Übersicht, können die
+Filter zurückgesetzt werden.
 
 Wähle eine
 Quelle für Fähigkeiten, Beobachtungen, Integritätserlaubnis und das zugehörige
@@ -1430,19 +1437,15 @@ Plugin. Der Plugin-Block zeigt Aktivierungsschritte und die nächste Aktion. Ver
 ein Plugin mehrere Quellen, gilt seine Einstellung für sie zusammen.
 **Plugin-Details** öffnet die zweite Ebene für Einstellungen, Reparatur, Tests und
 technische Angaben; **Zurück zur Quelle** führt dich zur Quelle zurück. In schmalen
-Fenstern folgen Liste und Details aufeinander, und die Übersicht schrumpft zu
-einer aufklappbaren Zeile. Registrierung und Sitzungsstatus
-belegen nicht, dass die Website erreichbar ist.
+Fenstern folgen Liste und Details aufeinander. Die eingeklappte Übersicht zeigt
+nur den Aufklapppfeil und gegebenenfalls Hinweiszähler. Registrierung und
+Sitzungsstatus belegen nicht, dass die Website erreichbar ist.
 
-Unter **Alle Plugins** stehen Karten mit laufender oder kürzlich beobachteter
-Anfrageaktivität zuerst; nach der letzten Aktivität bleiben sie zehn Sekunden in
-dieser Gruppe, damit die Reihenfolge zwischen Anfragen nicht springt. Danach
-entscheiden Status (aktiv, deaktiviert, nicht verfügbar, nicht geladen) und Name.
-Jede Karte hat dieselbe Fußzeile **Quellen**, **Filter**, **Aktiv**, **Dateien**.
-Deaktivierte, nicht verfügbare, nicht geladene oder ungenutzte Plugins zeigen
-Nullen. Aktive Plugins zählen die tatsächlich aktive Fassung, nicht eine nur
-vorgemerkte. **Aktiv** zeigt die momentane Anfrageaktivität (0 oder 1), unabhängig
-von der Zehn-Sekunden-Haltezeit der Sortierung.
+Unter **Alle Plugins** sind die Zeilen gruppiert und innerhalb der Gruppen nach
+lokalisiertem Namen sortiert. Bei gleichen Namen entscheidet eine stabile ID.
+Mehrere Fassungen desselben Plugins teilen sich eine Zeile. Die Statuskarte
+zeigt den gewählten Build und gegebenenfalls den nächsten Schritt. Unter
+**Fassungen** kannst du **Ältere Builds** aufklappen und einzeln ansehen.
 
 Eine zweite Pluginseite gibt es nicht: Die frühere Seite Quellen & Plugins heißt
 jetzt einfach Plugins; die Befehls-IDs bleiben unverändert (die Ziffer folgt der Fußleiste, siehe [Seitentasten und Fußleistenzählung](#page-shortcuts-and-footer-numbering); der Buchstabe ist Strg+Umschalt+X). Der
@@ -1463,11 +1466,17 @@ or a thread such as `https://rf.dobrochan.net/vichan/d/res/1307.html` under **Do
 If the site is disabled, enable it under **Plugins → Sources**. Updating an older
 vichan bundle can require approval for the added source and host.
 
-For `magrathea.endchan.net`, add a board such as `https://magrathea.endchan.net/{board}/`
-or a thread link under **Downloads → Add**. Magrathea is a source of its own, **Endchan
-Magrathea**, supplied by the Endchan plugin. Its watches, archive and files are kept
-apart from `endchan.net`, even when board names or thread numbers match, and it
-asks for the same activation as the other experimental sources below.
+Once the profile is using the Endchan build that includes **Endchan Magrathea**,
+add a board such as `https://magrathea.endchan.net/{board}/` or a thread link
+under **Downloads → Add**. Submitting a URL does not switch plugin builds. If
+Magrathea is missing after an upgrade, check the Endchan plugin's status under
+**Plugins** before adding the URL.
+
+Magrathea's watches, archive and files stay separate from `endchan.net`, even
+when board names or thread numbers match. Both sources share the Endchan
+plugin's on/off switch, so **Activate and allow differences** for Magrathea
+can also turn on Endchan. The size/MD5 exception applies only to the source
+whose URL you submitted.
 
 Adding a matching URL for a disabled experimental source offers activation.
 For Kohlchan, Wizchan, Endchan, Magrathea, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
@@ -1863,33 +1872,42 @@ is in bytes per second after the displayed MiB/s conversion; it is not a promise
 that a remote source can supply that speed. More concurrent requests do not bypass
 source admission, server cooldowns, disk work or media verification.
 
-**Recheck of saved files.** Once a saved original has been verified in full,
-MeowChan keeps a verification receipt with its file stamp (size, modification
-time, file identity and drive). While the receipt is fresh and the stamp still
-matches, a recheck of the thread does not read the file again. Under **Settings →
-Downloads**, **Recheck saved files after (hours)** sets how long a receipt counts
-(default **72**, allowed **1** to **720**). **Background rechecks (files per
-minute)** limits how many files with an expired receipt are verified per minute
-(default **60**, allowed **1** to **600**); this only happens while no download is
-running or waiting. A file that is missing or changed is queued for repair as soon
-as MeowChan notices it. An outside edit that keeps size, time and identity can
-stay unnoticed until the receipt expires; **Check local files…** always runs a
-full check. Both numbers are part of the draft until you choose **Save**.
+**Recheck of saved files.** The download queue keeps a verification receipt
+for a verified original in the work journal, so it can be reused after a restart.
+When the receipt is fresh and the file stamp (including size, modification time,
+file identity and drive) and media manifest still match, a thread recheck can skip
+reading and hashing that original again. Under **Settings → Downloads**,
+**Recheck saved files after (hours)** sets the receipt lifetime (default **72**,
+range **1–720**). **Background rechecks (files per minute)** caps the recheck
+rate while the download queue is idle and not paused (default **60**, range
+**1–600**). Both values are part of the draft until you choose **Save**.
 
-**Prüfung gespeicherter Dateien.** Hat MeowChan ein gespeichertes Original
-vollständig geprüft, merkt es sich eine Prüfquittung mit dem Datei-Stempel (Größe,
-Änderungszeit, Dateikennung und Laufwerk). Solange die Quittung gültig ist und der
-Stempel passt, liest eine Nachprüfung des Threads die Datei nicht erneut. Unter
-**Einstellungen → Downloads** legt **Gespeicherte Dateien erneut prüfen nach
-(Stunden)** fest, wie lange eine Quittung gilt (Standard **72**, erlaubt **1** bis
-**720**). **Nachprüfung im Hintergrund (Dateien pro Minute)** begrenzt, wie viele
-Dateien mit abgelaufener Quittung pro Minute geprüft werden (Standard **60**,
-erlaubt **1** bis **600**); das geschieht nur, solange kein Download läuft oder
-wartet. Eine fehlende oder geänderte Datei wird zur Reparatur eingeplant, sobald
-MeowChan sie bemerkt. Eine Änderung von außen, die Größe, Zeit und Kennung
-unverändert lässt, kann bis zum Ablauf der Quittung unbemerkt bleiben; **Lokale
-Dateien prüfen…** führt immer eine vollständige Prüfung durch. Beide Zahlen
-gehören bis zum **Speichern** zum Entwurf.
+On a later media observation, an expired receipt can lead to a background
+recheck; expiry alone does not schedule a check. If MeowChan notices a missing
+original or a changed file stamp, it queues the original for repair without
+waiting for the background recheck. An outside edit that preserves the stamp can
+stay unnoticed until the contents are actually checked again. **Check local
+files…** checks independently of the receipt.
+
+**Prüfung gespeicherter Dateien.** Für ein geprüftes Original speichert die
+Download-Warteschlange eine Prüfquittung im Arbeitsjournal. Sie kann nach einem
+Neustart wiederverwendet werden. Solange die Quittung gültig ist und sowohl der
+Dateistempel (u. a. Größe, Änderungszeit, Dateikennung und Laufwerk) als auch das
+Medienmanifest noch passen, kann eine Thread-Nachprüfung das erneute Lesen und
+Hashen des Originals überspringen. Unter **Einstellungen → Downloads** legt
+**Gespeicherte Dateien erneut prüfen nach (Stunden)** die Gültigkeitsdauer fest
+(Standard **72**, Bereich **1–720**). **Nachprüfung im Hintergrund (Dateien pro
+Minute)** begrenzt die Prüfrate, wenn die Download-Warteschlange frei und nicht
+pausiert ist (Standard **60**, Bereich **1–600**). Beide Werte gehören bis zum
+**Speichern** zum Entwurf.
+
+Bei einer späteren Medienbeobachtung kann eine abgelaufene Quittung zur
+Nachprüfung im Hintergrund führen; der Ablauf allein plant keine Prüfung ein.
+Bemerkt MeowChan ein fehlendes Original oder einen geänderten Dateistempel, reiht
+es das Original zur Reparatur ein, ohne auf die Hintergrundprüfung zu warten.
+Eine Änderung von außen bei unverändertem Stempel kann bis zur nächsten
+tatsächlichen Inhaltsprüfung unbemerkt bleiben. **Lokale Dateien prüfen…** prüft
+unabhängig von der Quittung.
 
 Settings → **Media transfer resource limit** configures the safety cap
 (**1–256**, default **32**). Save to apply it immediately. Effective parallelism
@@ -2921,7 +2939,7 @@ Select media tiles, then choose **Add to album…** in the selection bar (under 
 when the bar is narrow).
 Choose **Add selection** for an existing album or **New album…** to create a named
 album with the selection. To browse or create an empty album, choose
-**Albums…** in the Media toolbar (under **More** when space is tight). Select a member and use **Move up** or
+**Albums…** under **More** in the Media toolbar. Select a member and use **Move up** or
 **Move down** to set its position, or choose **Remove from album**. **Open in
 gallery** opens available members in album order, starting at the selected
 available member. Album membership and order are saved in the current profile.
@@ -2932,7 +2950,7 @@ removed. Removing a member or deleting the album leaves the media files in place
 Markiere Medienkacheln und wähle in der Auswahlleiste **Zu Album
 hinzufügen…** (bei schmaler Leiste unter **Mehr**). Wähle **Auswahl hinzufügen** für ein vorhandenes Album oder
 **Neues Album…**, um eines mit der Auswahl anzulegen. In der Medienleiste öffnet
-**Alben…** (bei wenig Platz unter **Mehr**) die vorhandenen Alben und bietet das Anlegen eines leeren Albums
+**Mehr → Alben…** die vorhandenen Alben und bietet das Anlegen eines leeren Albums
 an. Wähle ein Mitglied und ändere seine Position über **Nach oben** oder **Nach
 unten**, oder wähle **Aus Album entfernen**. **In Galerie öffnen** zeigt die
 verfügbaren Mitglieder in Albumreihenfolge und beginnt beim ausgewählten
@@ -3006,8 +3024,9 @@ A card's header is a single line with subject, name, date and number. Clicking t
 number (**No. …**) copies `>>number` for quoting. Thumbnails lie flat under a file
 line with name and size.
 
-In the post text, lines starting with `>` are green. Clicking `>>number` jumps to
-that post, and the target flashes once. A quote of the opening post is followed by
+In the post text, lines starting with `>` are green. The reader recognizes
+plain-text references such as `>>123` even if the source did not supply a link.
+Clicking a reference to a captured post jumps to it, and the target flashes once. A quote of the opening post is followed by
 “(OP)”; a quote into another thread is followed by “(other thread)”. Pointing at a
 quote outlines its target when that post is visible on the current page. Quotes of
 posts that were not captured are struck through. By default, spoilers stay hidden until you click them or press Enter or Space;
@@ -3627,7 +3646,7 @@ In niedrigen Fenstern bleibt der Filmstreifen verborgen. Die Tastenkürzel funkt
 Esc bringt dich zur Liste oder zum Raster mit dem bisherigen Filter und den darin noch sichtbaren ausgewählten Einträgen.
 In the list, Enter continues at the selected entry, Delete removes it, Alt+Up/Down
 moves it, and the context menu changes its state. **Remove finished** and
-**Clear queue…** (above the list, or under **More** when space is tight) change only the queue: media tags, favorites and ratings stay.
+**Clear queue…** are both under **More** and change only the queue: media tags, favorites and ratings stay.
 **Walk through tagging queue** in the app menu’s tools also resumes a walk. Missing
 files stay in the queue and are reported rather than silently marked finished.
 
@@ -3952,9 +3971,10 @@ A board check covers that source’s archived threads and their registered media
 locations. The report separates missing, damaged and unverifiable originals.
 When the recorded drive cannot be reached at its saved location, the report
 counts that location under **Unavailable media locations**. Paths reserved by
-the recycle bin have their own count. Checking reads the files without queuing a
-download. It always verifies the files in full, whatever the age of their
-verification receipt (see [Download scheduling](#download-scheduling)).
+the recycle bin have their own count. The check does not queue downloads or use
+verification receipts (see [Download scheduling](#download-scheduling)). For
+verifiable originals it compares the size and, if the size matches, computes a
+fresh SHA-256 hash for comparison.
 
 Wähle im **Archiv** einen Thread und im Kontextmenü **Lokale Dateien prüfen…**
 oder öffne im Reader das Menü **Thread**. Unter **Downloads** bietet das
@@ -3964,9 +3984,10 @@ Medienorte geprüft. Der Bericht unterscheidet fehlende, beschädigte und nicht
 prüfbare Originale. Ist das gespeicherte Laufwerk am registrierten Ort
 nicht erreichbar, zählt der Bericht diesen Ort unter **Nicht verfügbare
 Medienorte**. **Durch Papierkorb reserviert** hat einen eigenen Zähler.
-Die Prüfung liest die Dateien, ohne Downloads einzureihen. Sie prüft immer
-vollständig, unabhängig vom Alter der Prüfquittung (siehe [Download
-scheduling](#download-scheduling)).
+Die Prüfung reiht keine Downloads ein und verwendet keine Prüfquittungen
+(siehe [Download scheduling](#download-scheduling)). Bei prüfbaren Originalen
+vergleicht sie die Größe und berechnet bei passender Größe einen neuen
+SHA-256-Hash zum Abgleich.
 
 **New in 1.1.0:** Download rows reuse known locally saved thread
 titles on restart without waiting for the source website. When a thread truly

@@ -49,10 +49,9 @@ requires `safe`, `general` or `g`, and Moebooru requires `s`.
 
 Gelbooru.com starts disabled. Enable it under Sources and enter the API key and
 numeric user ID in Settings → Sources / Accounts. Saving the account makes no
-request. With neither grant, searches, single-post lookups and watcher checks
-return an account approval message and send zero requests. The one-time account
-test reports reachability. Foreground use and watcher use each need their own
-approval. Remove access invalidates both immediately, including pending retries.
+request. Without approval, searches and single-post lookups return an account
+approval message and send no requests. The one-time account test reports
+reachability. Removing access revokes local use immediately.
 
 The host sends the two query fields only to the HTTPS Gelbooru.com post DAPI,
 for an approved operation. Media requests use the product User-Agent and the
@@ -60,15 +59,10 @@ same provider pacing and cooldown as metadata. Safe Only accepts `g/general`.
 `s/sensitive` is Sensitive. The DAPI omits file size, so originals lack the
 integrity information required for queue admission.
 
-Gelbooru watchers check saved searches while the app runs. The first page
-establishes a baseline. Later checks use the default hourly schedule and read
-up to five result pages per check, following descending IDs below the last ID
-with `id:<N` and `pid=0`. After five pages an automatic catch-up resumes on
-the next regular check. The watcher records new matches locally within the
-content policy. The provider documents DAPI credentials and throttling. Its
-terms specify personal use, restrict automated retrieval and indexing, and
-prohibit ads and paywalls when using its API data or serving its media directly.
-The terms do not explicitly address this bounded scheduled watcher mode.
+Gelbooru.com watchers are withheld in 1.2.0: the account declaration has no
+Watcher operation, so neither credentials nor account approval can enable
+saved-search checks for that source. Manual search, previews, downloads and
+local findings remain available.
 [DAPI documentation](https://gelbooru.com/index.php?page=wiki&s=view&id=18780)
 · [Terms of Service](https://gelbooru.com/tos.php)
 

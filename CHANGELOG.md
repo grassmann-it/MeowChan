@@ -10,28 +10,36 @@
 - Open the Thread section at the bottom of the gallery's Tags sidebar to add
   or remove thread tags.
 - Search AIBooru from the Booru source picker. AIBooru has its own source switch.
-- Enable Gelbooru.com in Sources and add an API key and a numeric user ID.
-  Approve access for searches and single posts separately from access for watchers.
+- Enable Gelbooru.com in Sources and approve access for searches and single posts
+  using an API key and numeric user ID. Gelbooru.com watchers are unavailable in
+  1.2.0; account approval does not enable them.
 - Search Derpibooru by tags or look up a single post by link or ID. An API key
   is optional.
-- The Endchan plugin supports Magrathea as a separate source, including board and
-  thread watches, rechecks and original downloads from its own backend.
-- The Plugins page lists sources in groups (Imageboards and Boorus) with name,
-  status and switch per row. Beside the list, a source overview names every active
-  source that needs attention, why, and the button for the next step.
+- With the new bundled Endchan build, follow boards and threads and save originals
+  from Magrathea as a separate experimental source. Supported older bundled
+  Endchan declarations can migrate to the new build; this is not guaranteed for
+  manually installed or differing builds.
+- The Plugins page groups sources by type. Its overview groups notices by the
+  saved on/off state and offers a next-step button where available. Plugin details
+  show the selected build and any next step.
 - Open **Downloads → Booru Watchers** to see how many watchers you have, filter
-  them by status and remove a watcher from the details menu, the context menu or
-  with Delete. Findings and the last check report use plainer wording and times
-  show relative to now.
-- Saved files carry a verification receipt that skips a full recheck while it is
-  fresh (72 hours by default). Under **Settings → Downloads**, set how long a
-  receipt counts and how many files per minute are rechecked in the background
-  while the queue is idle. **Check local files…** always verifies in full.
-- Video playback uses hardware decoding by default and falls back to the CPU for
-  a video that does not start properly or after a player crash. Turn it off under
-  **Settings → Reading & media**.
-- Toolbars keep every action that fits on the bar and move the rest into a **More**
-  menu in a fixed order.
+  them by status and remove supported watchers from the details menu, the context
+  menu or with Delete. Findings and the last check report use plainer wording.
+- The download queue keeps verification receipts in the work journal across
+  restarts. A fresh receipt can skip rereading an unchanged original. Under
+  **Settings → Downloads**, set the receipt lifetime (default 72 hours, range
+  1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
+  Expiry alone does not schedule a check. **Check local files…** works
+  independently of receipts.
+- The Reader recognizes plain-text replies such as `>>123` and can link to
+  captured posts even when the source did not provide a hyperlink.
+- Automatic hardware video decoding uses the GPU when possible. MeowChan can
+  retry playback on the CPU after a detected failure. If a crash leaves an
+  automatic attempt unfinished, the next session uses the CPU. To force CPU
+  decoding, choose **Off** under **Settings → Reading & media**; this takes effect
+  when you next open a video.
+- Toolbars move actions that can change places into **More** in a fixed order as
+  space runs out. Some actions are always in the menu.
 - The ten preview languages are stored compressed in the app and load only when
   you choose them.
 

@@ -20,36 +20,37 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg"><img alt="Download for macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg"><img alt="Download for macOS Intel" src="https://img.shields.io/badge/macOS-Intel-555555?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage"><img alt="Download for Linux x64" src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage"><img alt="Download for Linux arm64" src="https://img.shields.io/badge/Linux-arm64-E2B33C?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip"><img alt="Download for Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D6?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg"><img alt="Download for macOS Apple Silicon" src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg"><img alt="Download for macOS Intel" src="https://img.shields.io/badge/macOS-Intel-555555?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage"><img alt="Download for Linux x64" src="https://img.shields.io/badge/Linux-x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage"><img alt="Download for Linux arm64" src="https://img.shields.io/badge/Linux-arm64-E2B33C?style=for-the-badge&logo=linux&logoColor=black"></a>
 </p>
 
 MeowChan is a desktop app that watches imageboard threads and boards and saves original media and posts on your computer. You can search and read captured threads offline, browse your media, or export a thread as a portable HTML folder.
 
-[**Get MeowChan 1.2.0 →**](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [Quick start](#quick-start) · [User guide](docs/Help.md) · [Release notes](CHANGELOG.md#120)
+[**Get MeowChan 1.2.0 →**](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [Quick start](#quick-start) · [User guide](docs/Help.md) · [Release notes](docs/releases/v1.2.0.md)
 
 ## What you can do with MeowChan
 
-- **Watch threads and boards.** Follow a thread on a supported source such as 4chan, 8kun or magrathea.endchan.net (a source of its own, separate from endchan.net), or watch a board to discover new threads automatically. Preview the board’s threads and filter by title or opening post to choose which ones to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
-- **Control your downloads.** Choose media types and size limits for all downloads or for a particular source, board or thread. Set a bandwidth limit, give a thread priority, or pause and resume unfinished transfers. After a brief network or server error, an automatic retry can continue an interrupted file with an HTTP byte range when the server supports it. Saved files are rechecked in the background at a pace you set under **Settings → Downloads**. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
+- **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board to discover new threads automatically. Preview the board’s threads and filter by title or opening post to choose which ones to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
+- **Control your downloads.** Choose media types and size limits for all downloads or for a particular source, board or thread. Set a bandwidth limit, give a thread priority, or pause and resume unfinished transfers. After a brief network or server error, an automatic retry can continue an interrupted file with an HTTP byte range when the server supports it. Expired verification receipts can lead to background rechecks at a pace you set under **Settings → Downloads**. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
 - **Read and search your archive.** Search captured posts, save a search, and follow quotes and replies in the Reader. Resume at a saved reading position, bookmark a post with a note, or arrange threads into a reading group. Export selected threads and their saved media as one offline HTML collection. [Archive searches](docs/Help.md#archive-filters-and-saved-searches) · [HTML export](docs/Help.md#portable-html-export)
 - **Browse the Gallery and Media page.** Zoom in on a photo or play a saved clip in the Gallery. On the Media page, filter your collection by tag, type or rating, see which threads share an identical file, and export matching originals. You can also import your own files or browse read-only media folders. [Media filters](docs/Help.md#media-filters-and-focus-mode) · [Importing files](docs/Help.md#importing-your-own-files)
 - **Tag and rate what you save.** Give a thread or an exact media revision private tags. Work through untagged files in the tagging queue, apply a set of tags with a stamp, mark favourites with a heart and rate media from one to five stars. [Tagging queue](docs/Help.md#tagging-queue-and-settings) · [Media ratings](docs/Help.md#media-ratings)
-- **Search Booru sources.** Browse tag searches as a list, grid or gallery and restore saved search tabs at startup. Choose **Download original** to save an available original. Gelbooru.com requires an API key and numeric user ID. Approve access for searches and single posts or separately for watchers. The **Booru Watchers** tab in Downloads counts your watchers, filters them by status and lets you pause, check or remove each one. [Booru setup](docs/Help.md#set-up-booru) · [Booru accounts](docs/Help.md#booru-accounts) · [Booru Watchers](docs/Help.md#saved-watchers)
-- **Manage plugins and sources.** Choose the bundled sites for a new profile during setup or change them later under **Plugins → Sources**. The Plugins page lists imageboards and boorus in groups and, beside them, shows which active sources need attention and what to do about each. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
-- **Make the interface yours.** New profiles start in Simple view. Choose Barebones for a compact layout or Advanced for more controls. Pick a light or dark theme, choose one of six colour presets (each with its own heart and star colours), and customise keyboard shortcuts. The interface offers 12 languages, including ten preview translations that are stored compressed in the app and load when you choose them. Toolbars keep their actions in view while there is room and move them into a **More** menu only when space runs out. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
+- **Search Booru sources.** Browse tag searches as a list, grid or gallery and restore saved search tabs at startup. Choose **Download original** to save an available original. Gelbooru.com requires an API key and numeric user ID for searches and single posts. Watchers for Gelbooru.com are unavailable in 1.2.0; account approval does not enable them. The **Booru Watchers** tab in Downloads counts and filters your watchers and offers actions for supported watchers. [Booru setup](docs/Help.md#set-up-booru) · [Booru accounts](docs/Help.md#booru-accounts) · [Booru Watchers](docs/Help.md#saved-watchers)
+- **Manage plugins and sources.** Choose the bundled sites for a new profile during setup or change them later under **Plugins → Sources**. The Plugins page groups sources by type and shows notices by saved on/off state, with next steps where available. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
+- **Make the interface yours.** New profiles start in Simple view. Choose Barebones for a compact layout or Advanced for more controls. Pick a light or dark theme, choose one of six colour presets (each with its own heart and star colours), and customise keyboard shortcuts. The interface offers 12 languages, including ten preview translations that are stored compressed in the app and load when you choose them. Toolbars move actions that can change places into **More** when space runs out. Some actions always stay in that menu. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
 
 ## New in 1.2.0
 
-- Open **Plugins** to see imageboards and boorus in groups. A source overview names every active source that needs attention and the action to take.
-- Use the **Booru Watchers** tab in Downloads, with a count in its title, a status filter and a **Remove** action for each watcher.
-- Watch and download from `magrathea.endchan.net` as its own source, separate from `endchan.net`.
-- Saved files carry a verification receipt that skips a full recheck while it is fresh: 72 hours by default, adjustable together with the background recheck rate under **Settings → Downloads**. **Check local files…** always verifies in full.
-- Play video with hardware decoding. MeowChan switches to the CPU when it fails; you can also turn hardware decoding off under **Settings → Reading & media**.
-- Find toolbar actions directly while there is room and in a **More** menu when there is not.
+- Open **Plugins** to see sources in groups and which ones need attention. Plugin details show the selected build and the next step when one is needed.
+- Use the **Booru Watchers** tab in Downloads, with a count in its title, a status filter and a **Remove** action for supported watchers.
+- With the new bundled Endchan build, watch and download from `magrathea.endchan.net` as a separate experimental source. Endchan and Magrathea keep separate watches and files but share the plugin switch. [Magrathea setup and upgrade notes](docs/plugins/using-plugins.md#endchan-magrathea)
+- The download queue can skip rereading unchanged originals using verification receipts kept across restarts. Under **Settings → Downloads**, set their lifetime (default 72 hours, range 1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600). **Check local files…** works independently of receipts.
+- Follow plain-text replies such as `>>123` to captured posts in the Reader, even if the original post did not include a link.
+- In **Settings → Reading & media**, automatic hardware video decoding uses the GPU when possible. Turn it off to use the CPU.
+- Find movable toolbar actions under **More** when they no longer fit on the bar.
 - Open the interface in one of ten preview languages that ship compressed and load on demand.
 
 [Full 1.2.0 changes](CHANGELOG.md#120) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
@@ -88,11 +89,11 @@ Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-fro
 
 | Platform | Download 1.2.0 |
 | --- | --- |
-| Windows x64 | [ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip) |
-| macOS — Apple Silicon | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg) |
-| macOS — Intel | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg) |
-| Linux x64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage) |
-| Linux ARM64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage) |
+| Windows x64 | [ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
+| macOS — Apple Silicon | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
+| macOS — Intel | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
+| Linux x64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
+| Linux ARM64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
 
 [All 1.2.0 packages, including Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256 checksums](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS)
 
