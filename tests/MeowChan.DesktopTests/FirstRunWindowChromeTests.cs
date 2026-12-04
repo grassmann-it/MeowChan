@@ -19,7 +19,7 @@ public sealed class FirstRunWindowChromeTests
         // Modals plan MD3: the size comes from the dialog factory's L step, not from XAML literals.
         foreach (string literal in new[] { "WindowStartupLocation", "Width", "Height", "MinWidth", "MinHeight" })
             Assert.Null(window.Attribute(literal));
-        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true);", File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
+        Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);", File.ReadAllText(Source("Desktop/Views/Settings/FirstRunSetupWindow.axaml.cs")));
 
         XElement root = window.Elements().Single(e => e.Name.LocalName == "Grid");
         Assert.Equal("Auto,*", (string?)root.Attribute("RowDefinitions"));
