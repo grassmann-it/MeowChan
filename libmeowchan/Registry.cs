@@ -517,7 +517,7 @@ public sealed partial class Registry : IAsyncDisposable
     private WorkResource RecoverInterruptedRepair(WorkResource saved, ProfileAdmissionToken? admission)
     {
         if (saved.Intent != WorkIntent.Completed || !saved.IsThread || _workStore == null
-            || !_workCacheEntries.TryGetValue(saved.Url, out var cached) || cached.Resource != saved
+            || !_workCacheEntries.TryGetValue(saved.Url, out var cached) || cached.Generation != saved.Generation
             || !cached.Snapshot.Media.Any(IsPendingRepair)) return saved;
 
         // A crash can separate the accepted media row from the thread intent commit.
@@ -1277,7 +1277,7 @@ public sealed partial class Registry : IAsyncDisposable
         // Recheck this watch under the same resource fence used for queue admission.
         if (_queue.HasOutstandingDownloads(thread) || work.IsDirty(state.Url)
             || !_workCacheEntries.TryGetValue(state.Url, out WorkCacheEntry? cached)
-            || cached.Resource.Generation != state.Generation) return false;
+            || cached.Generation != state.Generation) return false;
         IReadOnlyList<MediaWork> media = cached.Snapshot.Media;
         DateTimeOffset now = _queue.UtcNow;
         if (state.Intent == WorkIntent.Repairing)

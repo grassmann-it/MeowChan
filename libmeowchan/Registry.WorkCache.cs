@@ -13,7 +13,9 @@ using MeowChan.Diagnostics;
 public sealed partial class Registry
 {
     // _gate owns cache construction. Readers see immutable published copies only.
-    private sealed record WorkCacheEntry(WorkResource Resource, ThreadWorkSnapshot Snapshot);
+    // Keep the generation needed by the journal fences. A WorkResource can also own
+    // a full final thread in JSON, which the published media projection never reads.
+    private sealed record WorkCacheEntry(long Generation, ThreadWorkSnapshot Snapshot);
     private Dictionary<string, WorkCacheEntry> _workCacheEntries = new(StringComparer.Ordinal);
 
     private WorkResource CommitWorkIntent(WorkResource resource, ProfileAdmissionToken? admission)
@@ -39,7 +41,7 @@ public sealed partial class Registry
     }
 
     private static WorkCacheEntry CreateWorkCacheEntry(WorkResource resource, IReadOnlyList<MediaWork> media)
-        => new(resource, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
+        => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())) { ArchiveOnce = resource.ArchiveOnce });
 
     private void RefreshWorkCache(List<string>? warnings = null)
