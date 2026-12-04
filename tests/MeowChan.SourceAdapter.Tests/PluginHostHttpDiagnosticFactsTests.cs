@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http.Headers;
+using MeowChan.PluginHost.Contracts;
 using System.Reflection;
 using MeowChan.Http;
 using MeowChan.OfficialSources.FourChan;
@@ -29,6 +31,65 @@ public sealed class PluginHostHttpDiagnosticFactsTests
         Assert.DoesNotContain(Secret, facts.ToString());
         Assert.DoesNotContain("https://", facts.Message);
         return facts;
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task ThirtyWaitingWatchesRedeemSeparateSlotsAfterServerCooldown(int status)
+    {
+        FrozenClock clock = new();
+        DateTimeOffset start = clock.GetUtcNow();
+        List<DateTimeOffset> sends = new();
+        using Probe probe = new((_, _) =>
+        {
+            sends.Add(clock.GetUtcNow());
+            HttpResponseMessage response = new(sends.Count == 1 ? (HttpStatusCode)status : HttpStatusCode.OK);
+            if (sends.Count == 1) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(15));
+            return Task.FromResult(response);
+        });
+        using HttpClient transport = new(probe);
+        var source = new FourChanPlugin().Describe().Sources[0] with
+        {
+            HttpHosts = [new("fixture.test", HttpHostPurpose.Metadata)]
+        };
+        using PluginHostHttp host = new(transport, new RequestPolicyState(clock, () => 0), [source]);
+        HostHttpRequest RequestFor(int watch) => new("4chan", HostHttpMethod.Get,
+            new Uri($"https://fixture.test/g/thread/{watch}.json"));
+
+        using (IDisposable history = Begin())
+        {
+            PluginOperationContext operation = new("watch-0", 1);
+            HistoryType.GetMethod("Bind", Members)!.Invoke(history, [operation]);
+            Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(0), operation));
+            Assert.False(Initial(history));
+        }
+
+        Task<HostHttpDeferred>[] initial = Enumerable.Range(1, 30).Select(async watch =>
+        {
+            using IDisposable history = Begin();
+            PluginOperationContext operation = new($"watch-{watch}", 1);
+            HistoryType.GetMethod("Bind", Members)!.Invoke(history, [operation]);
+            var outcome = Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(watch), operation));
+            Assert.True(Initial(history));
+            Assert.Equal("cooldown", outcome.ReasonCode);
+            return outcome;
+        }).ToArray();
+        HostHttpDeferred[] slots = await Task.WhenAll(initial);
+        Assert.Equal(Enumerable.Range(16, 30).Select(seconds => start.AddSeconds(seconds)), slots.Select(slot => slot.RetryAt).Order());
+        Assert.Single(sends);
+
+        foreach (int watch in Enumerable.Range(0, slots.Length).OrderBy(watch => slots[watch].RetryAt))
+        {
+            DateTimeOffset due = slots[watch].RetryAt;
+            clock.Advance(due - clock.GetUtcNow() - TimeSpan.FromMilliseconds(1));
+            PluginOperationContext retried = new($"watch-{watch + 1}", 1);
+            HostHttpDeferred early = Assert.IsType<HostHttpDeferred>(await host.SendAsync(RequestFor(watch + 1), retried));
+            Assert.Equal(due, early.RetryAt);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Equal(200, Assert.IsType<HostHttpResponse>(await host.SendAsync(RequestFor(watch + 1), retried)).StatusCode);
+        }
+        Assert.Equal(new[] { start }.Concat(slots.Select(slot => slot.RetryAt).Order()), sends);
     }
 
     [Theory]

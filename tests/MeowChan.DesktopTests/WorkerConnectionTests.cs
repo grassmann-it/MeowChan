@@ -11,6 +11,59 @@ public sealed class WorkerConnectionTests
     public async Task HostServiceExceptionReturnsOnlyTheFixedWorkerFailure()
     {
         const string marker = "fixture-detail-739";
+        using TempDirectory workspace = new();
+        await using PluginWorkerManager manager = new();
+        await using IPluginWorkerClient worker = await StartAsync(manager, workspace.Path, new ThrowingServices(marker));
+
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() =>
+            worker.SearchBooruPostsAsync(new("danbooru", "cat_ears", 1, 1), new("fixture", 1)));
+
+        Assert.Equal("host-service", failure.Code);
+        Assert.Equal("The host rejected the service request.", failure.Message);
+        Assert.DoesNotContain(marker, failure.Message, StringComparison.Ordinal);
+        Assert.Contains(worker.Snapshot.Logs, line => line.Contains("System.InvalidOperationException: " + marker, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task WorkspaceMonitorSleepsWhileIdleAndEnforcesBudgetDuringAnActiveCall()
+    {
+        int checks = 0;
+        long externalBytes = 0;
+        using TempDirectory workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumTemporaryBytes = 1024 * 1024,
+            ExternalTemporaryBytes = () =>
+            {
+                Interlocked.Increment(ref checks);
+                return Interlocked.Read(ref externalBytes);
+            }
+        });
+        BlockingServices services = new();
+        await using IPluginWorkerClient worker = await StartAsync(manager, workspace.Path, services);
+
+        var resources = manager.SampleResources();
+        Assert.True(resources.RssBytes > 0);
+        Assert.True(resources.CpuMs >= 0);
+        int beforeIdle = Volatile.Read(ref checks);
+        Interlocked.Exchange(ref externalBytes, 1024 * 1024 + 1);
+        await Task.Delay(TimeSpan.FromMilliseconds(1250));
+        Assert.Equal(beforeIdle, Volatile.Read(ref checks));
+        Assert.Equal("ready", worker.Snapshot.State);
+
+        Task<BooruSearchResult> call = worker.SearchBooruPostsAsync(new("danbooru", "cat_ears", 1, 1),
+            new("fixture", 1));
+        await services.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(
+            () => call.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("temporary-limit", failure.Code);
+        Assert.True(Volatile.Read(ref checks) > beforeIdle);
+        Assert.Equal((0L, 0L), manager.SampleResources());
+    }
+
+    private static async Task<IPluginWorkerClient> StartAsync(PluginWorkerManager manager, string workspace,
+        IPluginHostServices services)
+    {
         string app = AppContext.BaseDirectory;
         string suffix = OperatingSystem.IsWindows() ? ".exe" : "";
         string workerExecutable = Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix);
@@ -20,18 +73,23 @@ public sealed class WorkerConnectionTests
         SettingsSnapshot settings = new("1", []);
         PluginConfiguration configuration = new("config1", settings, new Dictionary<string, SettingsSnapshot> { ["danbooru"] = settings, ["aibooru"] = settings });
 
-        using TempDirectory workspace = new();
-        await using PluginWorkerManager manager = new();
-        await using IPluginWorkerClient worker = await manager.StartAsync(new(workerExecutable, [], workspace.Path),
-            artifact, configuration, new ThrowingServices(marker));
+        return await manager.StartAsync(new(workerExecutable, [], workspace), artifact, configuration, services);
+    }
 
-        PluginWorkerException failure = await Assert.ThrowsAsync<PluginWorkerException>(() =>
-            worker.SearchBooruPostsAsync(new("danbooru", "cat_ears", 1, 1), new("fixture", 1)));
+    private sealed class BlockingServices : IPluginHostServices
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        Assert.Equal("host-service", failure.Code);
-        Assert.Equal("The host rejected the service request.", failure.Message);
-        Assert.DoesNotContain(marker, failure.Message, StringComparison.Ordinal);
-        Assert.Contains(worker.Snapshot.Logs, line => line.Contains("System.InvalidOperationException: " + marker, StringComparison.Ordinal));
+        public async Task<HostHttpResult> SendHttpAsync(HostHttpRequest request, PluginOperationContext operation,
+            CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("The monitored call should be cancelled.");
+        }
+
+        public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count,
+            PluginOperationContext operation, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class ThrowingServices(string marker) : IPluginHostServices

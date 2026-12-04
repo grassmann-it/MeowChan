@@ -31,6 +31,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     public DateTimeOffset LastUsed { get; private set; } = DateTimeOffset.UtcNow;
     public PluginDescription Description { get; private set; } = null!;
     public PluginWorkerIdentity Identity => _identity;
+    internal (long RssBytes, long CpuMs) SampleResources() => _connection?.SampleResources() ?? default;
+
     public PluginWorkerSnapshot Snapshot => _connection is WorkerConnection connection
         ? connection.Snapshot with { State = connection.IsAlive ? _state : "unavailable" }
         : new(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []);

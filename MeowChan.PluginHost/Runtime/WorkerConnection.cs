@@ -1,6 +1,7 @@
 using MeowChan.PluginHost.Sources.Booru;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Threading.Channels;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginSdk;
@@ -27,6 +28,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly Task _reader;
     private readonly Task _logs;
     private readonly Task _temporaryMonitor;
+    private readonly Channel<byte> _temporaryActivity = Channel.CreateBounded<byte>(1);
     private readonly string _workingDirectory;
     private long _observedTemporaryBytes;
     private readonly BoundedLog _log;
@@ -49,6 +51,18 @@ internal sealed class WorkerConnection : IAsyncDisposable
     }
     public PluginWorkerSnapshot Snapshot => new(Identity, IsAlive ? "ready" : "unavailable", _processId,
         (_failure as PluginWorkerException)?.Code ?? (_failure != null ? "worker-exit" : null), _failure?.Message, _log.Snapshot());
+
+    internal (long RssBytes, long CpuMs) SampleResources()
+    {
+        try
+        {
+            _process.Refresh();
+            if (IsAlive) return (_process.WorkingSet64, (long)_process.TotalProcessorTime.TotalMilliseconds);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception
+            or NotSupportedException) { }
+        return default;
+    }
 
     private WorkerConnection(Process process, PluginWorkerIdentity identity, PluginWorkerOptions options,
         IPluginHostServices services, IDisposable processLease, string workingDirectory, Func<long>? temporaryBytes, FilterTemporaryBudget? sharedBudget, long workspaceQuota)
@@ -180,6 +194,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         Http.PluginHostHttp.MetadataHistory? booruOperation = context != null && IsBooruOperation(operation)
             ? Http.PluginHostHttp.MetadataHistory.BindOperation(context, lifetime.Token, TimeProvider.System) : null;
         if (!_pending.TryAdd(id, pending)) { booruOperation?.Dispose(); throw new InvalidOperationException(); }
+        _temporaryActivity.Writer.TryWrite(0);
         try
         {
             await _codec.WriteAsync(envelope, lifetime.Token).ConfigureAwait(false);
@@ -431,18 +446,23 @@ internal sealed class WorkerConnection : IAsyncDisposable
     {
         try
         {
-            using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
-            while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false))
+            while (true)
             {
-                long ownBytes = ScanTemporaryBytes();
-                Interlocked.Exchange(ref _observedTemporaryBytes, ownBytes);
-                bool fits = _sharedBudget?.ObserveWorker(_workingDirectory, ownBytes) ?? true;
-                long totalBytes = Math.Max(_sharedBudget?.Total ?? ownBytes, _temporaryBytes?.Invoke() ?? ownBytes);
-                PerformanceDiagnostics.Record("filter.worker.temporary", fits ? "observed" : "limit", asset: Identity.InstanceId, value: ownBytes);
-                if (!fits || ownBytes > _workspaceQuota || ownBytes > _options.MaximumTemporaryBytes || totalBytes > _options.MaximumTemporaryBytes)
+                await _temporaryActivity.Reader.ReadAsync(_lifetime.Token).ConfigureAwait(false);
+                if (_pending.IsEmpty) continue;
+                using PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+                while (await timer.WaitForNextTickAsync(_lifetime.Token).ConfigureAwait(false) && !_pending.IsEmpty)
                 {
-                    Fail(new PluginWorkerException("temporary-limit", "The shared plugin temporary workspace budget was exceeded."));
-                    _processTree.Kill(); return;
+                    long ownBytes = ScanTemporaryBytes();
+                    Interlocked.Exchange(ref _observedTemporaryBytes, ownBytes);
+                    bool fits = _sharedBudget?.ObserveWorker(_workingDirectory, ownBytes) ?? true;
+                    long totalBytes = Math.Max(_sharedBudget?.Total ?? ownBytes, _temporaryBytes?.Invoke() ?? ownBytes);
+                    PerformanceDiagnostics.Record("filter.worker.temporary", fits ? "observed" : "limit", asset: Identity.InstanceId, value: ownBytes);
+                    if (!fits || ownBytes > _workspaceQuota || ownBytes > _options.MaximumTemporaryBytes || totalBytes > _options.MaximumTemporaryBytes)
+                    {
+                        Fail(new PluginWorkerException("temporary-limit", "The shared plugin temporary workspace budget was exceeded."));
+                        _processTree.Kill(); return;
+                    }
                 }
             }
         }

@@ -30,6 +30,7 @@ public sealed class RequestPolicyDeferredException(DateTimeOffset retryAt, strin
 public sealed class RequestPolicyState
 {
     private static readonly TimeSpan AdmissionInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan DeferredTicketRetention = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ThreadInterval = TimeSpan.FromSeconds(10);
     private static readonly Regex ThreadEndpoint = new Regex(@"^/(?<board>[^/]+)/thread/(?<id>[0-9]+)\.json$", RegexOptions.CultureInvariant);
     private readonly object _stateLock = new object();
@@ -72,22 +73,22 @@ public sealed class RequestPolicyState
 
     internal async Task<Task<HttpResponseMessage>> DispatchAsync(HostState host, string? threadEndpoint,
         Func<Task<HttpResponseMessage>> send, Action startBudget,
-        Action<RequestPolicyPhase, TimeSpan> waiting, CancellationToken cancellationToken, bool deferWhenWaiting = false)
+        Action<RequestPolicyPhase, TimeSpan> waiting, CancellationToken cancellationToken,
+        DeferredRequest? deferredRequest)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (deferredRequest is { } ticket)
+        {
+            lock (host.DispatchLock)
+            {
+                return DispatchDeferredLocked(host, ticket, threadEndpoint, send, startBudget, cancellationToken);
+            }
+        }
+
         Waiter waiter = new Waiter();
         LinkedListNode<Waiter> node;
         lock (host.DispatchLock)
         {
-            if (deferWhenWaiting)
-            {
-                long now = NowTicks;
-                long due = Math.Max(host.NextAdmission, host.CooldownUntil);
-                if (threadEndpoint != null && host.NextThreadAdmission.TryGetValue(threadEndpoint, out long threadDue))
-                    due = Math.Max(due, threadDue);
-                if (due > now || host.Pending.Count > 0)
-                    throw Deferred(host, Math.Max(1, due - now), now);
-            }
             node = host.Pending.AddLast(waiter);
             if (ReferenceEquals(host.Pending.First, node)) waiter.Turn.TrySetResult();
         }
@@ -114,22 +115,13 @@ public sealed class RequestPolicyState
                     {
                         startBudget();
                         cancellationToken.ThrowIfCancellationRequested();
-                        // RecordFailure takes the same host-local lock. Deadline
-                        // recheck and synchronous dispatch form one admission;
-                        // no response await or observer runs under this lock.
-                        try { return send(); }
+                        try { return SendLocked(host, threadEndpoint, send); }
                         finally
                         {
-                            long started = NowTicks;
-                            long spacing = host.IsApi || host.Recovering ? AdmissionInterval.Ticks : 0;
-                            host.NextAdmission = AddTicks(started, spacing);
-                            if (threadEndpoint != null)
-                                host.NextThreadAdmission[threadEndpoint] = AddTicks(started, ThreadInterval.Ticks);
                             RemoveWaiterLocked(host, node);
                             if (host.Pending.Count == 0) host.Recovering = false;
                         }
                     }
-                    if (deferWhenWaiting) throw Deferred(host, remaining, now);
                     changed = host.Changed.Task;
                 }
 
@@ -145,6 +137,80 @@ public sealed class RequestPolicyState
         finally
         {
             lock (host.DispatchLock) { RemoveWaiterLocked(host, node); }
+        }
+    }
+
+    private Task<HttpResponseMessage> DispatchDeferredLocked(HostState host, DeferredRequest request,
+        string? threadEndpoint, Func<Task<HttpResponseMessage>> send, Action startBudget,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        long now = NowTicks;
+        long due = Math.Max(host.NextAdmission, host.CooldownUntil);
+        if (threadEndpoint != null && host.NextThreadAdmission.TryGetValue(threadEndpoint, out long threadDue))
+        {
+            // An endpoint-specific wait must not reserve the intervening host slots.
+            if (threadDue > Math.Max(Math.Max(due, now), host.NextDeferredAdmission))
+                throw Deferred(host, threadDue - now, now);
+            due = Math.Max(due, threadDue);
+        }
+
+        long spacing = AdmissionInterval.Ticks;
+        if (now >= host.NextTicketCleanup)
+        {
+            foreach (var ticket in host.DeferredAdmissions)
+            {
+                if (AddTicks(ticket.Value, DeferredTicketRetention.Ticks) > now) continue;
+                host.DeferredAdmissions.Remove(ticket.Key);
+                host.Recovering = true;
+            }
+            host.NextTicketCleanup = AddTicks(now, spacing);
+        }
+
+        // A ready recheck can redeem its ticket even when IPC arrives late.
+        // A wait that spills into the next slot needs a new, distinct ticket.
+        bool reserved = host.DeferredAdmissions.TryGetValue(request, out long slot)
+            && (due <= now || AddTicks(slot, spacing) > due);
+        if (reserved)
+            due = Math.Max(due, slot);
+        else if (host.NextDeferredAdmission > now)
+            due = Math.Max(due, host.NextDeferredAdmission);
+
+        if (due > now || host.Pending.Count > 0)
+        {
+            if (!reserved || host.Pending.Count > 0)
+            {
+                due = Math.Max(Math.Max(due, host.NextDeferredAdmission), AddTicks(now, 1));
+                host.DeferredAdmissions[request] = due;
+                host.NextDeferredAdmission = AddTicks(due, spacing);
+            }
+            throw Deferred(host, due - now, now);
+        }
+
+        RemoveExpiredThreadAdmissions(host, now);
+        startBudget();
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return SendLocked(host, threadEndpoint, send); }
+        finally
+        {
+            host.DeferredAdmissions.Remove(request);
+            host.Recovering = false;
+        }
+    }
+
+    private Task<HttpResponseMessage> SendLocked(HostState host, string? threadEndpoint,
+        Func<Task<HttpResponseMessage>> send)
+    {
+        // RecordFailure takes the same lock as deadline recheck and synchronous dispatch.
+        try { return send(); }
+        finally
+        {
+            long started = NowTicks;
+            long spacing = host.IsApi || host.Recovering || host.DeferredAdmissions.Count > 0 || host.NextDeferredAdmission > started
+                ? AdmissionInterval.Ticks : 0;
+            host.NextAdmission = AddTicks(started, spacing);
+            if (threadEndpoint != null)
+                host.NextThreadAdmission[threadEndpoint] = AddTicks(started, ThreadInterval.Ticks);
         }
     }
 
@@ -215,6 +281,8 @@ public sealed class RequestPolicyState
 
     private readonly record struct Scope(string Source, string Host);
 
+    internal readonly record struct DeferredRequest(HttpMethod Method, Uri Uri, (string Resource, long Generation)? Watch);
+
     internal sealed class HostState
     {
         public object DispatchLock { get; } = new object();
@@ -223,6 +291,9 @@ public sealed class RequestPolicyState
         public TaskCompletionSource Changed { get; set; } = CreateSignal();
         public bool IsApi { get; }
         public long NextAdmission { get; set; }
+        public Dictionary<DeferredRequest, long> DeferredAdmissions { get; } = new();
+        public long NextDeferredAdmission { get; set; }
+        public long NextTicketCleanup { get; set; }
         public long CooldownUntil { get; set; }
         public bool Recovering { get; set; }
 
@@ -250,6 +321,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
     public const int MaximumAttempts = 3;
     /// <summary>Opt in to returning a deadline instead of retaining admission during provider waits.</summary>
     public static readonly HttpRequestOptionsKey<bool> DeferWhenWaitingKey = new("MeowChan.RequestPolicyDeferWhenWaiting");
+    internal static readonly HttpRequestOptionsKey<(string Resource, long Generation)> DeferredWatchKey = new("MeowChan.RequestPolicyDeferredWatch");
     public static readonly HttpRequestOptionsKey<Action<RequestPolicyProgress>> ObserverKey = new HttpRequestOptionsKey<Action<RequestPolicyProgress>>("MeowChan.RequestPolicyObserver");
 
     /// <summary>Trusted, short nonblocking wrapper hook under host dispatch lock: called once at network/cooldown budget start, never for healthy initial admission.</summary>
@@ -342,6 +414,12 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
             Notify(observer, new RequestPolicyProgress(RequestPolicyPhase.WaitingForAdmission, null, attemptNumber));
             try
             {
+                RequestPolicyState.DeferredRequest? ticket = null;
+                if (original.Options.TryGetValue(DeferWhenWaitingKey, out bool defer) && defer)
+                {
+                    ticket = new RequestPolicyState.DeferredRequest(original.Method, original.RequestUri!,
+                        original.Options.TryGetValue(DeferredWatchKey, out var watch) ? watch : null);
+                }
                 Task<HttpResponseMessage> sending = await _policy.DispatchAsync(host,
                     RequestPolicyState.GetThreadEndpoint(original.RequestUri!), () =>
                     {
@@ -350,7 +428,7 @@ public sealed class RequestPolicyHandler : HttpMessageHandler
                         return _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
                     }, startBudget,
                     (phase, delay) => Notify(observer, new RequestPolicyProgress(phase, delay, attemptNumber)),
-                    budget.Token, original.Options.TryGetValue(DeferWhenWaitingKey, out bool defer) && defer).ConfigureAwait(false);
+                    budget.Token, ticket).ConfigureAwait(false);
                 Notify(observer, new RequestPolicyProgress(RequestPolicyPhase.Sending, null, attemptNumber));
                 HttpResponseMessage response = await sending.ConfigureAwait(false);
                 if (budget.Token.IsCancellationRequested || headers!.IsCancellationRequested)

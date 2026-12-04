@@ -158,6 +158,9 @@ internal sealed class ThreadContentContext
     }
 
     internal ProfileLease ProfileLease => _runtime.ProfileLease;
+    internal ArchiveCatalog Catalog => _runtime.Catalog;
+    internal Task<T> WithStoreWriterAsync<T>(Func<ProfileAdmissionToken, Task<T>> operation, CancellationToken cancellationToken)
+        => _runtime.WithStoreWriterAsync(operation, cancellationToken);
     internal void ValidateAdmission(ProfileAdmissionToken admission) => _runtime.ValidateAdmission(admission);
     internal Task WithStoreWriterAsync(Func<ProfileAdmissionToken, Task> operation, CancellationToken cancellationToken)
         => _runtime.WithStoreWriterAsync(operation, cancellationToken);

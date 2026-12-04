@@ -118,6 +118,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 // An additive index also applies to catalogs already at the current schema version.
                 ArchiveSql.EnsureBoardTitleHistoryIndex(connection, transaction, cancellationToken);
                 EnsureStorageRelocationSchema(connection, transaction);
+                EnsureWatchValidatorSchema(connection, transaction);
                 ArchiveSql.EnsureExportMediaRegistrationSchema(connection, transaction);
                 cancellationToken.ThrowIfCancellationRequested();
                 transaction.Commit();
@@ -263,7 +264,9 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
                 CapturedPost merged = prior.TryGetValue(next.PostId, out CapturedPost? previous)
                     ? ArchiveCaptureMerge.MergePost(previous, KeepRelocatedAttachmentPaths(connection, transaction, captured.Id, previous, next)) : next;
-                WritePost(connection, transaction, captured.Id, merged);
+                if (previous == null || !SamePostFields(previous, merged))
+                    WritePost(connection, transaction, captured.Id, merged);
+                WriteChangedAttachments(connection, transaction, captured.Id, previous, merged);
                 if (previous == null || previous.Html != merged.Html || urlChanged)
                     ArchiveSql.WriteQuotes(connection, transaction, current.Summary, merged);
             }
@@ -418,13 +421,21 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         return directory.ExecuteNonQuery() != 0;
     }
 
+    private static bool SamePostFields(CapturedPost previous, CapturedPost post) =>
+        previous.Ordinal == post.Ordinal && previous.Fields == post.Fields
+        && previous.PostedAt == post.PostedAt && previous.Subject == post.Subject
+        && previous.Author == post.Author && previous.Html == post.Html
+        && previous.IsDeleted == post.IsDeleted
+        && (previous.Attachments == null) == (post.Attachments == null);
+
     private static void WritePost(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, CapturedPost post)
     {
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
-            INSERT INTO archive_posts(source,board,thread,post,ordinal,fields,posted_at,subject,author,html,is_deleted,search_text)
-            VALUES($source,$board,$thread,$post,$ordinal,$fields,$posted,$subject,$author,$html,$deleted,$search)
+            INSERT INTO archive_posts(source,board,thread,post,ordinal,fields,posted_at,subject,author,html,is_deleted,search_text,attachments_were_null)
+            VALUES($source,$board,$thread,$post,$ordinal,$fields,$posted,$subject,$author,$html,$deleted,$search,$attachmentsNull)
             ON CONFLICT(source,board,thread,post) DO UPDATE SET ordinal=excluded.ordinal,fields=excluded.fields,
-                posted_at=excluded.posted_at,subject=excluded.subject,author=excluded.author,html=excluded.html,is_deleted=excluded.is_deleted,search_text=excluded.search_text
+                posted_at=excluded.posted_at,subject=excluded.subject,author=excluded.author,html=excluded.html,is_deleted=excluded.is_deleted,search_text=excluded.search_text,
+                attachments_were_null=excluded.attachments_were_null
             """);
         ArchiveSql.AddId(command, id);
         command.Parameters.AddWithValue("$post", post.PostId);
@@ -436,17 +447,31 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         command.Parameters.AddWithValue("$html", (object?)post.Html ?? DBNull.Value);
         command.Parameters.AddWithValue("$search", post.PostId + "\n" + ArchiveText.PlainText(post.Subject) + "\n" + ArchiveText.PlainText(post.Author) + "\n" + ArchiveText.PlainText(post.Html));
         command.Parameters.AddWithValue("$deleted", post.IsDeleted ? 1 : 0);
+        command.Parameters.AddWithValue("$attachmentsNull", post.Attachments == null ? 1 : 0);
         command.ExecuteNonQuery();
-        using SqliteCommand clear = ArchiveSql.Command(connection, transaction,
-            "DELETE FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread AND post=$post");
-        ArchiveSql.AddId(clear, id);
-        clear.Parameters.AddWithValue("$post", post.PostId);
-        clear.ExecuteNonQuery();
-        foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
+    }
+
+    private static void WriteChangedAttachments(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId id, CapturedPost? previous, CapturedPost post)
+    {
+        if (post.Attachments is not { Count: > 0 } attachments) return;
+        // The capture merge keeps old positions and sorts by position. Compare the
+        // merged rows against the ordered rows read from SQLite in one pass.
+        IReadOnlyList<CapturedAttachment> old = previous?.Attachments ?? Array.Empty<CapturedAttachment>();
+        int oldIndex = 0;
+        foreach (CapturedAttachment attachment in attachments)
         {
+            while (oldIndex < old.Count && old[oldIndex].Position < attachment.Position) oldIndex++;
+            if (oldIndex < old.Count && old[oldIndex] == attachment) continue;
             using SqliteCommand insert = ArchiveSql.Command(connection, transaction, """
                 INSERT INTO archive_attachments(source,board,thread,post,position,media_id,variant,url,original_name,planned_path,expected_size,expected_md5,width,height,is_deleted,expected_sha256,attachment_revision_key,expected_sha1,provider_size_hint_json)
                 VALUES($source,$board,$thread,$post,$position,$media,$variant,$url,$name,$path,$size,$md5,$width,$height,$deleted,$sha,$attachmentRevision,$sha1,$sizeHint)
+                ON CONFLICT(source,board,thread,post,position) DO UPDATE SET
+                    media_id=excluded.media_id,variant=excluded.variant,url=excluded.url,original_name=excluded.original_name,
+                    planned_path=excluded.planned_path,expected_size=excluded.expected_size,expected_md5=excluded.expected_md5,
+                    width=excluded.width,height=excluded.height,is_deleted=excluded.is_deleted,expected_sha256=excluded.expected_sha256,
+                    attachment_revision_key=excluded.attachment_revision_key,expected_sha1=excluded.expected_sha1,
+                    provider_size_hint_json=excluded.provider_size_hint_json
                 """);
             ArchiveSql.AddId(insert, id);
             insert.Parameters.AddWithValue("$post", post.PostId);
@@ -467,6 +492,5 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             insert.Parameters.AddWithValue("$deleted", attachment.IsDeleted ? 1 : 0);
             insert.ExecuteNonQuery();
         }
-        ArchiveSql.WritePostAttachmentPresence(connection, transaction, id, post);
     }
 }

@@ -22,7 +22,6 @@ public class FourChanThread : BaseThread, IThread
 {
     private readonly Dictionary<string, DownloadItem> _knownMedia = new(StringComparer.Ordinal);
     private readonly Channel<byte> _checkGate = CreateCheckGate();
-    private DateTimeOffset? _lastModified;
 
     private static Channel<byte> CreateCheckGate()
     {
@@ -30,7 +29,6 @@ public class FourChanThread : BaseThread, IThread
         gate.Writer.TryWrite(0);
         return gate;
     }
-    private bool _hasSnapshot;
 
     private string _catalogOpeningText = string.Empty;
     public string CatalogOpeningText
@@ -90,13 +88,16 @@ public class FourChanThread : BaseThread, IThread
         request.Options.Set(RequestPolicyHandler.ObserverKey, SetRequestProgress);
         try
         {
-            request.Headers.IfModifiedSince = _lastModified;
+            var (validators, hasSnapshot) = await GetWatchValidatorsAsync(request.RequestUri!.AbsoluteUri, cancellationToken);
+            validators?.Apply(request);
             using HttpResponseMessage response = await Board.ImageBoard.GetHttpClient()
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (response.StatusCode == HttpStatusCode.NotModified)
             {
-                if (!_hasSnapshot) throw new InvalidDataException("A thread returned 304 before a successful snapshot was available.");
+                if (!hasSnapshot) throw new InvalidDataException("A thread returned 304 before a successful snapshot was available.");
+                await RememberWatchValidatorsAsync(WatchHttpValidators.FromResponse(response).MergeNotModified(validators),
+                    notModified: true, capturedAt: null, cancellationToken);
                 await EnqueueKnownMediaAsync(queue, _knownMedia, cancellationToken);
                 return;
             }
@@ -155,9 +156,9 @@ public class FourChanThread : BaseThread, IThread
                 capturedPosts.AsReadOnly());
             IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, media,
                 capturedSnapshot, archived, cancellationToken);
-            _lastModified = response.Content.Headers.LastModified;
-            _hasSnapshot = true;
             await EnqueueSelectedMediaAsync(queue, selected, cancellationToken);
+            await RememberWatchValidatorsAsync(WatchHttpValidators.FromResponse(response), notModified: false,
+                selected == null ? null : capturedSnapshot.CapturedAt, cancellationToken);
             if (archived) await SettleTerminalWorkAsync();
         }
         finally

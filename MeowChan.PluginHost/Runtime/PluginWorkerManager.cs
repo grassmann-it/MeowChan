@@ -111,6 +111,20 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         lock (_sync) return _clients.Select(client => client.Snapshot).ToArray();
     }
 
+    internal (long RssBytes, long CpuMs) SampleResources()
+    {
+        PluginWorkerClient[] clients;
+        lock (_sync) clients = _clients.ToArray();
+        long rss = 0, cpu = 0;
+        foreach (PluginWorkerClient client in clients)
+        {
+            var sample = client.SampleResources();
+            rss += sample.RssBytes;
+            cpu += sample.CpuMs;
+        }
+        return (rss, cpu);
+    }
+
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
         PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
