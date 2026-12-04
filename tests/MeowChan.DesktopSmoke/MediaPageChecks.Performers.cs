@@ -261,12 +261,16 @@ internal static partial class MediaPageChecks
     {
         await page.AudioScanTask.WaitAsync(Deadline);
         await page.PresentTask.WaitAsync(Deadline);
+        // The earlier Media batch leaves a multi-selection that can contain this image.
+        // Right-click inside that selection intentionally keeps the whole batch.
+        page.ClearSelection();
+        Require(page.SelectedTiles.Count == 0, "The direct context-menu case must start without a selection.");
         var image = page.Tiles.Select((tile, index) => (tile, index)).Single(item => item.tile.Entry.Name == PerformerImage);
         Require(!image.tile.IsGroup, "The direct context-menu case must target an ungrouped tile.");
         await RightContractClickAsync(await ClickContractTileAsync(page, image.index), shell);
         await UntilAsync(() => page.MediaMenu is { IsOpen: true });
         ContextMenu menu = page.MediaMenu!;
-        Require(page.SelectedTiles.Single().Entry.Name == PerformerImage, "The right-click must target the exact image tile.");
+        Require(page.SelectedTiles is [{ Entry.Name: PerformerImage }], "The right-click must select only the exact image tile.");
         MenuItem rateAndTag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.rating.edit");
         Require(rateAndTag.IsEffectivelyEnabled, "The image must offer Rate and tag in its context menu.");
         await UntilAsync(() => rateAndTag.IsEffectivelyVisible && rateAndTag.Bounds.Width > 0 && TopLevel.GetTopLevel(rateAndTag) != null);
