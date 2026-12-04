@@ -22,38 +22,49 @@ public partial class MainWindow
     {
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyAllUrlsButton.Command = new DelegateCommand(
-            async () => await CopySessionUrlsAsync(),
-            () => !_isClosing && !IsDownloadsWatcherTab && SessionUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url)));
+            async () => await CopyListUrlsAsync(),
+            () => !_isClosing && !IsDownloadsWatcherTab && ListUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url)));
+        // With nothing to copy the action stays in place, disabled, and its tooltip names the reason.
+        ToolTip.SetShowOnDisabled(CopyAllUrlsButton, true);
         ComboBox modes = WorkspaceModeComboBox;
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
     }
 
-    private IEnumerable<string> SessionUrlCandidates() =>
-        UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url));
+    private bool DownloadSearchFiltersList => !string.IsNullOrWhiteSpace(DownloadSearchText);
 
-    private string[] GetSessionUrls() => SessionUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url))
+    // "Copy list URLs" copies what the Threads and Boards lists show: every row without a search, and with a search exactly
+    // the rows the search leaves in either tab (the collections the grids display). Both tabs, because the action sits
+    // above both; the label, the tooltip and the confirmation say when only search results are copied.
+    private IEnumerable<string> ListUrlCandidates() => DownloadSearchFiltersList
+        ? VisibleThreads.Select(row => row.Url).Concat(VisibleBoards.Select(row => row.Url))
+        : UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url));
+
+    private string[] GetListUrls() => ListUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url))
         .Distinct(StringComparer.Ordinal).ToArray();
 
-    private void RefreshCopySessionUrlsButton()
+    private void RefreshCopyListUrlsButton()
     {
-        int count = GetSessionUrls().Length;
+        bool filtered = DownloadSearchFiltersList;
+        int count = GetListUrls().Length;
         CopyAllUrlsButton.IsEnabled = !_isClosing && count > 0;
-        CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", count),
-            tip => tip + "\n" + Texts.T("downloads.copySessionUrlsHint"));
+        // A disabled action says why: the startup preview has no live rows yet, otherwise the list (or the search) shows no URL.
+        string? reason = count > 0 ? null
+            : _startupPreviewShown ? DownloadResultsPendingText : Texts.T("downloads.copyListUrlsNone");
+        CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links",
+            Texts.T(filtered ? "downloads.copyResultUrls" : "downloads.copyListUrls", count),
+            tip => tip + "\n" + Texts.T("downloads.copyListUrlsHint") + (reason is null ? string.Empty : "\n" + reason));
     }
 
-    private async Task CopySessionUrlsAsync()
+    private async Task CopyListUrlsAsync()
     {
-        string[] urls = GetSessionUrls();
-        bool includesFilteredRows = !string.IsNullOrWhiteSpace(DownloadSearchText)
-            && urls.Except(VisibleThreads.Select(row => row.Url).Concat(VisibleBoards.Select(row => row.Url)),
-                StringComparer.Ordinal).Any();
+        bool filtered = DownloadSearchFiltersList;
+        string[] urls = GetListUrls();
         int copied = await CopyUrlsAsync(urls, null);
         if (copied > 0 && !_isClosing)
-            ShowNotification(Texts.T("downloads.title"), Texts.T(includesFilteredRows
-                ? "downloads.sessionUrlsCopiedWithFilter" : "downloads.sessionUrlsCopied", copied),
+            ShowNotification(Texts.T("downloads.title"),
+                Texts.T(filtered ? "downloads.resultUrlsCopied" : "downloads.listUrlsCopied", copied),
                 NotificationType.Success, operation: "watch.copy-all-links");
     }
 

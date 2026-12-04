@@ -75,13 +75,13 @@ public sealed class CommandLabelLocalizationTests : IDisposable
     }
 
     [Fact]
-    public void CopySessionUrlsCommandSharesTheToolbarLabelWithoutItsCount()
+    public void CopyListUrlsCommandSharesTheToolbarLabelWithoutItsCount()
     {
         foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
         {
             Texts.SetLanguage(language);
             string label = CommandCatalog.Label("watch.copy-all-links");
-            string toolbarLabel = Texts.T("downloads.copySessionUrls", 37);
+            string toolbarLabel = Texts.T("downloads.copyListUrls", 37);
             Assert.True(toolbarLabel == label + " (37)" || toolbarLabel == label + "(37)" || toolbarLabel == label + "（37）",
                 $"{language}: {label} / {toolbarLabel}");
         }

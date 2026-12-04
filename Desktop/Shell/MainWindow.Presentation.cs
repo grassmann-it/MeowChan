@@ -340,7 +340,7 @@ public partial class MainWindow
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
-        RefreshCopySessionUrlsButton();
+        RefreshCopyListUrlsButton();
         CommandBindings.Apply(InspectorOpenFolderButton, "location.open-folder", iconOnly: true);
         CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source", iconOnly: true);
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
@@ -415,7 +415,7 @@ public partial class MainWindow
         AutomationProperties.SetName(WorkspaceCounts, fullSummary);
         SettingsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         DownloadsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
-        RefreshCopySessionUrlsButton();
+        RefreshCopyListUrlsButton();
         RefreshDetailsToggleIcon();
         RefreshWorkspaceStatusText();
         RefreshWorkspaceInspector();

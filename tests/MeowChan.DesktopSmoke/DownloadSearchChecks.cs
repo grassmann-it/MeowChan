@@ -206,7 +206,7 @@ internal static class DownloadSearchChecks
                         if (width != minimumWidth)
                             Require(!more.IsEffectivelyVisible, "The complete Downloads toolbar fits the wide header in " + mode + ".");
                         Require(copyOverflow != toolbar.DirectHost!.Children.Contains(copy) && (width == minimumWidth || !copyOverflow),
-                            "Copy session URLs needs one reachable placement and a direct button on a wide header.");
+                            "Copy list URLs needs one reachable placement and a direct button on a wide header.");
                         Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible
                             && window.FindControl<Button>("DetailsToggleButton")!.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");

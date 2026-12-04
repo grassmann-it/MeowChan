@@ -82,7 +82,7 @@ internal static class CommandLabelCatalog
         ("command.location.open-folder", "Open folder", "Ordner öffnen"),
         ("command.location.open-source", "Open source in browser", "Quelle im Browser öffnen"),
         ("command.selection.copy-links", "Copy link(s)", "Link(s) kopieren"),
-        ("command.watch.copy-all-links", "Copy session URLs", "Sitzungs-URLs kopieren"),
+        ("command.watch.copy-all-links", "Copy list URLs", "Listen-URLs kopieren"),
         ("command.watch.remove", "Stop watching", "Beobachtung beenden"),
         ("command.archive.delete-permanently", "Delete from archive…", "Aus Archiv löschen…"),
         ("command.archive.previous-page", "Previous results page", "Vorherige Ergebnisseite"),

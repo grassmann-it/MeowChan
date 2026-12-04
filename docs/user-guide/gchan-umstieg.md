@@ -31,8 +31,9 @@ https://boards.4chan.org/g/thread/123,https://boards.4chan.org/g/thread/456
    Prüfe, welche Threads angehakt sind, und bestätige die Auswahl mit
    **Alle Boards übernehmen und beobachten**.
 
-MeowChans **Sitzungs-URLs kopieren (n)** kopiert beobachtete Threads und Boards
-zeilenweise, einschließlich ausgefilterter Einträge. Wenn du nur Threads
+MeowChans **Listen-URLs kopieren (n)** kopiert die beobachteten Threads und
+Boards beider Listen zeilenweise, jede URL nur einmal. Bei aktiver Suche heißt
+die Aktion **Treffer-URLs kopieren (n)** und kopiert nur die Treffer. Wenn du nur Threads
 kopieren willst, fokussiere die Liste **Threads**, prüfe oder leere den Filter und
 drücke **Strg+A**, dann **Strg+C** (auf macOS **⌘A**, dann **⌘C**). Die Auswahl
 folgt dem aktiven Tab und dessen Filter. MeowChan beginnt mit dem aktuellen
