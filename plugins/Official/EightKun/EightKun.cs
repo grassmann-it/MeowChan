@@ -56,7 +56,7 @@ public sealed class EightKunPlugin : ISourcePlugin
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new CatalogFailure(request.Board, new FailureDetail("metadata_too_large", "Metadata exceeds the SDK body limit."));
         try
         {
-            IReadOnlyList<EightKunParser.CatalogEntry> entries = EightKunParser.ParseCatalog(Encoding.UTF8.GetString(response.Body), cancellationToken);
+            IReadOnlyList<EightKunParser.CatalogEntry> entries = EightKunParser.ParseCatalog(response.Body, cancellationToken);
             return new CatalogSnapshot(new SourceCatalogSnapshot(request.Board, entries.Select(entry => new SourceThreadReference(
                 new SourceThreadId("8kun", request.Board.BoardId, entry.Id), EightKunParser.ThreadUri(request.Board.BoardId, entry.Id),
                 entry.Title, entry.Text, SourceTextFormat.Html)).ToArray(), true, Validators: response.Validators));
@@ -85,7 +85,7 @@ public sealed class EightKunPlugin : ISourcePlugin
         if (response.Body.Length > SdkLimits.MaximumMetadataBytes) return new ThreadFailure(request.Thread, new FailureDetail("metadata_too_large", "Metadata exceeds the SDK body limit."));
         try
         {
-            EightKunParser.ThreadData parsed = EightKunParser.ParseThread(Encoding.UTF8.GetString(response.Body), request.Thread.BoardId, request.Thread.ThreadId, cancellationToken);
+            EightKunParser.ThreadData parsed = EightKunParser.ParseThread(response.Body, request.Thread.BoardId, request.Thread.ThreadId, cancellationToken);
             return new ThreadSnapshot(new SourceThreadSnapshot(request.Thread, EightKunParser.ThreadUri(request.Thread.BoardId, request.Thread.ThreadId),
                 parsed.Title, parsed.Archived ? SourceThreadState.Archived : SourceThreadState.Active,
                 parsed.Posts.Select(post => new SourcePost(post.Id, post.Ordinal, (SourceFieldPresence)post.Fields,
@@ -127,13 +127,35 @@ internal static class EightKunParser
     internal static Uri ThreadUri(string board, string id) => new($"https://8kun.top/{board}/res/{id}.html");
     internal static Uri ThreadEndpoint(string board, string id) => new($"https://8kun.top/{board}/res/{id}.json");
 
+    // P-054: a body that is valid UTF-8 is parsed in place without a UTF-16 copy. Bytes that are not valid UTF-8
+    // keep the established replacement-character decode, so a broken response yields exactly the previous result.
+    internal static JsonDocument Document(ReadOnlyMemory<byte> utf8)
+    {
+        if (utf8.Span.StartsWith(Encoding.UTF8.Preamble)) utf8 = utf8[Encoding.UTF8.Preamble.Length..];
+        return System.Text.Unicode.Utf8.IsValid(utf8.Span) ? JsonDocument.Parse(utf8) : Document(Encoding.UTF8.GetString(utf8.Span));
+    }
+
+    internal static JsonDocument Document(string json) => JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
+
     internal static IReadOnlyList<CatalogEntry> ParseCatalog(string json, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
-        if (document.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Catalog must be an array.");
+        using JsonDocument document = Document(json);
+        return ParseCatalog(document.RootElement, cancellationToken);
+    }
+
+    internal static IReadOnlyList<CatalogEntry> ParseCatalog(ReadOnlyMemory<byte> utf8, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = Document(utf8);
+        return ParseCatalog(document.RootElement, cancellationToken);
+    }
+
+    // Shared catalog DOM: the caller owns the document and may read page evidence from the same root.
+    internal static IReadOnlyList<CatalogEntry> ParseCatalog(JsonElement root, CancellationToken cancellationToken = default)
+    {
+        if (root.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Catalog must be an array.");
         List<CatalogEntry> entries = new();
         HashSet<string> ids = new(StringComparer.Ordinal);
-        foreach (JsonElement page in document.RootElement.EnumerateArray())
+        foreach (JsonElement page in root.EnumerateArray())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!page.TryGetProperty("threads", out JsonElement threads) || threads.ValueKind != JsonValueKind.Array)
@@ -153,8 +175,19 @@ internal static class EightKunParser
 
     internal static ThreadData ParseThread(string json, string board, string threadId, CancellationToken cancellationToken = default)
     {
-        using JsonDocument document = JsonDocument.Parse(json.Length > 0 && json[0] == '\uFEFF' ? json[1..] : json);
-        if (!document.RootElement.TryGetProperty("posts", out JsonElement posts) || posts.ValueKind != JsonValueKind.Array)
+        using JsonDocument document = Document(json);
+        return ParseThread(document.RootElement, board, threadId, cancellationToken);
+    }
+
+    internal static ThreadData ParseThread(ReadOnlyMemory<byte> utf8, string board, string threadId, CancellationToken cancellationToken = default)
+    {
+        using JsonDocument document = Document(utf8);
+        return ParseThread(document.RootElement, board, threadId, cancellationToken);
+    }
+
+    private static ThreadData ParseThread(JsonElement root, string board, string threadId, CancellationToken cancellationToken)
+    {
+        if (!root.TryGetProperty("posts", out JsonElement posts) || posts.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Thread data does not contain posts.");
         List<Post> captured = new();
         HashSet<string> ids = new(StringComparer.Ordinal);

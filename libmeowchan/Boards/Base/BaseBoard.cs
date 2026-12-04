@@ -28,7 +28,8 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
     internal void PublishCatalogPages(ObservedCatalogPages? pages) => CatalogPagesChanged?.Invoke(pages);
 
     // Inside the classic adapter's catalog gate. Only its accepted response can update the page proof.
-    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, string? acceptedBody, bool conditionalNotModified,
+    // acceptedRoot is the root of the catalog document the board just accepted; the caller keeps it alive.
+    internal void PublishDirectCatalogPages(Uri? requested, Uri? actual, System.Text.Json.JsonElement? acceptedRoot, bool conditionalNotModified,
         CancellationToken token)
     {
         if (!ObservesCatalogPages || CatalogEndgameSource.CatalogEndpoint(ImageBoard.Name, BoardCode, BoardUri) is not { } endpoint
@@ -39,7 +40,7 @@ public abstract class BaseBoard : IBoard, INotifyPropertyChanged, ICheckRequestS
         else
         {
             DateTimeOffset now = SessionQueue!.UtcNow;
-            _directCatalogPages = acceptedBody != null ? NumberedCatalogPages.Read(acceptedBody, now, token)
+            _directCatalogPages = acceptedRoot is { } root ? NumberedCatalogPages.Read(root, now, token)
                 : conditionalNotModified && _directCatalogPages != null ? _directCatalogPages with { ObservedAtUtc = now } : null;
         }
         PublishCatalogPages(_directCatalogPages);

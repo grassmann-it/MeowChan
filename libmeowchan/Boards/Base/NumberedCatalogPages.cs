@@ -31,7 +31,8 @@ internal static class NumberedCatalogPages
         catch (JsonException) { return null; }
     }
 
-    private static ObservedCatalogPages? Read(JsonElement root, DateTimeOffset now, CancellationToken token)
+    // P-054: a board that already parsed the catalog passes its root, so one catalog page is parsed once.
+    internal static ObservedCatalogPages? Read(JsonElement root, DateTimeOffset now, CancellationToken token)
     {
         if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0) return null;
         int lastPage = root.GetArrayLength();
