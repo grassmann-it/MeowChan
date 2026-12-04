@@ -598,13 +598,17 @@ public sealed partial class MediaStore
                         AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
                     }
                 }
-                IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
+                // P-044: one index lookup per new key instead of a scan of all bindings; the index is bound to
+                // this parsed manifest and the identity it was last saved under (see MediaStore.HandoverIndex.cs).
+                MeowChan.Tags.MediaTagHandoverIndex? handoverIndex = fresh.Length == 0 ? null : AcquireHandoverIndex(manifestRead);
+                IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = handoverIndex == null
                     ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
-                    : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
+                    : handoverIndex.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
                 string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
                 RegularProfileFileIdentity? manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
                     item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
                     verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
+                if (handoverIndex != null) handoverIndex.Identity = manifestStamp;
                 return ToResult(item, publishedPath, digest, reused) with
                 {
                     AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,

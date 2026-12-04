@@ -37,7 +37,7 @@ internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRev
 /// assignments over: the same tags are added for the new key. Nothing is removed or rewritten, the operation
 /// is a no-op when the assignments already exist, and different bytes are a different attachment version.
 /// </summary>
-internal static class MediaTagKeyCarryOver
+internal static partial class MediaTagKeyCarryOver
 {
     internal static IReadOnlyList<MediaTagKeyHandover> Handovers(MediaAssetSnapshot manifest,
         IEnumerable<AttachmentRevisionReference> committed)
@@ -76,8 +76,14 @@ internal static class MediaTagKeyCarryOver
             && earlier.Provider.Url == current.Provider.Url && earlier.AssetId == current.AssetId
             && string.Equals(earlier.Actual.Sha256, current.Actual.Sha256, StringComparison.OrdinalIgnoreCase);
 
-    private readonly record struct ChainKey(ResourceId Resource, string PostId, int Position, string MediaId, string Variant,
-        string Url, string AssetId, string Sha256);
+    internal readonly record struct ChainKey(ResourceId Resource, string PostId, int Position, string MediaId, string Variant,
+        string Url, string AssetId, string Sha256)
+    {
+        /// <summary>The hand-over key: two bindings can hand over exactly when their chain keys are equal.</summary>
+        internal static ChainKey Of(MediaAttachmentBinding binding) => new(binding.Reference.Resource, binding.Reference.PostId,
+            binding.Reference.Position, binding.Provider.MediaId, binding.Provider.Variant, binding.Provider.Url, binding.AssetId,
+            binding.Actual.Sha256.ToLowerInvariant());
+    }
 
     /// <summary>
     /// Hand-overs that complete the tags of every chain of bindings (same attachment, same bytes, several keys)
@@ -93,9 +99,7 @@ internal static class MediaTagKeyCarryOver
         Dictionary<ChainKey, List<MediaAttachmentBinding>> chains = new();
         foreach (MediaAttachmentBinding binding in bindings.Values)
         {
-            ChainKey key = new(binding.Reference.Resource, binding.Reference.PostId, binding.Reference.Position,
-                binding.Provider.MediaId, binding.Provider.Variant, binding.Provider.Url, binding.AssetId,
-                binding.Actual.Sha256.ToLowerInvariant());
+            ChainKey key = ChainKey.Of(binding);
             (chains.TryGetValue(key, out var list) ? list : chains[key] = new()).Add(binding);
         }
         List<MediaTagKeyHandover> result = new();
