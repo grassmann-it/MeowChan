@@ -304,6 +304,7 @@ internal static partial class MediaPageChecks
             Control selectionRow = C<Control>(page, "MediaSelectionRow"), selectionEnd = C<Control>(page, "MediaSelectionEnd");
             TextBlock selectionCount = C<TextBlock>(page, "MediaSelectionStatus");
             Button clear = buttons[^1], selectionMore = C<Button>(page, "MediaSelectionMore");
+            Button gallery = C<Button>(page, "MediaSelectionGallery");
             Button copyTable = C<Button>(page, "MediaSelectionCopyTable"), addAlbum = C<Button>(page, "MediaSelectionAddToAlbum");
             Control reason = C<Control>(page, "MediaSelectionReason");
             IEnumerable<Control> VisibleSelectionControls() => actions.Children.Concat([reason, selectionCount, clear]).Where(child => child.IsEffectivelyVisible);
@@ -325,10 +326,10 @@ internal static partial class MediaPageChecks
                 if (!Same(X(clear, selectionRow) + clear.Bounds.Width, selectionRow.Bounds.Width)
                     || X(selectionCount, selectionRow) + selectionCount.Bounds.Width > X(clear, selectionRow)
                     || X(actions, selectionRow) + actions.Bounds.Width > X(selectionEnd, selectionRow)
-                    || !Same(X(buttons[0], selectionRow), 0)
+                    || !Same(X(actions, selectionRow), 0)
                     || !Equals(clear.Content, Texts.T("media.selection.clear.short"))
                     || AutomationName(clear) != Texts.T("media.selection.clear"))
-                    failures.Add("(e) " + cell + " " + state + ": queue, selection count and compact Clear are not in their expected left-to-right order.");
+                    failures.Add("(e) " + cell + " " + state + ": selection actions, count and compact Clear are not in their expected left-to-right order.");
                 CheckGridTop(cell, state, gridTopNone);
             }
 
@@ -372,8 +373,12 @@ internal static partial class MediaPageChecks
                 if (width == 760)
                     Require(selectionMore.IsEffectivelyVisible && page.SelectionMoreIds.Contains("media.selection.copy-table"),
                         cell + ": a compact width must offer its displaced table action through More.");
+                bool galleryInlineWithOne = gallery.IsEffectivelyVisible && gallery.IsEnabled;
                 await SelectAsync(12);
                 HeaderBounds twelve = Measure(); Record(cell, "twelve", twelve); RequireOneLine(cell, "twelve", gridTopNone); Capture("header-" + cell + "-twelve");
+                if (width == 760 && code == "de")
+                    Require(galleryInlineWithOne && gallery.IsEffectivelyVisible && gallery.IsEnabled,
+                        cell + ": the required Gallery action must stay inline with both one and twelve selected items.");
                 await SelectAsync(1);
                 double gridTopOne = GridTop();
                 holding = true;
