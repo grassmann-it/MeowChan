@@ -482,8 +482,11 @@ internal sealed class TagManagerDialog : Window
 
         bool empty = _session.Snapshot != null && _session.Rows.Count == 0;
         _empty.Show(Texts.T("tags.none"));
+        // Deleting the last tag hides the list with the focused control: hand focus to Close instead of losing it.
+        bool focusLeaves = empty && _populated.IsVisible && _populated.IsKeyboardFocusWithin;
         _empty.IsVisible = empty;
         _populated.IsVisible = !empty;
+        if (focusLeaves) _close.Focus(NavigationMethod.Tab);
 
         _status.Text = _session.Snapshot == null ? Texts.T("tags.unavailable")
             : _session.MessageKey == "tags.merge.done" ? Texts.T("tags.merge.done", _session.LastMergeTarget ?? string.Empty)
