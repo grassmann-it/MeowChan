@@ -402,7 +402,17 @@ public sealed partial class MediaStore
                 string publishedPath = destination;
                 bool reused = false;
                 RegularProfileFileIdentity? damagedOriginal = null;
+                MediaActualIntegrity actual = Actual(digest);
+                var bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
 
+                bool HasConflictingBinding(string path) => System.Linq.Enumerable.Any(bindingsByFileName[Path.GetFileName(path)],
+                    binding => !MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual));
+
+                // New revisions may share verified bytes. A missing original still owns its name.
+                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.Contains(Path.GetFileName(path))
+                    && (!File.Exists(path) || HasConflictingBinding(path));
+
+                bool destinationReserved = IsReservedForBoundOriginal(destination);
                 Task<bool> HasSamePublishContentAsync(string path) => localTargetRoot == null
                     ? HasSameContentAsync(path, digest, cancellationToken, counters)
                     : HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters);
@@ -430,14 +440,15 @@ public sealed partial class MediaStore
                     && EntryMatchesItem(entry, item)
                     && TryGetEntryPath(directory, entry!.FileName, out string? recordedPath)
                     && !LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, recordedPath!)
+                    && !IsReservedForBoundOriginal(recordedPath!)
                     && await HasSamePublishContentAsync(recordedPath!).ConfigureAwait(false))
                 {
                     publishedPath = recordedPath!;
                     reused = true;
                 }
-                else if (File.Exists(destination) || Directory.Exists(destination))
+                else if (destinationReserved || File.Exists(destination) || Directory.Exists(destination))
                 {
-                    if (!Directory.Exists(destination)
+                    if (!destinationReserved && !Directory.Exists(destination)
                         && await HasSamePublishContentAsync(destination).ConfigureAwait(false))
                     {
                         reused = true;
@@ -449,7 +460,8 @@ public sealed partial class MediaStore
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             publishedPath = GetConflictPath(destination, digest.Sha256, conflictNumber);
-                            if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, publishedPath))
+                            if (LegacyTrashMediaAccess.IsReserved(item.ContentProfileLease?.ProfileDirectory, publishedPath)
+                                || IsReservedForBoundOriginal(publishedPath))
                             {
                                 conflictNumber = checked(conflictNumber + 1);
                                 continue;
@@ -476,7 +488,7 @@ public sealed partial class MediaStore
                 string assetId = boundAssetId ?? GetAssetId(Path.GetFileName(item.DestinationPath), new MediaManifestEntry {
                     MediaIdentifier = item.MediaIdentifier, Variant = item.Variant, FileName = Path.GetFileName(publishedPath), Sha256 = digest.Sha256 });
                 ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
-                ValidateBindingCollisions(manifestRead.Manifest, item, assetId, Actual(digest));
+                ValidateBindingCollisions(manifestRead.Manifest, item, assetId, actual);
                 cancellationToken.ThrowIfCancellationRequested();
                 await using MediaAcceptanceLease? acceptanceLease = policy == null ? null
                     : await item.MediaIntegrityPolicy!.AcquireAcceptanceLeaseAsync(policy.Revision, cancellationToken).ConfigureAwait(false);
@@ -508,6 +520,8 @@ public sealed partial class MediaStore
                     if (!reused)
                     {
                         RequireTargetVolume(directory, item);
+                        if (HasConflictingBinding(publishedPath))
+                            throw new InvalidDataException("Another attachment binding claims different bytes at the original asset path.");
                         if (damagedOriginal is { } damaged)
                         {
                             if (RegularProfileFile.TryGetIdentity(publishedPath) != damaged)

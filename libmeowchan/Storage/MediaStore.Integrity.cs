@@ -170,6 +170,10 @@ public sealed partial class MediaStore
     private static string? FindBoundAssetId(MediaManifest manifest, DownloadItem item) => item.AttachmentReferences
         .Select(reference => manifest.AttachmentBindings.GetValueOrDefault(reference.RevisionKey)?.AssetId).FirstOrDefault(id => id != null);
 
+    private static ILookup<string, MediaAttachmentBinding> BoundOriginalsByFileName(MediaManifest manifest) => manifest.AttachmentBindings.Values
+        .ToLookup(binding => manifest.Assets[binding.AssetId].Entry.FileName,
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     private static string? BoundPathForCommit(MediaManifest manifest, DownloadItem item, FileDigest digest, string directory)
     {
         string? assetId = null;
