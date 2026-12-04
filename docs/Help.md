@@ -3815,10 +3815,40 @@ such as a genuine title named “Unknown” is not deleted based on its spelling
 
 Full Pause applies globally to source checks, media transfers and manual retries.
 It waits for active cancellation before reporting a settled pause. Verified files
-remain saved; unfinished transfers are retained for Resume and restart from the
-beginning. Requested pause cancellation is not a failure or new retry attempt.
-Pause does not reset failure history or extend a terminal deadline; byte-range
-resume is not implemented.
+remain saved; transfers interrupted by Pause are retained for Resume and restart
+from the beginning. Requested pause cancellation is not a failure or new retry
+attempt. Pause does not reset failure history or extend a terminal deadline.
+
+**New in 1.2.0:** When a media transfer of a watched thread or board breaks off
+because of a temporary network or server error, MeowChan keeps the partial file
+in the target folder until the automatic retry in the same session. If the first
+response carried a strong ETag (or a reliable Last-Modified date) and a known
+length, the retry asks only for the missing bytes with HTTP `Range` and
+`If-Range`. MeowChan appends them only when the server answers `206 Partial
+Content` for exactly the expected offset and total length. On `200` or any
+mismatch it discards the partial file and downloads from the start. The usual
+size and checksum checks then run over the complete file before it is published.
+A resumed attempt counts toward the retry limit like any other attempt. If Pause
+or a cancellation interrupts the running transfer, and after removal, a 404, the
+last attempt or when MeowChan exits, the partial file is deleted and the download
+starts over. Media that pass through an image filter are always downloaded
+completely.
+
+**Neu in 1.2.0:** Bricht der Mediendownload eines beobachteten Threads oder Boards
+wegen eines vorübergehenden Netzwerk- oder Serverfehlers ab, behält MeowChan die
+Teildatei im Zielordner bis zum automatischen Wiederholversuch in derselben
+Sitzung. Lieferte die erste Antwort einen starken ETag (oder ein verlässliches
+Last-Modified-Datum) und eine bekannte Länge, fordert der Wiederholversuch per
+HTTP `Range` und `If-Range` nur die fehlenden Bytes an. MeowChan hängt sie nur an,
+wenn der Server mit `206 Partial Content` für genau den erwarteten Startpunkt und
+die erwartete Gesamtlänge antwortet. Bei `200` oder einer Abweichung wird die
+Teildatei verworfen und die Datei von vorn geladen. Die üblichen Größen- und
+Prüfsummenkontrollen laufen danach über die vollständige Datei, bevor sie
+veröffentlicht wird. Ein fortgesetzter Versuch zählt wie jeder andere Versuch
+gegen die Wiederholgrenze. Unterbricht Pause oder ein Abbruch den laufenden
+Download, und nach Entfernen, einem 404, dem letzten Versuch oder beim Beenden
+von MeowChan wird die Teildatei gelöscht; der Download beginnt dann von vorn.
+Medien, die einen Bildfilter durchlaufen, werden immer vollständig geladen.
 
 A media 404 pauses automatic retry for **15, 30, 60, 120, then 240 minutes** after
 successive failures; subsequent pauses remain at least 240 minutes. The displayed
