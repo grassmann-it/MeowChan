@@ -41,7 +41,9 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private readonly HashSet<(string MediaId, string Variant)> _downloadedVariants = new();
     private int CompletedCountLocked => _downloadedMedia.Count + _downloadedVariants.Count;
     private static readonly StringComparer DestinationComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private readonly Dictionary<(string MediaId, string Variant), HashSet<string>> _verifiedDestinations = new();
+    // P-089: a single verified destination is held directly as its string; only media verified at several
+    // destinations allocate a set. Values are string or HashSet<string> (DestinationComparer).
+    private readonly Dictionary<(string MediaId, string Variant), object> _verifiedDestinations = new();
     private readonly Dictionary<string, Dictionary<string, FailureInfo>> _destinationFailures = new Dictionary<string, Dictionary<string, FailureInfo>>(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _mediaFailures = new Dictionary<string, string>(StringComparer.Ordinal);
     private readonly Dictionary<(string MediaId, string Variant), string> _rejectedMedia = new();
@@ -468,7 +470,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                 _verifiedDestinations.Clear();
                 _downloadedVariants.Clear();
                 foreach (string mediaIdentifier in snapshot)
-                    _verifiedDestinations[(mediaIdentifier, "original")] = new HashSet<string>(DestinationComparer) { string.Empty };
+                    _verifiedDestinations[(mediaIdentifier, "original")] = string.Empty;
             }
             Interlocked.Increment(ref _localMediaEvidence);
             OnPropertyChanged(nameof(DownloadedMedia));
@@ -1068,12 +1070,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         bool statusChanged;
         lock (_stateLock)
         {
-            if (!_verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-            {
-                destinations = new HashSet<string>(DestinationComparer);
-                _verifiedDestinations.Add((mediaIdentifier, variant), destinations);
-            }
-            destinations.Add(destinationKey);
+            AddVerifiedDestinationLocked((mediaIdentifier, variant), destinationKey);
             mediaChanged = AddCompletedLocked(mediaIdentifier, variant);
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
@@ -1175,15 +1172,34 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
 
     private bool InvalidateDestinationLocked(string mediaIdentifier, string destinationKey, bool allDestinations, string variant)
     {
-        if (!allDestinations && _verifiedDestinations.TryGetValue((mediaIdentifier, variant), out HashSet<string>? destinations))
-        {
-            destinations.Remove(destinationKey);
-            // An unspecified old marker cannot prove that a different destination is intact.
-            destinations.Remove(string.Empty);
-            if (destinations.Count > 0) return false;
-        }
+        // An unspecified old marker cannot prove that a different destination is intact.
+        if (!allDestinations && RetainsOtherVerifiedDestinationLocked((mediaIdentifier, variant), destinationKey)) return false;
         _verifiedDestinations.Remove((mediaIdentifier, variant));
         return variant == "original" ? _downloadedMedia.Remove(mediaIdentifier) : _downloadedVariants.Remove((mediaIdentifier, variant));
+    }
+
+    private void AddVerifiedDestinationLocked((string MediaId, string Variant) key, string destination)
+    {
+        if (!_verifiedDestinations.TryGetValue(key, out object? existing)) _verifiedDestinations.Add(key, destination);
+        else if (existing is HashSet<string> many) many.Add(destination);
+        else if (!DestinationComparer.Equals((string)existing, destination))
+            _verifiedDestinations[key] = new HashSet<string>(DestinationComparer) { (string)existing, destination };
+    }
+
+    // Removes the destination and the unspecified legacy marker; true when another verified destination remains.
+    private bool RetainsOtherVerifiedDestinationLocked((string MediaId, string Variant) key, string destination)
+    {
+        if (!_verifiedDestinations.TryGetValue(key, out object? existing)) return false;
+        if (existing is not HashSet<string> many)
+        {
+            string single = (string)existing;
+            if (DestinationComparer.Equals(single, destination) || single.Length == 0) return false;
+            return true;
+        }
+        many.Remove(destination);
+        many.Remove(string.Empty);
+        if (many.Count == 1) _verifiedDestinations[key] = many.First();
+        return many.Count > 0;
     }
 
     private bool AddCompletedLocked(string id, string variant) => variant == "original" ? _downloadedMedia.Add(id) : _downloadedVariants.Add((id, variant));
@@ -1194,8 +1210,8 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     internal bool IsMediaDownloaded(string id, string variant, string destinationPath)
     {
         string destination = GetDestinationKey(destinationPath);
-        lock (_stateLock) return _verifiedDestinations.TryGetValue((id, variant), out HashSet<string>? paths)
-            && paths.Contains(destination);
+        lock (_stateLock) return _verifiedDestinations.TryGetValue((id, variant), out object? paths)
+            && (paths is HashSet<string> many ? many.Contains(destination) : DestinationComparer.Equals((string)paths, destination));
     }
 
     private void RefreshMediaFailureLocked(string mediaIdentifier)

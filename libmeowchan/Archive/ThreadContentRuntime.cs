@@ -498,8 +498,7 @@ internal sealed class ThreadContentContext
                     {
                         ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
                         AcquisitionRevisionKey = acquisition,
-                        AttachmentReferences = Array.AsReadOnly(item.AttachmentReferences.Concat(
-                            _attachmentReferences.GetValueOrDefault(acquisition) ?? Array.Empty<AttachmentRevisionReference>()).Distinct().ToArray())
+                        AttachmentReferences = MergeReferences(item.AttachmentReferences, _attachmentReferences.GetValueOrDefault(acquisition))
                     };
                 }
                 // Host validation of one attachment is deterministic: skip and mark that item, never fail the thread or retry.
@@ -663,8 +662,9 @@ internal sealed class ThreadContentContext
             string acquisition = MediaRevisionKeys.CreateAcquisitionKey(_id, provider);
             AttachmentRevisionReference reference = new(_id, post.PostId, attachment.Position,
                 attachment.AttachmentRevisionKey);
-            _attachmentReferences.AddOrUpdate(acquisition, Array.AsReadOnly(new[] { reference }),
-                (_, existing) => Array.AsReadOnly(existing.Append(reference).Distinct().ToArray()));
+            // P-089: a reference that is already known keeps the existing list instead of copying it.
+            _attachmentReferences.AddOrUpdate(acquisition, _ => Array.AsReadOnly(new[] { reference }),
+                (_, existing) => existing.Contains(reference) ? existing : Array.AsReadOnly(existing.Append(reference).Distinct().ToArray()));
         }
     }
 
@@ -716,6 +716,22 @@ internal sealed class ThreadContentContext
             return result;
         }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// P-089: same elements as primary.Concat(extra).Distinct(), but returns the primary set itself when it is an
+    /// immutable distinct set that already contains every extra reference, so unchanged media share one list.
+    /// </summary>
+    internal static IReadOnlyList<AttachmentRevisionReference> MergeReferences(IReadOnlyList<AttachmentRevisionReference> primary,
+        IReadOnlyList<AttachmentRevisionReference>? extra)
+    {
+        extra ??= Array.Empty<AttachmentRevisionReference>();
+        // A MediaAttachmentReferences set is already distinct; reuse it when it holds every extra reference.
+        bool reusable = primary is MediaAttachmentReferences;
+        if (reusable)
+            foreach (AttachmentRevisionReference reference in extra)
+                if (!primary.Contains(reference)) { reusable = false; break; }
+        return reusable ? primary : Array.AsReadOnly(primary.Concat(extra).Distinct().ToArray());
     }
 
     private static bool SameMetadata(CandidateMetadata first, CandidateMetadata second) => first.DownloadUri == second.DownloadUri

@@ -295,6 +295,8 @@ internal sealed class MediaAttachmentReferences : IReadOnlyList<AttachmentRevisi
     internal static MediaAttachmentReferences CopyOf(IEnumerable<AttachmentRevisionReference> values)
     {
         ArgumentNullException.ThrowIfNull(values);
+        // P-089: an existing set is immutable, sorted and validated; share it instead of copying.
+        if (values is MediaAttachmentReferences existing) return existing;
         AttachmentRevisionReference[] copy = values.ToArray();
         if (copy.Length == 0) return Empty;
         if (copy.Any(reference => reference == null || string.IsNullOrWhiteSpace(reference.RevisionKey)))
