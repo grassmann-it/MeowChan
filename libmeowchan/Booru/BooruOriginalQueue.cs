@@ -79,6 +79,16 @@ internal sealed record BooruOriginalAdmission(
     BooruOriginalSelectionError SelectionError = BooruOriginalSelectionError.None)
 {
     internal string PostId => Identity.Post.PostId;
+
+    /// <summary>
+    /// Set only for a <see cref="BooruOriginalAdmissionStatus.Queued"/> admission staged in a watcher page batch
+    /// (P-066): the owner exists, but its queue offer waits until the caller has committed the batch. The caller
+    /// invokes exactly one of <see cref="DeferredEnqueue"/> (after the commit) or <see cref="AbandonDeferred"/>.
+    /// </summary>
+    internal Func<CancellationToken, Task<BooruOriginalAdmission>>? DeferredEnqueue { get; init; }
+
+    /// <summary>Releases a staged owner without a queue offer and without a catalog write (page not committed).</summary>
+    internal Action? AbandonDeferred { get; init; }
 }
 
 /// <summary>
@@ -260,7 +270,7 @@ internal sealed class BooruOriginalQueue
     /// </summary>
     internal async Task<BooruOriginalAdmission> AdmitAsync(BooruPostClaim post, BooruFindingKind kind,
         string? watcherId = null, string? query = null, CancellationToken cancellationToken = default,
-        long? observationStamp = null)
+        long? observationStamp = null, BooruCatalogPageBatch? pageBatch = null)
     {
         ArgumentNullException.ThrowIfNull(post);
         cancellationToken.ThrowIfCancellationRequested();
@@ -268,7 +278,7 @@ internal sealed class BooruOriginalQueue
         if (!Owns(post.Identity) || !post.Identity.IsValid)
             throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
         Observation observation = new(post, kind, watcherId, query, _timeProvider.GetUtcNow(),
-            observationStamp ?? BooruObservationClock.Next());
+            observationStamp ?? BooruObservationClock.Next(), pageBatch);
         return (await AdmitStoredAsync(BooruMediaKey.Original(post.Identity), mode, cancellationToken, observation).ConfigureAwait(false))!;
     }
 
@@ -645,7 +655,7 @@ internal sealed class BooruOriginalQueue
 
     /// <summary>The claim and finding an explicit request stores in the same write as its intent.</summary>
     private sealed record Observation(BooruPostClaim Post, BooruFindingKind Kind, string? WatcherId, string? Query,
-        DateTimeOffset ObservedAtUtc, long ObservationStamp);
+        DateTimeOffset ObservedAtUtc, long ObservationStamp, BooruCatalogPageBatch? PageBatch = null);
 
     private enum AdmissionStep { AlreadyLinked, AlreadyQueued, NotPending, KeptCancelled, SaveRefusal, Unavailable, ContentBlocked, Admit }
 
@@ -765,7 +775,7 @@ internal sealed class BooruOriginalQueue
                                              BooruOriginalIntent.Requested, AwaitingAdmission: true),
                                         _ => null
                                     };
-                                }, cancellationToken);
+                                }, cancellationToken, seen.PageBatch);
                         }
                         catch (Exception exception) when (step == AdmissionStep.SaveRefusal
                             && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
@@ -890,6 +900,22 @@ internal sealed class BooruOriginalQueue
             if (publishAfterGate is not null) RaiseOutcome(publishAfterGate);
             if (immediate is not null) return immediate;
             if (owner is null) throw new InvalidOperationException("The original admission did not produce an owner.");
+            // P-066: a staged write-ahead Requested is not durable yet; the queue offer (and its Queued
+            // notification) waits for the page commit.
+            if (observation?.PageBatch is not null)
+            {
+                PostOwner staged = owner;
+                return new(BooruOriginalAdmissionStatus.Queued, identity, owner.Completion)
+                {
+                    DeferredEnqueue = token =>
+                    {
+                        RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
+                        return EnqueueAsync(staged, token);
+                    },
+                    AbandonDeferred = () => Settle(staged, new(BooruOriginalDownloadState.Interrupted, identity,
+                        Failure: "The watcher page was not committed."), durable: null)
+                };
+            }
             RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
             return await EnqueueAsync(owner, cancellationToken).ConfigureAwait(false);
         }

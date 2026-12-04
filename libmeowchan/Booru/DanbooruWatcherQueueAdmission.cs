@@ -50,6 +50,23 @@ internal sealed class DanbooruWatcherQueueAdmission : IDanbooruWatcherAdmissionP
     {
         BooruOriginalAdmission admission = await _originals.AdmitAsync(post, BooruFindingKind.Watcher, watcherId, query,
             cancellationToken, stamp).ConfigureAwait(false);
+        return await MapAsync(admission).ConfigureAwait(false);
+    }
+
+    public async Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query,
+        long stamp, BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken)
+    {
+        BooruOriginalAdmission admission = await _originals.AdmitAsync(post, BooruFindingKind.Watcher, watcherId, query,
+            cancellationToken, stamp, pageBatch).ConfigureAwait(false);
+        if (admission.DeferredEnqueue is { } enqueue)
+            return new(DanbooruWatcherAdmissionResult.Queued,
+                async token => await MapAsync(await enqueue(token).ConfigureAwait(false)).ConfigureAwait(false),
+                admission.AbandonDeferred);
+        return new(await MapAsync(admission).ConfigureAwait(false));
+    }
+
+    private static async Task<DanbooruWatcherAdmissionResult> MapAsync(BooruOriginalAdmission admission)
+    {
         if (admission.Status == BooruOriginalAdmissionStatus.RefusalPending)
         {
             BooruOriginalDownloadOutcome outcome = await admission.Completion.ConfigureAwait(false);
