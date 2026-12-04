@@ -136,6 +136,7 @@ internal static partial class MediaPageChecks
                 }
             }
             Console.WriteLine($"SMOKE media toolbar width sweep measured {table.Count} language/width cells over {page.Tiles.Count} tiles in {elapsed.Elapsed.TotalSeconds:F1}s.");
+            await CheckSelectionOverflowFocusAsync(page);
         }
         finally
         {
@@ -143,6 +144,59 @@ internal static partial class MediaPageChecks
             window.Close();
             Texts.SetLanguage(language);
         }
+    }
+
+    private static async Task CheckSelectionOverflowFocusAsync(MediaPage page)
+    {
+        const int narrow = 560, wide = 1440;
+        const string copyId = "media.selection.copy-table", exportId = "media.selection.export";
+        Control row = C<Control>(page, "MediaSelectionRow");
+        Button copy = C<Button>(page, "MediaSelectionCopyTable"), export = C<Button>(page, "MediaSelectionExport");
+        Button more = C<Button>(page, "MediaSelectionMore");
+        Button clear = C<Button>(page, "MediaSelectionClear");
+        async Task LayoutAsync(int width)
+        {
+            row.MaxWidth = width;
+            await SettleHeaderAsync(page);
+            Require(Same(row.Bounds.Width, width), "Selection focus fixture must measure its requested row width.");
+        }
+
+        Texts.SetLanguage("en");
+        page.Grid.Selection.SelectRange(0, 1);
+        await LayoutAsync(wide);
+        Require(copy.IsEffectivelyVisible && copy.Focus(NavigationMethod.Tab), "The wide selection row must let Copy as table take focus.");
+        await LayoutAsync(narrow);
+        Require(!copy.IsEffectivelyVisible && page.SelectionMoreIds.Contains(copyId) && more.IsFocused && more.Flyout?.IsOpen == false,
+            "At 560 DIP the displaced Copy as table must hand keyboard focus to the closed selection More.");
+        await LayoutAsync(wide);
+        Require(copy.IsFocused, "When Copy as table returns inline it must recover focus from the closed selection More.");
+
+        await LayoutAsync(narrow);
+        Require(more.IsFocused && clear.Focus(NavigationMethod.Tab), "At narrow width Clear must remain manually focusable.");
+        await LayoutAsync(wide);
+        Require(clear.IsFocused && copy.IsEffectivelyVisible, "A deliberate focus move to Clear must survive widening.");
+
+        // Find the narrowest English row that fits Export. Copy stays under More at this boundary.
+        int lower = 360, upper = wide;
+        while (upper - lower > 1)
+        {
+            int middle = lower + (upper - lower) / 2;
+            await LayoutAsync(middle);
+            if (export.IsEffectivelyVisible) upper = middle;
+            else lower = middle;
+        }
+        await LayoutAsync(upper);
+        Require(export.IsEffectivelyVisible && page.SelectionMoreIds.Contains(copyId) && export.Focus(NavigationMethod.Tab),
+            "At the English fit boundary Export must take focus while Copy as table stays under More.");
+        Texts.SetLanguage("de");
+        await LayoutAsync(upper);
+        Require(Equals(export.Content, Texts.T("media.selection.export")) && !export.IsEffectivelyVisible
+            && page.SelectionMoreIds.Contains(exportId) && more.IsFocused, "German must move Export and its focus to More at the same measured width.");
+        Texts.SetLanguage("en");
+        await LayoutAsync(upper);
+        Require(export.IsFocused && more.IsEffectivelyVisible && page.Grid.Selection.Count == 2,
+            "Returning to English must restore Export focus while More and the selection remain.");
+        Console.WriteLine($"SMOKE media selection overflow focus: {narrow}/{wide} DIP, EN/DE at {upper} DIP, closed More restores the command and respects explicit focus.");
     }
 
     private static Button[] HeaderProbeButtons(MediaPage page) =>
