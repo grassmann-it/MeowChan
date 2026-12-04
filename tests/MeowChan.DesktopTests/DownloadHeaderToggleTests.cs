@@ -403,8 +403,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         window.FocusDownloadSearch();
         fixture.Find<TextBox>("DownloadSearchInput").Text = "Thread 1";
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
-        while (window.VisibleThreads.Count != 1) await Task.Delay(10, deadline.Token);
-        Assert.Equal(0, window.VisibleBoards.Count);
+        // Downloads applies the thread and board search plans in separate dispatcher slices.
+        while (window.VisibleThreads.Count != 1 || window.VisibleBoards.Count != 0)
+            await Task.Delay(10, deadline.Token);
 
         foreach (int width in new[] { 760, 1440, 1920, 760 })
         {
