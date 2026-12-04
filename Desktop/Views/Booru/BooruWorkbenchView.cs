@@ -980,7 +980,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 ApplyTone(_noticeHost, LoadTone(loadRow.Load));
             }
         }
-        else if (view.Notice is { } notice)
+        // A mirrored post that is filtered out or not the one shown leaves the line to a general notice instead of blanking it.
+        if (text is null && view.Notice is { } notice)
         {
             text = BooruText.Notice(notice);
             ApplyTone(_noticeHost, notice.Kind);
