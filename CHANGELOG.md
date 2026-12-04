@@ -14,6 +14,8 @@
   Approve access for searches and single posts separately from access for watchers.
 - Search Derpibooru by tags or look up a single post by link or ID. An API key
   is optional.
+- Paste magrathea.endchan.net board, catalog and thread links into the Endchan
+  source. They open the same Endchan threads as endchan.net links.
 
 ## 1.1.3 — 2026-11-29 (planned)
 

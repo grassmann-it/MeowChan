@@ -10,6 +10,9 @@ The example exposes thread reading, known-board catalogs, post capture and
 original-media metadata. Canonical URLs use `https://endchan.net/{board}/` and
 `https://endchan.net/{board}/res/{thread}.html`. Matching `.org` URLs are aliases
 that normalize to `.net`; metadata and media declarations admit only `.net`.
+`https://magrathea.endchan.net/{board}/`, `.../{board}/catalog.html` and
+`.../{board}/thread/{thread}.html` are aliases too and normalize to the same
+`.net` board and thread URLs (see "magrathea.endchan.net" below).
 Board IDs preserve case and accept ASCII letters, digits and underscores;
 thread IDs are decimal strings without numeric conversion. Merged `+` boards,
 `.gg`, `eu.*`, `www`, preview loading and global board discovery are unsupported.
@@ -46,6 +49,32 @@ nonterminal flags and failure/validator boundaries. Their invented `size` fields
 are metadata parser inputs, not real image sizes or live media evidence. Runtime
 parser, SDK-free compilation and production download/archive acceptance are
 separate checks; bounded live metadata alone does not establish those outcomes.
+
+## magrathea.endchan.net
+
+magrathea.endchan.net is a lynxphp frontend (backend `https://magrathea.endchan.net:8443/`)
+over the same Endchan data, so its links are aliases of the `.net` resources and
+not a separate source, archive or deduplication key. Evidence from 2026-12-04,
+about 25 bounded public GETs with a browser User-Agent, no retries or authentication:
+
+- The catalogs of `b`, `bb`, `cumg`, `nido`, `polru` and `rapport` list exactly
+  the same thread numbers on both hosts (`b`: also identical reply counts).
+- Threads `kanojo/177285`, `rus/136699` and `b/81959` use the same post numbers
+  and the same `/.media/<md5>-<mime>.<ext>` original names; magrathea's backend
+  lagged at most one new reply behind endchan.net.
+- One original fetched from `endchan.net/.media/` and `magrathea.endchan.net:8443/.media/`
+  had identical bytes (MD5 equal to the file name). Port 443 of magrathea does not serve `/.media/`.
+- Link forms: board `/{board}/`, catalog `/{board}/catalog.html`, thread
+  `/{board}/thread/{thread}.html#{post}`, page `/{board}/page/{n}` (not accepted).
+  magrathea has no LynxChan `/{board}/res/{thread}.json`; its backend offers
+  lynxphp JSON (`/opt/boards.json`, `/opt/{board}/catalog.json`,
+  `/opt/{board}/thread/{thread}.json`). The plugin does not use it: metadata and
+  originals stay on endchan.net, and the host accepts original media only on
+  default ports.
+
+If magrathea ever serves threads or files that endchan.net does not, an alias
+thread read reports the endchan.net result (for example NotFound); a separate
+magrathea source would then be required.
 
 ## Experimental maturity and source permission
 
