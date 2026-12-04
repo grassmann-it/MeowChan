@@ -140,5 +140,6 @@ internal static class ProfileCatalog
         ("profile.copy.insufficientSpace", "There is not enough space for the profile copy. Required: {0}. Available: {1}.", "Für die Profilkopie ist zu wenig Speicher frei. Benötigt werden {0}, frei sind {1}."),
         ("profile.upgrade.restoreLaunch", "To open this copy, start MeowChan 1.1.3 with --profile followed by the folder path above in quotes.", "Um diese Kopie zu öffnen, starte MeowChan 1.1.3 mit --profile und dem obigen Ordnerpfad in Anführungszeichen."),
         ("profile.upgrade.restoreOverlap", "Choose a destination outside the original profile, the working profile and their managed media folders.", "Wähle ein Ziel außerhalb des ursprünglichen Profils, des Arbeitsprofils und ihrer verwalteten Medienordner."),
+        ("profile.upgrade.restoreLegacyAccess", "A copy that MeowChan 1.1.3 can save could not be created with the available Windows permissions. The backup was kept.", "Mit den verfügbaren Windows-Rechten konnte keine Kopie erstellt werden, in der MeowChan 1.1.3 speichern kann. Die Sicherung bleibt erhalten."),
     };
 }

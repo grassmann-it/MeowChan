@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
@@ -871,7 +872,12 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             // The stable writer lease prevents competing initial creates/replacements.
             if (File.Exists(path))
             {
-                try { File.Replace(temporary, path, destinationBackupFileName: null); }
+                try
+                {
+                    if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, path,
+                        backupPath: null, inheritedFromProfile: Path.GetDirectoryName(directory)))
+                        File.Replace(temporary, path, destinationBackupFileName: null);
+                }
                 catch (IOException exception) when (OperatingSystem.IsWindows()
                     && (exception.HResult == unchecked((int)0x80070498)
                         || exception.HResult == unchecked((int)0x80070499)))

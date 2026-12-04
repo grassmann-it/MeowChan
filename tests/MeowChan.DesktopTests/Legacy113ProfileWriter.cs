@@ -32,6 +32,19 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
     }
 
+    internal string ReadSettingsLanguage(string profile, string? saveLanguage = null)
+    {
+        using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;
+        object settings = Call(_config, null, "LoadConfig", profile, lease)!;
+        string previous = Assert.IsType<string>(Get(settings, "Language"));
+        if (saveLanguage is not null)
+        {
+            Set(settings, "Language", saveLanguage);
+            Call(_config, settings, "SaveConfig", profile);
+        }
+        return previous;
+    }
+
     internal async Task CheckBlockedTaggerAsync(string profile, string pluginId)
     {
         Assembly host = LoadFromAssemblyName(new AssemblyName("MeowChan.PluginHost"));

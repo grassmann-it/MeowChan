@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using MeowChan.PluginHost.Activation;
@@ -304,6 +306,56 @@ public sealed partial class PluginProfileStoreTests : IDisposable
         Assert.NotEqual(a.Revision, PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "a", "rule").Revision);
         Assert.Equal(b.Revision, PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "b", "rule").Revision);
         Assert.Equal(FilterDataAccess.None, (await Store().ReadAsync()).Grants[0].Access);
+    }
+
+    [WindowsPluginProfileAclFact]
+    public async Task RevokingAnExistingGrantInAProtectedProfilePersistsAfterRestart()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        SecurityIdentifier user = Assert.IsType<SecurityIdentifier>(identity.User);
+        SecurityIdentifier ownerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
+        DirectorySecurity acl = new();
+        acl.SetOwner(user);
+        acl.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        const InheritanceFlags inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+        acl.AddAccessRule(new FileSystemAccessRule(ownerRights, FileSystemRights.ReadPermissions, inherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        acl.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.Modify, inherit,
+            PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(profile).Create(acl);
+
+        PluginProfileStore store = Store();
+        PluginCandidateObservation candidate = Candidate("a");
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([candidate], 0);
+        state = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "a"), FilterDataAccess.OriginalImage, state.Revision);
+        state = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "b"), FilterDataAccess.OriginalImage, state.Revision);
+        var oldGrant = PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "a", "rule");
+        var otherGrant = PluginGrantAuthorization.Resolve(state, "test.plugin", "dimensions", "source", "b", "rule");
+        byte[] originalAcl = new FileInfo(store.StorePath).GetAccessControl().GetSecurityDescriptorBinaryForm();
+        byte[] preV2 = File.ReadAllBytes(store.PreV2BackupPath);
+
+        PluginProfileSnapshot saved = await store.SetGrantAsync("test.plugin", "dimensions", new("source", "a"),
+            FilterDataAccess.None, state.Revision);
+        PluginProfileStore reopened = Store();
+        PluginProfileSnapshot loaded = await reopened.ReadAsync();
+        Assert.Equal(state.Revision + 1, saved.Revision);
+        Assert.Equal(saved.Revision, loaded.Revision);
+        PluginProfileSnapshot restarted = await reopened.ApplyStartupAsync([candidate], loaded.Revision);
+        var revoked = PluginGrantAuthorization.Resolve(restarted, "test.plugin", "dimensions", "source", "a", "rule");
+        Assert.NotEqual(oldGrant.Revision, revoked.Revision);
+        Assert.Equal(FilterDataAccess.None, revoked.Access);
+        Assert.Equal(otherGrant, PluginGrantAuthorization.Resolve(restarted, "test.plugin", "dimensions", "source", "b", "rule"));
+        Assert.Equal(originalAcl, new FileInfo(store.StorePath).GetAccessControl().GetSecurityDescriptorBinaryForm());
+        Assert.Equal(preV2, File.ReadAllBytes(store.PreV2BackupPath));
+    }
+
+    private sealed class WindowsPluginProfileAclFactAttribute : FactAttribute
+    {
+        public WindowsPluginProfileAclFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows ACLs and ReplaceFileW.";
+        }
     }
 
     [Fact]
