@@ -70,8 +70,18 @@ public sealed class ReaderSpoilerOutlineTests
     public void TheBodyStrokesEveryHiddenSpoilerBoxAfterTheText()
     {
         string source = File.ReadAllText(Root("Desktop/ReaderBodyTextBlock.cs")).ReplaceLineEndings("\n");
-        Assert.Contains("base.RenderTextLayout(context, origin);\n        if (_spoilerOutlinePen is not { } pen || _spoilerRanges.Count == 0 || SpoilersShown) return;", source);
-        Assert.Contains("foreach (Rect area in areas) context.DrawRectangle(null, pen, area);", source);
+        int rendererStart = source.IndexOf("protected override void RenderTextLayout(", StringComparison.Ordinal);
+        Assert.True(rendererStart >= 0);
+        int rendererEnd = source.IndexOf("internal IReadOnlyList<Rect> SpoilerOutlineAreas", rendererStart, StringComparison.Ordinal);
+        Assert.True(rendererEnd > rendererStart);
+        string renderer = source[rendererStart..rendererEnd];
+        int text = renderer.IndexOf("base.RenderTextLayout(context, origin);", StringComparison.Ordinal);
+        int hiddenOnly = renderer.IndexOf("if (_spoilerOutlinePen is not { } pen || _spoilerRanges.Count == 0 || SpoilersShown) return;",
+            StringComparison.Ordinal);
+        int areas = renderer.IndexOf("List<Rect> areas = SpoilerOutlineStrokes();", StringComparison.Ordinal);
+        int stroke = renderer.IndexOf("foreach (Rect area in areas) context.DrawRectangle(null, pen, area);", StringComparison.Ordinal);
+        Assert.True(text >= 0 && text < hiddenOnly && hiddenOnly < areas && areas < stroke,
+            "The renderer must draw the text before stroking every box, and skip strokes when spoilers are revealed.");
         Assert.Contains("new ImmutablePen(outline.ToImmutable(), 1)", source);
     }
 
