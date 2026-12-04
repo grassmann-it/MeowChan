@@ -40,13 +40,12 @@ internal sealed partial class BooruWorkspaceContent(BooruContentProfileSnapshot 
 
     internal static bool Allows(BooruContentFilter? filter, BooruPost metadata, string instanceId)
     {
-        if (filter is null) return true;
         try
         {
             // Signed scores cannot be represented by the backwards-compatible claim store.
             if (metadata.Score is < 0)
                 metadata = metadata with { Score = null, Fields = metadata.Fields & ~BooruFieldPresence.Score };
-            return filter.Evaluate(BooruClaimMapper.Map(metadata, metadata.Id.SourceId, instanceId)).IsAllowed;
+            return BooruContentFilter.Check(BooruClaimMapper.Map(metadata, metadata.Id.SourceId, instanceId), filter).IsAllowed;
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {

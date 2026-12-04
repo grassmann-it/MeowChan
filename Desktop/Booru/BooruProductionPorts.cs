@@ -728,7 +728,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     /// <summary>Read-only: size, post count and configured limit of the profile's catalog (cached; no parse while unchanged).</summary>
     public Task<BooruCatalogUsageView?> GetCatalogUsageAsync(CancellationToken cancellationToken) => _catalog is not { } catalog
         ? Task.FromResult<BooruCatalogUsageView?>(null)
-        : Task.Run<BooruCatalogUsageView?>(() => BooruCatalogUsageView.From(catalog.GetUsage()), cancellationToken);
+        : Task.Run<BooruCatalogUsageView?>(() => BooruCatalogUsageView.From(catalog.GetUsage(_content?.Snapshot.Filter)), cancellationToken);
 
     internal static BooruWatcherCommandResult Command(DanbooruWatcherCommandResult result) => result.Accepted
         ? BooruWatcherCommandResult.Success()

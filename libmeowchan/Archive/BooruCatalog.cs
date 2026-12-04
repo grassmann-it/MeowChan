@@ -261,6 +261,12 @@ internal sealed record BooruCatalogSnapshot(
     [JsonIgnore]
     internal BooruContentFilter? PresentationFilter { get; init; }
 
+    [JsonIgnore]
+    internal BooruCatalogStore? SourceStore { get; init; }
+
+    [JsonIgnore]
+    internal long ContentRevision { get; init; }
+
     internal BooruContentDecision CheckContent(BooruPostClaim claim, BooruContentFilter? filter = null) =>
         BooruContentFilter.Check(claim, filter ?? PresentationFilter, ContentUnconfirmed?.Invoke(claim.Identity) == true);
 
@@ -468,6 +474,7 @@ internal sealed class BooruCatalogStore
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
         try
         {
+            if (!_changes.PendingContent.Interrupted && _changes.PendingContent.For(key) == 0) return false;
             // A successful replacement holds the lease through removal of its temporary fence.
             return _lease.RunExclusive(() => _changes.PendingContent.Interrupted || _changes.PendingContent.For(key) != 0);
         }
@@ -587,12 +594,18 @@ internal sealed class BooruCatalogStore
     });
 
     /// <summary>Size of the catalog file, its counts and the configured write limit.</summary>
-    internal BooruCatalogUsage GetUsage() => _lease.RunExclusive(() =>
+    internal BooruCatalogUsage GetUsage(BooruContentFilter? presentationFilter = null) => _lease.RunExclusive(() =>
     {
         lock (_sync)
         {
             Cache cache = LoadLocked();
-            return new BooruCatalogUsage(cache.DocumentBytes, cache.Snapshot.Posts.Count, cache.Snapshot.Watchers.Count,
+            var postCount = cache.Snapshot.Posts.Count;
+            if (presentationFilter is not null)
+            {
+                var snapshot = cache.ForPresentation(this);
+                postCount = snapshot.Posts.Count(post => snapshot.CheckContent(post.Post, presentationFilter).IsAllowed);
+            }
+            return new BooruCatalogUsage(cache.DocumentBytes, postCount, cache.Snapshot.Watchers.Count,
                 DocumentLimitBytes);
         }
     });
@@ -603,7 +616,7 @@ internal sealed class BooruCatalogStore
     {
         // The presentation fence is shared by report overlays and replaced when the local rating revision changes.
         object cacheKey = (object?)snapshot.ContentUnconfirmed ?? snapshot.Posts;
-        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot)).For(filter);
+        return WatcherCounts.GetValue(cacheKey, _ => new WatcherFindingCache(snapshot with { PresentationFilter = null })).For(filter ?? snapshot.PresentationFilter);
     }
 
     private sealed class WatcherFindingCache
@@ -1047,8 +1060,8 @@ internal sealed class BooruCatalogStore
             if (_presentation is null || _presentationRevision != revision)
             {
                 _presentationRevision = revision;
-                _presentation = Snapshot with { ContentUnconfirmed = key =>
-                    store.LocalRatingRevision != revision || store.IsContentUnconfirmed(key) };
+                _presentation = Snapshot with { SourceStore = store, ContentRevision = revision, ContentUnconfirmed = key =>
+                    store.LocalRatingRevision != revision || store.NeedsContentConfirmation(key) };
             }
             return _presentation;
         }
@@ -1192,7 +1205,7 @@ internal sealed class BooruCatalogStore
         if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
             && (previous is null || AffectsWatcherFindings(previous, frozen)))
             _changes.PublishWatcherFindings(frozen.Identity);
-        if (previous is { LocalAssetId: not null } && ContentFieldsChanged(previous.Post, frozen.Post))
+        if (previous is not null && ContentFieldsChanged(previous.Post, frozen.Post))
             _changes.PublishLocalRating();
         return frozen;
     }

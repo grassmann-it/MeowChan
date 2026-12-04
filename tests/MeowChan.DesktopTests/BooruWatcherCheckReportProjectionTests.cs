@@ -6,6 +6,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class BooruWatcherCheckReportProjectionTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 12, 12, 30, 0, TimeSpan.Zero);

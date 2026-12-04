@@ -15,7 +15,7 @@ internal sealed partial class BooruSearchModel
     private BooruPostView? AllowedPost(BooruPostView post)
     {
         BooruPostView? current = BindingFor(post.SourceId, post.Identity.InstanceId) is { } binding
-            ? binding.Queue.ResolveContent(post) : post;
+            ? binding.Queue.ResolveContent(post) : null;
         return current is not null && BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, current) ? current : null;
     }
 

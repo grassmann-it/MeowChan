@@ -125,6 +125,9 @@ internal static partial class BooruMediaChecks
         }
         // The Danbooru catalog exactly as finished original downloads leave it: files and manifests in post folders, a claim and a link per post.
         using ProfileLease booru = ProfileLease.Acquire(profile);
+        booru.Admission.CompleteStartup();
+        using (var writer = booru.Admission.EnterOrdinaryWriter())
+            new BooruContentProfileStore(booru).SaveAdmitted(new(BooruPostClaimRating.Explicit, "", []), 0, writer);
         BooruCatalogStore store = new(profile, booru);
         BooruPostClaimTag[] tags123 =
         [

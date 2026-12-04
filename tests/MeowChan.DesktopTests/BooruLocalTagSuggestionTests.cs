@@ -51,6 +51,8 @@ public sealed class BooruLocalTagSuggestionTests(ITestOutputHelper output)
         Assert.Equal("calf", Assert.Single(await suggestions.FindAsync(() => catalog, Danbooru with { Filter = filter }, "ca", 12)).Name);
         catalog = Snapshot([Post(Danbooru, 104, Tag("camel"))]);
         Assert.Equal("camel", Assert.Single(await suggestions.FindAsync(() => catalog, Danbooru, "ca", 12)).Name);
+        catalog = catalog with { ContentUnconfirmed = _ => true };
+        Assert.Empty(await suggestions.FindAsync(() => catalog, Danbooru, "ca", 12));
         Assert.Empty(await suggestions.FindAsync(() => null, Danbooru, "ca", 12));
     }
 

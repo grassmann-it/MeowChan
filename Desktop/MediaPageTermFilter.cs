@@ -48,6 +48,7 @@ internal sealed class MediaSourceTagIndex
         Dictionary<BooruPostKey, string[]> byPost = new(catalog.Posts.Count);
         foreach (BooruPostRecord record in catalog.Posts)
         {
+            if (!catalog.CheckContent(record.Post).IsAllowed) continue;
             byPost[record.Identity] = record.Post.Tags.Select(tag => tag.Name?.Trim() ?? string.Empty).Where(MediaFilterTerm.IsSourceTagName)
                 .Select(name => name.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
         }

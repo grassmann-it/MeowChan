@@ -165,7 +165,7 @@ public partial class MainWindow
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
-        _archivePage.GetFavorites = _session.GetFavorites;
+        _archivePage.GetFavorites = ReadVisibleLocalFavorites;
         _archivePage.GetMediaRating = _session.GetMediaRating;
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
         _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
