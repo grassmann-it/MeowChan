@@ -51,7 +51,7 @@ internal static class ReaderPointerChecks
         Require(plain.SequenceEqual(fromCard), $"The post menu from the text differs from the card's in the {where}.");
         page.PostMenu!.Close();
 
-        // With a selection "Copy" leads, then a separator, then the unchanged post menu; it copies exactly the selection.
+        // Selection Copy leads, and saving the selection belongs next to the post bookmark command.
         body.Focus();
         body.SelectionStart = 0; body.SelectionEnd = 4;
         string expected = body.PlainText[..4];
@@ -59,12 +59,21 @@ internal static class ReaderPointerChecks
         page.CopyTextForTests = text => { copied = text; return Task.CompletedTask; };
         try
         {
+            const string textBookmarkId = "post-bookmarks.save-text";
+            int postBookmark = Array.IndexOf(plain, "post-bookmarks.edit-post");
+            Require(postBookmark >= 0 && !plain.Contains(textBookmarkId),
+                $"The plain post menu must expose post bookmarks without a text bookmark action in the {where}.");
+            string[] expectedIds = ["post.copy-selection", "-", .. plain.Take(postBookmark + 1), textBookmarkId, .. plain.Skip(postBookmark + 1)];
             string[] withSelection = OpenMenu(page, body, $"with a selection in the {where}");
-            Require(withSelection.Length == plain.Length + 2 && withSelection[0] == "post.copy-selection" && withSelection[1] == "-"
-                && withSelection.Skip(2).SequenceEqual(plain), $"The post menu with a selection is not Copy, a separator and the post menu in the {where}.");
+            Require(withSelection.SequenceEqual(expectedIds),
+                $"Wrong selection menu in the {where}. Expected [{string.Join(", ", expectedIds)}], got [{string.Join(", ", withSelection)}].");
             ContextMenu menu = page.PostMenu!;
-            Require(menu.Items.OfType<MenuItem>().First().Header as string == Texts.T("post.copy.selection"), $"The selection Copy has the wrong label in the {where}.");
-            SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().First());
+            MenuItem saveText = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, textBookmarkId));
+            Require(saveText.IsEnabled && saveText.Header as string == Texts.T("bookmarks.saveText"),
+                $"The selection bookmark must be available with its label in the {where}.");
+            MenuItem copy = menu.Items.OfType<MenuItem>().First();
+            Require(copy.Header as string == Texts.T("post.copy.selection"), $"The selection Copy has the wrong label in the {where}.");
+            SmokeActionClick.Execute(copy);
             await Program.WaitUntilAsync(() => copied != null);
             Require(copied == expected, $"The selection Copy copied something other than the selection in the {where}.");
             menu.Close();
