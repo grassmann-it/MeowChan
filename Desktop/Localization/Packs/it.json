@@ -2834,6 +2834,8 @@
     "archive.columns.favorite": "Preferito",
     "archive.columns.identity": "Fonte / board",
     "archive.columns.title": "Titolo / ID",
+    "archive.columns.readingPlace": "Posizione di lettura",
+    "archive.columns.readingPlace.at": "Al post >>{0}",
     "archive.columns.posts": "Post",
     "archive.columns.media": "Versioni salvate",
     "archive.media.countLoading": "Versioni dei media salvate: conteggio…",

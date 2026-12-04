@@ -3063,6 +3063,8 @@
     "archive.columns.favorite": "즐겨찾기",
     "archive.columns.identity": "소스 / 게시판",
     "archive.columns.title": "제목 / ID",
+    "archive.columns.readingPlace": "읽기 위치",
+    "archive.columns.readingPlace.at": "게시물 >>{0}",
     "archive.columns.posts": "게시물",
     "archive.columns.media": "저장된 버전",
     "archive.media.countLoading": "저장된 미디어 버전: 세는 중…",

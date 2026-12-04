@@ -3229,6 +3229,8 @@
     "archive.columns.favorite": "Favori",
     "archive.columns.identity": "Source / tableau",
     "archive.columns.title": "Titre / ID",
+    "archive.columns.readingPlace": "Position de lecture",
+    "archive.columns.readingPlace.at": "À >>{0}",
     "archive.columns.posts": "Messages",
     "archive.columns.media": "Versions enregistrées",
     "archive.media.countLoading": "Versions des médias enregistrés : comptage…",
