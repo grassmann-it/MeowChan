@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Xunit.Abstractions;
 
@@ -255,4 +256,42 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
         DestinationPath = Path.Combine(directory, id + ".bin"), DownloadUrl = $"https://stub.test/media/{id}.bin",
         Status = MediaWorkStatus.Waiting, HttpStatus = 503, Failure = "Unavailable", Attempts = 1, DueAt = dueAt
     };
+}
+
+public sealed partial class DownloadQueueTests
+{
+    [Fact]
+    public async Task TwentyFiveFreeSlotsAreFilledFairlyFromThirtyWaitingJobsInOnePulse()
+    {
+        using TempDirectory directory = new();
+        using GatedMediaHandler handler = new();
+        using StubImageBoard board = new(handler);
+        DownloadQueue queue = new(25, UnthrottledBandwidth);
+        IThread[] threads = [Thread(board, 201), Thread(board, 202), Thread(board, 203)];
+        try
+        {
+            await queue.SetPausedAsync(true);
+            // Clustered per thread: FIFO would hand the first slots to thread 201 only.
+            for (int t = 0; t < threads.Length; t++)
+                for (int i = 0; i < 10; i++)
+                    Assert.True(await queue.EnqueueAsync(CreateItem(board, threads[t], directory, $"{t}/{i}.bin", $"t{t}-{i}")));
+            Assert.Equal(30, queue.GetCapacitySnapshot().Pending);
+
+            await queue.SetPausedAsync(false);
+            await handler.WaitForStartsAsync(25);
+            await Task.Delay(50);
+            Assert.Equal(25, handler.RequestCount);
+            Assert.Equal(25, handler.MaximumActiveRequests);
+            string[] first = handler.StartedUris.Select(uri => Path.GetFileNameWithoutExtension(uri.AbsolutePath)).ToArray();
+            // Least-recent dispatch rotates the threads within one reservation pulse.
+            for (int t = 0; t < threads.Length; t++)
+                Assert.InRange(first.Count(name => name.StartsWith($"t{t}-", StringComparison.Ordinal)), 8, 9);
+
+            handler.Release(30);
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(30, handler.RequestCount);
+            Assert.Equal(0, handler.CancellationCount);
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
 }

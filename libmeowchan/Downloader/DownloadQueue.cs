@@ -1674,39 +1674,26 @@ public partial class DownloadQueue
         while (!_stopping && !_paused && !_producerSuspended && _activeDownloads < EffectiveParallelDownloadsLocked && (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0))
         {
             DownloadPriority preferred = _preferManualDispatch ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
-            var eligible = new List<(LinkedListNode<QueuedDownload> Node, UserDownloadPriority Group)>();
-            bool high = false, normal = false;
-            foreach (LinkedList<QueuedDownload> list in new[] { _interruptedDownloads, _pendingDownloads })
-            for (LinkedListNode<QueuedDownload>? node = list.First; node != null; node = node.Next)
+            // One pass per slot keeps the best candidate of each user group; no list of all eligible jobs.
+            // Ties keep the first candidate in list order (interrupted before pending), as before.
+            LinkedListNode<QueuedDownload>? bestHigh = null, bestNormal = null;
+            int filterLimit = Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1));
+            for (int list = 0; list < 2; list++)
+            for (LinkedListNode<QueuedDownload>? node = (list == 0 ? _interruptedDownloads : _pendingDownloads).First;
+                node != null; node = node.Next)
             {
                 QueuedDownload candidate = node.Value;
+                // Filter quota first: it is a field read, the target/cleanup checks are not.
+                if (candidate.Item.Filter != null && (_activeFilteredDownloads >= filterLimit || !candidate.Item.Filter.CanStart)) continue;
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
-                if (candidate.Item.Filter != null && (_activeFilteredDownloads >= Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1))
-                    || !candidate.Item.Filter.CanStart)) continue;
-                UserDownloadPriority priority = GetDispatchPriorityLocked(candidate.Item.Thread);
-                eligible.Add((node, priority));
-                if (priority == UserDownloadPriority.High) high = true;
-                else normal = true;
+                if (GetDispatchPriorityLocked(candidate.Item.Thread) == UserDownloadPriority.High)
+                {
+                    if (IsBetterDispatchLocked(node, bestHigh, UserDownloadPriority.High, preferred)) bestHigh = node;
+                }
+                else if (IsBetterDispatchLocked(node, bestNormal, UserDownloadPriority.Normal, preferred)) bestNormal = node;
             }
-            if (PreferredUserGroupLocked(high, normal, admission: false) is not { } group) break;
-            LinkedListNode<QueuedDownload>? chosen = null;
-            foreach (var (node, priority) in eligible)
-            {
-                if (priority != group) continue;
-                bool matches = GetPriorityLocked(node.Value.Item.Thread) == preferred;
-                bool chosenMatches = chosen != null && GetPriorityLocked(chosen.Value.Item.Thread) == preferred;
-                // Preserve the existing acquisition-origin alternation for Normal work.
-                // High watches share their boosted group by least-recent dispatch.
-                bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
-                bool chosenExplicitHigh = chosen != null && GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
-                bool better = chosen == null || (explicitHigh != chosenExplicitHigh ? explicitHigh
-                    : group == UserDownloadPriority.High
-                        ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
-                            chosen!.Value.ThreadState.LastDispatch, chosenMatches)
-                        : matches != chosenMatches ? matches
-                            : node.Value.ThreadState.LastDispatch < chosen!.Value.ThreadState.LastDispatch);
-                if (better) chosen = node;
-            }
+            if (PreferredUserGroupLocked(bestHigh != null, bestNormal != null, admission: false) is not { } group) break;
+            LinkedListNode<QueuedDownload>? chosen = group == UserDownloadPriority.High ? bestHigh : bestNormal;
             if (chosen == null) break;
             QueuedDownload job = chosen.Value;
             // Admission can refuse (e.g. a standalone queue's first execution).
@@ -1726,6 +1713,24 @@ public partial class DownloadQueue
         }
         PulseCapacityLocked();
         return ready;
+    }
+
+    private bool IsBetterDispatchLocked(LinkedListNode<QueuedDownload> node, LinkedListNode<QueuedDownload>? chosen,
+        UserDownloadPriority group, DownloadPriority preferred)
+    {
+        if (chosen == null) return true;
+        bool matches = GetPriorityLocked(node.Value.Item.Thread) == preferred;
+        bool chosenMatches = GetPriorityLocked(chosen.Value.Item.Thread) == preferred;
+        // Preserve the existing acquisition-origin alternation for Normal work.
+        // High watches share their boosted group by least-recent dispatch.
+        bool explicitHigh = GetUserPriorityLocked(node.Value.Item.Thread) == UserDownloadPriority.High;
+        bool chosenExplicitHigh = GetUserPriorityLocked(chosen.Value.Item.Thread) == UserDownloadPriority.High;
+        return explicitHigh != chosenExplicitHigh ? explicitHigh
+            : group == UserDownloadPriority.High
+                ? UserPriorityPolicy.Better(node.Value.ThreadState.LastDispatch, matches,
+                    chosen.Value.ThreadState.LastDispatch, chosenMatches)
+                : matches != chosenMatches ? matches
+                    : node.Value.ThreadState.LastDispatch < chosen.Value.ThreadState.LastDispatch;
     }
 
     private void StartWorkers(List<QueuedDownload> ready)
