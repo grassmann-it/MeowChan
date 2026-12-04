@@ -20,7 +20,7 @@ public sealed class BoardAdmissionStore
     private const string ProblemKey = "MeowChan.BoardAdmissionProblem";
     internal const string FileName = "board_admission.json";
 
-    private enum FileState { Missing, InvalidJson, Valid }
+    private enum FileState { Missing, InvalidJson, InvalidPolicy, Valid }
     private sealed record ReadResult(FileState State, Dictionary<string, BoardAdmissionPolicy>? Policies = null);
 
     private readonly string _path;
@@ -65,10 +65,11 @@ public sealed class BoardAdmissionStore
         _lease.RunStoreWrite(admission, () =>
         {
             int maximumBytes = MaximumBytes;
-            // Recheck both files before rotating a backup. A newer file may have appeared
-            // since startup, for example after a manual restore.
+            // Merge against the current files under the write lease: a restore may have
+            // changed other boards since this instance cached its policies.
             var loaded = Load(maximumBytes);
-            var next = new Dictionary<string, BoardAdmissionPolicy>(_policies, StringComparer.Ordinal) { [url] = policy };
+            Dictionary<string, BoardAdmissionPolicy> next = loaded.Policies;
+            next[url] = policy;
             BoardAdmissionDocument document = new()
             {
                 SchemaVersion = CurrentSchemaVersion,
@@ -82,20 +83,27 @@ public sealed class BoardAdmissionStore
             };
             string json = JsonSerializer.Serialize(document, BoardAdmissionJsonContext.Default.BoardAdmissionDocument);
             if (Encoding.UTF8.GetByteCount(json) > maximumBytes) throw SizeFailure();
+            if (loaded.DamagedBackup && AtomicJsonFile.SetAsideDamagedBackup(_path + ".bak") == null)
+                throw Damaged();
             AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: loaded.PrimaryValid, allowEquivalentWindowsAcl: true);
             Volatile.Write(ref _policies, next);
             return true;
         });
     }
 
-    private (Dictionary<string, BoardAdmissionPolicy> Policies, bool PrimaryValid, bool Recovered) Load(int maximumBytes)
+    private (Dictionary<string, BoardAdmissionPolicy> Policies, bool PrimaryValid, bool Recovered, bool DamagedBackup)
+        Load(int maximumBytes)
     {
         ReadResult primary = Read(_path, maximumBytes);
         ReadResult backup = Read(_path + ".bak", maximumBytes);
-        if (primary.Policies is { } current) return (current, true, false);
-        if (backup.Policies is { } recovered) return (recovered, false, true);
+        if (primary.Policies is { } current)
+            return (current, true, false, backup.State is FileState.InvalidJson or FileState.InvalidPolicy);
+        // An incomplete primary policy may contain deliberate rules. Avoid reviving an
+        // older policy unless the primary is absent or unreadable as JSON.
+        if (primary.State == FileState.InvalidPolicy) throw Damaged();
+        if (backup.Policies is { } recovered) return (recovered, false, true, false);
         if (primary.State == FileState.Missing && backup.State == FileState.Missing)
-            return (new(StringComparer.Ordinal), false, false);
+            return (new(StringComparer.Ordinal), false, false, false);
         throw Damaged();
     }
 
@@ -111,7 +119,11 @@ public sealed class BoardAdmissionStore
         try { parsed = JsonDocument.Parse(json); }
         catch (JsonException) { return new(FileState.InvalidJson); }
         using (parsed)
-            return new(FileState.Valid, ReadPolicies(parsed.RootElement));
+        {
+            try { return new(FileState.Valid, ReadPolicies(parsed.RootElement)); }
+            catch (InvalidDataException error) when (Describe(error) == BoardAdmissionProblem.Damaged)
+            { return new(FileState.InvalidPolicy); }
+        }
     }
 
     private static Dictionary<string, BoardAdmissionPolicy> ReadPolicies(JsonElement root)
