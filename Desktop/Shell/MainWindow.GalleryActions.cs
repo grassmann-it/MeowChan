@@ -410,6 +410,10 @@ public partial class MainWindow
     // The same details for a downloaded provider medium from the media page and from the gallery. Local data only.
     private async Task ShowBooruMediaDetailsAsync(GalleryEntry entry, BooruPostKey identity, Control? origin)
     {
+        bool Allowed() => !_isClosing && BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var actual)
+            && actual == identity && _session.AllowsLocalMediaThread(entry.Key.Thread);
+        long generation = GalleryContentGeneration();
+        if (!Allowed()) return;
         // Keep the destination chosen at open time. An installed-only source that finishes
         // starting while the dialog is open needs a fresh dialog and the active content choice.
         BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(services =>
@@ -419,6 +423,7 @@ public partial class MainWindow
         // Off the UI thread: a cold catalog cache parses the whole file once.
         try { if (await Task.Run(_session.ReadBooruCatalog) is { } catalog) details = BooruMediaProjection.Find(catalog, identity, localFilePresent: true); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        if (!Allowed() || generation != GalleryContentGeneration()) return;
         string[] file =
         {
             entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName,
@@ -429,6 +434,7 @@ public partial class MainWindow
             url => OpenProviderPageForTests?.Invoke(url) ?? ExternalLauncher.OpenAsync(url.AbsoluteUri),
             async url =>
             {
+                if (CopyProviderPageForTests is { } seam) { await seam(url); return; }
                 if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
                 await Clipboard.SetTextAsync(url.AbsoluteUri);
             },
@@ -454,7 +460,7 @@ public partial class MainWindow
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
-            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name));
+            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name), Allowed);
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

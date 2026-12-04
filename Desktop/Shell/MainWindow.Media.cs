@@ -242,6 +242,7 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosing) return;
+            BooruDetailsWindow?.RefreshContentBoundary();
             RefreshInspectorContentBoundary();
             _mediaPage?.RefreshContentBoundary(localRatingsChanged);
             _legacyTrashDialog?.RefreshContentBoundary();

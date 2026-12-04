@@ -81,6 +81,22 @@ public sealed class TaggingPageShellTests
         Assert.True((await session.LoadTagQueueAsync()).Contains(queued.Key));
         SetCeiling(BooruPostClaimRating.Explicit);
         await WaitAsync(window, () => page.Queue.Contains(queued.Key), "the original tagging row");
+        var general = new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        catalog.UpsertPost(general, DateTimeOffset.UtcNow);
+        SetCeiling(BooruPostClaimRating.General);
+        ContextGestures.Click(window.FindControl<Button>("MediaNavigationButton")!);
+        MediaPage media = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await media.ActivateAsync();
+        MediaLibraryEntry occurrence = Assert.Single(indexed.Entries);
+        media.ShowOccurrences(new(occurrence, [occurrence]));
+        Assert.True(media.OccurrencesWindow?.IsVisible);
+        Task showingDetails = media.ExecuteMediaMenuActionAsync!("media.details", occurrence, () => true);
+        await WaitAsync(window, () => window.BooruDetailsWindow?.IsVisible == true, "the current post details");
+        // A second catalog writer, as used by a background watcher, changes only the rating.
+        catalog.UpsertPost(general with { Rating = BooruPostClaimRating.Explicit, RawRating = "e" }, DateTimeOffset.UtcNow);
+        await showingDetails.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Null(window.BooruDetailsWindow);
+        Assert.Null(media.OccurrencesWindow);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     });
 
