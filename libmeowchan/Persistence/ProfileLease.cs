@@ -58,7 +58,9 @@ public sealed class ProfileLease : IDisposable
     private ProfileStorageKind? _storageKind;
 
     /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>
-    internal ProfileSqliteSession GetDatabaseSession(string path)
+    internal ProfileSqliteSession GetDatabaseSession(string path,
+        Func<string, Microsoft.Data.Sqlite.SqliteOpenMode, Microsoft.Data.Sqlite.SqliteConnection>? open = null,
+        Microsoft.Data.Sqlite.SqliteOpenMode writerMode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate)
     {
         ObjectDisposedException.ThrowIf(!IsHeld, this);
         string full = Path.GetFullPath(path);
@@ -67,7 +69,7 @@ public sealed class ProfileLease : IDisposable
             foreach (ProfileSqliteSession existing in _databaseSessions)
                 if (string.Equals(existing.Path, full, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                     return existing;
-            ProfileSqliteSession session = new(full, StorageKind);
+            ProfileSqliteSession session = new(full, StorageKind, open, writerMode);
             // A session created after shutdown or disposal only hands out short-lived connections.
             if (!IsHeld || _admission.Phase == ProfileAdmissionPhase.Stopped) session.Close();
             _databaseSessions.Add(session);

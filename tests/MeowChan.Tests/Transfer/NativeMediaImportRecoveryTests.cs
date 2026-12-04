@@ -393,8 +393,10 @@ public sealed class NativeMediaImportRecoveryTests
                 var result = await CommitWithExclusiveAsync(admission, catalog, plan, new MediaStore(), ProfileExclusiveDisposition.RecoveryRequired, checkpoint: phase =>
                 {
                     if (phase != NativeMediaImportPhase.SqlCommitted) return;
-                    // WriteTransferAdmittedAsync's real connection is closed here (rollback-journal SQLite).
-                    // Preserve the committed database, but make its known path unopenable.
+                    // The catalog keeps its connections for the lease (P53-PERF-3); close them as the end of a
+                    // lease would, so the committed database is a single file. Preserve it, but make its known path
+                    // unopenable for the connections the next reads open.
+                    catalog.DatabaseSession.Quiesce();
                     File.Move(catalog.DatabasePath, parked);
                     unavailable = true;
                     Directory.CreateDirectory(catalog.DatabasePath);
@@ -411,6 +413,7 @@ public sealed class NativeMediaImportRecoveryTests
             {
                 if (unavailable)
                 {
+                    catalog.DatabaseSession.Quiesce();
                     if (Directory.Exists(catalog.DatabasePath)) Directory.Delete(catalog.DatabasePath);
                     File.Move(parked, catalog.DatabasePath);
                 }

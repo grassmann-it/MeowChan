@@ -329,14 +329,41 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
-        using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadWrite);
-        using SqliteTransaction transaction = connection.BeginTransaction();
-        ArchiveSql.ValidateSchema(connection, transaction);
-        T result = operation(connection, transaction);
-        cancellationToken.ThrowIfCancellationRequested();
-        transaction.Commit();
+        T result;
+        using (ProfileSqliteSession.SessionConnection session = Session.Write())
+        {
+            SqliteConnection connection = session.Connection;
+            using SqliteTransaction transaction = connection.BeginTransaction();
+            ValidateOnce(connection, transaction, ref _validatedWriter);
+            result = operation(connection, transaction);
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+        }
         AfterWriteCommitForTests?.Invoke(admission);
         return result;
+    }
+
+    // One writer and one reader per lease, reused across operations (P53-PERF-3); the schema is validated once per
+    // connection the session opens, not on every read and write.
+    private ProfileSqliteSession? _session;
+    private SqliteConnection? _validatedWriter, _validatedReader;
+    private long _schemaValidations;
+    private ProfileSqliteSession Session =>
+        _session ??= _lease.GetDatabaseSession(DatabasePath, ArchiveSql.OpenConnection, SqliteOpenMode.ReadWrite);
+
+    /// <summary>The catalog's connection session (diagnostics and tests).</summary>
+    internal ProfileSqliteSession DatabaseSession => Session;
+
+    /// <summary>Full schema validations run by this catalog since it was opened (diagnostics and tests).</summary>
+    internal long SchemaValidations => Interlocked.Read(ref _schemaValidations);
+
+    // Called while the session connection is held, so the remembered connection cannot change meanwhile.
+    private void ValidateOnce(SqliteConnection connection, SqliteTransaction? transaction, ref SqliteConnection? validated)
+    {
+        if (ReferenceEquals(connection, validated)) return;
+        ArchiveSql.ValidateSchema(connection, transaction);
+        Interlocked.Increment(ref _schemaValidations);
+        validated = connection;
     }
 
     private static async Task<T> CompleteOwnedWriteAsync<T>(ProfileAdmissionToken admission, Func<Task<T>> operation)
@@ -356,15 +383,23 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
-            using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadOnly);
-            ArchiveSql.ValidateSchema(connection);
+            using ProfileSqliteSession.SessionConnection session = Session.Read();
+            SqliteConnection connection = session.Connection;
+            ValidateOnce(connection, null, ref _validatedReader);
             T result = operation(connection);
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }), cancellationToken);
 
+    // The catalog's connections close at once (they reopen for another catalog of the same lease), so its file is a
+    // single closed rollback-journal file again before the lease itself ends.
     public ValueTask DisposeAsync()
-        => new ValueTask(Task.Run(() => _lease.RunExclusive(() => { _disposed = true; return true; })));
+        => new ValueTask(Task.Run(() => _lease.RunExclusive(() =>
+        {
+            _disposed = true;
+            if (_lease.IsHeld) _session?.Quiesce();
+            return true;
+        })));
 
     private static void Register(SqliteConnection connection, SqliteTransaction transaction,
         ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, CancellationToken token, bool observedContent = false)

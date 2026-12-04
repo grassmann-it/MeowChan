@@ -21,15 +21,22 @@ internal sealed class ProfileSqliteSession
 {
     private readonly object _gate = new();
     private readonly Func<ProfileStorageKind> _storage;
+    private readonly Func<string, SqliteOpenMode, SqliteConnection>? _open;
+    private readonly SqliteOpenMode _writerMode;
     private SqliteConnection? _writer;
     private SqliteConnection? _reader;
     private bool _closed;
     private long _writerOpens, _readerOpens, _transientOpens, _quiesces;
 
-    internal ProfileSqliteSession(string path, Func<ProfileStorageKind> storage)
+    /// <param name="open">Opens one configured connection (busy timeout, foreign keys, functions); default: a plain one.</param>
+    /// <param name="writerMode">ReadWrite for a database its owner created already; ReadWriteCreate by default.</param>
+    internal ProfileSqliteSession(string path, Func<ProfileStorageKind> storage,
+        Func<string, SqliteOpenMode, SqliteConnection>? open = null, SqliteOpenMode writerMode = SqliteOpenMode.ReadWriteCreate)
     {
         Path = path;
         _storage = storage;
+        _open = open;
+        _writerMode = writerMode;
     }
 
     internal string Path { get; }
@@ -58,7 +65,7 @@ internal sealed class ProfileSqliteSession
             if (_closed)
             {
                 Interlocked.Increment(ref _transientOpens);
-                return new SessionConnection(this, OpenConnection(write ? SqliteOpenMode.ReadWriteCreate : SqliteOpenMode.ReadOnly), transient: true);
+                return new SessionConnection(this, OpenConnection(write ? _writerMode : SqliteOpenMode.ReadOnly), transient: true);
             }
             SqliteConnection connection = write ? (_writer ??= OpenWriter()) : (_reader ??= OpenReader());
             return new SessionConnection(this, connection, transient: false);
@@ -144,7 +151,7 @@ internal sealed class ProfileSqliteSession
     private SqliteConnection OpenWriter()
     {
         Interlocked.Increment(ref _writerOpens);
-        SqliteConnection writer = OpenConnection(SqliteOpenMode.ReadWriteCreate);
+        SqliteConnection writer = OpenConnection(_writerMode);
         try
         {
             ConfigureWriter(writer);
@@ -187,6 +194,7 @@ internal sealed class ProfileSqliteSession
 
     private SqliteConnection OpenConnection(SqliteOpenMode mode)
     {
+        if (_open != null) return _open(Path, mode);
         SqliteConnection connection = new(new SqliteConnectionStringBuilder
         { DataSource = Path, Mode = mode, Pooling = false }.ToString());
         try
