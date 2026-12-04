@@ -833,6 +833,8 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             long limit = Math.Clamp(limitBytes, 1, MediaLibraryIndexCache.MaximumBytes);
             if (_identity is { } known && MediaLibrarySnapshot.SameContent(_persisted, snapshot) && MediaLibraryCacheFiles.Inspect(path) == _files)
             {
+                // A full rebuild can produce equal entries on a new graph already held by the page.
+                _persisted = snapshot;
                 SkippedWrites++;
                 // The file stays readable even above a lowered limit; the page still says how close it is.
                 return new(MediaLibraryIndexCacheWriteStatus.Unchanged, _bytes, limit, known);
@@ -841,6 +843,7 @@ internal sealed class MediaLibraryIndexCacheFile(string path)
             if (_refused is { } refused && refused.LimitBytes == limit && MediaLibrarySnapshot.SameContent(_refusedSnapshot, snapshot)
                 && (refused.Status != MediaLibraryIndexCacheWriteStatus.TooManyEntries || MediaLibraryIndexCache.ExceedsCountLimits(snapshot, entryLimit, threadLimit)))
             {
+                _refusedSnapshot = snapshot;
                 SkippedWrites++;
                 return refused;
             }
