@@ -23,9 +23,10 @@ internal static class ArchiveCleanupMediaInventory
         StorageLayout.GetPluginMediaPath(root, id.Source, id.Board, id.Thread!, "cleanup-proof", ".bin", "original"))!;
 
     internal static async Task<ArchiveCleanupDirectoryEvidence> ReadDirectoryAsync(string input, string profile,
-        CancellationToken token = default, LegacyTrashDirectoryReservations? reservations = null)
+        LegacyTrashDirectoryReservations? reservations = null, string? journalBinding = null, CancellationToken token = default)
     {
         string directory = input;
+        ArchiveCleanupJournal? journal = null;
         try
         {
             directory = Canonical(input);
@@ -35,9 +36,13 @@ internal static class ArchiveCleanupMediaInventory
             if (Paths.Equals(directory, normalizedProfile) || normalizedProfile.StartsWith(directory + Path.DirectorySeparatorChar, PathComparison)
                 || directory.StartsWith(normalizedProfile + Path.DirectorySeparatorChar, PathComparison))
                 throw new InvalidDataException("Media inventory cannot include a profile directory or its ancestor.");
+            if (journalBinding != null) journal = ArchiveCleanupJournal.Read(profile, directory, journalBinding);
             EnsureSafeAncestors(directory);
             Entry[] before = ReadEntries(directory, token);
+            var removed = journal?.CheckProgress(directory, before.Select(entry => entry.Name).ToHashSet(Paths));
             MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+            string? observedGeneration = manifest.Generation;
+            MediaManifestStatus observedStatus = manifest.Status;
             bool current = before.Any(entry => entry.Name == ".meowchan-manifest.json");
             bool legacy = before.Any(entry => entry.Name == ".ochan-manifest.json");
             if (current && legacy) throw new InvalidDataException("Both media manifest formats are present.");
@@ -45,13 +50,17 @@ internal static class ArchiveCleanupMediaInventory
                 throw new InvalidDataException("The media manifest is corrupt.");
             if (manifest.Status == MediaManifestStatus.Missing && before.Length != 0)
                 throw new InvalidDataException("Files exist without a supported media manifest.");
+            if (journal != null) manifest = journal.ReadManifest(manifest, removed!);
             List<MediaAssetReference> assets = new();
             for (int offset = 0; offset < manifest.Count; offset += 500)
             {
                 token.ThrowIfCancellationRequested();
                 foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
                 {
-                    await using Stream verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+                    if (removed?.Contains(asset.Path) != true)
+                    {
+                        await using Stream verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+                    }
                     assets.Add(asset);
                 }
             }
@@ -63,14 +72,16 @@ internal static class ArchiveCleanupMediaInventory
             Entry[] after = ReadEntries(directory, token);
             if (!before.SequenceEqual(after)) throw new InvalidDataException("The media directory changed during inventory.");
             MediaAssetSnapshot final = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
-            if (final.Generation != manifest.Generation || final.Status != manifest.Status)
+            if (final.Generation != observedGeneration || final.Status != observedStatus)
                 throw new InvalidDataException("The media manifest changed during inventory.");
+            journal?.CheckProgress(directory, after.Select(entry => entry.Name).ToHashSet(Paths));
             var frozen = Array.AsReadOnly(assets.ToArray());
-            long bytes = assets.Sum(asset => asset.Length);
+            long bytes = assets.Where(asset => removed?.Contains(asset.Path) != true).Sum(asset => asset.Length);
             return new(directory, manifest.Generation, frozen, bytes, false, null,
-                ArchiveCleanupFingerprint.Of(new { directory, manifest.Generation, Entries = before, Assets = frozen }), null) { Manifest = manifest };
+                ArchiveCleanupFingerprint.Of(new { directory, manifest.Generation, Entries = before, Assets = frozen, journal }), null)
+                { Manifest = manifest, Journal = journal, RemovedPaths = removed };
         }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        catch (Exception error) when (journal == null && error is (FileNotFoundException or DirectoryNotFoundException))
         {
             try
             {
@@ -104,7 +115,7 @@ internal static class ArchiveCleanupMediaInventory
             string parentFingerprint = ConfirmMissing(missing.Directory, token);
             if (parentFingerprint != missing.Fingerprint) return missing with { Error = "The media parent changed during inventory." };
             var candidates = witnesses.Where(witness => witness.Thread != id && witness.Directory.Error == null
-                && witness.Directory.ManifestGeneration != null && witness.Directory.Assets.Count > 0
+                && witness.Directory.Journal == null && witness.Directory.ManifestGeneration != null && witness.Directory.Assets.Count > 0
                 && Paths.Equals(Path.GetDirectoryName(witness.Directory.Directory), parent)
                 && Paths.Equals(Canonical(ExpectedThreadDirectory(outputRoot, witness.Thread)), witness.Directory.Directory))
                 .OrderByDescending(witness => witness.Directory.Assets.Count).ThenBy(witness => witness.Directory.Directory, Paths).ToArray();

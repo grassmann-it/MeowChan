@@ -45,6 +45,7 @@ internal sealed partial class DesktopSessionHost
     internal Action? BeforeArchiveCleanupFileCommitForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterArchiveCleanupFileDeletedForTests { get; set; }
     internal Func<ProfileAdmissionToken, Task>? AfterArchiveCleanupDisposalForTests { get; set; }
+    internal Action<long>? ArchiveCleanupAlbumBytesVerifiedForTests { get; set; }
 
     internal Task<ArchiveCleanupExecutionPlan> PrepareArchiveCleanupExecutionAsync(ArchiveCleanupPreview preview,
         IReadOnlyCollection<ResourceId> selectedIds, CancellationToken token = default,
@@ -153,10 +154,13 @@ internal sealed partial class DesktopSessionHost
                     || catalog.Threads[0].Summary != row.Summary)
                     throw new InvalidDataException("Archive identity or directory ownership changed.");
                 ArchiveDeletedThread expected = catalog.Threads[0];
+                string journalBinding = ArchiveCleanupJournal.Bind(row.Summary, row.Media.Directories.Select(directory => directory.Directory));
                 IReadOnlyList<ArchiveCleanupDirectoryFiles> currentFiles = await ArchiveCleanupExecutionFiles.PrepareAsync(
                     row, ProfileDirectory, token).ConfigureAwait(false);
                 if (!SameCleanupFiles(plan.Files[row.Id], currentFiles))
                     throw new InvalidDataException("The owned file inventory changed after confirmation.");
+                using var albumCopies = await ArchiveCleanupExecutionFiles.VerifiedAlbumCopies.OpenAsync(row.AlbumWitnesses,
+                    ProfileDirectory, ArchiveCleanupAlbumBytesVerifiedForTests, token).ConfigureAwait(false);
 
                 // Protection/work and catalog checks stay fresh before each physical file deletion.
                 // The media inventory itself naturally changes after our own first deletion.
@@ -174,7 +178,7 @@ internal sealed partial class DesktopSessionHost
                 void RequireMediaAnnotationsProof()
                 {
                     RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
-                    ArchiveCleanupExecutionFiles.RequireAlbumCopies(row.AlbumWitnesses, ProfileDirectory, token);
+                    albumCopies.RequireCurrent(ProfileDirectory);
                 }
                 void CommitFile(Action deleteFile)
                 {
@@ -192,7 +196,7 @@ internal sealed partial class DesktopSessionHost
                     {
                         deletedFiles++; deletedBytes += bytes;
                         AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
-                    }, token, CommitFile).ConfigureAwait(false);
+                    }, CommitFile, journalBinding, _profileLease.EnsureDirectoryIdentity, token).ConfigureAwait(false);
                 if (currentFiles.All(directory => directory.Files.Count == 0))
                 {
                     // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.
@@ -201,9 +205,19 @@ internal sealed partial class DesktopSessionHost
                     RequireCleanupRow(row, zeroRecheck);
                 }
                 await RevalidateGuard().ConfigureAwait(false);
-                ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
-                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, RequireMediaAnnotationsProof).ConfigureAwait(false);
+                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, () =>
+                {
+                    RequireMediaAnnotationsProof();
+                    ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
+                }).ConfigureAwait(false);
                 deleted.Add(row.Id);
+                _profileLease.RunStoreWrite(admission, () =>
+                {
+                    foreach (ArchiveCleanupDirectoryFiles directory in currentFiles)
+                        if (directory.Files.Count != 0 || directory.Evidence.Journal != null)
+                            ArchiveCleanupJournal.Remove(ProfileDirectory, directory.Evidence.Directory, journalBinding);
+                    return true;
+                });
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -269,5 +283,6 @@ internal sealed partial class DesktopSessionHost
     private static bool SameCleanupFiles(IReadOnlyList<ArchiveCleanupDirectoryFiles> expected,
         IReadOnlyList<ArchiveCleanupDirectoryFiles> actual) => expected.Count == actual.Count
         && expected.Zip(actual).All(pair => pair.First.Evidence.Fingerprint == pair.Second.Evidence.Fingerprint
+            && pair.First.DirectoryIdentity == pair.Second.DirectoryIdentity
             && pair.First.Files.SequenceEqual(pair.Second.Files));
 }

@@ -78,12 +78,16 @@ internal sealed partial class DesktopSessionHost
                 Array.AsReadOnly(errors.ToArray()));
         }
         Dictionary<string, HashSet<ResourceId>> owners = new(ArchiveCleanupMediaInventory.Paths);
+        Dictionary<ResourceId, string> journalBindings = new();
         foreach (ArchiveDeletedThread thread in catalog)
+        {
+            journalBindings.Add(thread.Summary.Id, ArchiveCleanupJournal.Bind(thread.Summary, thread.MediaDirectories));
             foreach (string directory in thread.MediaDirectories)
             {
                 if (!owners.TryGetValue(directory, out var set)) owners[directory] = set = new();
                 set.Add(thread.Summary.Id);
             }
+        }
         IReadOnlyList<ArchiveDeletedThread> selectedCatalog = catalog;
         IEnumerable<string> mediaDirectories = owners.Keys;
         if (scope != null)
@@ -115,7 +119,10 @@ internal sealed partial class DesktopSessionHost
             foreach (string directory in mediaDirectories.OrderBy(path => path, ArchiveCleanupMediaInventory.Paths))
             {
                 token.ThrowIfCancellationRequested();
-                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory, token, reservations).ConfigureAwait(false);
+                var directoryOwners = owners[directory];
+                string? binding = directoryOwners.Count == 1 ? journalBindings[directoryOwners.Single()] : null;
+                result[directory] = await ArchiveCleanupMediaInventory.ReadDirectoryAsync(directory, ProfileDirectory,
+                    reservations, binding, token).ConfigureAwait(false);
                 ArchiveCleanupMediaVerified?.Invoke(directory, result[directory].VerifiedBytes);
             }
             return result;
@@ -185,7 +192,7 @@ internal sealed partial class DesktopSessionHost
             foreach (ArchiveDeletedThread owner in catalog)
                 foreach (string directory in owner.MediaDirectories)
                 {
-                    if (!inventory.TryGetValue(directory, out var evidence) || evidence.Error != null) continue;
+                    if (!inventory.TryGetValue(directory, out var evidence) || evidence.Error != null || evidence.Journal != null) continue;
                     foreach (MediaAssetReference asset in evidence.Assets)
                         if (AlbumKey(asset) is { } key && albumMembers.Contains(key))
                             result.TryAdd(key, new(key, owner.Summary.Id, directory, asset.Path, evidence.Fingerprint));

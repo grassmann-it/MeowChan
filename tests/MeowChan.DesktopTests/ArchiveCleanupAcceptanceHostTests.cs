@@ -91,10 +91,11 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task AlbumKeepsOneVerifiedOriginalAndRechecksTheOtherCopy(bool duplicate, bool removeKeeperAtCommit)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, "remove")]
+    [InlineData(true, "replace")]
+    public async Task AlbumHashesSurvivingOriginalOnceAndChecksItsIdentityAtCommit(bool duplicate, string? changeAtCommit)
     {
         using Fixture fixture = new();
         ResourceId keeper = Id("100"), other = Id("101");
@@ -119,14 +120,32 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         Assert.Equal(duplicate ? 1 : 0, otherRow.AlbumWitnesses.Count);
         var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [other]);
         Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
-        if (removeKeeperAtCommit) host.BeforeArchiveCleanupFileCommitForTests = () => File.Delete(keeperPath);
+        List<long> verifiedBytes = new();
+        host.ArchiveCleanupAlbumBytesVerifiedForTests = verifiedBytes.Add;
+        bool changed = false;
+        if (changeAtCommit != null)
+            host.BeforeArchiveCleanupFileCommitForTests = () =>
+            {
+                if (changeAtCommit == "remove") File.Delete(keeperPath);
+                else
+                {
+                    string replacement = keeperPath + ".replacement";
+                    File.WriteAllBytes(replacement, bytes);
+                    File.Move(replacement, keeperPath, overwrite: true);
+                }
+                changed = true;
+            };
 
         var result = await host.ExecuteArchiveCleanupAsync(plan);
-        if (removeKeeperAtCommit)
+        if (duplicate) Assert.Equal(bytes.LongLength, Assert.Single(verifiedBytes));
+        else Assert.Empty(verifiedBytes);
+        if (changeAtCommit != null)
         {
+            Assert.True(changed);
             Assert.Empty(result.DeletedThreads);
             Assert.Equal(0, result.DeletedFileCount);
             Assert.True(File.Exists(otherPath));
+            if (changeAtCommit == "replace") Assert.Equal(bytes, await File.ReadAllBytesAsync(keeperPath));
         }
         else
         {
@@ -326,6 +345,111 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         Assert.Equal(selected, Assert.Single(result.DeletedThreads));
         Assert.Empty(result.Errors);
         Assert.True(File.Exists(Path.Combine(fixture.Media(otherBoard), "asset0.bin")));
+    }
+
+    [Fact]
+    public async Task CleanupResumesAfterFirstOriginalWasDeletedButManifestStillExists()
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 2));
+        string media = fixture.Media(id);
+        string first = Path.Combine(media, "asset0.bin");
+        string second = Path.Combine(media, "asset1.bin");
+        string manifest = Path.Combine(media, ".meowchan-manifest.json");
+        byte[] firstBytes = await File.ReadAllBytesAsync(first);
+        byte[] manifestBytes = await File.ReadAllBytesAsync(manifest);
+        byte[] secondBytes = await File.ReadAllBytesAsync(second);
+        await using (DesktopSessionHost host = await fixture.StartAsync())
+        {
+            var preview = await host.PrepareArchiveCleanupAsync();
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [id]);
+            Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+            using CancellationTokenSource stop = new();
+            host.AfterArchiveCleanupFileDeletedForTests = _ => stop.Cancel();
+            var interrupted = await host.ExecuteArchiveCleanupAsync(plan, stop.Token);
+            Assert.True(interrupted.Canceled);
+            Assert.Empty(interrupted.DeletedThreads);
+            Assert.Equal(1, interrupted.DeletedFileCount);
+            Assert.False(File.Exists(first));
+            Assert.Equal(secondBytes, await File.ReadAllBytesAsync(second));
+            Assert.Equal(manifestBytes, await File.ReadAllBytesAsync(manifest));
+        }
+
+        await using (DesktopSessionHost reopened = await fixture.StartAsync())
+        {
+            await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.Profile);
+            Assert.NotNull(await reader.ReadThreadAsync(id));
+            string foreign = Path.Combine(media, "personal-note.txt");
+            await File.WriteAllTextAsync(foreign, "keep my note");
+            var blocked = await reopened.PrepareArchiveCleanupAsync();
+            Assert.False((await reopened.PrepareArchiveCleanupExecutionAsync(blocked, [id])).CanExecute);
+            Assert.Equal("keep my note", await File.ReadAllTextAsync(foreign));
+            Assert.Equal(secondBytes, await File.ReadAllBytesAsync(second));
+            Assert.Equal(manifestBytes, await File.ReadAllBytesAsync(manifest));
+            File.Move(foreign, Path.Combine(fixture.Profile, "personal-note.txt"));
+
+            await File.WriteAllBytesAsync(first, firstBytes);
+            var replacement = await reopened.PrepareArchiveCleanupAsync();
+            Assert.False((await reopened.PrepareArchiveCleanupExecutionAsync(replacement, [id])).CanExecute);
+            Assert.Equal(firstBytes, await File.ReadAllBytesAsync(first));
+            File.Delete(first);
+
+            var fresh = await reopened.PrepareArchiveCleanupAsync();
+            var retry = await reopened.PrepareArchiveCleanupExecutionAsync(fresh, [id]);
+            Assert.True(retry.CanExecute, string.Join("; ", retry.Reasons));
+            var finished = await reopened.ExecuteArchiveCleanupAsync(retry);
+            Assert.Empty(finished.Errors);
+            Assert.Equal(id, Assert.Single(finished.DeletedThreads));
+            Assert.Equal(2, finished.DeletedFileCount);
+            Assert.False(File.Exists(first));
+            Assert.False(File.Exists(second));
+            Assert.False(File.Exists(manifest));
+            Assert.Null(await reader.ReadThreadAsync(id));
+            Assert.Equal("keep my note", await File.ReadAllTextAsync(Path.Combine(fixture.Profile, "personal-note.txt")));
+            Assert.Empty(Directory.GetFiles(fixture.Profile, "archive-cleanup-*.json"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveryChecksMissingFilesAgainstTheSpecificRecordedStep(bool interruptedAfterManifest)
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 2));
+        await using (DesktopSessionHost host = await fixture.StartAsync())
+        {
+            var preview = await host.PrepareArchiveCleanupAsync();
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [id]);
+            Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+            using CancellationTokenSource stop = new();
+            int remaining = interruptedAfterManifest ? 3 : 1;
+            host.AfterArchiveCleanupFileDeletedForTests = _ => { if (--remaining == 0) stop.Cancel(); };
+            var interrupted = await host.ExecuteArchiveCleanupAsync(plan, stop.Token);
+            Assert.True(interrupted.Canceled);
+            Assert.Empty(interrupted.DeletedThreads);
+            Assert.Equal(interruptedAfterManifest ? 3 : 1, interrupted.DeletedFileCount);
+        }
+
+        string manifest = Path.Combine(fixture.Media(id), ".meowchan-manifest.json");
+        Assert.Equal(!interruptedAfterManifest, File.Exists(manifest));
+        if (!interruptedAfterManifest)
+            File.Delete(Path.Combine(fixture.Media(id), "asset1.bin")); // This file had no recorded deletion intent.
+        await using DesktopSessionHost reopened = await fixture.StartAsync();
+        var retry = await reopened.PrepareArchiveCleanupExecutionAsync(await reopened.PrepareArchiveCleanupAsync(), [id]);
+        if (!interruptedAfterManifest)
+        {
+            Assert.False(retry.CanExecute);
+            Assert.True(File.Exists(manifest));
+            return;
+        }
+        Assert.True(retry.CanExecute, string.Join("; ", retry.Reasons));
+        var result = await reopened.ExecuteArchiveCleanupAsync(retry);
+        Assert.Empty(result.Errors);
+        Assert.Equal(id, Assert.Single(result.DeletedThreads));
+        Assert.Equal(0, result.DeletedFileCount);
     }
 
     [Fact]
