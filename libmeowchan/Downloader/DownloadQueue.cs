@@ -921,7 +921,8 @@ public partial class DownloadQueue
                     {
                         using Transition transition = EnterDurable(item);
                         // Store I/O happens outside the state lock; ownership is re-validated before publication.
-                        if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route)) return false;
+                        if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route,
+                            allowVerifiedReceipt: parkBlocked && expected == null)) return false;
                         lock (_stateLock)
                         {
                             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
@@ -1040,7 +1041,7 @@ public partial class DownloadQueue
 
     /// <summary>Caller holds the resource fence, never _stateLock during I/O.</summary>
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
-        ProfileAdmissionToken? admission = null, BaseThread? route = null)
+        ProfileAdmissionToken? admission = null, BaseThread? route = null, bool allowVerifiedReceipt = false)
     {
         if (!PrepareQueueProfile(ref item, admission, out ProfileLease? lease, scheduled: expected != null)) return false;
         // Keep a profile mismatch as a deferred failure, without consulting the
@@ -1107,7 +1108,8 @@ public partial class DownloadQueue
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
         WorkStateAccess work = WorkStateAccess.For(store);
-        if (WorkStateComparison.Equal(next, previous))
+        bool unchanged = WorkStateComparison.Equal(next, previous);
+        if (unchanged)
         {
             WorkResource? current = work.FindResource(owner.Url);
             if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed)
@@ -1115,6 +1117,9 @@ public partial class DownloadQueue
         }
         else if (!work.TryCommitMedia(next, previous, admission)) return false;
         route?.RememberJournalDestination(item);
+        if (allowVerifiedReceipt && unchanged && next.Status == MediaWorkStatus.Succeeded
+            && HasVerifiedMediaReceipt(item, owner, next)) return false;
+        ForgetVerifiedMediaReceipt(item, next);
         if (next.DueAt is DateTimeOffset due && due > now)
         {
             lock (_stateLock)
@@ -1397,6 +1402,7 @@ public partial class DownloadQueue
             _cancelledThreads.GetValue(thread, static (IThread _) => new object());
             waiters = _admissionWaiters.Where(waiter => ReferenceEquals(waiter.Thread, thread)).ToArray();
             _workOwners.Remove(thread);
+            _verifiedMediaReceipts.Remove(thread);
             foreach (JobIdentity key in _scheduled.Where(entry => ReferenceEquals(entry.Value.Item.Thread, thread))
                 .Select(entry => entry.Key).ToArray()) _scheduled.Remove(key);
             if (_workStore != null) SignalScheduleLocked();
@@ -2094,7 +2100,7 @@ public partial class DownloadQueue
         }
         if (WorkStateComparison.Equal(next, previous))
         {
-            lock (_stateLock) return ItemOwnerCurrentLocked(item, owner);
+            return RememberVerifiedMediaReceipt(item, owner, next, committed);
         }
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
         PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
@@ -2107,7 +2113,7 @@ public partial class DownloadQueue
                 if (OwnerStillCurrentLocked(item.Thread, owner)) { _scheduled[Prepare(item).Job] = new ScheduledWork(item, next); SignalScheduleLocked(); }
             }
         }
-        lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return false;
+        if (!RememberVerifiedMediaReceipt(item, owner, next, committed)) return false;
         _changes.Signal();
         return true;
     }

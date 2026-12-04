@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Http;
+using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
 
@@ -28,7 +29,8 @@ public sealed partial class MediaStore
     }
 
     private async Task<(MediaCommitResult? Result, bool Ambiguous)> TryRestoreStrictAsync(MediaManifest manifest,
-        DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token)
+        DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token,
+        RegularProfileFileIdentity? manifestStamp)
     {
         MediaManifestEntry[] candidates = manifest.Assets.Values.Where(asset => asset.RequestedFileName == Path.GetFileName(item.DestinationPath))
             .Select(asset => asset.Entry).Where(entry => EntryMatchesItem(entry, item) && MatchesLegacyExpectations(item,
@@ -44,10 +46,12 @@ public sealed partial class MediaStore
         {
             if (!TryGetEntryPath(directory, entry.FileName, out string? path)) continue;
             LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
-            FileDigest? digest = await VerifyManifestFileAsync(item, destination, path!, entry, expectedMd5, token).ConfigureAwait(false);
+            FileDigest? digest = await VerifyManifestFileAsync(item, destination, path!, entry, expectedMd5, token,
+                captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
             if (digest == null) continue;
             verified++;
-            result = ToResult(item, path!, digest, true);
+            result = ToResult(item, path!, digest, true) with
+            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp) };
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
@@ -176,7 +180,7 @@ public sealed partial class MediaStore
     }
 
     private async Task<MediaCommitResult?> TryRestoreBoundAsync(MediaManifest manifest, DownloadItem item, string directory, CancellationToken token,
-        Action<string>? observeBoundDigest = null)
+        Action<string>? observeBoundDigest, RegularProfileFileIdentity? manifestStamp)
     {
         if (item.AttachmentReferences.Count == 0) return null;
         MediaAttachmentBinding? first = null;
@@ -195,7 +199,8 @@ public sealed partial class MediaStore
         MediaManifestAsset asset = manifest.Assets[first.AssetId];
         if (!TryGetEntryPath(directory, asset.Entry.FileName, out string? path)) throw new InvalidDataException("Invalid bound asset path.");
         LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
-        FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item)).ConfigureAwait(false);
+        FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item),
+            captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
         if (digest == null || !MediaIntegrityValidation.MatchesMeasured(first.Actual, Actual(digest)))
         {
             observeBoundDigest?.Invoke(first.Actual.Sha256);
@@ -206,6 +211,7 @@ public sealed partial class MediaStore
         ValidateBindingCollisions(manifest, item, first.AssetId, digest);
         return new MediaCommitResult(path!, digest.Length, digest.Sha256, true) {
             AssetId = first.AssetId, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
+            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp),
             AttachmentRevisionKeys = Array.AsReadOnly(item.AttachmentReferences.Select(reference => reference.RevisionKey).ToArray()) };
     }
 }

@@ -75,6 +75,76 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
         Assert.Equal((0, 0, 0, 0, notModified ? 1 : 2), (writes, hashes, workers, manifests, selections));
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("replaced")]
+    [InlineData("equalBytesNewIdentity")]
+    [InlineData("expired")]
+    [InlineData("manifestRevision")]
+    public async Task UnchangedPluginThreadRechecksInvalidCompletionReceipts(string change)
+    {
+        ReadGate first = new("same"), second = new("same") { NotModified = true };
+        await using Fixture f = await Fixture.OpenAsync(true, first, second);
+        await f.Content.Rules.SaveAsync([]);
+        f.ServeMedia = true;
+        ManualClock clock = new();
+        WorkStateStore store = new(f.Lease.ProfileDirectory, f.Lease);
+        BaseThread thread = await AddAsync(f.NewRegistry(workStore: store, clock: clock));
+        DownloadQueue queue = Assert.Single(f.Queues);
+        using (Completion settled = new(thread))
+        {
+            first.Release.TrySetResult();
+            await settled.Task.WaitAsync(Deadline);
+        }
+        await thread.StopMonitoringAsync().WaitAsync(Deadline);
+        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        long generation = Assert.Single(store.LoadResources()).Generation;
+        MediaWork before = Assert.Single(store.LoadMedia(Url, generation));
+        Assert.Equal(MediaWorkStatus.Succeeded, before.Status);
+        string path = before.DestinationPath;
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(1, f.HttpRequests);
+
+        if (change == "missing") File.Delete(path);
+        else if (change == "expired") clock.Advance(TimeSpan.FromHours(24));
+        else if (change == "manifestRevision")
+            await File.AppendAllTextAsync(Path.Combine(Path.GetDirectoryName(path)!, ".meowchan-manifest.json"), "\n");
+        else
+        {
+            string replacement = path + ".replacement";
+            await File.WriteAllBytesAsync(replacement, change == "replaced" ? [3, 2, 1] : [1, 2, 3]);
+            File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
+            File.Move(replacement, path, overwrite: true);
+        }
+
+        Type diagnostics = typeof(Registry).Assembly.GetType("MeowChan.Diagnostics.PerformanceDiagnostics", throwOnError: true)!;
+        using IDisposable run = (IDisposable)diagnostics.GetMethod("BeginRun", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, ["verify-receipt", "", "", 1024, true])!;
+        second.Release.TrySetResult();
+        await thread.checkThreadAsync(queue).WaitAsync(Deadline);
+        await queue.WaitForIdleAsync().WaitAsync(Deadline);
+        MediaWork after = Assert.Single(store.LoadMedia(Url, generation));
+        Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
+        Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(change is "missing" or "replaced" ? 2 : 1, f.HttpRequests);
+        if (change == "replaced")
+            Assert.Equal(new byte[] { 3, 2, 1 }, await File.ReadAllBytesAsync(
+                Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"))));
+        if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision")
+            Assert.Contains(((IEnumerable)Property(Call(run, "Snapshot")!, "Events")!).Cast<object>(),
+                item => Equals(Property(item, "Phase"), "media.file.hash"));
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        private long _elapsed;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _elapsed);
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
+        internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref _elapsed, elapsed.Ticks);
+    }
+
     [Fact]
     public async Task SwitchAfterPluginSnapshotPathsArePreparedKeepsKnownPathAndBindsNewAttachmentToNewRoot()
     {
@@ -500,9 +570,10 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
             }
             catch { await f.DisposeAsync(); throw; }
         }
-        internal Registry NewRegistry(string? outputRoot = null, ISessionStore? session = null, IWorkStateStore? workStore = null)
+        internal Registry NewRegistry(string? outputRoot = null, ISessionStore? session = null, IWorkStateStore? workStore = null,
+            TimeProvider? clock = null)
         {
-            DownloadQueue queue = new(1, 1048576);
+            DownloadQueue queue = new(1, 1048576, timeProvider: clock);
             Queues.Add(queue);
             // Deliberately runtime-only: exercises BoundProfileLease's real runtime fallback.
             Registry registry = new([Source], queue, outputRoot ?? _profile.Path, TimeSpan.FromHours(1), 3600,
