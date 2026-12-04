@@ -162,10 +162,12 @@
                         </Grid>
                     </Border>
                     <!-- Footer (F1): heading and explanation are the search entry "FooterLayoutSection"; the list below is built in code (FooterLayoutEditor). -->
-                    <StackPanel x:Name="FooterLayoutSection" Spacing="{StaticResource Workspace.Space.4}">
-                        <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel x:Name="FooterLayoutSection" Spacing="{StaticResource Workspace.Space.4}" Margin="0,16,0,0">
+                        <controls:LabelHelpPanel Spacing="{StaticResource Workspace.Space.8}">
+                            <TextBlock x:Name="FooterLayoutHeading" Text="{Binding FooterLayoutLabel}" Classes="workspace-field-label" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <controls:HelpButton x:Name="FooterLayoutHelpButton" />
+                        </controls:LabelHelpPanel>
                         <TextBlock Text="{Binding FooterLayoutHelp}" Classes="workspace-help" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding FooterLayoutBooruHint}" Classes="workspace-help" TextWrapping="Wrap" />
                     </StackPanel>
                     <ContentControl x:Name="FooterLayoutHost" HorizontalContentAlignment="Stretch" Margin="0,8,0,8" />
                     <Border Classes="settings-divider">

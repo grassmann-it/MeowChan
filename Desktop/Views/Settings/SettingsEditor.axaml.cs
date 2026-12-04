@@ -245,6 +245,10 @@ namespace MeowChan
             CommandBindings.EnsureIconBeforeText(ProfileFolderOpenButton, CommandCatalog.Get("location.open-folder").Icon);
             CommandBindings.EnsureIconBeforeText(CancelDestinationCheckButton, "x");
             WorkspaceModeHelpButton.Source = HelpSources.WorkViews;
+            FooterLayoutHelpButton.Source = () => new HelpContent(
+                Texts.T("settings.footer.title"),
+                [Texts.T("settings.footer.shortcutsHelp"), Texts.T("settings.footer.booruHint")],
+                []);
             _config = config;
             ShortcutsEditor.Load(config.ShortcutBindings);
             ShortcutsEditor.Host = this;
