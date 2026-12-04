@@ -825,7 +825,8 @@ internal static class SettingsChecks
     internal sealed class FixtureStorageProvider : IStorageProvider
     {
         public bool CanOpen => false;
-        public bool CanSave => false;
+        public bool CanSave => PickedSaveFile != null;
+        internal IStorageFile? PickedSaveFile { get; set; }
         public bool CanPickFolder { get; set; } = true;
         public int PickerCalls { get; private set; }
         public Task<IReadOnlyList<IStorageFolder>> Result { get; set; } = Task.FromResult<IReadOnlyList<IStorageFolder>>(Array.Empty<IStorageFolder>());
@@ -837,7 +838,7 @@ internal static class SettingsChecks
         }
         public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
         public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
-        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
+        public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => Task.FromResult(PickedSaveFile);
         public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
         public Task<IStorageBookmarkFile?> OpenFileBookmarkAsync(string bookmark) => throw new NotSupportedException();
         public Task<IStorageBookmarkFolder?> OpenFolderBookmarkAsync(string bookmark) => throw new NotSupportedException();

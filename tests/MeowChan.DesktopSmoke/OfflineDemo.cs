@@ -84,16 +84,16 @@ internal static class OfflineDemo
 
     private static MainWindow CreateMainWindow()
     {
-        MainWindow window = MainWindow.CreateWithSessionFactory(CreateSession);
+        MainWindow window = MainWindow.CreateWithSessionFactory(() => CreateSession(Config.GetConfigDirectory(), _language));
         window.ProfileSwitchingDisabled = true;
         window.Title = _language == "de" ? "MeowChan · Offline-Demo (Testdaten)" : "MeowChan · Offline demo (sample data)";
         window.Opened += InitializeAsync;
         return window;
     }
 
-    private static DesktopSessionHost CreateSession()
+    internal static DesktopSessionHost CreateSession(string profile, string language)
     {
-        var host = new DesktopSessionHost(Config.GetConfigDirectory(), providers: Array.Empty<IImageBoard>(),
+        var host = new DesktopSessionHost(profile, providers: Array.Empty<IImageBoard>(),
             updateSessionFactory: (profile, config) =>
                 new UpdateSession(profile, config, new HttpClient(new OfflineTransport()), disableEnvironment: () => "1"));
         var clock = new BooruManualClock();
@@ -104,7 +104,7 @@ internal static class OfflineDemo
         var search = new FakeBooruSearchPort
         {
             ProviderId = "offline-demo",
-            ProviderName = _language == "de" ? "Offline-Demo (Testdaten)" : "Offline demo (sample data)",
+            ProviderName = language == "de" ? "Offline-Demo (Testdaten)" : "Offline demo (sample data)",
             OnPost = (_, _) => Task.FromResult(BooruCallResult<BooruPostView>.Of(BooruCallStatus.Offline))
         };
         var queue = new FakeBooruQueuePort
@@ -126,15 +126,7 @@ internal static class OfflineDemo
             if (window.SessionHost.State != DesktopSessionState.Ready)
                 throw new InvalidOperationException(window.SessionHost.StartupError);
 
-            await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Media);
-            await window.MediaPageForTests!.BuildTask;
-            TagQueueItem[] items = window.MediaPageForTests.ShownEntries
-                .Select(entry => TagQueueItem.From(entry, ReviewFixtureData.Epoch)).OfType<TagQueueItem>().ToArray();
-            if (items.Length != MediaCount)
-                throw new InvalidDataException($"Expected {MediaCount} synthetic media entries, found {items.Length}.");
-            TagQueueAddResult added = await window.SessionHost.EnqueueTagQueueAsync(items);
-            if (added.Added != MediaCount)
-                throw new InvalidDataException($"Expected {MediaCount} tagging entries, added {added.Added}.");
+            await PrepareQueueAsync(window);
             await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Archive);
         }
         catch (Exception error)
@@ -142,6 +134,19 @@ internal static class OfflineDemo
             ReportFailure(error);
             window.Close();
         }
+    }
+
+    internal static async Task PrepareQueueAsync(MainWindow window)
+    {
+        await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Media);
+        await window.MediaPageForTests!.BuildTask;
+        TagQueueItem[] items = window.MediaPageForTests.ShownEntries
+            .Select(entry => TagQueueItem.From(entry, ReviewFixtureData.Epoch)).OfType<TagQueueItem>().ToArray();
+        if (items.Length != MediaCount)
+            throw new InvalidDataException($"Expected {MediaCount} synthetic media entries, found {items.Length}.");
+        TagQueueAddResult added = await window.SessionHost.EnqueueTagQueueAsync(items);
+        if (added.Added != MediaCount)
+            throw new InvalidDataException($"Expected {MediaCount} tagging entries, added {added.Added}.");
     }
 
     private static void ReportFailure(Exception error)
