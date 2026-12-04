@@ -114,6 +114,77 @@ public sealed class ProfileSnapshotCopyAccessTests
         AssertProtected(restored, user);
     }
 
+    [Legacy113WriterFact]
+    public void ReturnCopyLetsTheReleasedWriterRotateExistingSettingsTwice()
+    {
+        using TempDirectory temp = new();
+        string source = Path.Combine(temp.Path, "legacy");
+        if (OperatingSystem.IsWindows())
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            new DirectoryInfo(source).Create(OwnerOnly(Assert.IsType<SecurityIdentifier>(identity.User)));
+        }
+        else Directory.CreateDirectory(source);
+        string downloads = Path.Combine(temp.Path, "downloads");
+        new Config { DownloadPath = downloads, Language = "en" }.SaveConfig(source);
+        byte[] sourceSettings = File.ReadAllBytes(Path.Combine(source, "settings.json"));
+        using ProfileLease working = ProfileUpgrade.Open(source, downloads);
+        string snapshot = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        string restored = Path.Combine(temp.Path, "return-1.1.3");
+        ProfileSnapshot.Read(snapshot).Restore(snapshot, restored, forLegacy113: true);
+        string primary = Path.Combine(restored, "settings.json");
+        string backup = primary + ".bak";
+        byte[] initial = File.ReadAllBytes(primary);
+
+        using (Legacy113ProfileWriter writer = new())
+            Assert.Equal("en", writer.ReadSettingsLanguage(restored, saveLanguage: "de"));
+        Assert.Equal(initial, File.ReadAllBytes(backup));
+        byte[] firstWrite = File.ReadAllBytes(primary);
+        using (Legacy113ProfileWriter writer = new())
+            Assert.Equal("de", writer.ReadSettingsLanguage(restored, saveLanguage: "fr"));
+        Assert.Equal(firstWrite, File.ReadAllBytes(backup));
+
+        string backupOnly = Directory.CreateDirectory(Path.Combine(temp.Path, "backup-only")).FullName;
+        File.Copy(backup, Path.Combine(backupOnly, "settings.json.bak"));
+        using (Legacy113ProfileWriter writer = new())
+        {
+            Assert.Equal("fr", writer.ReadSettingsLanguage(restored));
+            Assert.Equal("de", writer.ReadSettingsLanguage(backupOnly));
+        }
+        Assert.Equal(sourceSettings, File.ReadAllBytes(Path.Combine(source, "settings.json")));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal(ReadSecurity(primary), ReadSecurity(backup));
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            var user = Assert.IsType<SecurityIdentifier>(identity.User);
+            var ownerRights = new SecurityIdentifier(WellKnownSidType.WinCreatorOwnerRightsSid, null);
+            DirectorySecurity acl = new DirectoryInfo(restored).GetAccessControl();
+            Assert.True(acl.AreAccessRulesProtected);
+            Assert.Equal(user, acl.GetOwner(typeof(SecurityIdentifier)));
+            Assert.All(acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
+                rule => Assert.True(rule.IdentityReference.Equals(user) || rule.IdentityReference.Equals(ownerRights)));
+        }
+    }
+
+    [WindowsProfileAclFact]
+    public void ReturnToLegacyWriterRejectsARestrictedSourceBeforePublishing()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        string source = Path.Combine(temp.Path, "legacy");
+        WindowsProfileCopyAccess.Instance.CreateProtectedDirectory(source);
+        string downloads = Path.Combine(temp.Path, "downloads");
+        new Config { DownloadPath = downloads }.SaveConfig(source);
+        using ProfileLease working = ProfileUpgrade.Open(source, downloads);
+        string snapshot = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        string restored = Path.Combine(temp.Path, "return-1.1.3");
+        ProfileSnapshot saved = ProfileSnapshot.Read(snapshot);
+        Assert.Throws<ProfileLegacyWriterAccessException>(() => saved.Restore(snapshot, restored, forLegacy113: true));
+        Assert.False(Directory.Exists(restored));
+        Assert.Empty(Directory.GetDirectories(temp.Path, "return-1.1.3.pending-*"));
+        saved.VerifyData(snapshot);
+    }
+
     [WindowsProfileAclFact]
     public void MigratedSettingsRotateTheBackupWithModifyOnlyAccess()
     {

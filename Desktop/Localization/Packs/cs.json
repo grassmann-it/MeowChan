@@ -289,6 +289,7 @@
     "workview.activeCount.one": "Aktivní: {0}",
     "about.licenseEmpty": "Žádné licence neodpovídají hledání.",
     "about.licenseLoading": "Načítají se místní texty licencí…",
+    "profile.upgrade.restoreLegacyAccess": "Dostupná oprávnění systému Windows neumožnila vytvořit kopii, do které může MeowChan 1.1.3 ukládat změny. Záloha zůstala zachována.",
     "profile.upgrade.restoreOverlap": "Zvolte cíl mimo původní profil, pracovní profil a jejich spravované složky médií.",
     "profile.upgrade.restoreLaunch": "Chcete-li kopii otevřít, spusťte MeowChan 1.1.3 s volbou --profile a výše uvedenou cestou ke složce v uvozovkách.",
     "profile.copy.insufficientSpace": "Na kopii profilu není dost místa. Potřeba: {0}. K dispozici: {1}.",

@@ -360,6 +360,7 @@ public partial class App : Application
                 if (selected.Path is not { } parent) return;
                 string? destination = null;
                 string? failure = null;
+                bool legacyAccessDenied = false;
                 ProfileCopyWindow progress = new(title, modal: true);
                 _ = progress.ShowDialog(main);
                 try
@@ -367,17 +368,22 @@ public partial class App : Application
                     destination = await progress.RunAsync((report, token) =>
                     {
                         string target = ProfileOpenPolicy.FreeFolder(parent, "MeowChan-1.1.3");
-                        snapshot.Restore(directory, target, progress: report, token: token);
+                        snapshot.Restore(directory, target, progress: report, token: token, forLegacy113: true);
                         return target;
                     });
                 }
                 catch (OperationCanceledException) { return; }
                 catch (ProfileCopySpaceException error) { failure = ProfileCopySpaceMessage(error); }
                 catch (ProfileRestoreOverlapException) { failure = Texts.T("profile.upgrade.restoreOverlap"); }
+                catch (ProfileLegacyWriterAccessException)
+                {
+                    failure = Texts.T("profile.upgrade.restoreLegacyAccess");
+                    legacyAccessDenied = true;
+                }
                 finally { progress.Close(); }
                 if (!main.IsVisible) return;
                 await CreateProfileRestoreNotice(destination, failure).ShowDialog(main);
-                if (destination != null) return;
+                if (destination != null || legacyAccessDenied) return;
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException

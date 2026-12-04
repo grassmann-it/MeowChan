@@ -284,6 +284,7 @@
     "workview.activeCount.one": "{0} attivo",
     "about.licenseEmpty": "Nessuna licenza corrisponde alla ricerca.",
     "about.licenseLoading": "Caricamento dei testi di licenza locali…",
+    "profile.upgrade.restoreLegacyAccess": "Le autorizzazioni di Windows disponibili non hanno consentito di creare una copia in cui MeowChan 1.1.3 possa salvare le modifiche. Il backup è stato conservato.",
     "profile.upgrade.restoreOverlap": "Scegliere una destinazione esterna al profilo originale, al profilo di lavoro e alle relative cartelle multimediali gestite.",
     "profile.upgrade.restoreLaunch": "Per aprire questa copia, avviare MeowChan 1.1.3 con --profile seguito dal percorso sopra tra virgolette.",
     "profile.copy.insufficientSpace": "Spazio insufficiente per la copia del profilo. Richiesti: {0}. Disponibili: {1}.",

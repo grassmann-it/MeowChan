@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -117,7 +118,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0,
     Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null,
     string[]? ExcludedMediaLinks = null, Dictionary<string, string>? ExcludedMediaReferences = null,
-    Dictionary<string, string>? MediaRootAliases = null)
+    Dictionary<string, string>? MediaRootAliases = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LegacyWindowsWriterSid = null)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -188,10 +190,16 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
         ProfileSnapshotFile[] copied = CaptureProfileTree(root, Path.Combine(destination, DataName), tree, excluded, settingsValues,
             legacyDownloads, operation);
+        string? legacyWriterSid = OperatingSystem.IsWindows()
+            ? CaptureLegacyWriterSid(root, tree.Directories, copied, operation.Token) : null;
         verifySource();
         return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied,
-            LegacyDownloads: legacyDownloads, ManagedMedia: []);
+            LegacyDownloads: legacyDownloads, ManagedMedia: [], LegacyWindowsWriterSid: legacyWriterSid);
     }
+
+    [SupportedOSPlatform("windows")]
+    private static string CaptureLegacyWriterSid(string source, string[] directories, ProfileSnapshotFile[] files, CancellationToken token) =>
+        WindowsProfileCopyAccess.CaptureLegacyWriterSid(source, directories.Concat(files.Select(file => file.Name)), token);
 
     private static ProfileSnapshotFile[] CaptureProfileTree(string root, string destination,
         (string[] Directories, List<InventoryFile> Files) tree, HashSet<string> excludedDirectories,
@@ -302,7 +310,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         && (media.PhysicalRoot is null || media.SelectedNames is null && Path.IsPathFullyQualified(media.PhysicalRoot));
 
     internal void Restore(string snapshotDirectory, string destination, Action<string, long>? progress = null,
-        Func<string, long>? availableBytes = null, CancellationToken token = default)
+        Func<string, long>? availableBytes = null, CancellationToken token = default, bool forLegacy113 = false)
     {
         string target = ProfileLease.NormalizeDirectory(destination);
         ArchiveExportMetadataFile.RejectLinks(target);
@@ -321,18 +329,26 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         if (Version == ManualVersion || ExternalMedia is not null) VerifyExternalMedia(snapshotDirectory, operation);
         // Older upgrades could store all relocated media inside data/ with an empty managed-media list.
         RestoreData(snapshotDirectory, target, operation, rebindPaths: Version == UpgradeVersion
-            && (MediaRelocationVersion >= 1 || ExternalMedia is not null || ManagedMedia is { Length: > 0 }));
+            && (MediaRelocationVersion >= 1 || ExternalMedia is not null || ManagedMedia is { Length: > 0 }), forLegacy113: forLegacy113);
     }
 
     internal void RestoreData(string snapshotDirectory, string target, ProfileCopyOperation operation, bool rebindPaths = false,
-        string? privateStagingParent = null)
+        string? privateStagingParent = null, bool forLegacy113 = false)
     {
         if (Directory.Exists(target) || File.Exists(target))
             throw new IOException("The profile restore requires a fresh directory.");
         string staging = target + ".pending-" + Guid.NewGuid().ToString("N");
         try
         {
-            CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
+            if (forLegacy113 && OperatingSystem.IsWindows())
+            {
+                // Snapshot storage intentionally lacks WRITE_DAC. Use the access captured
+                // from the original profile, or verify the source for older snapshots.
+                string sid = LegacyWindowsWriterSid
+                    ?? CaptureLegacyWriterSid(SourceDirectory, Directories, Files, operation.Token);
+                WindowsProfileCopyAccess.CreateLegacyWriterDirectory(staging, sid);
+            }
+            else CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
             CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation, normalizeTabState: true);
             string stagedCatalog = Path.Combine(staging, BooruCatalogStore.FileName);
             // CopyTree has verified the payload hash. Only a capture that transformed this entry
@@ -344,6 +360,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             LegacyTrashStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
+            if (forLegacy113 && OperatingSystem.IsWindows()) WindowsProfileCopyAccess.VerifyLegacyWriterReplacement(staging);
             operation.Token.ThrowIfCancellationRequested();
             Directory.Move(staging, target);
         }

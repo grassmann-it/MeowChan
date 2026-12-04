@@ -80,9 +80,10 @@ public partial class MainWindow
                 try
                 {
                     started = await service.StartAsync(request, currentToken, releaseSources: move,
-                        expectedTargetIdentity: preview.TargetIdentity);
+                        expectedTargetIdentity: preview.TargetIdentity, expectedSourceFingerprint: preview.SourceFingerprint);
                 }
-                catch (StorageRelocationFileException error) when (error.Issue.Code == StorageRelocationIssueCode.DeviceChanged)
+                catch (StorageRelocationFileException error) when (error.Issue.Code is StorageRelocationIssueCode.DeviceChanged
+                    or StorageRelocationIssueCode.InventoryChanged)
                 {
                     throw new DownloadStoragePreviewChangedException();
                 }
@@ -154,6 +155,7 @@ public partial class MainWindow
 
     private static bool SameStoragePreview(StorageRelocationPreview expected, StorageRelocationPreview current) =>
         current.CanStart && expected.DestinationRoot == current.DestinationRoot && current.TargetIdentity == expected.TargetIdentity &&
+        expected.SourceFingerprint == current.SourceFingerprint &&
         expected.Bytes == current.Bytes && expected.ReserveBytes == current.ReserveBytes &&
         expected.SourceRoots.SequenceEqual(current.SourceRoots) && expected.Findings.SequenceEqual(current.Findings) &&
         expected.Candidates.Count == current.Candidates.Count && expected.Candidates.Zip(current.Candidates).All(pair =>

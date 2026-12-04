@@ -16,6 +16,7 @@ namespace MeowChan.Gallery;
 
 internal sealed record GalleryVideoMark(Guid Id, long PositionMs, string Name);
 internal delegate Task<IReadOnlyList<GalleryVideoMark>> UndoVideoMarkRemoval(CancellationToken token);
+internal sealed class GalleryMetadataRelocationException(string message) : IOException(message);
 
 /// <summary>Private viewer settings for a particular verified original in its manifest directory.</summary>
 internal sealed class GalleryFileMetadataStore(ProfileLease lease)
@@ -171,16 +172,16 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
     }
 
     // Called under the profile write lease after the relocation service has verified the staged files.
-    internal void SwitchStorageDirectory(string source, string destination, IReadOnlySet<ResourceId> threads,
+    internal Action? PrepareStorageDirectorySwitch(string source, string destination, IReadOnlySet<ResourceId> threads,
         IReadOnlyList<RelocationFile> verifiedFiles)
     {
-        if (threads.Count == 0 || !File.Exists(_path)) return;
+        if (threads.Count == 0) return null;
         List<FileMetadata> entries;
         try { entries = Read(); }
         catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
         {
             // Keep the user's malformed metadata intact. It does not own the original files.
-            return;
+            return null;
         }
 
         Dictionary<string, RelocationFile> files = verifiedFiles.ToDictionary(file => file.Name, ProfileSnapshot.PathComparer);
@@ -196,25 +197,46 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             FileKey relocated = key with { Directory = destination };
             if (relocated.ComparisonKey == key.ComparisonKey) continue;
 
-            entries.Remove(entry);
-            if (!existing.ContainsKey(relocated.ComparisonKey))
-            {
-                FileMetadata moved = entry with { File = relocated };
-                entries.Add(moved);
-                existing.Add(relocated.ComparisonKey, moved);
-            }
+            existing.Remove(key.ComparisonKey);
+            FileMetadata moved = entry with { File = relocated };
+            FileKey targetKey = relocated.ComparisonKey;
+            existing[targetKey] = existing.TryGetValue(targetKey, out FileMetadata? target) ? Merge(moved, target) : moved;
             changed = true;
         }
-        if (changed) Write(entries, CancellationToken.None);
+        if (!changed) return null;
+        byte[] bytes = Serialize(existing.Values);
+        if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
+            throw new GalleryMetadataRelocationException("The relocated gallery metadata would exceed the store size limit.");
+        return () => AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, CancellationToken.None);
+    }
+
+    private static FileMetadata Merge(FileMetadata source, FileMetadata target)
+    {
+        if (source.Rotation != 0 && target.Rotation != 0 && source.Rotation != target.Rotation)
+            throw new GalleryMetadataRelocationException("The source and destination have conflicting gallery rotations.");
+        var marks = target.Marks.ToDictionary(mark => mark.Id);
+        foreach (GalleryVideoMark mark in source.Marks)
+            if (!marks.TryAdd(mark.Id, mark) && marks[mark.Id] != mark)
+                throw new GalleryMetadataRelocationException("The source and destination have conflicting video marks with the same ID.");
+        if (marks.Count > MaximumMarksPerFile)
+            throw new GalleryMetadataRelocationException("Combining the source and destination video marks would exceed the per-file limit.");
+        return target with
+        {
+            Rotation = target.Rotation == 0 ? source.Rotation : target.Rotation,
+            Marks = marks.Values.OrderBy(mark => mark.PositionMs).ToArray()
+        };
     }
 
     private void Write(List<FileMetadata> entries, CancellationToken token)
     {
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
+        byte[] bytes = Serialize(entries);
         if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
             throw new InvalidDataException("The gallery metadata store is full.");
         AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
     }
+
+    private static byte[] Serialize(IEnumerable<FileMetadata> entries) =>
+        JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
 
     private List<FileMetadata> Read()
     {

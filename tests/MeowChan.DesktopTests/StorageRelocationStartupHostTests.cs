@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
@@ -13,6 +14,86 @@ namespace MeowChan.DesktopTests;
 [Collection("Delivered plugin hosts")]
 public sealed class StorageRelocationStartupHostTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OversizedGalleryPathSwitchLeavesProfileReadableOnNextStartup(bool interruptedLegacySwitch)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string sourceRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "A")).FullName;
+        string targetRoot = Directory.CreateDirectory(Path.Combine(temp.Path, new string('B', 70))).FullName;
+        new Config { DownloadPath = targetRoot, MinimumFreeSpaceGiB = 0, AutomaticUpdateChecks = false,
+            DownloadsPaused = true, SaveUrlsOnExit = false }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        string source = ArchiveCleanupFixtures.DirectoryFor(sourceRoot, thread);
+        const string name = "image.jpg";
+        byte[] content = [21, 33];
+        await ArchiveCleanupFixtures.AssetsAsync(source, new ArchiveCleanupFixtures.Asset("41", "original", name, name, content));
+        MediaAssetReference asset = Assert.Single((await MediaAssetReader.OpenAsync(source)).GetPage());
+        await ArchiveCleanupFixtures.RegisterAsync(profile, sourceRoot, thread);
+
+        string metadata = Path.Combine(profile, ProfileSnapshot.GalleryFileMetadataName);
+        byte[] initial = MakeDocument(new string('f', ProfileSnapshot.GalleryFileMetadataMaximumBytes - 1 - MakeDocument("").Length));
+        Assert.Equal(ProfileSnapshot.GalleryFileMetadataMaximumBytes - 1, initial.Length);
+        Assert.Equal(thread, Assert.Single(GalleryFileMetadataStore.ReadProtectedThreadIds(initial)));
+        File.WriteAllBytes(metadata, initial);
+        var request = new StorageRelocationRequest(targetRoot, StorageRelocationScope.SelectedThreads, [thread], PreviousRoot: sourceRoot);
+        string expectedDirectory = source;
+        if (interruptedLegacySwitch)
+        {
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            expectedDirectory = SeedLegacySwitch(lease, request, thread, source, Guid.NewGuid(), name,
+                failureDetail: "The gallery metadata store is full.");
+        }
+        else
+        {
+            await using DesktopSessionHost host = new(profile, providers: []);
+            await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            StorageRelocationService service = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+            StorageRelocationStatus blocked = await service.StartAsync(request);
+            Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+            Assert.Equal(0, blocked.SwitchedBytes);
+            Assert.Contains(blocked.Findings, finding => finding.Detail.Contains("gallery metadata", StringComparison.Ordinal));
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            Assert.Equal(source, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+        }
+
+        for (int startup = 0; startup < 2; startup++)
+        {
+            await using DesktopSessionHost reopened = new(profile, providers: []);
+            await reopened.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Null(reopened.StartupError);
+            Assert.Equal(DesktopSessionState.Ready, reopened.State);
+            await using ArchiveReader reader = await reopened.OpenArchiveReaderAsync();
+            Assert.Equal(expectedDirectory, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+            Assert.Equal(initial, File.ReadAllBytes(metadata));
+            Assert.Equal(content, File.ReadAllBytes(Path.Combine(source, name)));
+            Assert.Equal(content, File.ReadAllBytes(Path.Combine(expectedDirectory, name)));
+            if (interruptedLegacySwitch)
+            {
+                StorageRelocationService service = Assert.IsType<StorageRelocationService>(reopened.StorageRelocation);
+                StorageRelocationStatus status = Assert.IsType<StorageRelocationStatus>(await service.GetStatusAsync());
+                Assert.Contains(status.Findings, finding => finding.Code == StorageRelocationIssueCode.ProtectedSource
+                    && finding.Detail.Contains("gallery metadata", StringComparison.Ordinal));
+            }
+        }
+
+        byte[] MakeDocument(string filler) => JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            schemaVersion = 1,
+            entries = new[] { Entry(asset.AssetId, name), Entry(filler, "unrelated.jpg") }
+        }, JsonSerializerOptions.Web);
+
+        object Entry(string assetId, string publishedName) => new
+        {
+            file = new { thread, directory = source, assetId, publishedName, length = asset.Length, sha256 = asset.Sha256 },
+            rotation = 90,
+            marks = Array.Empty<GalleryVideoMark>()
+        };
+    }
+
     [Fact]
     public async Task ScheduledBackupWaitsForInterruptedSwitchThenRestoresConsistentReferences()
     {
@@ -380,7 +461,7 @@ public sealed class StorageRelocationStartupHostTests
     }
 
     private static string SeedLegacySwitch(ProfileLease lease, StorageRelocationRequest request, ResourceId thread,
-        string source, Guid operation, string name)
+        string source, Guid operation, string name, string failureDetail = "The relocated tagging queue entry is invalid: directory.")
     {
         string targetRoot = request.DestinationRoot;
         var stage = new RelocationStage(Guid.NewGuid(), source, StorageRelocationPaths.DirectoryIdentity(source).RelocationToken,
@@ -392,12 +473,12 @@ public sealed class StorageRelocationStartupHostTests
         RelocationJournal journal = new(1, operation, request, ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken,
             StorageRelocationPaths.DirectoryIdentity(targetRoot).RelocationToken, new() { [source] = stage.SourceIdentity },
             new([thread], [], [], []), [], stage, StorageRelocationState.Blocked, false,
-            [new(StorageRelocationIssueCode.IoFailure, targetRoot, "The relocated tagging queue entry is invalid: directory.")]);
+            [new(StorageRelocationIssueCode.IoFailure, targetRoot, failureDetail)]);
         using ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter();
         new StorageRelocationJournal(lease).Write(journal, startup);
         File.Move(Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.FileName),
             Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.LegacyFileName));
-        // The legacy implementation had already committed the archive before refusing the queue entry.
+        // The legacy implementation had already committed the archive before the later store refused its update.
         using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(lease.ProfileDirectory, "archive.db"), SqliteOpenMode.ReadWrite);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
         ArchiveCatalog.SwitchStorageDirectory(connection, transaction, thread, stage, target, stage.Files.Select(file => file.Name).ToHashSet());

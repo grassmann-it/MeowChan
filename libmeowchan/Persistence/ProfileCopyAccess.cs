@@ -1,10 +1,12 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -63,6 +65,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     internal static WindowsProfileCopyAccess Instance { get; } = new();
 
     private const FileSystemRights CopyRights = FileSystemRights.Modify | FileSystemRights.Synchronize;
+    private const FileSystemRights LegacyWriterRights = CopyRights | FileSystemRights.ChangePermissions;
     private const AccessControlSections ReplacementSecurity = AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group;
     private const uint AttributeSecurityInformation = 0x00000020;
     private const uint IgnoreAclMergeErrors = 0x00000004;
@@ -70,7 +73,79 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     private static readonly SecurityIdentifier OwnerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
     private const InheritanceFlags Inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
 
-    public void CreateProtectedDirectory(string path)
+    public void CreateProtectedDirectory(string path) => CreateProtectedDirectory(path, CopyRights);
+
+    internal static string CaptureLegacyWriterSid(string source, IEnumerable<string> entries, CancellationToken token)
+    {
+        try
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
+            token.ThrowIfCancellationRequested();
+            ProfileSnapshot.CheckProfileEntry(source);
+            if (!AllowsLegacyWriter(new DirectoryInfo(source), identity)) return string.Empty;
+            foreach (string entry in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                string path = ProfileSnapshot.Child(source, entry);
+                ProfileSnapshot.CheckProfileEntry(path);
+                FileSystemInfo info = (File.GetAttributes(path) & FileAttributes.Directory) != 0
+                    ? new DirectoryInfo(path) : new FileInfo(path);
+                if (!AllowsLegacyWriter(info, identity)) return string.Empty;
+            }
+            return GetUser(identity).Value;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool AllowsLegacyWriter(FileSystemInfo entry, WindowsIdentity identity)
+    {
+        FileSystemSecurity security = entry is DirectoryInfo directory
+            ? directory.GetAccessControl(ReplacementSecurity) : ((FileInfo)entry).GetAccessControl(ReplacementSecurity);
+        return (EffectiveRights(security, identity.AccessToken) & (uint)LegacyWriterRights) == (uint)LegacyWriterRights;
+    }
+
+    internal static void CreateLegacyWriterDirectory(string path, string authorizedSid)
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        if (GetUser(identity).Value != authorizedSid) throw new ProfileLegacyWriterAccessException();
+        CreateProtectedDirectory(path, LegacyWriterRights);
+        ProfileDirectoryAccess actual = Inspect(path, LegacyWriterRights, inherited: false);
+        if (!actual.ProtectedOwnerOnly || actual.EffectiveRights != (uint)LegacyWriterRights)
+            throw new ProfileLegacyWriterAccessException();
+    }
+
+    internal static void VerifyLegacyWriterReplacement(string directory)
+    {
+        string path = Path.Combine(directory, ".legacy-write-test-" + Guid.NewGuid().ToString("N"));
+        string stage = path + ".tmp", backup = path + ".bak";
+        try
+        {
+            File.WriteAllText(path, "initial");
+            foreach (string text in new[] { "first", "second" })
+            {
+                string previous = File.ReadAllText(path);
+                File.WriteAllText(stage, text);
+                File.Replace(stage, path, backup);
+                if (File.ReadAllText(path) != text || File.ReadAllText(backup) != previous)
+                    throw new ProfileLegacyWriterAccessException();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new ProfileLegacyWriterAccessException(error);
+        }
+        finally
+        {
+            File.Delete(stage);
+            File.Delete(path);
+            File.Delete(backup);
+        }
+    }
+
+    private static void CreateProtectedDirectory(string path, FileSystemRights rights)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
         SecurityIdentifier user = GetUser(identity);
@@ -80,31 +155,49 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         // An OWNER RIGHTS ACE also suppresses the owner's implicit WRITE_DAC privilege.
         security.AddAccessRule(new FileSystemAccessRule(OwnerRights, FileSystemRights.ReadPermissions, Inherit,
             PropagationFlags.None, AccessControlType.Allow));
-        security.AddAccessRule(new FileSystemAccessRule(user, CopyRights, Inherit,
+        security.AddAccessRule(new FileSystemAccessRule(user, rights, Inherit,
             PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(path).Create(security);
     }
 
-    public ProfileDirectoryAccess Inspect(string path)
+    public ProfileDirectoryAccess Inspect(string path) => Inspect(path, CopyRights, inherited: false);
+
+    private static ProfileDirectoryAccess Inspect(string path, FileSystemRights rights, bool inherited)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query | TokenAccessLevels.Duplicate);
         SecurityIdentifier user = GetUser(identity);
         DirectorySecurity security = new DirectoryInfo(path).GetAccessControl(
             AccessControlSections.Owner | AccessControlSections.Group | AccessControlSections.Access);
         AuthorizationRuleCollection rules = security.GetAccessRules(true, true, typeof(SecurityIdentifier));
-        bool ownerOnly = security.AreAccessRulesProtected && user.Equals(security.GetOwner(typeof(SecurityIdentifier)))
-            && rules.Count == 2 && HasGrant(rules, user, CopyRights)
-            && HasGrant(rules, OwnerRights, FileSystemRights.ReadPermissions | FileSystemRights.Synchronize);
+        bool ownerOnly = security.AreAccessRulesProtected != inherited && user.Equals(security.GetOwner(typeof(SecurityIdentifier)))
+            && rules.Count == 2 && HasGrant(rules, user, rights, inherited)
+            && HasGrant(rules, OwnerRights, FileSystemRights.ReadPermissions | FileSystemRights.Synchronize, inherited);
         return new(EffectiveRights(security, identity.AccessToken), ownerOnly);
     }
 
-    internal static bool TryReplaceWithEquivalentAcl(string stagedPath, string currentPath, string backupPath)
+    internal static bool TryReplaceWithEquivalentAcl(string stagedPath, string currentPath, string? backupPath,
+        string? inheritedFromProfile = null)
     {
         try
         {
             FileSecurity staged = new FileInfo(stagedPath).GetAccessControl(ReplacementSecurity);
             if (!HasInheritedOwnerRestriction(staged)) return false;
-            if (Path.GetDirectoryName(currentPath) is not string directory || !Instance.Inspect(directory).ProtectedOwnerOnly) return false;
+            if (Path.GetDirectoryName(currentPath) is not string directory) return false;
+            if (inheritedFromProfile is null)
+            {
+                if (!Instance.Inspect(directory).ProtectedOwnerOnly) return false;
+            }
+            else
+            {
+                // Plugin state is one direct child of the protected profile. Both
+                // files must inherit the private ACL through that exact directory.
+                if (!ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(directory), inheritedFromProfile)
+                    || !ProfileSnapshot.PathComparer.Equals(Path.GetDirectoryName(stagedPath), directory)) return false;
+                ProfileSnapshot.CheckProfileEntry(currentPath);
+                ProfileSnapshot.CheckProfileEntry(stagedPath);
+                if (!Instance.Inspect(inheritedFromProfile).ProtectedOwnerOnly
+                    || !Inspect(directory, CopyRights, inherited: true).ProtectedOwnerOnly) return false;
+            }
             FileSecurity current = new FileInfo(currentPath).GetAccessControl(ReplacementSecurity);
             if (!staged.GetSecurityDescriptorBinaryForm().AsSpan().SequenceEqual(current.GetSecurityDescriptorBinaryForm())) return false;
             if (!HasNoResourceProperties(currentPath) || !HasNoResourceProperties(stagedPath)) return false;
@@ -116,7 +209,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
 
         // The migrated profile's owner may change file contents but lacks WRITE_DAC. The staged file
         // already matches the destination's owner, group and DACL. Keep the native merge for other metadata.
-        if (!ReplaceFileW(ExtendedPath(currentPath), ExtendedPath(stagedPath), ExtendedPath(backupPath),
+        if (!ReplaceFileW(ExtendedPath(currentPath), ExtendedPath(stagedPath), backupPath is null ? null : ExtendedPath(backupPath),
             IgnoreAclMergeErrors, IntPtr.Zero, IntPtr.Zero))
         {
             int code = Marshal.GetLastPInvokeError();
@@ -159,7 +252,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool ReplaceFileW(string currentName, string replacementName, string backupName,
+    private static extern bool ReplaceFileW(string currentName, string replacementName, string? backupName,
         uint flags, IntPtr exclude, IntPtr reserved);
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -168,10 +261,10 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     private static extern bool GetFileSecurityW(string fileName, uint information, [Out] byte[] securityDescriptor,
         int length, out int requiredLength);
 
-    private static bool HasGrant(AuthorizationRuleCollection rules, SecurityIdentifier sid, FileSystemRights rights)
+    private static bool HasGrant(AuthorizationRuleCollection rules, SecurityIdentifier sid, FileSystemRights rights, bool inherited)
     {
         foreach (FileSystemAccessRule rule in rules)
-            if (!rule.IsInherited && rule.IdentityReference.Equals(sid) && rule.AccessControlType == AccessControlType.Allow
+            if (rule.IsInherited == inherited && rule.IdentityReference.Equals(sid) && rule.AccessControlType == AccessControlType.Allow
                 && rule.FileSystemRights == rights && rule.InheritanceFlags == Inherit && rule.PropagationFlags == PropagationFlags.None)
                 return true;
         return false;
@@ -180,7 +273,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     private static SecurityIdentifier GetUser(WindowsIdentity identity) => identity.User
         ?? throw new UnauthorizedAccessException("The Windows profile owner could not be identified.");
 
-    private static uint EffectiveRights(DirectorySecurity security, SafeAccessTokenHandle primaryToken)
+    private static uint EffectiveRights(FileSystemSecurity security, SafeAccessTokenHandle primaryToken)
     {
         bool duplicated = DuplicateToken(primaryToken, 2 /* SecurityImpersonation */, out SafeAccessTokenHandle token);
         using (token)
@@ -224,3 +317,6 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         ref FileAccessMapping mapping, [Out] byte[] privileges, ref uint privilegesLength, out uint granted,
         [MarshalAs(UnmanagedType.Bool)] out bool allowed);
 }
+
+internal sealed class ProfileLegacyWriterAccessException(Exception? inner = null) : IOException(
+    "The source permissions cannot support writing this restored profile with MeowChan 1.1.3.", inner);

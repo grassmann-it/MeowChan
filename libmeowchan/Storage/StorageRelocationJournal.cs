@@ -10,11 +10,13 @@ using MeowChan.Persistence;
 namespace MeowChan.Storage;
 
 internal sealed record RelocationFile(string Name, long Length, string Sha256);
+internal sealed record RelocationReleaseEvidence(RegularProfileFileIdentity Source, RegularProfileFileIdentity Target);
 
 internal sealed record RelocationStage(Guid Id, string Source, string SourceIdentity, string TargetIdentity,
     ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files,
     string[] RequestedNames, bool Copied = false, bool Switching = false, bool Releasing = false, bool Released = false,
-    Guid? SourceOwnership = null, Guid? PublishedOwnership = null)
+    Guid? SourceOwnership = null, Guid? PublishedOwnership = null, string? GalleryMetadataRecoveryIssue = null,
+    Dictionary<string, RelocationReleaseEvidence>? ReleaseEvidence = null)
 {
     internal long Bytes => Files.Sum(file => file.Length);
     internal string Part(string root) => Path.Combine(root, ".meowchan-relocation-part-" + Id.ToString("N"));
@@ -177,6 +179,9 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
                 || stage.Switching && !stage.Copied || stage.Releasing && (!completed || !journal.ReleaseRequested) || stage.Released && !stage.Releasing || completed && !stage.Switching
                 || stage.Files.Any(file => file == null || !SafeFileName(file.Name) || file.Length < 0
                     || !MediaIntegrityValidation.IsSha256(file.Sha256))
+                || stage.ReleaseEvidence is { } evidence && (!stage.Releasing || evidence.Count != stage.Files.Length
+                    || stage.Files.Any(file => !evidence.TryGetValue(file.Name, out var item) || item is null
+                        || item.Source.Size != file.Length || item.Target.Size != file.Length))
                 || stage.Files.Select(file => file.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != stage.Files.Length
                 || stage.RequestedNames.Any(name => !SafeFileName(name)))
                 throw Invalid();

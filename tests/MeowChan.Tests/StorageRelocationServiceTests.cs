@@ -178,11 +178,11 @@ public sealed class StorageRelocationServiceTests
             StorageRelocationRequest request = new(targetRoot,
                 allManaged ? StorageRelocationScope.AllManaged : StorageRelocationScope.SelectedThreads,
                 allManaged ? null : [First], PreviousRoot: f.Target);
-            Assert.True(Assert.Single((await f.Service.PreviewAsync(request)).Candidates).MayRelease);
+            Assert.Equal(OperatingSystem.IsWindows(), Assert.Single((await f.Service.PreviewAsync(request)).Candidates).MayRelease);
             StorageRelocationStatus copied = await f.Service.StartAsync(request);
             operation = copied.OperationId;
             switchedBytes = copied.SwitchedBytes;
-            Assert.True(copied.CanReleaseSources);
+            Assert.Equal(OperatingSystem.IsWindows(), copied.CanReleaseSources);
             Assert.Equal(0, copied.ReleasedBytes);
             Assert.Equal(Bytes, File.ReadAllBytes(source));
             string target = Path.Combine(await f.DirectoryOfAsync(First), Path.GetFileName(source));
@@ -195,6 +195,17 @@ public sealed class StorageRelocationServiceTests
             f.Service.AfterFirstSourceRemovalForTests = () => throw new IOException("fixture interrupted release");
             StorageRelocationStatus interrupted = await f.Service.ReleaseSourcesAsync();
             Assert.True(interrupted.ReleaseRequested);
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.False(interrupted.CanReleaseSources);
+                Assert.Equal(0, interrupted.ReleasedBytes);
+                Assert.Contains(interrupted.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+                    && issue.Detail.Contains("by file identity", StringComparison.Ordinal));
+                Assert.Equal(Bytes, File.ReadAllBytes(source));
+                Assert.True(File.Exists(manifest));
+                Assert.Equal(Bytes, File.ReadAllBytes(target));
+                return;
+            }
             Assert.True(interrupted.CanReleaseSources);
             Assert.False(File.Exists(source));
             Assert.True(File.Exists(manifest));
@@ -214,6 +225,59 @@ public sealed class StorageRelocationServiceTests
         string newDirectory = await reopened.DirectoryOfAsync(First);
         Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(newDirectory, Path.GetFileName(source))));
         Assert.Single((await MediaAssetReader.OpenAsync(newDirectory)).GetPage());
+    }
+
+    [WindowsRelocationReleaseTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacingSecondSourceOrTargetAfterFirstRemovalKeepsTheRemainingSource(bool replaceTarget)
+    {
+        using TempDirectory temp = new();
+        string targetRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        string secondSource, secondTarget;
+        byte[] replacement = [9, 8, 7, 6];
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            MediaCommitResult second = await f.CommitAsync(First, "second.bin", "42");
+            var (_, firstSource) = await SeedPrivateCopyAsync(f);
+            secondSource = Path.Combine(Path.GetDirectoryName(firstSource)!, Path.GetFileName(second.Path));
+            f.CurrentRoot = targetRoot;
+            StorageRelocationStatus copied = await f.Service.StartAsync(new(targetRoot, StorageRelocationScope.AllManaged, PreviousRoot: f.Target));
+            Assert.True(copied.CanReleaseSources);
+            secondTarget = Path.Combine(await f.DirectoryOfAsync(First), Path.GetFileName(secondSource));
+            string replacedPath = replaceTarget ? secondTarget : secondSource;
+            bool replaced = false;
+            f.Service.AfterFirstSourceRemovalForTests = () =>
+            {
+                Assert.False(File.Exists(firstSource));
+                string incoming = replacedPath + ".incoming";
+                File.WriteAllBytes(incoming, replacement);
+                File.Move(incoming, replacedPath, overwrite: true);
+                replaced = true;
+            };
+
+            StorageRelocationStatus result = await f.Service.ReleaseSourcesAsync();
+            Assert.True(replaced);
+            Assert.Contains(result.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+                && issue.Detail.Contains(replacedPath, StringComparison.Ordinal));
+            Assert.Equal(replaceTarget ? Bytes : replacement, File.ReadAllBytes(secondSource));
+            Assert.Equal(replaceTarget ? replacement : Bytes, File.ReadAllBytes(secondTarget));
+        }
+
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path);
+        reopened.CurrentRoot = targetRoot;
+        StorageRelocationStatus resumed = await reopened.Service.ResumeAsync();
+        Assert.Equal(0, resumed.ReleasedBytes);
+        Assert.Equal(replaceTarget ? Bytes : replacement, File.ReadAllBytes(secondSource));
+        Assert.Equal(replaceTarget ? replacement : Bytes, File.ReadAllBytes(secondTarget));
+    }
+
+    private sealed class WindowsRelocationReleaseTheoryAttribute : TheoryAttribute
+    {
+        public WindowsRelocationReleaseTheoryAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Verified source deletion requires an NTFS or ReFS file handle.";
+        }
     }
 
     [Fact]
@@ -444,6 +508,68 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(0, release.ReleasedBytes);
         Assert.Contains(release.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource);
         Assert.True(File.Exists(asset.Path));
+    }
+
+    [Fact]
+    public async Task ImportPublishedBetweenLastPreviewAndStartRequiresNewConfirmation()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string archived = await f.SeedAsync(First);
+        var request = new StorageRelocationRequest(f.Target, StorageRelocationScope.AllManaged, PreviousRoot: f.Source);
+        StorageRelocationPreview approved = await f.Service.PreviewAsync(request);
+        f.CurrentRoot = f.Target;
+        StorageRelocationPreview confirmed = await f.Service.PreviewAsync(request, expectedTargetIdentity: approved.TargetIdentity);
+        Assert.True(confirmed.CanStart);
+        Assert.Equal(approved.SourceFingerprint, confirmed.SourceFingerprint);
+
+        Guid batchId = Guid.NewGuid(), itemId = Guid.NewGuid();
+        string source = ManualImportIdentity.BatchDirectory(f.Source, batchId);
+        string name = ManualImportIdentity.RequestedFileName(itemId, ".pdf");
+        MediaCommitResult asset = await f.CommitAtAsync(First, Path.Combine(source, name), ManualImportIdentity.MediaIdentifier(itemId));
+        f.PutImport(new(batchId, "New import", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            ManualImportBatchState.Completed, source, null, true, false, [], true, [
+                new(itemId, ManualImportItemState.Committed, asset.Sha256.ToLowerInvariant(), asset.Length,
+                    "fixture.pdf", SavedMediaKind.Other, ".pdf", asset.AssetId)
+            ]));
+
+        var error = await Assert.ThrowsAsync<StorageRelocationFileException>(() => f.Service.StartAsync(request, releaseSources: true,
+            expectedTargetIdentity: confirmed.TargetIdentity, expectedSourceFingerprint: confirmed.SourceFingerprint));
+        Assert.Equal(StorageRelocationIssueCode.InventoryChanged, error.Issue.Code);
+        Assert.Null(await f.Service.GetStatusAsync());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(f.Target));
+        Assert.Equal(Path.GetDirectoryName(archived), await f.DirectoryOfAsync(First));
+        Assert.Equal(source, f.Imports.Read().Find(batchId)!.Directory);
+        Assert.Equal(Bytes, File.ReadAllBytes(asset.Path));
+
+        StorageRelocationPreview updated = await f.Service.PreviewAsync(request);
+        Assert.True(updated.CanStart);
+        Assert.NotEqual(confirmed.SourceFingerprint, updated.SourceFingerprint);
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.StartAsync(request, expectedTargetIdentity: updated.TargetIdentity,
+            expectedSourceFingerprint: updated.SourceFingerprint)).State);
+        Assert.NotEqual(source, f.Imports.Read().Find(batchId)!.Directory);
+    }
+
+    [Fact]
+    public async Task ReplacingAConfirmedFileWithEqualBytesRequiresNewConfirmation()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        var request = f.Select(First);
+        StorageRelocationPreview approved = await f.Service.PreviewAsync(request);
+        Assert.True(approved.CanStart);
+        f.CurrentRoot = f.Target;
+        string replacement = Path.Combine(temp.Path, "replacement");
+        File.Copy(source, replacement);
+        File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(source));
+        File.Move(replacement, source, overwrite: true);
+
+        var error = await Assert.ThrowsAsync<StorageRelocationFileException>(() => f.Service.StartAsync(request,
+            expectedTargetIdentity: approved.TargetIdentity, expectedSourceFingerprint: approved.SourceFingerprint));
+        Assert.Equal(StorageRelocationIssueCode.InventoryChanged, error.Issue.Code);
+        Assert.Null(await f.Service.GetStatusAsync());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(f.Target));
     }
 
     [Fact]
