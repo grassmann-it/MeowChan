@@ -247,10 +247,13 @@ public partial class MainWindow
 
     private async Task<string> AddMediaToTagQueueAsync(IReadOnlyList<MediaLibraryEntry> entries, string? groupId)
     {
+        Func<bool> current = CaptureMediaPageMenuGuard();
         (string message, int added) = await TagQueueActions.AddCountedAsync(_session, entries, groupId);
-        if (added > 0 && !_isClosing)
+        if (added > 0 && current())
             ShowActionNotification(Texts.T("queue.title"), message, NotificationType.Information,
-                new[] { new FeedbackToastAction(Texts.T("media.queue.walkNow"), () => OpenTagQueueGalleryAsync(groupId)) }, operation: "media.queue.add");
+                new[] { new FeedbackToastAction(Texts.T("media.queue.walkNow"),
+                    () => OpenTagQueueGalleryAsync(new TaggingWalkScope(groupId, Ungrouped: false), current)) },
+                operation: "media.queue.add");
         return message;
     }
 
