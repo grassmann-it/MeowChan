@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -70,7 +71,9 @@ public partial class MainWindow
     {
         if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _session.State != DesktopSessionState.Ready) return;
         if (_postBookmarkEditor != null) { _postBookmarkEditor.Activate(); return; }
-        origin ??= FocusManager?.GetFocusedElement() as Control;
+        Control? returnFocus = origin?.GetSelfAndVisualAncestors().OfType<Control>()
+            .FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled)
+            ?? FocusManager?.GetFocusedElement() as Control;
         PostBookmarksDialog editor = new(_session, (_, _) => Task.FromResult(false));
         _postBookmarkEditor = editor;
         try
@@ -85,7 +88,7 @@ public partial class MainWindow
             finally
             {
                 _postBookmarkEditor = null;
-                if (!_isClosing && origin?.IsEffectivelyVisible == true) origin.Focus();
+                if (!_isClosing && returnFocus?.IsEffectivelyVisible == true) returnFocus.Focus();
             }
         }
     }
