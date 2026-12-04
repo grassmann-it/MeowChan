@@ -311,6 +311,67 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         finally { ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiBDefault); }
     }
 
+    // ---- P-064: warm poster path ----
+
+    [Fact]
+    public async Task AWarmPosterIsLeasedAfterTheOriginalCheckWithoutReadingThePosterPng()
+    {
+        MediaThumbnailCache<Preview> cache = Cache();
+        Preview kept = cache.Add("poster", new());
+        cache.Release(kept);
+        int pngReads = 0, originalChecks = 0, decodes = 0;
+        Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
+            _ => { pngReads++; return Task.FromResult<byte[]?>(new byte[] { 1 }); },
+            (_, _) => { decodes++; return Task.FromResult<Preview?>(new()); }, CancellationToken.None,
+            verifiedOriginal: _ => { originalChecks++; return Task.FromResult(true); });
+
+        Assert.Same(kept, shown);
+        Assert.Equal(1, originalChecks);
+        Assert.Equal(0, pngReads);
+        Assert.Equal(0, decodes);
+        cache.Release(kept);
+    }
+
+    [Fact]
+    public async Task AWarmPosterWhoseOriginalNoLongerVerifiesIsNotShown()
+    {
+        MediaThumbnailCache<Preview> cache = Cache();
+        Preview kept = cache.Add("poster", new());
+        cache.Release(kept);
+        int pngReads = 0;
+        Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
+            _ => { pngReads++; return Task.FromResult<byte[]?>(new byte[] { 1 }); },
+            (_, _) => Task.FromResult<Preview?>(new()), CancellationToken.None,
+            verifiedOriginal: _ => Task.FromResult(false));
+        Assert.Null(shown);
+        Assert.Equal(0, pngReads);
+        Assert.Equal(0, cache.LeasesOf(kept));
+    }
+
+    [Fact]
+    public async Task AColdPosterStillGoesThroughTheVerifiedPosterPng()
+    {
+        MediaThumbnailCache<Preview> cache = Cache();
+        int pngReads = 0, originalChecks = 0;
+        Preview? shown = await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "poster",
+            _ => { pngReads++; return Task.FromResult<byte[]?>(new byte[] { 1 }); },
+            (_, _) => Task.FromResult<Preview?>(new()), CancellationToken.None,
+            verifiedOriginal: _ => { originalChecks++; return Task.FromResult(true); });
+        Assert.NotNull(shown);
+        Assert.Equal(1, pngReads); // the poster path verifies the original itself
+        Assert.Equal(0, originalChecks);
+        cache.Release(shown!);
+    }
+
+    [Fact]
+    public async Task TheWarmCheckRefusesWhatThePosterPathWouldRefuse()
+    {
+        using TempDirectory temp = new();
+        MediaAssetSnapshot empty = await MediaAssetReader.OpenAsync(temp.Path);
+        MediaAssetReference foreign = Asset(new string('d', 64)) with { OriginalFileName = "clip.webm", Path = Path.Combine(temp.Path, "clip.webm") };
+        Assert.False(await VideoPosterCache.VerifyOriginalForWarmHitAsync(empty, foreign, new VerifiedFileMemo(), CancellationToken.None));
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         DateTime end = DateTime.UtcNow + Wait;

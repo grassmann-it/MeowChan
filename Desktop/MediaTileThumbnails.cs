@@ -144,16 +144,29 @@ internal static class MediaTileThumbnails
             cancellation => allowsMedia?.Invoke() == false ? Task.FromResult<byte[]?>(null)
                 : VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, cancellation, Verified, useFailureBackoff: useFailureBackoff),
             (png, cancellation) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-                : VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation), token, gate);
+                : VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation), token, gate,
+            verifiedOriginal: cancellation => allowsMedia?.Invoke() == false ? Task.FromResult(false)
+                : VideoPosterCache.VerifyOriginalForWarmHitAsync(manifest, asset, Verified, cancellation));
 
     // The lease ordering is independent of Avalonia so warm-cache/integrity/cancellation cases can be exercised without a GUI.
     // The identity check (verifiedPoster) always comes first and is bounded by the poster cache itself; a page gate, when given,
     // only bounds the bitmap decode after a memory miss, at poster priority, so a memory hit never waits for a slot.
+    // P-064: with verifiedOriginal, a preview already kept in memory is leased after the current original verified (session memo)
+    // and the media gate allowed it, without reading and checking the derived poster PNG at all; the decoded preview is keyed by the
+    // verified bytes, so the original check alone authorizes it. A failed check shows no poster. When the preview is pushed out in
+    // the meantime, the regular path (poster PNG, then decode) runs.
     internal static async Task<T?> KeepVerifiedPosterAsync<T>(MediaThumbnailCache<T> cache, string? key,
         Func<CancellationToken, Task<byte[]?>> verifiedPoster, Func<byte[], CancellationToken, Task<T?>> decode,
-        CancellationToken token, ThumbnailDecodeGate? gate = null) where T : class, IDisposable
+        CancellationToken token, ThumbnailDecodeGate? gate = null, Func<CancellationToken, Task<bool>>? verifiedOriginal = null)
+        where T : class, IDisposable
     {
         token.ThrowIfCancellationRequested();
+        if (verifiedOriginal != null && key != null && cache.Contains(key))
+        {
+            if (!await verifiedOriginal(token).ConfigureAwait(false)) return null;
+            token.ThrowIfCancellationRequested();
+            if (cache.TryAcquire(key) is { } warm) return warm;
+        }
         byte[]? png = await verifiedPoster(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (png == null) return null;

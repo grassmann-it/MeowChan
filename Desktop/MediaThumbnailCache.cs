@@ -83,6 +83,12 @@ internal sealed class MediaThumbnailCache<T> where T : class, IDisposable
     /// <summary>Previews in the set (leased and not).</summary>
     internal int Count { get { lock (_gate) return _byKey.Count; } }
 
+    /// <summary>Whether a preview is kept under <paramref name="key"/>; no lease and no use (P-064 decides on its warm path with it).</summary>
+    internal bool Contains(string key)
+    {
+        lock (_gate) return _byKey.ContainsKey(key);
+    }
+
     /// <summary>The preview of these bytes if one is kept, leased to the caller; null otherwise. Counts as a use.</summary>
     internal T? TryAcquire(string key)
     {
