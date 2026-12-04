@@ -462,7 +462,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             if (snapshot.FaultCode is { } fault) throw new BooruPortException(fault);
             // Before the user confirms Booru content rules, the composition keeps the scheduler unloaded so no
             // automatic checks or recovery writes run. Project stored watchers read-only from the profile catalog.
-            if (_content is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
+            if (_catalog is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
                 return ReadStoredWatchers(filter, findingsRevision);
             Dictionary<string, BooruWatcherView> counts = new(StringComparer.Ordinal);
             if (_catalog != null)
