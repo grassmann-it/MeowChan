@@ -48,7 +48,7 @@ internal static class ReaderScrollFrameChecks
             await Flush(window);
         }
         Console.WriteLine("SMOKE reader scroll frames: keyboard steps at 200% and 300% centred the target from the first rendered frame on, settled centred, at most two offsets; "
-            + "deep pointer selections showed one card position from the first frame on; a realized card's height change held the cards in view; Tab focus outside the view scrolls, programmatic focus does not.");
+            + "deep pointer selections showed one card position from the first frame on; a realized card's height change held the cards in view and preserved fractional wheel movement; Tab focus outside the view scrolls, programmatic focus does not.");
     }
 
     private static async Task StepAsync(MainWindow window, ArchivePage page, ListBox posts, int scale, string start, string target, Key key)
@@ -216,6 +216,46 @@ internal static class ReaderScrollFrameChecks
             Require(Math.Abs(scroll.Offset.Y - offset) <= 1 && Math.Abs(Top(first) - firstTop) <= 1 && Math.Abs(Top(grows) - growsTop) <= 1,
                 $"A realized card that {(grown ? "grew" : "shrank")} moved the cards in view (offset {offset:F0} -> {scroll.Offset.Y:F0}, "
                 + $"first card {firstTop:F0} -> {Top(first):F0}, changed card {growsTop:F0} -> {Top(grows):F0}).");
+        }
+
+        // Start a pair of small wheel steps on a card cut by the top of the viewport.
+        // Grow that same card before layout processes the second step, like a late size reservation.
+        ArchivePostRow anchor = (ArchivePostRow)first.DataContext!;
+        const double startTop = -40;
+        scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + Top(first) - startTop);
+        await Flush(window);
+        Require(posts.ContainerFromItem(anchor) == first && Math.Abs(Top(first) - startTop) <= 1,
+            "The fractional-wheel fixture did not settle on the partially visible anchor.");
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        Point point = viewport.TranslatePoint(new Point(20, 20), window)!.Value;
+        async Task<(double Offset, double Edge)> WheelStepAsync(bool grow)
+        {
+            double beforeOffset = scroll.Offset.Y;
+            double beforeEdge = Top(first);
+            viewport.RaiseEvent(new PointerWheelEventArgs(viewport, pointer, window, point, 0,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                KeyModifiers.None, new Vector(0, 0.125)));
+            if (grow) first.MinHeight = first.Bounds.Height + 240;
+            await Flush(window);
+            Require(posts.ContainerFromItem(anchor) == first, "A fractional wheel step lost the anchor post.");
+            return (scroll.Offset.Y - beforeOffset, Top(first) - beforeEdge);
+        }
+
+        try
+        {
+            double anchorHeight = first.Bounds.Height;
+            var control = await WheelStepAsync(grow: false);
+            var withGrowth = await WheelStepAsync(grow: true);
+            Require(first.Bounds.Height >= anchorHeight + 239, "The anchor card did not grow during the second step.");
+            Require(control.Offset < -1 && Math.Abs(control.Offset + control.Edge) <= 1,
+                $"The control wheel step did not move the anchor by its scroll delta ({control}).");
+            Require(Math.Abs(withGrowth.Offset - control.Offset) <= 1 && Math.Abs(withGrowth.Edge - control.Edge) <= 1,
+                $"A late height change altered the fractional wheel step (control {control}, with growth {withGrowth}).");
+        }
+        finally
+        {
+            first.ClearValue(Layoutable.MinHeightProperty);
+            await Flush(window);
         }
     }
 
