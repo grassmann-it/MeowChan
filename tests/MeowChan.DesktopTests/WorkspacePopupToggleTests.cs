@@ -735,11 +735,20 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Click(window, watches);
             Assert.True(MenuOpen(), State());
 
-            // The press that dismisses the chooser is not the Actions button's own: its click opens the other menu.
-            Click(window, more);
+            ContextMenu chooser = plugins.PluginActionMenu!;
+            Point actions = more.TranslatePoint(new Rect(more.Bounds.Size).Center, window)!.Value;
+            window.MouseMove(actions);
+            window.MouseDown(actions, MouseButton.Left);
+            Layout(window);
+            Assert.False(chooser.IsOpen, State());
+            Assert.Same(more, window.FocusManager?.GetFocusedElement());
+            Assert.True(more.IsPressed, "Actions must keep the dismissing press until release. " + State());
+            window.MouseUp(actions, MouseButton.Left);
+            Layout(window);
             Assert.True(MenuOpen() && ReferenceEquals(plugins.PluginActionMenu!.PlacementTarget, more), State());
             PressAtFocus(window, Key.Escape);
             Assert.False(MenuOpen(), State());
+            Assert.True(more.IsFocused, State());
 
             void VerifyThreeClicks(Button opener, Action? verifyMenu = null, bool focusable = true)
             {
