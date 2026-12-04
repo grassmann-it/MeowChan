@@ -502,7 +502,8 @@ internal sealed class MediaAlbumsDialog : Window
         ToolTip.SetTip(_add, addReason);
         AutomationProperties.SetHelpText(_add, addReason);
         _albumMore.IsEnabled = album;
-        string moreTip = album ? Texts.T("workview.more") : Texts.T("media.albums.addNoAlbum");
+        // The "select an album" reason only when none is selected; while one is being edited or loaded "More" keeps its name.
+        string moreTip = !album && SelectedAlbum is null ? Texts.T("media.albums.addNoAlbum") : Texts.T("workview.more");
         ToolTip.SetTip(_albumMore, moreTip);
         AutomationProperties.SetHelpText(_albumMore, moreTip);
         _up.IsEnabled = member && _members.SelectedIndex > 0;
