@@ -392,10 +392,13 @@ public sealed class BooruSearchDestinationTests
         Guid secondId = Guid.NewGuid();
         BooruContentSettings initialSettings = new(BooruPostClaimRating.Sensitive, string.Empty, []);
         BooruContentSettings strictSettings = new(BooruPostClaimRating.General, "blocked_tag", []);
-        BooruNamedContentProfile first = new(BooruContentProfileStore.DefaultProfileId, string.Empty, initialSettings);
-        BooruNamedContentProfile second = new(secondId, "Strict Safe Filtering Profile For Shared Narrow Displays", strictSettings);
+        BooruNamedContentProfile first = new(BooruContentProfileStore.DefaultProfileId, null, initialSettings);
+        BooruNamedContentProfile second = new(secondId, "Strict Filtering for Shared Narrow Displays", strictSettings);
         BooruContentProfileSnapshot snapshot = new(BooruContentProfileState.Ready, initialSettings,
-            new BooruContentFilter(1, initialSettings)) { ActiveProfileId = first.Id, Profiles = [first, second] };
+            new BooruContentFilter(1, initialSettings))
+        {
+            ActiveProfileId = first.Id, Profiles = [first, second], UsesNamedProfiles = true
+        };
         BooruWorkspaceContent content = new(snapshot);
         BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
         harness.Watchers.CatalogUsage = new(80, 2, 100);
