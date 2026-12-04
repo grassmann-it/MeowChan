@@ -577,8 +577,8 @@ public sealed class ThreadContentAdmissionTests
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly TempDirectory _directory = new();
-        private readonly StubImageBoard _source = new(new DelegateHandler((_, _) =>
-            throw new InvalidOperationException("Admission fixture must never send network requests.")));
+        private readonly StubImageBoard _source = StubImageBoardFactory.Create((_, _) =>
+            throw new InvalidOperationException("Admission fixture must never send network requests."));
         internal string Directory => _directory.Path;
         internal ProfileLease Lease { get; }
         internal ThreadContentRuntime Runtime { get; }

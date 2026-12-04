@@ -26,11 +26,11 @@ public sealed class QueueExecutionProfileAdmissionTests
         using ProfileLease foreignLease = ProfileLease.Acquire(foreignRoot.Path);
         byte[] payload = [11, 17, 23, 31];
         int requests = 0;
-        using StubImageBoard board = new(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
-        }));
+        });
         await using ThreadContentRuntime runtime = new(root.Path, lease);
         await runtime.InitializeAsync();
         TestThread thread = new(board.Board);

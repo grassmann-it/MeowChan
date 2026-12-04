@@ -211,8 +211,8 @@ public sealed class ThreadTitleRuntimeTests
         Assert.Empty(stored.GetPosts());
     }
 
-    private static StubImageBoard OfflineSource() => new(new DelegateHandler((_, _) =>
-        throw new InvalidOperationException("Title resolution must not access the network.")));
+    private static StubImageBoard OfflineSource() => StubImageBoardFactory.Create((_, _) =>
+        throw new InvalidOperationException("Title resolution must not access the network."));
 
     private static CapturedThreadSnapshot Observation(string directory, string title, params CapturedPost[] posts) =>
         new(Id, "https://stub.test/g/thread/123", title, ThreadSourceState.Active, DateTimeOffset.UtcNow, directory, posts);
