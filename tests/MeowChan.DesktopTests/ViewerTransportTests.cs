@@ -1,5 +1,8 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -79,6 +82,75 @@ public sealed class ViewerTransportTests : IDisposable
         Assert.True(loop.ShouldReturn(9_000));
         Assert.True(loop.ShouldReturn(9_200));
         Assert.Null(loop.JumpDelay(5_000, 1f)); // Far from B: nothing is scheduled.
+    }
+
+    [Theory]
+    [InlineData(1f, 200)]
+    [InlineData(4f, 50)]
+    public void ScheduledShortLoopQueuesASeekBeforeTheSliderLeavesA(float rate, int delayMs)
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            GalleryVideoPlayer player = new();
+            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+            FieldInfo Field(string name) => typeof(GalleryVideoPlayer).GetField(name, privateInstance)!;
+            T Read<T>(string name) => (T)Field(name).GetValue(player)!;
+            void Invoke(string name, params object[] args) =>
+                typeof(GalleryVideoPlayer).GetMethod(name, privateInstance)!.Invoke(player, args);
+
+            DispatcherTimer timer = Read<DispatcherTimer>("_loopJumpTimer");
+            try
+            {
+                const long length = 12_000;
+                const long start = 4_000;
+                const long end = start + VideoAbLoop.MinimumSpanMs;
+                var timeline = Read<VideoTimelineInteraction>("_timeline");
+                var loop = Read<VideoAbLoop>("_abLoop");
+                var seek = Read<Slider>("_seek");
+                var lifetime = Read<VideoPlaybackLifetime>("_lifetime");
+                long generation = lifetime.Generation;
+                var requested = new TaskCompletionSource<VideoSeekRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Field("_seeks").SetValue(player, new VideoLatestSeekQueue(request =>
+                {
+                    requested.TrySetResult(request);
+                    return Task.CompletedTask;
+                }));
+
+                Field("_length").SetValue(player, length);
+                Field("_canSeek").SetValue(player, true);
+                Field("_isPlaying").SetValue(player, true);
+                Field("_rate").SetValue(player, rate);
+                Read<VideoPlaybackIntent>("_intent").Set(generation, VideoPlaybackMode.Playing);
+                Assert.Equal(VideoAbLoopPress.StartSet, loop.Press(start, length));
+                Assert.Equal(VideoAbLoopPress.Active, loop.Press(end, length));
+                seek.IsEnabled = true;
+                Assert.True(player.CanSeekNow);
+
+                long revision = timeline.Revision;
+                Assert.True(timeline.Observe(generation, revision, start));
+                Invoke("RenderTime");
+                double sliderAtA = seek.Value;
+                Assert.Equal(start * 1000d / length, sliderAtA);
+                Invoke("CheckAbLoop", start);
+                Assert.True(timer.IsEnabled);
+                Assert.Equal(TimeSpan.FromMilliseconds(delayMs), timer.Interval);
+                Assert.False(timeline.HasPendingSeek);
+
+                // Run the timer's return path before pumping the next native time report.
+                timer.Stop();
+                Invoke("JumpWhenLoopEndReached");
+                Assert.Equal(sliderAtA, seek.Value);
+                Assert.True(timeline.HasPendingSeek);
+                Assert.Equal(new VideoSeekRequest(generation, revision + 1, start, length),
+                    BooruComponentDispatcher.Wait(requested.Task));
+            }
+            finally
+            {
+                timer.Stop();
+                BooruComponentDispatcher.Wait(player.DisposeAsync().AsTask());
+            }
+        });
     }
 
     [Fact]
