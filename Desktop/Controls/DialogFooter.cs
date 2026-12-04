@@ -112,20 +112,18 @@ internal static class DialogFooter
             group.Children.Add(status);
             left = group;
         }
-        // Both groups are local tab groups, so the row orders them by their index and Tab still walks through each group in turn.
-        KeyboardNavigation.SetTabNavigation(left, KeyboardNavigationMode.Local);
-        KeyboardNavigation.SetTabNavigation(actions, KeyboardNavigationMode.Local);
-        KeyboardNavigation.SetTabIndex(left, 0);
-        KeyboardNavigation.SetTabIndex(actions, 1);
         if (statusAbove)
         {
             if (status != null) status.Margin = default;
-            return new StackPanel { Spacing = 12, Children = { left, actions } };
+            StackPanel stacked = new() { Spacing = 12, Children = { left, actions } };
+            KeyboardNavigation.SetTabNavigation(stacked, KeyboardNavigationMode.Local);
+            return stacked;
         }
         DialogFooterRow row = new() { LastChildFill = true };
         DockPanel.SetDock(actions, Dock.Right);
         row.Children.Add(actions);
         row.Children.Add(left);
+        KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Local);
         return row;
     }
 

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
 
@@ -25,7 +26,7 @@ public sealed class DialogFooterLeadingTests
             Button save = new() { Name = "Save", Content = "Save", Classes = { "primary" } };
             TextBlock status = new() { Text = "Saved." };
             Border footer = DialogFooter.Build(save, [close], status, leading: [rename, delete]);
-            Grid frame = DialogFrame.Build(null, new TextBox { Name = "Body" }, footer);
+            Grid frame = DialogFrame.Build(null, new TextBox { Name = "Body", Text = "Body" }, footer);
             Window window = new() { Width = 760, Height = 300, Content = frame, Classes = { MotionPolicy.OffClass } };
             try
             {
@@ -42,17 +43,18 @@ public sealed class DialogFooterLeadingTests
                 Assert.Equal(DialogFooter.StatusName, status.Name);
                 Assert.Contains("danger", delete.Classes); // the footer never changes a button's classes
 
-                rename.Focus();
+                TextBox body = Assert.Single(frame.GetVisualDescendants().OfType<TextBox>());
+                body.Focus();
                 Dispatcher.UIThread.RunJobs();
                 List<string?> visited = new() { FocusedName(window) };
-                for (int step = 0; step < 3; step++)
+                for (int step = 0; step < 4; step++)
                 {
                     window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
                     window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
                     Dispatcher.UIThread.RunJobs();
                     visited.Add(FocusedName(window));
                 }
-                Assert.Equal(new string?[] { "Rename", "Delete", "Close", "Save" }, visited);
+                Assert.Equal(new string?[] { "Body", "Rename", "Delete", "Close", "Save" }, visited);
                 window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
                 window.KeyRelease(Key.Tab, RawInputModifiers.Shift, PhysicalKey.Tab, null);
                 Dispatcher.UIThread.RunJobs();
