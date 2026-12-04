@@ -202,12 +202,7 @@ public sealed partial class MediaPage : UserControl
         // The page grid (M1): the head follows the other pages (workspace-page-header owns the 4 dip between title and the first line,
         // margin 12/8/12/8); the lines under it (search row, chips, status, filter section) are 8 apart.
         // LY-03: the title starts where every page title starts (PageHeader.PageTopOffset); the page has no margin of its own.
-        StackPanel header = new()
-        {
-            Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8),
-            Classes = { "workspace-page-header" }
-        };
-        header.Children.Add(BuildMediaTitleBar()); header.Children.Add(_headerBody);
+        _pageHeader.Children.Add(BuildMediaTitleBar()); _pageHeader.Children.Add(_headerBody);
         _headerBody.Children.Add(_subtitle); _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
@@ -222,7 +217,7 @@ public sealed partial class MediaPage : UserControl
         StackPanel selectionBar = BuildSelectionBar();
         TrackHeaderGroupVisibility(selectionBar);
         _headerBody.Children.Add(selectionBar);
-        header.Children.Add(BuildMediaStampFeedback());
+        _pageHeader.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
             ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true,
@@ -246,7 +241,7 @@ public sealed partial class MediaPage : UserControl
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
         // The header belongs to the grid/filter column, not above the media sidebar.
         // Both sidebar and divider span the page host independently of that column's chrome.
-        _contentGrid!.Children.Add(header);
+        _contentGrid!.Children.Add(_pageHeader);
         Content = bodyRow;
         InstallLayout(); // MP5: finds the rows the layout shows or hides
 
