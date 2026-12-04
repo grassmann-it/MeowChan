@@ -49,6 +49,7 @@ public partial class MainWindow
     private DownloadsWatcherFilter _downloadsWatcherFilter;
     private DownloadsWatcherKey? _downloadsWatcherSelection;
     private bool _restoringDownloadsWatcherSelection;
+    private bool _rebindingDownloadsWatcherFindings;
     private bool _downloadsWatcherDetailsOpen;
     private WatcherAction _downloadsWatcherPauseAction = WatcherAction.Pause;
     private bool _downloadsWatcherHasRetry;
@@ -167,7 +168,7 @@ public partial class MainWindow
         };
         DownloadsWatcherFindingsList.SelectionChanged += (_, _) =>
         {
-            ++_downloadsWatcherNavigationRevision;
+            if (!_rebindingDownloadsWatcherFindings) ++_downloadsWatcherNavigationRevision;
             UpdateDownloadsWatcherFindingActions();
         };
         DownloadsWatcherFindingsList.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -692,8 +693,13 @@ public partial class MainWindow
     {
         if (!force && DownloadsWatcherFindingsList.ItemsSource is DownloadsWatcherFinding[] previous && previous.SequenceEqual(rows)) return;
         BooruPostKey? selected = (DownloadsWatcherFindingsList.SelectedItem as DownloadsWatcherFinding)?.Post;
-        DownloadsWatcherFindingsList.ItemsSource = rows;
-        DownloadsWatcherFindingsList.SelectedItem = rows.FirstOrDefault(row => row.Post == selected) ?? rows.FirstOrDefault();
+        _rebindingDownloadsWatcherFindings = true;
+        try
+        {
+            DownloadsWatcherFindingsList.ItemsSource = rows;
+            DownloadsWatcherFindingsList.SelectedItem = rows.FirstOrDefault(row => row.Post == selected) ?? rows.FirstOrDefault();
+        }
+        finally { _rebindingDownloadsWatcherFindings = false; }
     }
 
     private void UpdateDownloadsWatcherFindingActions()
@@ -723,6 +729,7 @@ public partial class MainWindow
     {
         Button action = step < 0 ? DownloadsWatcherFindingsPrevious : DownloadsWatcherFindingsNext;
         if (!CanUseDownloadsWatchers || !action.IsEffectivelyEnabled) return;
+        ++_downloadsWatcherNavigationRevision;
         _downloadsWatcherFindingsPage += step;
         RenderDownloadsWatcherInspector();
         if (!action.IsEnabled) (DownloadsWatcherFindingsList.ContainerFromIndex(0) ?? DownloadsWatcherFindingsList).Focus();

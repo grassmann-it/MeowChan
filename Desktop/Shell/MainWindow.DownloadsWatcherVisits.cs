@@ -68,6 +68,7 @@ public partial class MainWindow
             if (!CanUseDownloadsWatchers || !DownloadsWatcherNewFindings.IsEffectivelyVisible
                 || _downloadsWatcherFindingsVisit is not { Baseline.HasVisited: true } visit)
                 return;
+            ++_downloadsWatcherNavigationRevision;
             visit.OnlyNew = DownloadsWatcherNewFindings.IsChecked == true;
             _downloadsWatcherFindingsPage = 0;
             RenderDownloadsWatcherInspector();
