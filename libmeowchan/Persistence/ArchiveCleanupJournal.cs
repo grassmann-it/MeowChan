@@ -153,6 +153,16 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
             RemoveFile(profile, path, identity.Value);
     }
 
+    internal static void RetireBeforeFirstDeletion(string profile, string directory, string binding)
+    {
+        string path = PathFor(profile, directory);
+        var identity = RegularProfileFile.TryGetIdentity(path);
+        if (identity == null || Read(profile, directory, binding) is not { Started: 1 } journal) return;
+        bool noInterruptedStage = journal.StageName == null || !Directory.Exists(Path.Combine(journal.DirectoryPath, journal.StageName));
+        if (noInterruptedStage && journal.Files.Skip(1).All(file => RegularProfileFile.TryGetIdentity(file.Path) == file.Identity))
+            RemoveFile(profile, path, identity.Value);
+    }
+
     internal static void RemoveCompletedWithoutOwner(string profile, IReadOnlySet<string> ownedDirectories, CancellationToken token)
     {
         foreach (string path in JournalPaths(profile))
