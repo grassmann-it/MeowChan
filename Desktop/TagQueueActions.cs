@@ -28,7 +28,7 @@ internal static class TagQueueActions
         return names.Any(name => snapshot.Resolve(name, out _) is { } tag && applied.Contains(tag.Id));
     }
 
-    /// <summary>Queue entries of media index entries; the second value counts the ones that cannot take part (no saved file, provider medium).</summary>
+    /// <summary>Queue entries of media index entries, with a count of the entries that have no saved file or private tag target.</summary>
     internal static (IReadOnlyList<TagQueueItem> Items, int Skipped) ItemsOf(IEnumerable<MediaLibraryEntry> entries, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -36,7 +36,7 @@ internal static class TagQueueActions
         int skipped = 0;
         foreach (MediaLibraryEntry entry in entries)
         {
-            TagQueueItem? item = entry.BooruPostId != null ? null : TagQueueItem.From(entry, now);
+            TagQueueItem? item = ProviderWithoutLocalTarget(entry) ? null : TagQueueItem.From(entry, now);
             if (item == null) skipped++; else items.Add(item);
         }
         return (items, skipped);
@@ -50,7 +50,7 @@ internal static class TagQueueActions
         int skipped = 0;
         foreach (GalleryEntry entry in entries)
         {
-            TagQueueItem? item = BooruMediaIdentity.IsBooruThread(entry.Key.Thread) ? null : TagQueueItem.From(entry, now);
+            TagQueueItem? item = ProviderWithoutLocalTarget(entry) ? null : TagQueueItem.From(entry, now);
             if (item == null) skipped++; else items.Add(item);
         }
         return (items, skipped);
@@ -87,9 +87,19 @@ internal static class TagQueueActions
         catch (Exception error) when (TaggingQueueController.IsQueueError(error)) { return DescribeFailure(error); }
     }
 
-    /// <summary>The reason an entry cannot be queued (shown in the menu), or null when it can. A provider medium has no tag target.</summary>
-    internal static string? BlockedReason(bool saved, bool providerMedia) =>
-        !saved ? Texts.T("media.menu.reason.notSaved") : providerMedia ? Texts.T("booru.media.tags.unavailable") : null;
+    internal static string? BlockedReason(MediaLibraryEntry entry) =>
+        BlockedReason(entry.Presence == MediaLibraryPresence.Present, ProviderWithoutLocalTarget(entry));
+
+    internal static string? BlockedReason(GalleryEntry entry) => BlockedReason(true, ProviderWithoutLocalTarget(entry));
+
+    private static bool ProviderWithoutLocalTarget(MediaLibraryEntry entry) => entry.BooruPostId != null && entry.LocalSlot == null;
+
+    private static bool ProviderWithoutLocalTarget(GalleryEntry entry) =>
+        BooruMediaIdentity.IsBooruThread(entry.Key.Thread) && !entry.LocalTagEligible;
+
+    /// <summary>The reason an entry cannot be queued (shown in the menu), or null when it can.</summary>
+    internal static string? BlockedReason(bool saved, bool providerWithoutLocalTarget) =>
+        !saved ? Texts.T("media.menu.reason.notSaved") : providerWithoutLocalTarget ? Texts.T("booru.media.tags.unavailable") : null;
 
     internal static Task<string> AddAsync(DesktopSessionHost host, IEnumerable<MediaLibraryEntry> entries, CancellationToken token = default)
     {

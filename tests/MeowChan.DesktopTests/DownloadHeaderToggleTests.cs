@@ -479,6 +479,76 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     }, mode);
 
     [Theory]
+    [InlineData("Barebones", "de", "Sitzungs-URLs kopieren (3)", true)]
+    [InlineData("Simple", "de", "Sitzungs-URLs kopieren (3)", true)]
+    [InlineData("Advanced", "de", "Sitzungs-URLs kopieren (3)", true)]
+    [InlineData("Barebones", "ru", "Копировать URL сеанса (3)", false)]
+    [InlineData("Simple", "ru", "Копировать URL сеанса (3)", false)]
+    [InlineData("Advanced", "ru", "Копировать URL сеанса (3)", false)]
+    public void LocalizedCopySessionUrlsFitsOrRemainsReachableUnderMore(string mode, string language, string label, bool directAt760) => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+        Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+        const string boardUrl = "https://downloads.invalid/a/";
+        DesktopThreadEntry[] threads = [Thread(1), Thread(2)];
+        DesktopBoardEntry board = new(3, new(new("offline", "a"), boardUrl, "Board", "", null, null), "Offline", "/a/");
+        fixture.ShowRows(threads, [board]);
+        string expected = string.Join(Environment.NewLine, threads.Select(thread => thread.Snapshot.Url).Append(boardUrl));
+        window.SessionHost.Config.ShowBooruTools = true;
+        fixture.CallWindow("RefreshWorkspace");
+        TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
+        ToggleButton more = toolbar.More!;
+        var clipboard = window.Clipboard!;
+
+        foreach (int width in new[] { 760, 1440, 760 })
+        {
+            BooruReviewTestPlatform.Resize(window, width);
+            Assert.Equal(width, window.ClientSize.Width);
+            foreach (string tab in new[] { "ThreadsTab", "BoardsTab" })
+            {
+                tabs.SelectedItem = fixture.Find<TabItem>(tab);
+                fixture.Layout();
+                bool direct = toolbar.DirectHost!.Children.Contains(copy);
+                string state = $"{language}/{mode}/{tab} at {width} DIP, bar {toolbar.Bounds.Width} DIP, direct={direct}";
+                Assert.True(direct == (width > 760 || directAt760), state);
+                Assert.Equal(!direct, toolbar.OverflowHost!.Children.Contains(copy));
+
+                if (!direct)
+                {
+                    Assert.False(copy.IsAttachedToVisualTree() && copy.IsEffectivelyVisible);
+                    AssertFits(more, toolbar);
+                    Assert.True(more.Focus(NavigationMethod.Tab), state);
+                    Press(fixture, window, new KeyGesture(Key.Space));
+                    Assert.True(more.IsChecked, state);
+                    await BooruTestSupport.WaitAsync(() => copy.IsEffectivelyVisible && copy.IsKeyboardFocusWithin, state + ": focus on the copy action under More");
+                }
+                else AssertFits(copy, toolbar);
+
+                Assert.Equal(label, AutomationProperties.GetName(copy));
+                TextBlock caption = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == label);
+                Assert.InRange(caption.TextLayout.WidthIncludingTrailingWhitespace, 1, caption.Bounds.Width + 1);
+                Assert.False(Assert.Single(caption.TextLayout.TextLines).HasCollapsed);
+                AssertFits(caption, copy);
+
+                await clipboard.SetTextAsync("");
+                if (direct) Click(fixture, copy);
+                else Press(fixture, TopLevel.GetTopLevel(copy)!, new KeyGesture(Key.Space));
+                Assert.Equal(expected, await clipboard.TryGetTextAsync());
+                Assert.False(more.IsChecked);
+                output.WriteLine(state);
+            }
+        }
+
+        static void AssertFits(Visual child, Visual host)
+        {
+            Assert.True(child.IsEffectivelyVisible);
+            Point origin = child.TranslatePoint(default, host)!.Value;
+            Assert.InRange(origin.X, 0, host.Bounds.Width - child.Bounds.Width + 1);
+        }
+    }, mode, language);
+
+    [Theory]
     [InlineData("Barebones")]
     [InlineData("Simple")]
     [InlineData("Advanced")]
@@ -634,8 +704,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.Single(EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS).For("input.focus-download-search"))
                 .Resolve(ShortcutPlatform.MacOS));
 
-    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced") =>
-        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode);
+    private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise, string workspaceMode = "Advanced", string language = "en") =>
+        Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()), workspaceMode, language);
 
     private static T ById<T>(Visual root, string id) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);

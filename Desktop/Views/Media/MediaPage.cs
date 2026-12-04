@@ -1503,7 +1503,7 @@ public sealed partial class MediaPage : UserControl
             TagsBlocked = TagsBlockedReason(entry, state),
             TagsBlockedExplained = true,
             QueueWired = AddToTagQueue != null,
-            QueueBlocked = TagQueueActions.BlockedReason(entry.Presence == MediaLibraryPresence.Present, entry.BooruPostId != null),
+            QueueBlocked = TagQueueActions.BlockedReason(entry),
             ExportWired = hostActions,
             FolderWired = hostActions,
             CopyPathWired = hostActions,

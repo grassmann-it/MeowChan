@@ -82,9 +82,11 @@ internal readonly record struct TaggingCommandState(bool Available, string? Reas
 /// </summary>
 internal static class TaggingRowCommands
 {
-    /// <summary>The selected entries a tag action can reach: a provider (Danbooru) medium has no own-tag target.</summary>
+    private static bool CanTagItem(TagQueueItem item) => item.BooruPost == null || item.LocalSlot != null;
+
+    /// <summary>The selected entries a tag action can reach. Saved provider originals use their private local tag slot.</summary>
     internal static IReadOnlyList<TaggingQueueRow> Taggable(IEnumerable<TaggingQueueRow> rows) =>
-        rows.Where(row => row.Item.BooruPost == null).ToArray();
+        rows.Where(row => CanTagItem(row.Item)).ToArray();
 
     /// <summary>True for an entry that comes from a chan thread with a post (not an own import, a provider medium or a folder file).</summary>
     internal static bool HasThread(TagQueueItem item) =>
@@ -110,7 +112,7 @@ internal static class TaggingRowCommands
             case TaggingCommands.Tag:
                 if (selected.Count > 1) return TaggingCommandState.No("tagging.menu.reason.useTogether");
                 if (!can.CanTag) return TaggingCommandState.No("tagging.menu.reason.noTagging");
-                return lead.Item.BooruPost == null ? TaggingCommandState.Yes : TaggingCommandState.No("booru.media.tags.unavailable");
+                return CanTagItem(lead.Item) ? TaggingCommandState.Yes : TaggingCommandState.No("booru.media.tags.unavailable");
             case TaggingCommands.TagTogether:
                 if (selected.Count < 2) return TaggingCommandState.No("tagging.menu.reason.needTwo");
                 if (!can.CanTag) return TaggingCommandState.No("tagging.menu.reason.noTagging");
