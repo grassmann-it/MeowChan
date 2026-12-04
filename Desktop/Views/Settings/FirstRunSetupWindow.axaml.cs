@@ -46,7 +46,7 @@ internal partial class FirstRunSetupWindow : Window
         InitializeComponent();
         WindowChrome.Apply(this);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true);
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
         ThemeLogo.Follow(this);

@@ -66,7 +66,7 @@ internal sealed partial class GalleryVideoPlayer
         GalleryEntry entry, long? addPosition, CancellationToken playbackToken)
     {
         if (playbackToken.IsCancellationRequested) return null;
-        Window dialog = DialogWindow.Create(Texts.T("gallery.video.timeMarks.title"), DialogSize.S, modal: true);
+        Window dialog = DialogWindow.Create(Texts.T("gallery.video.timeMarks.title"), DialogSize.S, modal: true, maximize: true);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(playbackToken);
         CancellationToken token = lifetime.Token;
 
