@@ -72,7 +72,11 @@ roots. Helper coverage details: `tests/test_gif_gui_isolation.py` and
 `ReaderJourneyIsolationTests` checks exact invocation/selector exclusion, independent
 root bindings and fixture gates, early-return ordering, required outer-scope bindings,
 real query/open setup, and SHA-256 equality of every statement in the three reviewed
-journey bodies. The two gallery bodies retain the original statements from lines 249–425.
+journey bodies. The two gallery bodies preserve the coverage from lines 249–425.
+When `abf0b541a` removed the result range label, the list-origin round trip began
+reading `ArchiveResultsPagination.CurrentPage` after navigating to the second page
+and comparing it after gallery close at both results-pane widths. The click,
+search, selection, overflow, focus, and Down checks keep their original sequence.
 For owned navigation, `8be37b24a` replaced the assertion that Down starts a new post page
 with an assertion that it preserves the continuous list. Down and Up still verify the
 selected posts on both sides of the former page boundary. Normalization removes only

@@ -71,10 +71,11 @@ public sealed class ReaderJourneyIsolationTests
     // cbd16be73 verifies that Down keeps navigating posts after a direct return to the reader.
     // Release plan P2: at 1000 and 270 DIP the list round trip keeps search, page and selection,
     // closes overflow and restores focus so Down selects the next result.
+    // abf0b541a checks the replacement pager's CurrentPage after the old range label was removed.
     [Theory]
     [InlineData("CheckOwnedNavigationAsync", "3B05815D54A3CC49B69A49D4B5700893C56E64B5842C904286BB816A7945C686")]
     [InlineData("CheckGalleryRoundtripAsync", "A6D0340505005ACD4EE9BB3F54A5CBA1DC7FF72F44CC7A46C5609417090C3770")]
-    [InlineData("CheckListGalleryReturnAsync", "03A801A3562934E11A850FF1B15B14B440BA8FF30B67C131BF7C91734D27EAF3")]
+    [InlineData("CheckListGalleryReturnAsync", "ED671320F0430E59EFC6688E5A533796D6C1925C6C4B430E1E730AAF68F92F71")]
     public void ExtractedJourneyRetainsEveryReviewedStatement(string method, string expected)
     {
         string source = Read("ReaderUxChecks.cs");
