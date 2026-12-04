@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using MeowChan.Desktop;
 using Microsoft.Extensions.Time.Testing;
 using Serilog;
@@ -290,7 +291,11 @@ public sealed class BoundedShutdownTests
         string close = CloseApplication();
         int flush = close.IndexOf("_archivePage?.FlushQuickSettingsAsync()", StringComparison.Ordinal);
         Assert.True(flush > 0 && flush < close.IndexOf("_isClosing = true;", StringComparison.Ordinal));
-        Assert.Contains("FlushFinalPreferencesAsync(windowPreferences, galleryPreferences, readingPosition, quickSettings)", close);
+        int final = close.IndexOf("Task finalPreferences = FlushFinalPreferencesAsync(", StringComparison.Ordinal);
+        Assert.True(final > flush);
+        string finalCall = close[final..close.IndexOf(");", final, StringComparison.Ordinal)];
+        Assert.Matches(@"[,\s]quickSettings\s*(?:,|$)", finalCall);
+        Assert.Contains("budget.RunAsync(\"final-preferences\", finalPreferences)", close);
         string quick = Source("Desktop/Shell/MainWindow.QuickSettings.cs");
         string save = quick[quick.IndexOf("private async Task SaveQuickSettingsAsync", StringComparison.Ordinal)..];
         save = save[..save.IndexOf("\n    }", StringComparison.Ordinal)];
@@ -324,9 +329,10 @@ public sealed class BoundedShutdownTests
             < checks.IndexOf("_postBookmarkEditor?.PrepareToCloseAsync()", StringComparison.Ordinal));
         // Every step the deletion dialog runs without a way to stop half-way marks the run, and every end clears it.
         string deletion = Source("Desktop/Shell/MainWindow.ArchiveDeletion.cs");
-        Assert.Equal(3, Occurrences(deletion, "executing = true; BeginArchiveDeletionRun();").Count());
-        Assert.Equal(Occurrences(deletion, "executing = true;").Count(), Occurrences(deletion, "executing = true; BeginArchiveDeletionRun();").Count());
-        Assert.Equal(Occurrences(deletion, "finally { executing = false;").Count(), Occurrences(deletion, "finally { executing = false; EndArchiveDeletionRun();").Count());
+        int starts = Occurrences(deletion, "executing = true;").Count();
+        Assert.Equal(4, starts);
+        Assert.Equal(starts, Regex.Matches(deletion, @"executing = true;\s*BeginArchiveDeletionRun\(\);").Count);
+        Assert.Equal(starts, Regex.Matches(deletion, @"finally\s*\{\s*executing = false;\s*EndArchiveDeletionRun\(\);").Count);
         int marked = deletion.IndexOf("executing = true; BeginArchiveDeletionRun(); delete.IsEnabled", StringComparison.Ordinal);
         Assert.True(marked > 0 && marked < deletion.IndexOf("await _session.DeleteArchivePermanentlyAsync(plan)", StringComparison.Ordinal));
         string ask = deletion[deletion.IndexOf("private async Task<bool> ConfirmCloseDuringArchiveDeletionAsync()", StringComparison.Ordinal)..];
