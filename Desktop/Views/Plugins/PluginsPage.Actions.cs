@@ -538,7 +538,9 @@ public partial class PluginsPage
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen) return;
+            if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen || PluginActionMenu is { IsOpen: true }) return;
+            // Light-dismiss passes the press to the next button. Moving focus before release cancels its click.
+            if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Button { IsPressed: true }) return;
             if (listContext is { List: var list, RowId: var id })
             {
                 if (ActiveList == list && (listContext.MenuRow != null || list.Current?.Id == id)) list.FocusCursor();
