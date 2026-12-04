@@ -43,9 +43,14 @@ internal sealed partial class DesktopSessionHost
 {
     // Observation seams only; never replace resource ownership or manufacture admission.
     internal Action? BeforeArchiveCleanupFileCommitForTests { get; set; }
+    internal Action? AtArchiveCleanupDeletionBoundaryForTests { get; set; }
+    internal Action? AfterArchiveCleanupStagingForTests { get; set; }
+    internal Action? AfterArchiveCleanupUnlinkForTests { get; set; }
+    internal Action? BeforeArchiveCleanupJournalFlushForTests { get; set; }
+    internal Action? AfterArchiveCleanupCatalogCommitForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterArchiveCleanupFileDeletedForTests { get; set; }
     internal Func<ProfileAdmissionToken, Task>? AfterArchiveCleanupDisposalForTests { get; set; }
-    internal Action<long>? ArchiveCleanupAlbumBytesVerifiedForTests { get; set; }
+    internal Action<string>? ArchiveCleanupAssetHashedForTests { get; set; }
 
     internal Task<ArchiveCleanupExecutionPlan> PrepareArchiveCleanupExecutionAsync(ArchiveCleanupPreview preview,
         IReadOnlyCollection<ResourceId> selectedIds, CancellationToken token = default,
@@ -174,8 +179,9 @@ internal sealed partial class DesktopSessionHost
                 }
 
                 await ArchiveCleanupExecutionFiles.VerifiedAlbumCopies.RunAsync(row.AlbumWitnesses, ProfileDirectory,
-                    ArchiveCleanupAlbumBytesVerifiedForTests, DeleteThreadAsync, token).ConfigureAwait(false);
+                    ArchiveCleanupAssetHashedForTests, DeleteThreadAsync, token).ConfigureAwait(false);
                 deleted.Add(row.Id);
+                AfterArchiveCleanupCatalogCommitForTests?.Invoke();
                 _profileLease.RunStoreWrite(admission, () =>
                 {
                     foreach (ArchiveCleanupDirectoryFiles directory in currentFiles)
@@ -186,6 +192,12 @@ internal sealed partial class DesktopSessionHost
 
                 async Task DeleteThreadAsync(Action requireCurrentAlbumCopies)
                 {
+                    void RequireDeletionAuthority()
+                    {
+                        token.ThrowIfCancellationRequested();
+                        _profileLease.EnsureDirectoryIdentity();
+                        requireCurrentAlbumCopies();
+                    }
                     void RequireMediaAnnotationsProof()
                     {
                         RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
@@ -207,7 +219,9 @@ internal sealed partial class DesktopSessionHost
                         {
                             deletedFiles++; deletedBytes += bytes;
                             AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
-                        }, CommitFile, journalBinding, _profileLease.EnsureDirectoryIdentity, token).ConfigureAwait(false);
+                        }, CommitFile, journalBinding, RequireDeletionAuthority, token,
+                        AtArchiveCleanupDeletionBoundaryForTests, AfterArchiveCleanupStagingForTests,
+                        BeforeArchiveCleanupJournalFlushForTests, AfterArchiveCleanupUnlinkForTests).ConfigureAwait(false);
                     if (currentFiles.All(directory => directory.Files.Count == 0))
                     {
                         // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.

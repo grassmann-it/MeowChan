@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 using System.Threading;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
 
@@ -35,16 +36,22 @@ internal static class AtomicJsonFile
 
     // The caller serializes writers across processes. One fixed staging file bounds crash residue
     // and is safe to discard before a retried write because the primary is the commit record.
-    internal static void ReplaceUnderLease(string filePath, byte[] bytes, Action? checkAuthority, CancellationToken cancellationToken)
-        => Write(filePath, bytes, PreviousFile.Replace, useFixedStage: true, checkAuthority, cancellationToken);
+    internal static void ReplaceUnderLease(string filePath, byte[] bytes, Action? checkAuthority, CancellationToken cancellationToken,
+        bool flushDirectory = false, Action? beforeDirectoryFlushForTests = null)
+        => Write(filePath, bytes, PreviousFile.Replace, useFixedStage: true, checkAuthority, cancellationToken,
+            flushDirectory, beforeDirectoryFlushForTests);
 
     private static void Write(string filePath, byte[] bytes, PreviousFile previousFile, bool useFixedStage,
-        Action? checkAuthority, CancellationToken cancellationToken)
+        Action? checkAuthority, CancellationToken cancellationToken, bool flushDirectory = false,
+        Action? beforeDirectoryFlushForTests = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string directory = Path.GetDirectoryName(filePath)
             ?? throw new ArgumentException("An absolute destination path is required.", nameof(filePath));
         Directory.CreateDirectory(directory);
+        ProfileDirectoryIdentity? directoryIdentity = flushDirectory && !OperatingSystem.IsWindows()
+            ? ProfileDirectoryIdentity.Capture(directory) : null;
+        using SafeFileHandle? directoryHandle = directoryIdentity?.OpenMatchingDirectory(directory);
         if (IsReparsePoint(filePath) && !CanAtomicallyReplaceSymbolicLink)
             throw new IOException("Atomic replacement of a symbolic-link destination is not supported on this platform.");
         string name = Path.GetFileName(filePath);
@@ -71,7 +78,14 @@ internal static class AtomicJsonFile
             {
                 if (IsReparsePoint(filePath)) throw new IOException("The profile store needs a regular destination.");
                 checkAuthority?.Invoke();
+                directoryIdentity?.EnsureMatches(directory);
                 File.Move(temporaryPath, filePath, overwrite: destinationExists);
+                if (directoryHandle != null)
+                {
+                    beforeDirectoryFlushForTests?.Invoke();
+                    ProfileDirectoryIdentity.FlushPosixDirectory(directoryHandle);
+                    directoryIdentity!.EnsureMatches(directory);
+                }
             }
             else if (!destinationExists)
             {

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -95,7 +96,7 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     [InlineData(true, null)]
     [InlineData(true, "remove")]
     [InlineData(true, "replace")]
-    public async Task AlbumHashesSurvivingOriginalOnceAndChecksItsIdentityAtCommit(bool duplicate, string? changeAtCommit)
+    public async Task AlbumHashesSurvivingOriginalDuringRecheckAndNeverOncePerDeletion(bool duplicate, string? changeAtCommit)
     {
         using Fixture fixture = new();
         ResourceId keeper = Id("100"), other = Id("101");
@@ -104,7 +105,8 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         string otherPath = Path.Combine(fixture.Media(other), "asset0.bin");
         byte[] bytes = await File.ReadAllBytesAsync(keeperPath);
         await ArchiveCleanupFixtures.AssetsAsync(fixture.Media(other),
-            new ArchiveCleanupFixtures.Asset("copy", "original", "asset0.bin", "asset0.bin", duplicate ? bytes : [0, 17, 30]));
+            new ArchiveCleanupFixtures.Asset("copy", "original", "asset0.bin", "asset0.bin", duplicate ? bytes : [0, 17, 30]),
+            new ArchiveCleanupFixtures.Asset("second", "original", "asset1.bin", "asset1.bin", [8, 11, 12]));
 
         await using DesktopSessionHost host = await fixture.StartAsync();
         await AddAlbumAsync(host, bytes);
@@ -120,25 +122,28 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         Assert.Equal(duplicate ? 1 : 0, otherRow.AlbumWitnesses.Count);
         var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [other]);
         Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
-        List<long> verifiedBytes = new();
-        host.ArchiveCleanupAlbumBytesVerifiedForTests = verifiedBytes.Add;
+        int keeperReads = 0;
+        host.ArchiveCleanupAssetHashedForTests = path => { if (path == keeperPath) keeperReads++; };
+        List<int> keeperReadsAtCommit = new();
         bool changed = false;
-        if (changeAtCommit != null)
-            host.BeforeArchiveCleanupFileCommitForTests = () =>
+        host.BeforeArchiveCleanupFileCommitForTests = () =>
+        {
+            keeperReadsAtCommit.Add(keeperReads);
+            if (changeAtCommit == null) return;
+            if (changeAtCommit == "remove") File.Delete(keeperPath);
+            else
             {
-                if (changeAtCommit == "remove") File.Delete(keeperPath);
-                else
-                {
-                    string replacement = keeperPath + ".replacement";
-                    File.WriteAllBytes(replacement, bytes);
-                    File.Move(replacement, keeperPath, overwrite: true);
-                }
-                changed = true;
-            };
+                string replacement = keeperPath + ".replacement";
+                File.WriteAllBytes(replacement, bytes);
+                File.Move(replacement, keeperPath, overwrite: true);
+            }
+            changed = true;
+        };
 
         var result = await host.ExecuteArchiveCleanupAsync(plan);
-        if (duplicate) Assert.Equal(bytes.LongLength, Assert.Single(verifiedBytes));
-        else Assert.Empty(verifiedBytes);
+        // Two inventory passes plus one hash of the held original. No later deletion reads it again.
+        Assert.Equal(duplicate ? 3 : 0, keeperReads);
+        Assert.Equal(Enumerable.Repeat(keeperReads, changeAtCommit == null ? 3 : 1), keeperReadsAtCommit);
         if (changeAtCommit != null)
         {
             Assert.True(changed);
@@ -155,6 +160,236 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         }
         Assert.Single((await host.MediaAlbums.ReadAsync()).Albums);
     }
+
+    [Fact]
+    public async Task NameSwapAtDeletionBoundaryPreservesReplacementAndMovedOriginal()
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string media = fixture.Media(id);
+        string original = Path.Combine(media, "asset0.bin");
+        string moved = Path.Combine(fixture.Output, "moved.bin");
+        byte[] expected = await File.ReadAllBytesAsync(original);
+        byte[] replacement = [9, 8, 7];
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+        host.AtArchiveCleanupDeletionBoundaryForTests = () =>
+        {
+            File.Move(original, moved);
+            File.WriteAllBytes(original, replacement);
+        };
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.Contains(result.Errors, error => error.Contains("deletion boundary"));
+        Assert.Equal(expected, await File.ReadAllBytesAsync(moved));
+        Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
+        Assert.True(File.Exists(Path.Combine(media, ".meowchan-manifest.json")));
+        Assert.Empty(Directory.EnumerateDirectories(media));
+    }
+
+    [Fact]
+    public async Task HardlinkedManifestAssetsAreRejectedBeforeTheFirstRemoval()
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 0));
+        string media = fixture.Media(id);
+        byte[] bytes = [1, 2, 3];
+        await ArchiveCleanupFixtures.AssetsAsync(media,
+            new ArchiveCleanupFixtures.Asset("one", "original", "one.bin", "one.bin", bytes),
+            new ArchiveCleanupFixtures.Asset("two", "original", "two.bin", "two.bin", bytes));
+        string first = Path.Combine(media, "one.bin"), second = Path.Combine(media, "two.bin");
+        File.Delete(second);
+        if (OperatingSystem.IsWindows()) Assert.True(CreateHardLink(second, first, IntPtr.Zero));
+        else Assert.Equal(0, Link(first, second));
+
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        Assert.False(plan.CanExecute);
+        Assert.Contains(plan.Reasons, reason => reason.Contains("hardlinks"));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(first));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(second));
+        Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+    }
+
+    [Fact]
+    public async Task JournalFlushFailureAfterRenameLeavesOriginalAndAllowsRetry()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string original = Path.Combine(fixture.Media(id), "asset0.bin");
+        byte[] expected = await File.ReadAllBytesAsync(original);
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        host.BeforeArchiveCleanupJournalFlushForTests = () =>
+        {
+            Assert.Single(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+            throw new IOException("fixture journal flush failed");
+        };
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Contains(result.Errors, error => error.Contains("fixture journal flush failed"));
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.Equal(expected, await File.ReadAllBytesAsync(original));
+        Assert.Empty(Directory.EnumerateDirectories(fixture.Media(id)));
+        host.BeforeArchiveCleanupJournalFlushForTests = null;
+        var retry = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        var finished = await host.ExecuteArchiveCleanupAsync(retry);
+        Assert.Empty(finished.Errors);
+        Assert.Equal(new[] { id }, finished.DeletedThreads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedPosixStageRetainsFileAndCanBeResumedAfterRestart(bool manifest)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string media = fixture.Media(id);
+        string path = Path.Combine(media, manifest ? ".meowchan-manifest.json" : "asset0.bin");
+        byte[] expected = await File.ReadAllBytesAsync(path);
+        await using (DesktopSessionHost host = await fixture.StartAsync())
+        {
+            int moves = 0;
+            host.AfterArchiveCleanupStagingForTests = () =>
+            {
+                if (++moves == (manifest ? 2 : 1)) throw new IOException("fixture interrupted stage");
+            };
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+            var result = await host.ExecuteArchiveCleanupAsync(plan);
+            Assert.Contains(result.Errors, error => error.Contains("fixture interrupted stage"));
+            Assert.Equal(manifest ? 1 : 0, result.DeletedFileCount);
+            Assert.False(File.Exists(path));
+            string stage = Assert.Single(Directory.EnumerateDirectories(media));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(stage));
+            Assert.Equal(expected, await File.ReadAllBytesAsync(Assert.Single(Directory.EnumerateFiles(stage))));
+        }
+
+        await using DesktopSessionHost restarted = await fixture.StartAsync();
+        var retry = await restarted.PrepareArchiveCleanupExecutionAsync(await restarted.PrepareArchiveCleanupAsync([]), [id]);
+        var finished = await restarted.ExecuteArchiveCleanupAsync(retry);
+        Assert.Empty(finished.Errors);
+        Assert.Equal(new[] { id }, finished.DeletedThreads);
+        Assert.Equal(manifest ? 1 : 2, finished.DeletedFileCount);
+        Assert.Empty(Directory.EnumerateDirectories(media));
+        Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+    }
+
+    [Fact]
+    public async Task ResumeSettlesThePreviousStageBeforePublishingTheNextJournalStep()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        string media = fixture.Media(id);
+        string manifest = Path.Combine(media, ".meowchan-manifest.json");
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        host.AfterArchiveCleanupUnlinkForTests = () => throw new IOException("fixture stopped before media flush");
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Contains(result.Errors, error => error.Contains("fixture stopped before media flush"));
+        Assert.Equal(1, result.DeletedFileCount);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Assert.Single(Directory.EnumerateDirectories(media))));
+        host.AfterArchiveCleanupUnlinkForTests = null;
+        host.BeforeArchiveCleanupJournalFlushForTests = () =>
+        {
+            Assert.Empty(Directory.EnumerateDirectories(media));
+            Assert.True(File.Exists(manifest));
+        };
+        var retry = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+        var finished = await host.ExecuteArchiveCleanupAsync(retry);
+        Assert.Empty(finished.Errors);
+        Assert.Equal(new[] { id }, finished.DeletedThreads);
+        Assert.Equal(1, finished.DeletedFileCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CompletedOrphanedJournalIsRetiredByPreviewOrRecapture(bool previewBeforeRecapture)
+    {
+        using Fixture fixture = new();
+        ResourceId id = Id("100");
+        await fixture.SeedAsync((id, 1));
+        await using (DesktopSessionHost host = await fixture.StartAsync())
+        {
+            host.AfterArchiveCleanupCatalogCommitForTests = () => throw new IOException("fixture interrupted catalog tail");
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [id]);
+            var result = await host.ExecuteArchiveCleanupAsync(plan);
+            Assert.Equal(new[] { id }, result.DeletedThreads);
+            Assert.Contains(result.Errors, error => error.Contains("fixture interrupted catalog tail"));
+            Assert.Single(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+            if (previewBeforeRecapture)
+            {
+                Assert.Empty((await host.PrepareArchiveCleanupAsync([])).Rows);
+                Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+            }
+        }
+
+        await fixture.SeedAsync((id, 1));
+        Assert.Empty(Directory.EnumerateFiles(fixture.Profile, "archive-cleanup-*.json"));
+        await using DesktopSessionHost recaptured = await fixture.StartAsync();
+        var preview = await recaptured.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(ArchiveCleanupEligibility.Candidate, Assert.Single(preview.Rows).Eligibility);
+        Assert.True((await recaptured.PrepareArchiveCleanupExecutionAsync(preview, [id])).CanExecute);
+    }
+
+    [Fact]
+    public async Task ProfileSnapshotBackupWaitsForInterruptedCleanupThenRestoresTheCommittedCatalog()
+    {
+        using Fixture fixture = new();
+        ResourceId removed = Id("100"), retained = Id("101");
+        await fixture.SeedAsync((removed, 2), (retained, 1));
+        using (ProfileLease lease = ProfileLease.Acquire(fixture.Profile)) ProfileUpgrade.Complete(lease, [fixture.Output]);
+        await using (DesktopSessionHost host = await fixture.StartAsync(admitProfileUpgrade: true))
+        {
+            await host.ScheduleProfileBackupAsync();
+            host.AfterArchiveCleanupFileDeletedForTests = _ => throw new IOException("fixture stopped after the first deletion");
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [removed]);
+            var result = await host.ExecuteArchiveCleanupAsync(plan);
+            Assert.Equal(1, result.DeletedFileCount);
+            Assert.Empty(result.DeletedThreads);
+        }
+        await using (DesktopSessionHost host = await fixture.StartAsync(admitProfileUpgrade: true))
+        {
+            Assert.True(host.ProfileBackupDeferred);
+            ProfileSnapshotStatus status = await host.ReadProfileBackupsAsync();
+            Assert.True(status.Pending);
+            Assert.Empty(status.Entries);
+            var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [removed]);
+            var finished = await host.ExecuteArchiveCleanupAsync(plan);
+            Assert.Empty(finished.Errors);
+            Assert.Equal(new[] { removed }, finished.DeletedThreads);
+        }
+        await using DesktopSessionHost restarted = await fixture.StartAsync(admitProfileUpgrade: true);
+        ProfileSnapshotStatus completed = await restarted.ReadProfileBackupsAsync();
+        Assert.False(completed.Pending);
+        var backup = Assert.Single(completed.Entries);
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup.Path);
+        Assert.DoesNotContain(snapshot.Files, file => ArchiveCleanupJournal.IsFileName(file.Name));
+        string restored = fixture.Profile + "-restored";
+        snapshot.Restore(backup.Path, restored);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(restored);
+        Assert.Null(await reader.ReadThreadAsync(removed));
+        Assert.NotNull(await reader.ReadThreadAsync(retained));
+    }
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    private static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string original,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string alias);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string alias, string original, IntPtr security);
 
     [Theory]
     [InlineData(false)]
@@ -823,9 +1058,9 @@ public sealed class ArchiveCleanupAcceptanceHostTests
                     [new CapturedPost(row.Id.Thread!, 0, PostFieldPresence.All, Html: "<p>Disposable archived text</p>", Attachments: [])]));
             }
         }
-        public async Task<DesktopSessionHost> StartAsync()
+        public async Task<DesktopSessionHost> StartAsync(bool admitProfileUpgrade = false)
         {
-            DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(Profile, Array.Empty<IImageBoard>()));
+            DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(Profile, Array.Empty<IImageBoard>(), admitProfileUpgrade: admitProfileUpgrade));
             await host.StartAsync();
             return host;
         }

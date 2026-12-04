@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MeowChan.Archive;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -34,6 +35,9 @@ internal sealed record ArchiveCleanupDirectoryEvidence(string Directory, string?
 
     [System.Text.Json.Serialization.JsonIgnore]
     internal IReadOnlySet<string>? RemovedPaths { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal RegularProfileFileIdentity? StagedIdentity { get; init; }
 
     internal bool IsPresent(string path) => RemovedPaths?.Contains(path) != true;
 }

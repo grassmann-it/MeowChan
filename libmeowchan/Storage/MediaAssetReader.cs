@@ -148,6 +148,9 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenVerifiedReadInDirectoryAsync(string assetId, ProfileDirectoryIdentity identity,
         CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, identity);
 
+    internal Task<Stream> OpenVerifiedReadObservedAsync(string assetId, Action<string>? hashed, CancellationToken token) =>
+        OpenVerifiedReadCoreAsync(assetId, null, token, hashed: hashed);
+
     /// <summary>
     /// Like <see cref="OpenVerifiedReadAsync"/>, but a file that <paramref name="memo"/> remembers as fully verified with the same file identity
     /// (inode or file id, length, last write and status-change time) is not hashed again. For derived previews only; opening a file for the user keeps the full check.
@@ -156,7 +159,7 @@ public sealed class MediaAssetSnapshot
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
     private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
-        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null)
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null, Action<string>? hashed = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         FileStream? ownedStream = null;
@@ -187,7 +190,7 @@ public sealed class MediaAssetSnapshot
                 }
                 else
                 {
-                    byte[] digest = await SHA256.HashDataAsync(ownedStream, cancellationToken).ConfigureAwait(false);
+                    byte[] digest = await HashAssetAsync(asset.Path, ownedStream, cancellationToken, hashed).ConfigureAwait(false);
                     if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
                     cancellationToken.ThrowIfCancellationRequested();
@@ -211,6 +214,13 @@ public sealed class MediaAssetSnapshot
             if (ownedStream != null) await ownedStream.DisposeAsync().ConfigureAwait(false);
         }
         return verifiedStream;
+    }
+
+    internal static async Task<byte[]> HashAssetAsync(string path, Stream stream, CancellationToken token, Action<string>? hashed)
+    {
+        byte[] digest = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
+        hashed?.Invoke(path);
+        return digest;
     }
 
     private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)

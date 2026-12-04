@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -23,7 +24,8 @@ internal static class ArchiveCleanupMediaInventory
         StorageLayout.GetPluginMediaPath(root, id.Source, id.Board, id.Thread!, "cleanup-proof", ".bin", "original"))!;
 
     internal static async Task<ArchiveCleanupDirectoryEvidence> ReadDirectoryAsync(string input, string profile,
-        LegacyTrashDirectoryReservations? reservations = null, string? journalBinding = null, CancellationToken token = default)
+        LegacyTrashDirectoryReservations? reservations = null, string? journalBinding = null, CancellationToken token = default,
+        Action<string>? assetHashed = null)
     {
         string directory = input;
         ArchiveCleanupJournal? journal = null;
@@ -38,8 +40,12 @@ internal static class ArchiveCleanupMediaInventory
                 throw new InvalidDataException("Media inventory cannot include a profile directory or its ancestor.");
             if (journalBinding != null) journal = ArchiveCleanupJournal.Read(profile, directory, journalBinding);
             EnsureSafeAncestors(directory);
-            Entry[] before = ReadEntries(directory, token);
-            var removed = journal?.CheckProgress(directory, before.Select(entry => entry.Name).ToHashSet(Paths));
+            var staged = journal == null ? null : ArchiveCleanupPosixStage.Observe(directory, journal);
+            Entry[] before = ReadEntries(directory, token, journal?.StageName);
+            var removed = journal?.CheckProgress(directory, before.Select(entry => entry.Name).ToHashSet(Paths), staged != null);
+            if (staged != null)
+                await ArchiveCleanupExecutionFiles.VerifyAsync(journal!.PendingFile, token,
+                    Path.Combine(directory, journal.StageName!, ArchiveCleanupJournal.StageEntryName), staged).ConfigureAwait(false);
             MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
             string? observedGeneration = manifest.Generation;
             MediaManifestStatus observedStatus = manifest.Status;
@@ -50,16 +56,16 @@ internal static class ArchiveCleanupMediaInventory
                 throw new InvalidDataException("The media manifest is corrupt.");
             if (manifest.Status == MediaManifestStatus.Missing && before.Length != 0)
                 throw new InvalidDataException("Files exist without a supported media manifest.");
-            if (journal != null) manifest = journal.ReadManifest(manifest, removed!);
+            if (journal != null) manifest = journal.ReadManifest(manifest, removed!, staged != null);
             List<MediaAssetReference> assets = new();
             for (int offset = 0; offset < manifest.Count; offset += 500)
             {
                 token.ThrowIfCancellationRequested();
                 foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
                 {
-                    if (removed?.Contains(asset.Path) != true)
+                    if (removed?.Contains(asset.Path) != true && !(staged != null && Paths.Equals(journal!.PendingFile.Path, asset.Path)))
                     {
-                        await using Stream verified = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
+                        await using Stream verified = await manifest.OpenVerifiedReadObservedAsync(asset.AssetId, assetHashed, token).ConfigureAwait(false);
                     }
                     assets.Add(asset);
                 }
@@ -69,17 +75,22 @@ internal static class ArchiveCleanupMediaInventory
             if (legacy) owned.Add(".ochan-manifest.json");
             if (before.Any(entry => (entry.Attributes & FileAttributes.Directory) != 0 || !owned.Contains(entry.Name)))
                 throw new InvalidDataException("The directory contains unowned files, stages or subdirectories.");
-            Entry[] after = ReadEntries(directory, token);
+            Entry[] after = ReadEntries(directory, token, journal?.StageName);
             if (!before.SequenceEqual(after)) throw new InvalidDataException("The media directory changed during inventory.");
             MediaAssetSnapshot final = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
             if (final.Generation != observedGeneration || final.Status != observedStatus)
                 throw new InvalidDataException("The media manifest changed during inventory.");
-            journal?.CheckProgress(directory, after.Select(entry => entry.Name).ToHashSet(Paths));
+            if (journal != null)
+            {
+                if (ArchiveCleanupPosixStage.Observe(directory, journal) != staged)
+                    throw new InvalidDataException("The private cleanup stage changed during inventory.");
+                journal.CheckProgress(directory, after.Select(entry => entry.Name).ToHashSet(Paths), staged != null);
+            }
             var frozen = Array.AsReadOnly(assets.ToArray());
             long bytes = assets.Where(asset => removed?.Contains(asset.Path) != true).Sum(asset => asset.Length);
             return new(directory, manifest.Generation, frozen, bytes, false, null,
-                ArchiveCleanupFingerprint.Of(new { directory, manifest.Generation, Entries = before, Assets = frozen, journal }), null)
-                { Manifest = manifest, Journal = journal, RemovedPaths = removed };
+                ArchiveCleanupFingerprint.Of(new { directory, manifest.Generation, Entries = before, Assets = frozen, journal, staged }), null)
+                { Manifest = manifest, Journal = journal, RemovedPaths = removed, StagedIdentity = staged };
         }
         catch (Exception error) when (journal == null && error is (FileNotFoundException or DirectoryNotFoundException))
         {
@@ -148,12 +159,13 @@ internal static class ArchiveCleanupMediaInventory
         return ArchiveCleanupFingerprint.Of(new { parent, entries });
     }
 
-    private static Entry[] ReadEntries(string directory, CancellationToken token) => Directory.EnumerateFileSystemEntries(directory)
+    private static Entry[] ReadEntries(string directory, CancellationToken token, string? stageName) => Directory.EnumerateFileSystemEntries(directory)
         .Select(path =>
         {
             token.ThrowIfCancellationRequested();
             FileAttributes attributes = File.GetAttributes(path);
             if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("A media entry is a symbolic link or reparse point.");
+            if (Path.GetFileName(path) == stageName && (attributes & FileAttributes.Directory) != 0) return null;
             if (IsLease(Path.GetFileName(path)))
             {
                 if ((attributes & FileAttributes.Directory) != 0) throw new InvalidDataException("A media lease must be a regular file.");
