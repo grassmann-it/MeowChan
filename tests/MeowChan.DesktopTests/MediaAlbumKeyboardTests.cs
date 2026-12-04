@@ -11,6 +11,57 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class MediaAlbumKeyboardTests
 {
+    [Fact]
+    public void EnterOnAnUnavailableMemberKeepsTheAlbumOpen() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            MediaAlbumStore store = new(lease);
+            MediaLibraryEntry available = MediaTagCountsTests.Entry(1);
+            MediaAlbumMemberKey availableKey = MediaAlbumMemberKey.Of(available)!.Value;
+            MediaAlbumMemberKey missingKey = MediaAlbumMemberKey.Of(MediaTagCountsTests.Entry(2))!.Value;
+            await store.CreateAsync(await store.ReadAsync(), "Album", [availableKey, missingKey]);
+            MediaAlbumsDialog dialog = new(store, [],
+                (album, token) => Task.FromResult(MediaAlbumResolver.Resolve(album, [available], token: token)),
+                CancellationToken.None);
+            Window owner = new();
+            owner.Show();
+            try
+            {
+                var closed = DialogWindow.ShowActiveDialogAsync<MediaAlbumOpenRequest?>(dialog, owner);
+                dialog.PlatformImpl!.Activated?.Invoke();
+                ListBox members = dialog.GetVisualDescendants().OfType<ListBox>()
+                    .Single(control => control.Name == "MediaAlbumsMembers");
+                await BooruTestSupport.WaitAsync(() => members.IsEffectivelyEnabled && members.ItemCount == 2,
+                    "album members");
+
+                PressEnterOnMember(1);
+                Assert.True(dialog.IsVisible);
+                Assert.False(closed.IsCompleted);
+                Assert.Equal(missingKey, Assert.IsType<MediaAlbumResolvedMember>(members.SelectedItem).Key);
+
+                PressEnterOnMember(0);
+                var opened = Assert.IsType<MediaAlbumOpenRequest>(await closed.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Equal(availableKey, opened.StartMember);
+
+                void PressEnterOnMember(int index)
+                {
+                    members.SelectedIndex = index;
+                    var row = Assert.IsType<ListBoxItem>(members.ContainerFromIndex(index));
+                    Assert.True(row.Focus(NavigationMethod.Tab));
+                    dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                    dialog.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                }
+            }
+            finally
+            {
+                if (dialog.IsVisible) dialog.Close();
+                owner.Close();
+            }
+        });
+
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]

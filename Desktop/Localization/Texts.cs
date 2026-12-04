@@ -116,7 +116,7 @@ public static class Texts
     }
 
     private static LanguageInfo? FindLanguage(State state, string code) =>
-        state.Active.Info.Codes.FirstOrDefault(info => string.Equals(info.Code, code, StringComparison.OrdinalIgnoreCase));
+        state.Languages.FirstOrDefault(info => string.Equals(info.Code, code, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Unavailable saved languages fall back to English without preventing startup.</summary>
     public static void SetLanguage(string code)

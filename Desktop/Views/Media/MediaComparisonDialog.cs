@@ -24,7 +24,8 @@ internal sealed class MediaComparisonDialog : Window
         internal readonly Canvas Viewport = new()
         {
             ClipToBounds = true, Focusable = true,
-            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background")
+            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background"),
+            [!Control.FocusAdornerProperty] = new DynamicResourceExtension("Workspace.InsetViewportFocusAdorner")
         };
         internal readonly Image Image = new() { IsHitTestVisible = false, Stretch = Stretch.Fill };
         internal readonly TextBlock Caption = new() { TextTrimming = TextTrimming.CharacterEllipsis };
