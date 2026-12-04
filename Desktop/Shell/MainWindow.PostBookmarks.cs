@@ -70,6 +70,7 @@ public partial class MainWindow
     {
         if (_archivePage?.IsFilenameSearchOpen == true || _isClosing || _session.State != DesktopSessionState.Ready) return;
         if (_postBookmarkEditor != null) { _postBookmarkEditor.Activate(); return; }
+        origin ??= FocusManager?.GetFocusedElement() as Control;
         PostBookmarksDialog editor = new(_session, (_, _) => Task.FromResult(false));
         _postBookmarkEditor = editor;
         try

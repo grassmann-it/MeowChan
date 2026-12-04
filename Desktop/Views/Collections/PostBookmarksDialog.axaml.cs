@@ -400,6 +400,11 @@ internal sealed partial class PostBookmarksDialog : Window, IDisposable
             int index = _snapshot!.Bookmarks.ToList().FindIndex(entry => entry.Key == _key);
             PostBookmarkSnapshot result = await _owner.RemovePostBookmarkAsync(_key!, _snapshot.Revision, _lifetimeToken);
             if (_closed) return;
+            if (_postEditor)
+            {
+                Dispose();
+                return;
+            }
             _snapshot = result; _switching = true; List.ItemsSource = result.Bookmarks; _switching = false;
             SetEditor(result.Bookmarks.ElementAtOrDefault(Math.Min(index, result.Bookmarks.Count - 1))?.Key);
             SetStatus(result.Bookmarks.Count == 0 ? "bookmarks.empty" : null);
