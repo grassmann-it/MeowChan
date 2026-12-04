@@ -58,7 +58,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private readonly VideoPlaybackLifetime _lifetime;
     private GCHandle _failedCleanupRoot;
     private Stream? _failedStream;
-    private LibVLC? _engine;
+    private LibVLC? _engine, _softwareEngine;
+    internal VideoDecodingSession VideoDecoding { get; init; } = new();
     private Playback? _playback;
     private long _generation => _lifetime.Generation;
     private long _length;
@@ -237,11 +238,10 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         if (player.State == VLCState.Ended)
         {
             DisableUnrenderedAudioOutput(playback);
-            player.Stop();
+            StopNative(playback);
         }
         if (!IsCurrent(playback.Generation) || !permitted()) return false;
-        if (!player.Play(playback.Media)) throw new InvalidOperationException("The video backend rejected playback.");
-        return true;
+        return StartNative(playback);
     }
     internal Task PlayAsync() => SetPlaybackModeAsync(VideoPlaybackMode.Playing);
     internal Task PauseAsync() => SetPlaybackModeAsync(VideoPlaybackMode.Paused);
@@ -291,10 +291,18 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             if (mode == VideoPlaybackMode.Stopped)
             {
                 DisableUnrenderedAudioOutput(playback);
-                player.Stop();
+                StopNative(playback);
             }
-            else if (mode == VideoPlaybackMode.Paused) player.SetPause(true);
-            else if (player.State == VLCState.Paused) player.SetPause(false);
+            else if (mode == VideoPlaybackMode.Paused)
+            {
+                playback.Probe = null;
+                player.SetPause(true);
+            }
+            else if (player.State == VLCState.Paused)
+            {
+                player.SetPause(false);
+                StartFrameProbe(playback);
+            }
             else if (!player.IsPlaying) PlayCurrent(playback, () => _transportIntent.IsCurrent(command));
         });
     }
@@ -419,7 +427,14 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     }
 
     private sealed record Playback(long Generation, MediaPlayer Player, Media Media, MediaInput? Input, Stream Stream,
-        VerifiedVideoFile? NativeFile, SoftwareVideoSurface? Surface, CancellationToken Token);
+        VerifiedVideoFile? NativeFile, SoftwareVideoSurface? Surface, CancellationToken Token,
+        GalleryEntry Entry, bool Automatic, VideoDecodeFailure? Fallback, uint Codec)
+    {
+        internal bool MarkerArmed;
+        internal volatile bool Retired;
+        internal VideoStartupProbe? Probe;
+        internal bool HasUsableFrame;
+    }
 
     // Acceptance observes the real player under its normal native-operation lock.
     // No alternate decoder, dummy video output or synthetic clock is used.
@@ -428,7 +443,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         int SurfaceFrames = 0, bool SurfaceNonUniform = false, bool LoopEnabled = false, int LoopRestarts = 0,
         bool Muted = false, int Volume = 0, long Length = 0, bool Seekable = false,
         int AudioTracks = -1, bool AudioAvailable = false, int DecodedAudio = 0, int PlayedAudioBuffers = -1,
-        long AudioTicks = 0, long AudioProbeRequests = 0, long AudioProbes = 0, long AudioProbePresentations = 0, bool AudioSettled = false);
+        long AudioTicks = 0, long AudioProbeRequests = 0, long AudioProbes = 0, long AudioProbePresentations = 0, bool AudioSettled = false, string? DecoderOption = null, string? DecoderFallback = null);
 
     // Managed-only evidence remains readable even when a native getter/Stop holds _operations.
     internal sealed record PlaybackLifecycleEvidence(long Generation, long? PlaybackGeneration,
@@ -452,14 +467,16 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 int volume = Read("volume", () => playback.Player.Volume);
                 var probes = _audioProbe.Counts;
                 return new PlaybackEvidence(Read("state", () => playback.Player.State).ToString(), Read("time", () => playback.Player.Time),
-                    stats.DecodedVideo, stats.DisplayedPictures, true, _engine != null, IsDisposed,
+                    stats.DecodedVideo, stats.DisplayedPictures, true, HasVideoEngine, IsDisposed,
                     _releasedStreams, _cleanupFailures, playback.Surface?.PresentedFrames ?? 0, playback.Surface?.NonUniform ?? false,
                     _intent.LoopEnabled, _loopRestarts, Read("mute", () => playback.Player.Mute), volume,
                     Read("length", () => playback.Player.Length), Read("seekable", () => playback.Player.IsSeekable), audioTracks,
                     VideoAudioAvailability.IsAvailable(audioTracks, volume, stats.PlayedAudioBuffers), stats.DecodedAudio, stats.PlayedAudioBuffers,
-                    probes.Ticks, probes.Requests, probes.Probes, probes.Presentations, probes.Settled);
+                    probes.Ticks, probes.Requests, probes.Probes, probes.Presentations, probes.Settled,
+                    playback.Automatic ? VideoDecodingSession.AutomaticOption : VideoDecodingSession.SoftwareOption,
+                    playback.Fallback?.ToString());
             }, state => new PlaybackEvidence(state, 0, 0, 0, state == "CleanupFailed" && _playback != null,
-                _engine != null, IsDisposed, _releasedStreams, _cleanupFailures,
+                HasVideoEngine, IsDisposed, _releasedStreams, _cleanupFailures,
                 LoopEnabled: _intent.LoopEnabled, LoopRestarts: _loopRestarts), cancellationToken);
 
     internal GalleryVideoPlayer()
@@ -764,168 +781,10 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         {
             using (PerformanceDiagnostics.Measure("video.operations.wait", request.Id, asset: entry.Asset.AssetId, revision: generation))
                 await _operations.WaitAsync().ConfigureAwait(false);
-            Stream? stream = null; MediaInput? input = null; Media? media = null; MediaPlayer? player = null;
-            VerifiedVideoFile? nativeFile = null; SoftwareVideoSurface? surface = null;
             try
             {
                 await ClearPlaybackAsync(generation).ConfigureAwait(false);
-                token.ThrowIfCancellationRequested();
-                if (!IsCurrent(generation)) return;
-                using (PerformanceDiagnostics.Measure("video.verify", request.Id, asset: entry.Asset.AssetId, revision: generation))
-                    stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
-                _lifetime.Cleanup.Owns("native operation, verified stream, engine");
-                token.ThrowIfCancellationRequested();
-                if (!IsCurrent(generation)) return;
-                using (PerformanceDiagnostics.Measure("video.native.create", request.Id, asset: entry.Asset.AssetId, revision: generation))
-                {
-                    using (PerformanceDiagnostics.Measure("video.native.runtime-init", request.Id, revision: generation))
-                        NativeVideoRuntime.EnsureInitialized();
-                    using (PerformanceDiagnostics.Measure("video.native.engine-create", request.Id, revision: generation))
-                        _engine ??= UsesSoftwareVideo
-                        ? new LibVLC("--no-video-title-show", "--no-media-library", "--avcodec-hw=none", "--stats")
-                        : new LibVLC("--no-video-title-show", "--no-media-library", "--stats");
-                    using (PerformanceDiagnostics.Measure("video.native.player-create", request.Id, revision: generation))
-                        player = new MediaPlayer(_engine);
-                    VideoVolumeRequest initialVolume = _volumeIntent.Current;
-                    player.Volume = initialVolume.Volume; ApplyMute(player);
-                    _appliedVolumeRevision = initialVolume.Revision;
-                    player.EnableKeyInput = false; player.EnableMouseInput = false;
-                    if (UsesSoftwareVideo) surface = new SoftwareVideoSurface(_softwareVideo, player);
-                    bool isoBaseMedia = VideoStreamDemux.HasIsoBaseMediaHeader(stream);
-                    if (VideoNativeInput.UsesFileInput)
-                    {
-                        using (PerformanceDiagnostics.Measure("video.native.file-materialize", request.Id, revision: generation))
-                            nativeFile = await VideoNativeInput.MaterializeAsync(stream, entry.Asset.Path, token).ConfigureAwait(false);
-                        using (PerformanceDiagnostics.Measure("video.native.media-create", request.Id, revision: generation))
-                            media = new Media(_engine, nativeFile.Path, FromType.FromPath);
-                    }
-                    else
-                    {
-                        input = new StreamMediaInput(stream);
-                        media = new Media(_engine, input);
-                    }
-                    AddInitialRotation(media);
-                    // Keep the verified stream and use a private file on macOS Intel:
-                    // LibVLC 3's callback-backed imem access can reject its get/release
-                    // table there, while the file input preserves seeking/repeat semantics.
-                    if (isoBaseMedia) media.AddOption(":demux=avformat");
-                }
-                _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
-                MediaPlayer ownedPlayer = player;
-                player.Playing += (_, _) =>
-                {
-                    // Start, resume, repeat and replay may (re)create the output and reset mute.
-                    // An Intel host without a CoreAudio endpoint needs the same defensive
-                    // audio-track admission on every play epoch, not only the first medium.
-                    _unrenderedAudioProbes = 0;
-                    _audioTrackDisableAttemptedForUnavailableOutput = false;
-                    _audioProbe.Invalidate();
-                    PostIntent(generation, intent =>
-                    {
-                        if (!_intent.MarkPlaying(intent)) return;
-                        _isPlaying = true; _ended = false; _status.Text = string.Empty; EnableTransport(true); RefreshTransportPresentation();
-                        _ = RefreshAudioStateAsync(generation, ownedPlayer);
-                        // A replay or repeat may re-open the input; keep the chosen speed.
-                        if (!VideoRates.Same(_rate, VideoRates.Normal)) ApplyRate();
-                        RequestAudioTrackRefresh(generation, ownedPlayer);
-                    });
-                };
-                player.Paused += (_, _) => PostIntent(generation, intent =>
-                { if (intent.Mode == VideoPlaybackMode.Paused) { _isPlaying = false; RefreshTransportPresentation(); } });
-                player.Stopped += (_, _) => PostIntent(generation, intent =>
-                {
-                    if (intent.Mode != VideoPlaybackMode.Stopped) return;
-                    _isPlaying = false; if (!_ended) UpdateTime(0); RefreshTransportPresentation();
-                });
-                player.SeekableChanged += (_, args) => Post(generation, () =>
-                {
-                    _knownSeekable |= args.Seekable != 0;
-                    _canSeek = args.Seekable != 0 || (_ended && _knownSeekable);
-                    _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
-                });
-                player.LengthChanged += (_, args) => Post(generation, () =>
-                {
-                    // The verified local medium has not changed; terminal input teardown may
-                    // report zero. Keep its last known duration until the next Show resets it.
-                    if (args.Length > 0)
-                    {
-                        bool changed = _length != args.Length;
-                        _length = args.Length;
-                        if (changed) DurationChanged?.Invoke(TimeSpan.FromMilliseconds(args.Length));
-                    }
-                    RenderTime(); _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
-                });
-                player.TimeChanged += (_, args) =>
-                {
-                    long revision = _timeline.Revision;
-                    Post(generation, () =>
-                    {
-                        if (!_ended && _timeline.Observe(generation, revision, args.Time))
-                        {
-                            RenderTime();
-                            CheckAbLoop(args.Time);
-                        }
-                        if (_sourceSize == null) RequestNativeSize(generation, ownedPlayer);
-                        if (_audioProbe.Tick()) _ = RefreshAudioStateAsync(generation, ownedPlayer);
-                    });
-                };
-                void TrackChanged()
-                {
-                    // Invalidate before requesting: a probe in flight may have read the old track list.
-                    _audioProbe.Invalidate();
-                    _ = RefreshAudioStateAsync(generation, ownedPlayer);
-                    RequestAudioTrackRefresh(generation, ownedPlayer);
-                }
-                player.ESAdded += (_, _) => TrackChanged();
-                player.ESDeleted += (_, _) => TrackChanged();
-                player.ESSelected += (_, _) => TrackChanged();
-                player.EndReached += (_, _) =>
-                {
-                    // A seek to the terminal position is an interaction, not slideshow progress.
-                    bool naturalEnd = !_timeline.HasGesture && !_timeline.HasPendingSeek;
-                    PostIntent(generation, intent =>
-                    {
-                        // Claim once per play epoch, including repeat. Native Stop/duplicate
-                        // terminal callbacks cannot later turn a repeat into navigation.
-                        if (!_intent.TryAcceptEnd(intent)) return;
-                        _ended = _length > 0;
-                        if (_ended) { _canSeek = _knownSeekable; UpdateTime(_length); EnableTransport(true); }
-                        _isPlaying = false; RefreshTransportPresentation();
-                        if (_length <= 0) _ = FailAsync(generation);
-                        // A loop whose B lies at the very end meets the natural end first: it returns to A as well.
-                        else if (_abLoop.IsActive && JumpToLoopStart()) { }
-                        else if (_intent.CanRepeat(intent)) _ = RestartAfterEndAsync(intent, ownedPlayer);
-                        else
-                        {
-                            _status.Text = Texts.T("gallery.video.ended");
-                            if (!IsCurrent(generation)) return;
-                            if (naturalEnd && !_timeline.HasGesture && !_timeline.HasPendingSeek)
-                                _intent.FinishNaturalEnd(intent);
-                            else _intent.Set(generation, intent.Mode);
-                        }
-                    });
-                };
-                player.EncounteredError += (_, _) => Post(generation, () => _ = FailAsync(generation));
-                token.ThrowIfCancellationRequested();
-                _playback = new Playback(generation, player, media, input, stream, nativeFile, surface, token);
-                player = null; media = null; input = null; stream = null; nativeFile = null; surface = null;
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (IsCurrent(generation) && !UsesSoftwareVideo) _video.MediaPlayer = _playback.Player;
-                });
-                token.ThrowIfCancellationRequested();
-                if (!IsCurrent(generation)) { await ClearPlaybackAsync(generation).ConfigureAwait(false); return; }
-                VideoPlaybackIntentStamp initialIntent = _intent.Current;
-                if (initialIntent.Generation == generation && initialIntent.Mode == VideoPlaybackMode.Playing)
-                {
-                    using var play = PerformanceDiagnostics.Measure("video.native.play", request.Id, asset: entry.Asset.AssetId, revision: generation);
-                    PlayCurrent(_playback, () => _intent.IsCurrent(initialIntent));
-                }
-                else
-                {
-                    _playback.Player.Media = _playback.Media;
-                    Post(generation, () => { EnableTransport(true); _status.Text = Texts.T("gallery.video.ready"); });
-                }
+                await StartPlaybackAsync(entry, generation, request.Id, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             { await ClearPlaybackAsync(generation).ConfigureAwait(false); }
@@ -940,32 +799,239 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             }
             finally
             {
-                try
-                {
-                    // Even a partially constructed player retains its verified input until native release returns.
-                    if (player != null)
-                    {
-                        _playback = new Playback(generation, player, media!, input, stream!, nativeFile, surface, token);
-                        await ClearPlaybackAsync(generation).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        try { surface?.Dispose(); media?.Dispose(); input?.Dispose(); nativeFile?.Dispose(); stream?.Dispose(); }
-                        catch (Exception exception)
-                        {
-                            _failedStream = stream;
-                            RetainCleanupFailure(exception);
-                            throw;
-                        }
-                    }
-                }
-                finally
-                {
-                    PerformanceDiagnostics.Record("video.show", "end", request.Id, asset: entry.Asset.AssetId, revision: generation);
-                    _operations.Release();
-                }
+                PerformanceDiagnostics.Record("video.show", "end", request.Id, asset: entry.Asset.AssetId, revision: generation);
+                _operations.Release();
             }
         }).ConfigureAwait(true);
+    }
+
+    // Both attempts pass through the same verified reader, native ownership and UI binding.
+    // The operation gate is already held by Show or by the fallback.
+    private async Task StartPlaybackAsync(GalleryEntry entry, long generation, long request, CancellationToken token,
+        VideoDecodeFailure? fallback = null)
+    {
+        if (!IsCurrent(generation)) return;
+        Stream? stream = null; MediaInput? input = null; Media? media = null; MediaPlayer? player = null;
+        VerifiedVideoFile? nativeFile = null; SoftwareVideoSurface? surface = null;
+        bool automatic = false;
+        uint codec = 0;
+        Media OpenMedia(LibVLC engine, bool isoBaseMedia)
+        {
+            Media opened = nativeFile == null ? new Media(engine, input!) : new Media(engine, nativeFile.Path, FromType.FromPath);
+            try
+            {
+                AddInitialRotation(opened);
+                if (isoBaseMedia) opened.AddOption(":demux=avformat");
+                return opened;
+            }
+            catch { opened.Dispose(); throw; }
+        }
+        try
+        {
+            using (PerformanceDiagnostics.Measure("video.verify", request, asset: entry.Asset.AssetId, revision: generation))
+                stream = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
+            _lifetime.Cleanup.Owns("native operation, verified stream, engine");
+            token.ThrowIfCancellationRequested();
+            using (PerformanceDiagnostics.Measure("video.native.create", request, asset: entry.Asset.AssetId, revision: generation))
+            {
+                using (PerformanceDiagnostics.Measure("video.native.runtime-init", request, revision: generation))
+                    NativeVideoRuntime.EnsureInitialized();
+                automatic = fallback == null && VideoDecoding.AllowsAutomatic(entry.Asset.Sha256);
+                bool isoBaseMedia = VideoStreamDemux.HasIsoBaseMediaHeader(stream);
+                if (VideoNativeInput.UsesFileInput)
+                {
+                    // The private file preserves the Intel macOS demuxer's input and seek behavior.
+                    using (PerformanceDiagnostics.Measure("video.native.file-materialize", request, revision: generation))
+                        nativeFile = await VideoNativeInput.MaterializeAsync(stream, entry.Asset.Path, token).ConfigureAwait(false);
+                }
+                else input = new StreamMediaInput(stream);
+
+                if (automatic && VideoDecoding.HasCodecFailures)
+                {
+                    // Local verified input only. Let the bounded parse finish before reuse or release.
+                    using Media probe = OpenMedia(GetVideoEngine(automatic: false, request, generation), isoBaseMedia);
+                    try
+                    {
+                        await probe.Parse(nativeFile == null ? MediaParseOptions.ParseNetwork : MediaParseOptions.ParseLocal,
+                            timeout: 1500, cancellationToken: CancellationToken.None).ConfigureAwait(false);
+                        codec = VideoCodec(probe);
+                    }
+                    catch (Exception exception) when (exception is not OutOfMemoryException)
+                    {
+                        Serilog.Log.Debug(exception, "Could not identify the codec before video playback.");
+                    }
+                    automatic = VideoDecoding.AllowsAutomatic(entry.Asset.Sha256, codec);
+                    token.ThrowIfCancellationRequested();
+                }
+                LibVLC engine = GetVideoEngine(automatic, request, generation);
+                using (PerformanceDiagnostics.Measure("video.native.media-create", request, revision: generation))
+                    media = OpenMedia(engine, isoBaseMedia);
+                using (PerformanceDiagnostics.Measure("video.native.player-create", request, revision: generation))
+                    player = new MediaPlayer(engine);
+                VideoVolumeRequest initialVolume = _volumeIntent.Current;
+                player.Volume = initialVolume.Volume; ApplyMute(player);
+                _appliedVolumeRevision = initialVolume.Revision;
+                player.EnableKeyInput = false; player.EnableMouseInput = false;
+                if (UsesSoftwareVideo) surface = new SoftwareVideoSurface(_softwareVideo, player);
+            }
+            _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
+            MediaPlayer ownedPlayer = player;
+            SoftwareVideoSurface? surfaceForEvents = surface;
+            bool CurrentPlayer() => IsCurrentPlayer(ownedPlayer, generation);
+            void PostPlayer(Action update) => Post(generation, () => { if (CurrentPlayer()) update(); });
+            void PostPlayerIntent(Action<VideoPlaybackIntentStamp> update) =>
+                PostIntent(generation, intent => { if (CurrentPlayer()) update(intent); });
+            player.Playing += (_, _) =>
+            {
+                if (!CurrentPlayer()) return;
+                // Start, resume, repeat and replay may (re)create the output and reset mute.
+                // An Intel host without a CoreAudio endpoint needs the same defensive
+                // audio-track admission on every play epoch, not only the first medium.
+                _unrenderedAudioProbes = 0;
+                _audioTrackDisableAttemptedForUnavailableOutput = false;
+                _audioProbe.Invalidate();
+                PostPlayerIntent(intent =>
+                {
+                    if (!_intent.MarkPlaying(intent)) return;
+                    _isPlaying = true; _ended = false; _status.Text = string.Empty; EnableTransport(true); RefreshTransportPresentation();
+                    _ = RefreshAudioStateAsync(generation, ownedPlayer);
+                    // A replay or repeat may re-open the input; keep the chosen speed.
+                    if (!VideoRates.Same(_rate, VideoRates.Normal)) ApplyRate();
+                    RequestAudioTrackRefresh(generation, ownedPlayer);
+                });
+            };
+            player.Paused += (_, _) => PostPlayerIntent(intent =>
+            { if (intent.Mode == VideoPlaybackMode.Paused) { _isPlaying = false; RefreshTransportPresentation(); } });
+            player.Stopped += (_, _) => PostPlayerIntent(intent =>
+            {
+                if (intent.Mode != VideoPlaybackMode.Stopped) return;
+                _isPlaying = false; if (!_ended) UpdateTime(0); RefreshTransportPresentation();
+            });
+            player.SeekableChanged += (_, args) => PostPlayer(() =>
+            {
+                _knownSeekable |= args.Seekable != 0;
+                _canSeek = args.Seekable != 0 || (_ended && _knownSeekable);
+                _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
+            });
+            player.LengthChanged += (_, args) => PostPlayer(() =>
+            {
+                // The verified local medium has not changed; terminal input teardown may
+                // report zero. Keep its last known duration until the next Show resets it.
+                if (args.Length > 0)
+                {
+                    bool changed = _length != args.Length;
+                    _length = args.Length;
+                    if (changed) DurationChanged?.Invoke(TimeSpan.FromMilliseconds(args.Length));
+                }
+                RenderTime(); _seek.IsEnabled = _playPause.IsEnabled && _canSeek && _length > 0;
+            });
+            player.TimeChanged += (_, args) =>
+            {
+                long revision = _timeline.Revision;
+                PostPlayer(() =>
+                {
+                    if (!_ended && _timeline.Observe(generation, revision, args.Time))
+                    {
+                        RenderTime();
+                        CheckAbLoop(args.Time);
+                    }
+                    if (_sourceSize == null) RequestNativeSize(generation, ownedPlayer);
+                    if (_audioProbe.Tick()) _ = RefreshAudioStateAsync(generation, ownedPlayer);
+                });
+            };
+            void TrackChanged()
+            {
+                if (!CurrentPlayer()) return;
+                // Invalidate before requesting: a probe in flight may have read the old track list.
+                _audioProbe.Invalidate();
+                _ = RefreshAudioStateAsync(generation, ownedPlayer);
+                RequestAudioTrackRefresh(generation, ownedPlayer);
+            }
+            player.ESAdded += (_, _) => TrackChanged();
+            player.ESDeleted += (_, _) => TrackChanged();
+            player.ESSelected += (_, _) => TrackChanged();
+            player.EndReached += (_, _) =>
+            {
+                // A seek to the terminal position is an interaction, not slideshow progress.
+                bool naturalEnd = !_timeline.HasGesture && !_timeline.HasPendingSeek;
+                VideoPlaybackIntentStamp intent = _intent.Current;
+                void PublishEnd() => PostPlayer(() =>
+                {
+                    // Claim once per play epoch, including repeat. Native Stop/duplicate
+                    // terminal callbacks cannot later turn a repeat into navigation.
+                    if (!_intent.TryAcceptEnd(intent)) return;
+                    _ended = _length > 0;
+                    if (_ended) { _canSeek = _knownSeekable; UpdateTime(_length); EnableTransport(true); }
+                    _isPlaying = false; RefreshTransportPresentation();
+                    if (_length <= 0) QueueDecodeFailure(ownedPlayer, generation, VideoDecodeFailure.NoFrame);
+                    // A loop whose B lies at the very end meets the natural end first: it returns to A as well.
+                    else if (_abLoop.IsActive && JumpToLoopStart()) { }
+                    else if (_intent.CanRepeat(intent)) _ = RestartAfterEndAsync(intent, ownedPlayer);
+                    else
+                    {
+                        _status.Text = Texts.T("gallery.video.ended");
+                        if (!IsCurrent(generation)) return;
+                        if (naturalEnd && !_timeline.HasGesture && !_timeline.HasPendingSeek)
+                            _intent.FinishNaturalEnd(intent);
+                        else _intent.Set(generation, intent.Mode);
+                    }
+                });
+                if (automatic && (surfaceForEvents == null || surfaceForEvents.CapturedFrames == 0))
+                    _ = Task.Run(() => CheckEarlyEndAsync(ownedPlayer, generation, intent, PublishEnd));
+                else PublishEnd();
+            };
+            player.EncounteredError += (_, _) => QueueDecodeFailure(ownedPlayer, generation, VideoDecodeFailure.BackendError);
+            token.ThrowIfCancellationRequested();
+            Playback playback = new(generation, player, media, input, stream, nativeFile, surface, token, entry, automatic, fallback, codec);
+            _playback = playback;
+            player = null; media = null; input = null; stream = null; nativeFile = null; surface = null;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (CurrentPlayer() && !UsesSoftwareVideo) _video.MediaPlayer = ownedPlayer;
+            });
+            token.ThrowIfCancellationRequested();
+            if (!CurrentPlayer()) { await ClearPlaybackAsync(generation).ConfigureAwait(false); return; }
+            VideoPlaybackIntentStamp initialIntent = _intent.Current;
+            if (initialIntent.Generation == generation && initialIntent.Mode == VideoPlaybackMode.Playing)
+            {
+                using var play = PerformanceDiagnostics.Measure("video.native.play", request, asset: entry.Asset.AssetId, revision: generation);
+                PlayCurrent(playback, () => _intent.IsCurrent(initialIntent));
+            }
+            else
+            {
+                ownedPlayer.Media = playback.Media;
+                PostPlayer(() => { EnableTransport(true); _status.Text = Texts.T("gallery.video.ready"); });
+            }
+        }
+        finally
+        {
+            // Even a partially constructed player retains its verified input until native release returns.
+            if (player != null)
+            {
+                _playback = new Playback(generation, player, media!, input, stream!, nativeFile, surface, token, entry, automatic, fallback, codec);
+                await ClearPlaybackAsync(generation).ConfigureAwait(false);
+            }
+            else
+            {
+                try { surface?.Dispose(); media?.Dispose(); input?.Dispose(); nativeFile?.Dispose(); stream?.Dispose(); }
+                catch (Exception exception)
+                {
+                    _failedStream = stream;
+                    RetainCleanupFailure(exception);
+                    throw;
+                }
+            }
+        }
+    }
+
+    private LibVLC GetVideoEngine(bool automatic, long request, long generation)
+    {
+        using var measure = PerformanceDiagnostics.Measure("video.native.engine-create", request, revision: generation);
+        if (automatic)
+            return _engine ??= new LibVLC("--ignore-config", "--no-video-title-show", "--no-media-library", "--stats",
+                VideoDecodingSession.AutomaticOption);
+        return _softwareEngine ??= new LibVLC("--ignore-config", "--no-video-title-show", "--no-media-library", "--stats",
+            VideoDecodingSession.SoftwareOption);
     }
 
     private bool IsCurrent(long generation) => _lifetime.IsCurrent(generation);
@@ -975,7 +1041,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         VideoPlaybackIntentStamp intent = _intent.Current;
         Post(generation, () => { if (intent.Generation == generation && _intent.IsCurrent(intent)) update(intent); });
     }
-    private async Task FailAsync(long generation)
+    private async Task FailAsync(long generation, Exception? exception = null)
     {
         Task? stopping = _lifetime.StopCurrent(generation, out long stoppedGeneration);
         if (stopping == null) return;
@@ -984,7 +1050,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         {
             EnableTransport(false);
             _status.Text = UnavailableText;
-            PlaybackFailed?.Invoke(); DiagnosticNotice?.Invoke(Diagnosis(null));
+            PlaybackFailed?.Invoke(); DiagnosticNotice?.Invoke(Diagnosis(exception));
         }
         await stopping;
         if (stoppedGeneration == _generation && !IsDisposed)
@@ -1007,12 +1073,12 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 using (PerformanceDiagnostics.Measure("video.native.repeat-stop", request, revision: generation))
                 {
                     DisableUnrenderedAudioOutput(_playback!);
-                    expectedPlayer.Stop();
+                    StopNative(_playback!);
                 }
                 if (!CanRestart() || _intent.BeginRepeat(intent) is not { } repeat) return;
                 if (!IsCurrent(generation) || !_intent.CanRepeat(repeat)) return;
                 using (PerformanceDiagnostics.Measure("video.native.repeat-play", request, revision: generation))
-                    if (!expectedPlayer.Play(_playback!.Media)) throw new InvalidOperationException("The video backend rejected repeat playback.");
+                    if (!StartNative(_playback!)) return;
                 _loopRestarts++;
             }
             catch (Exception) { Post(generation, () => _ = FailAsync(generation)); }
@@ -1095,7 +1161,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
                 }
                 finally { player.Playing -= Playing; player.EncounteredError -= Error; }
                 if (!IsCurrent(request.Generation)) return;
-                if (_intent.Current.Mode == VideoPlaybackMode.Stopped) { player.Stop(); return; }
+                if (_intent.Current.Mode == VideoPlaybackMode.Stopped) { StopNative(playback); return; }
                 if (_intent.Current.Mode == VideoPlaybackMode.Paused) player.SetPause(true);
                 if (!Current()) return;
             }
@@ -1365,6 +1431,8 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         _lifetime.ThrowIfCleanupFailed();
         Playback? playback = _playback;
         if (playback == null || playback.Generation > notNewerThan) return;
+        playback.Retired = true;
+        playback.Probe = null;
         bool watching = _lifetime.Cleanup.Begin(notNewerThan);
         _lifetime.Cleanup.Owns("native operation, player/drawable, callback roots, media/input, verified stream, native file, engine");
         try
@@ -1382,6 +1450,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             });
             _lifetime.Cleanup.Phase("player-dispose");
             playback.Player.Dispose();
+            ReleaseDecoderMarker(playback);
             _lifetime.Cleanup.Owns("native operation, callback roots, media/input, verified stream, native file, engine");
             _lifetime.Cleanup.Phase("surface-dispose");
             playback.Surface?.Dispose();
@@ -1435,6 +1504,7 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
         {
             _lifetime.Cleanup.Phase("engine-dispose");
             _engine?.Dispose(); _engine = null;
+            _softwareEngine?.Dispose(); _softwareEngine = null;
             // Keep the semaphore valid: late commands still have to acquire and observe stale generation.
         }
         catch (Exception exception)

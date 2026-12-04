@@ -111,6 +111,7 @@ internal sealed partial class DesktopSessionHost
     {
         DownloadRootBinding? previousRoot = ConfirmedDownloadRoot;
         Config.CopyFrom(candidate);
+        VideoDecoding.Setting = candidate.VideoHardwareDecoding;
         Volatile.Write(ref _confirmedConfig, candidate.Clone());
         if (previousRoot != candidate.ConfirmedDownloadRoot)
             _downloadQueue.NotifyAdmissionTargetsChanged();

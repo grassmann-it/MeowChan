@@ -1392,6 +1392,15 @@ namespace MeowChan
         public bool VideoStartMuted { get; set; }
         [JsonConverter(typeof(DesktopPreferenceVolumeConverter))]
         public int VideoVolume { get => _videoVolume; set => _videoVolume = Math.Clamp(value, 0, 100); }
+        public const string VideoDecodingAutomatic = "Automatic", VideoDecodingOff = "Off";
+        private string _videoHardwareDecoding = VideoDecodingAutomatic;
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string VideoHardwareDecoding
+        {
+            get => _videoHardwareDecoding;
+            set => _videoHardwareDecoding = string.Equals(value?.Trim(), VideoDecodingOff, StringComparison.OrdinalIgnoreCase)
+                ? VideoDecodingOff : VideoDecodingAutomatic;
+        }
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string GalleryPlaybackMode
         {
@@ -2528,6 +2537,7 @@ namespace MeowChan
                 VideoAutoplay = VideoAutoplay,
                 VideoStartMuted = VideoStartMuted,
                 VideoVolume = VideoVolume,
+                VideoHardwareDecoding = VideoHardwareDecoding,
                 GalleryPlaybackMode = GalleryPlaybackMode,
                 GallerySlideshowSeconds = GallerySlideshowSeconds,
                 GalleryVideoRepeat = GalleryVideoRepeat,
@@ -2845,6 +2855,7 @@ namespace MeowChan
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
             VideoVolume = source.VideoVolume;
+            VideoHardwareDecoding = source.VideoHardwareDecoding;
             GalleryPlaybackPreferences.FromConfig(source).ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
@@ -3146,6 +3157,7 @@ namespace MeowChan
             ReaderPostWidth = source.ReaderPostWidth;
             VideoAutoplay = source.VideoAutoplay;
             VideoStartMuted = source.VideoStartMuted;
+            VideoHardwareDecoding = source.VideoHardwareDecoding;
             // Gallery volume is also a direct preference. An unchanged settings
             // draft must not roll back a newer gallery adjustment.
             if (!source.SettingsBaselineVideoVolume.HasValue || source.VideoVolume != source.SettingsBaselineVideoVolume.Value)

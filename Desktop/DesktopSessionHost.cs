@@ -68,6 +68,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
+    internal VideoDecodingSession VideoDecoding { get; }
     public string ProfileDirectory => _profileLease.ProfileDirectory;
     public DesktopSessionState State => _state;
     public string? StartupError => Volatile.Read(ref _startupError);
@@ -119,6 +120,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
             ApplyArchivePersistenceLimits();
             _boardAdmission = OpenBoardAdmissionStore();
             _confirmedConfig = Config.Clone();

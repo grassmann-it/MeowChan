@@ -227,6 +227,7 @@ public partial class SettingsEditor
         Config defaults = ResetDefaults.Values;
         SelectedReadingFontSize = Choice(ReadingFontSizeChoices, defaults.ReadingFontSize);
         SelectedReaderPostWidth = Choice(ReaderPostWidthChoices, defaults.ReaderPostWidth);
+        SelectVideoDecoding(defaults.VideoHardwareDecoding);
         VideoAutoplay = defaults.VideoAutoplay;
         VideoStartMuted = defaults.VideoStartMuted;
         VideoVolume = defaults.VideoVolume;

@@ -39,10 +39,13 @@ HOST_LIBRARIES = re.compile(r"^(?:ld-linux[^/]*|lib(?:c|m|dl|rt|pthread|resolv|u
 PLUGIN_FILES = {
     "access": ("access_imem", "imem", "filesystem", "attachment"),
     "demux": ("mkv", "mp4", "avformat", "avi", "ogg", "asf", "wav", "aiff", "au", "rawvid", "image", "es", "h26x"),
-    "codec": ("avcodec", "vpx", "vorbis", "opus", "png", "jpeg", "rawvideo", "araw", "flac", "theora", "a52", "faad"),
+    "codec": ("avcodec", "vpx", "vorbis", "opus", "png", "jpeg", "rawvideo", "araw", "flac", "theora", "a52", "faad", "vaapi_drm", "vaapi"),
     # xcb_window supplies the separate "vout window" / embed-xid capability;
     # xcb_x11 alone is only a display and cannot embed into Avalonia's XID.
     "video_output": ("vmem", "xcb_window", "xcb_x11", "xcb_xv"),
+    # Optional hardware decoders need a readback converter for the RV32 memory surface.
+    "vaapi": ("vaapi_filters",),
+    "vdpau": ("vdpau_avcodec", "vdpau_chroma"),
     "audio_output": ("alsa", "pulse", "amem"),
     "video_filter": ("swscale", "scale", "transform", "croppadd", "deinterlace", "blend"),
 }
