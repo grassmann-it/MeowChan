@@ -60,6 +60,11 @@ internal sealed class TileHoverPreview
         if (!isCurrent() || !TransientHover.WindowUsable(anchor) || readThumbnail() == null) return false;
         if (_keyboard && ReferenceEquals(_anchor, anchor)) return IsShowing;
         Clear();
+        if (OverlayLayer.GetOverlayLayer(anchor) is not { } layer) return false;
+        // Focus and pending content changes can publish ScrollChanged during layout.
+        // Finish that work before installing dismissal handlers for this key press.
+        layer.UpdateLayout();
+        if (_anchor != null || !isCurrent() || !TransientHover.WindowUsable(anchor)) return false;
         _keyboard = true;
         Begin(anchor, readThumbnail, isCurrent);
         Show();

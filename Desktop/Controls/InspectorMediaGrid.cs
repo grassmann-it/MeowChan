@@ -71,6 +71,8 @@ internal sealed class InspectorMediaGrid : ListBox
 
     internal void DismissLargePreview() => _largePreview.Clear();
 
+    internal bool AllowsLargePreview => _allowsLargePreview?.Invoke() == true;
+
     internal bool TryDismissKeyboardPreview(object? source)
     {
         if (!_largePreview.IsKeyboardPreview || source is not ListBoxItem { IsFocused: true } item
@@ -252,12 +254,19 @@ internal sealed class InspectorMediaGrid : ListBox
 
         private bool CanPreview() => !_owner._paused && _lease != null && InViewport && IsEffectivelyVisible
             && DataContext is GalleryEntry { Kind: SavedMediaKind.Image }
-            && _owner._allowsLargePreview?.Invoke() == true;
+            && _owner.AllowsLargePreview;
 
         private bool CanHover() => _owner._allowsHover?.Invoke() == true && CanPreview();
 
-        internal bool ShowKeyboardPreview(ListBoxItem origin) =>
-            _owner._largePreview.ShowKeyboard(this, () => _lease, () => origin.IsFocused && CanPreview());
+        internal bool ShowKeyboardPreview(ListBoxItem origin)
+        {
+            if (DataContext is not GalleryEntry entry || _lease == null) return false;
+            // A re-realized tile can finish decoding before its first effective viewport arrives.
+            if (!InViewport) UpdateLayout();
+            return _owner._largePreview.ShowKeyboard(this, () => _lease, () =>
+                origin.IsFocused && origin.IsVisualAncestorOf(this) && ReferenceEquals(_owner.SelectedItem, entry)
+                && ReferenceEquals(DataContext, entry) && CanPreview());
+        }
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
