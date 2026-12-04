@@ -26,6 +26,25 @@ public static class MainPageOrder
     /// <summary>0-based index of the group a main page belongs to.</summary>
     public static int Group(string commandId) => Groups.Select((group, index) => (group, index))
         .First(entry => entry.group.Contains(commandId, StringComparer.Ordinal)).index;
+    /// <summary>
+    /// The footer separators for pages in <paramref name="order"/> of which <paramref name="visible"/> are shown directly: a separator stands behind a
+    /// shown page whose next shown page belongs to another group, and behind the last shown page, so exactly one separator sets the pages apart from
+    /// More and Settings (no separator between those two) and no two separators ever meet. True at an index means a separator behind that page.
+    /// </summary>
+    public static bool[] FooterSeparatorFlags(IReadOnlyList<string> order, IReadOnlyList<bool> visible)
+    {
+        if (order.Count != visible.Count) throw new ArgumentException("One visibility flag per page is required.", nameof(visible));
+        bool[] flags = new bool[visible.Count];
+        int previous = -1;
+        for (int index = 0; index < visible.Count; index++)
+        {
+            if (!visible[index]) continue;
+            if (previous >= 0) flags[previous] = Group(order[previous]) != Group(order[index]);
+            previous = index;
+        }
+        if (previous >= 0) flags[previous] = true;
+        return flags;
+    }
     public static bool Contains(string commandId) => CommandIds.Contains(commandId, StringComparer.Ordinal);
     /// <summary>Pages hidden by the default footer layout.</summary>
     public static IReadOnlyList<string> DefaultHiddenPages { get; } = Array.Empty<string>();
