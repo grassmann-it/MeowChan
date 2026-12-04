@@ -111,6 +111,7 @@ public sealed partial class MediaPage
             _terms.Add(MediaFilterTerm.Source(thread.Source));
             _threadTitle = null;
             _nameFilter.SetTextSilently(string.Empty);
+            _textScope = MediaTextFields.All;
             _tagMode.SelectedIndex = 0;
             ClearQueryHint();
             SyncFilterControls();

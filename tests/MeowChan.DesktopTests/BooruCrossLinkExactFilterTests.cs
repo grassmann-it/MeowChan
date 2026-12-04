@@ -32,6 +32,7 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.NotNull(old.Tags);
         Assert.True(old.FavoritesOnly);
         Assert.Equal(MediaLibrarySoundFilter.WithSound, old.Sound);
+        Assert.Equal(MediaTextFields.Name, model.Page.TextScope);
         // Own stores are intentionally unavailable: the old filter cannot be quietly treated as empty.
         Assert.Throws<MediaLibraryFilterException>(() => MediaLibraryFilterEngine.Apply([exact, neighbour], old,
             MediaLibraryUserData.Unavailable));
@@ -44,6 +45,10 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.Null(filter.Board);
         Assert.Null(filter.Tags);
         Assert.Null(filter.MinimumRating);
+        Assert.Null(filter.Label);
+        Assert.Equal(MediaTextFields.All, model.Page.TextScope);
+        Assert.Equal(0, model.Get<ComboBox>("_orientationFilter").SelectedIndex);
+        Assert.Equal(0, model.Get<ComboBox>("_labelFilter").SelectedIndex);
         Assert.False(filter.FavoritesOnly);
         Assert.False(filter.WithoutMediaTags);
         Assert.Empty(filter.Kinds); // M1: no type restriction (the set replaced the single Kind)
@@ -316,12 +321,16 @@ public sealed class BooruCrossLinkExactFilterTests
             Set(Page, "_queryNote", new TextBlock { IsVisible = false });
             Set(Page, "_queryProblem", new TextBlock { IsVisible = false });
             Set(Page, "_queryHint", new StackPanel { IsVisible = false });
+            Set(Page, "_queryPersonPicker", new Grid { IsVisible = false });
+            Set(Page, "_queryPersonChoice", new ComboBox());
+            Set(Page, "_albumScope", new Button { IsVisible = false });
+            Set(Page, "_sort", new PrefixedComboBox());
             Set(Page, "_sortDirection", new Button());
             Set(Page, "_shuffle", new Button());
-            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating" })
+            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_orientationFilter", "_labelFilter" })
                 Set(Page, field, new ComboBox());
             Set(Page, "_tagMode", new TwoWayToggle()); // M5: the all | any switch
-            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_minRating" })
+            foreach (string field in new[] { "_kindFilter", "_soundFilter", "_minRating", "_orientationFilter", "_labelFilter" })
             { Get<ComboBox>(field).ItemsSource = new[] { "Any", "First", "Second", "Third", "Fourth", "Fifth" }; Get<ComboBox>(field).SelectedIndex = 0; }
             foreach (string field in new[] { "_favoritesOnly", "_withoutMediaTags", "_missing" }) Set(Page, field, new CheckBox());
             // M2: the term set is the filter (constructor bypassed, so the readonly list is set here).
@@ -334,9 +343,12 @@ public sealed class BooruCrossLinkExactFilterTests
         internal void IncompatibleFilters()
         {
             Page.NameFilter.SetTextSilently("a different filename");
+            Set(Page, "_textScope", MediaTextFields.Name);
             Get<ComboBox>("_kindFilter").SelectedIndex = (int)MediaLibraryKindFilter.Video;
             Get<ComboBox>("_soundFilter").SelectedIndex = (int)MediaLibrarySoundFilter.WithSound;
             Get<ComboBox>("_minRating").SelectedIndex = 5;
+            Get<ComboBox>("_orientationFilter").SelectedIndex = 1;
+            Get<ComboBox>("_labelFilter").SelectedIndex = 1;
             Get<TwoWayToggle>("_tagMode").SelectedIndex = 1;
             foreach (string field in new[] { "_favoritesOnly", "_withoutMediaTags", "_missing" }) Get<CheckBox>(field).IsChecked = true;
             // The fields show the old state; the term set (M2) is what CurrentFilter reads.
@@ -344,6 +356,7 @@ public sealed class BooruCrossLinkExactFilterTests
             {
                 MediaFilterTerm.Type(MediaLibraryKindFilter.Video), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithSound), MediaFilterTerm.Rating(5),
                 MediaFilterTerm.Flag(MediaFilterField.Favorite), MediaFilterTerm.Flag(MediaFilterField.Untagged), MediaFilterTerm.Flag(MediaFilterField.Missing),
+                MediaFilterTerm.Orientation(MediaFilterTerm.Orientations[0]), MediaFilterTerm.Label("red"),
                 MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Tag(Guid.NewGuid(), exclude: true),
                 MediaFilterTerm.InThread(new ResourceId("old", "board", "456")),
                 MediaFilterTerm.Source("old"), MediaFilterTerm.Source(BooruMediaIdentity.Source, exclude: true),
