@@ -502,7 +502,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                         && BooruCatalogReadMapper.Status(watcher.State) != BooruWatcherStatus.Removed)
                     && snapshot.TryGetPost(post) is { } stored
                     && stored.Findings.Any(finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcherId)
-                    && filter?.Evaluate(stored.Post).IsAllowed != false;
+                    && filter?.Evaluate(stored.Post).IsAllowed != false
+                    && !catalog.IsContentUnconfirmed(post);
             }, operation.Token).ConfigureAwait(false);
             return allowed && operation.IsCurrent && Volatile.Read(ref _disposed) == 0
                 && ReferenceEquals(filter, _content?.Snapshot.Filter) && findingsRevision == FindingsRevision;
