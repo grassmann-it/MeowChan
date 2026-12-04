@@ -499,14 +499,17 @@ internal sealed partial class GalleryViewer
     // Ctrl+Enter in the mode: the typed tag is taken over (when there is one) and the medium is finished; a refused tag keeps the medium open.
     private async Task TaggingCommitAsync()
     {
-        if (_tagging is not { } walk || !TaggingActionsAvailable) return;
+        if (_tagging is not { } walk || _entry is not { } entry || !TaggingActionsAvailable) return;
         try
         {
             if (_tagSurface is { } surface && !string.IsNullOrWhiteSpace(surface.Input.Text))
             {
-                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _tagSurface)) return;
+                IQuickTagTarget target = surface.Session.Target;
+                if (!await surface.CommitTypedAsync() || !ReferenceEquals(surface, _tagSurface)
+                    || !ReferenceEquals(target, surface.Session.Target)) return;
             }
-            if (ReferenceEquals(walk, _tagging)) TaggingDecide(TagQueueState.Done);
+            if (ReferenceEquals(walk, _tagging) && ReferenceEquals(entry, _entry) && TaggingActionsAvailable)
+                TaggingDecide(TagQueueState.Done);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
     }
