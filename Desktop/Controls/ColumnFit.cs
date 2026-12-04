@@ -63,14 +63,19 @@ internal static class ColumnFit
     }
 
     /// <summary>
-    /// Date patterns of a culture: the unambiguous detail format of the longest date of the year and both ends of the day, so a culture
-    /// with a 12-hour clock is measured with PM as well as AM.
+    /// Date patterns of a culture: the unambiguous detail format of day 28 for every month of the year and both ends of the day,
+    /// so abbreviated month names that are wider than December (e.g. "Sept.", "сент.", "juil.") and 12-hour AM/PM markers are all measured.
     /// </summary>
-    internal static string[] DatePatterns(CultureInfo culture) =>
-    [
-        TimestampText.Detail(new DateTime(2026, 12, 28, 23, 58, 0), culture),
-        TimestampText.Detail(new DateTime(2026, 12, 28, 11, 58, 0), culture)
-    ];
+    internal static string[] DatePatterns(CultureInfo culture)
+    {
+        string[] patterns = new string[24];
+        for (int month = 1; month <= 12; month++)
+        {
+            patterns[(month - 1) * 2] = TimestampText.Detail(new DateTime(2026, month, 28, 23, 58, 0), culture);
+            patterns[(month - 1) * 2 + 1] = TimestampText.Detail(new DateTime(2026, month, 28, 11, 58, 0), culture);
+        }
+        return patterns;
+    }
 
     /// <summary>Cache key of one measurement: what changes the text or its font changes the key.</summary>
     internal static string CacheKey(string gridName, string language, string culture, string fontFamily, double bodySize, double headerSize) =>

@@ -1,17 +1,21 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Net;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Booru;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Transfer;
 
 namespace MeowChan.DesktopTests;
@@ -175,6 +179,34 @@ public sealed class UnitsAndTimestampTests : IDisposable
         string? tooltip = ToolTip.GetTip(listFacts) as string;
         Assert.NotNull(tooltip);
         Assert.Contains(expectedDetail, tooltip);
+
+        // GalleryViewer.AddFileFacts converts UTC/offset PostedAt to local time and uses TimestampText.Detail
+        DateTimeOffset shifted = sampleUtc.ToOffset(TimeSpan.FromHours(-5));
+        MediaAssetReference asset = new("a1", "m1", "original", "pic.jpg", "/tmp/pic.jpg", 1024, "abcd",
+            "https://example.invalid/pic.jpg", "pic.jpg", true);
+        MediaAssetSnapshot manifest = new("/tmp", MediaManifestStatus.Available, 1, "gen1", [asset]);
+        CapturedPost post = new("100", 1, PostFieldPresence.PostedAt, PostedAt: shifted);
+        GalleryEntry galleryEntry = new(new GalleryAssetKey(new ResourceId("synthetic", "b", "1"), "/tmp", "a1"),
+            manifest, asset, post, null, false, false);
+        StackPanel galleryPanel = new();
+        GalleryViewer.AddFileFacts(galleryPanel, galleryEntry);
+        MediaFactGrid galleryFacts = Assert.IsType<MediaFactGrid>(Assert.Single(galleryPanel.Children));
+        Assert.Contains(galleryFacts.Children.OfType<SelectableTextBlock>(), block => block.Text == expectedDetail);
+        Assert.DoesNotContain(galleryFacts.Children.OfType<SelectableTextBlock>(),
+            block => block.Text?.Contains("11/12/2026", StringComparison.Ordinal) == true);
+
+        // Watcher messages use the compact form. Media details and diagnostics use the full timestamp.
+        Assert.Equal(DisplayTime.Compact(sampleUtc), BooruText.Time(shifted));
+        Assert.DoesNotContain("11/12/2026", BooruText.Time(shifted), StringComparison.Ordinal);
+        string findingText = BooruMediaDetailsDialog.FindingText(new BooruMediaFinding(
+            BooruFindingKind.Search, null, "cat", sampleUtc, BooruMediaWatcherStatus.NotWatcher, null));
+        Assert.Contains(expectedDetail, findingText);
+        Assert.DoesNotContain("11/12/2026", findingText, StringComparison.Ordinal);
+
+        FailureInfo failure = new(FailureKind.Http, "retry", HttpStatusCode.TooManyRequests) { RetryAt = sampleUtc };
+        string headline = DiagnosticFailurePresentation.Headline(failure, DiagnosticOperation.Thread);
+        Assert.Contains(expectedDetail, headline);
+        Assert.DoesNotContain("11/12/2026", headline, StringComparison.Ordinal);
     });
 
     [Fact]

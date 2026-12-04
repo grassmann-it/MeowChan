@@ -267,7 +267,9 @@ public sealed class BooruRealWorkerTests
         string workerPath = BuiltTestBinaries.WorkerAssembly();
         Assert.True(File.Exists(pluginPath)); Assert.True(File.Exists(workerPath));
         await using LoopbackServer server = await LoopbackServer.StartAsync((target, _) =>
-            target.StartsWith("/posts/", StringComparison.Ordinal) ? LoopbackReply.Json(404, "missing") : LoopbackReply.Json(500, "unexpected"));
+            target.StartsWith("/posts/", StringComparison.Ordinal)
+                ? LoopbackReply.Json(404, """{"success":false,"error":"ActiveRecord::RecordNotFound","message":"That record was not found."}""")
+                : LoopbackReply.Json(500, "unexpected"));
         using RewritingHandler rewriting = new(server.Port);
         using HttpClient transport = new(rewriting, disposeHandler: false);
         SourceDescription source = DanbooruSource();
@@ -285,6 +287,42 @@ public sealed class BooruRealWorkerTests
         Assert.Equal("12345", result.Post.PostId);
         Assert.Equal(404, result.HttpStatusCode);
         Assert.Equal("/posts/12345.json", (await server.WaitForRequestAsync(0)).Target);
+    }
+
+    [Fact]
+    public async Task RealWorkerKeepsAmbiguousSinglePost404AsHttpFailure()
+    {
+        string pluginPath = BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "Danbooru"), "MeowChan.Plugin.Danbooru");
+        string workerPath = BuiltTestBinaries.WorkerAssembly();
+        Assert.True(File.Exists(pluginPath)); Assert.True(File.Exists(workerPath));
+        await using LoopbackServer server = await LoopbackServer.StartAsync((target, _) => target switch
+        {
+            "/posts/12345.json" => new LoopbackReply(404, Encoding.UTF8.GetBytes("<html><body>404 Not Found</body></html>"), "Content-Type: text/html\r\n"),
+            "/posts/12346.json" => LoopbackReply.Json(404, """{"success":false}"""),
+            _ => LoopbackReply.Json(500, "unexpected")
+        });
+        using RewritingHandler rewriting = new(server.Port);
+        using HttpClient transport = new(rewriting, disposeHandler: false);
+        SourceDescription source = DanbooruSource();
+        using BooruHostHttp booruHttp = new(transport, new RequestPolicyState(), [source]);
+        BooruHostServices services = new(new Inner(), booruHttp);
+        BooruSearchService search = new(services);
+        using Workspace workspace = new();
+        await using PluginWorkerManager manager = new();
+        PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
+        await using IPluginWorkerClient worker = await manager.StartAsync(
+            new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet", [workerPath], workspace.Path),
+            Artifact(pluginPath), configuration, services);
+
+        BooruPostFailure html = Assert.IsType<BooruPostFailure>(await search.ReadPostAsync(worker, new("danbooru", "12345")));
+        Assert.Equal("12345", html.Post.PostId);
+        Assert.Equal("http-404", html.Failure.Code);
+        Assert.Equal(404, html.Failure.HttpStatusCode);
+
+        BooruPostFailure incompleteJson = Assert.IsType<BooruPostFailure>(await search.ReadPostAsync(worker, new("danbooru", "12346")));
+        Assert.Equal("12346", incompleteJson.Post.PostId);
+        Assert.Equal("http-404", incompleteJson.Failure.Code);
+        Assert.Equal(404, incompleteJson.Failure.HttpStatusCode);
     }
 
     private static string FindRoot()

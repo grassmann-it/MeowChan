@@ -262,6 +262,7 @@ public sealed class BooruLocalizationTests : IDisposable
         foreach (string key in BooruText.RequiredKeys().Where(key => key.StartsWith("booru.ui.watcher.msg.", StringComparison.Ordinal)
             || key is "booru.ui.watcher.created" or "booru.ui.watcher.duplicate" or "booru.ui.watcher.createFailed"))
             yield return BooruText.Notice(new BooruNotice(BooruNoticeKind.Info, key, new object?[] { now, 3 }));
+        yield return BooruText.Notice(new BooruNotice(BooruNoticeKind.Warning, "booru.ui.status.cooldown", new object?[] { now, "e621" }));
     }
 
     [BooruSharedTheory]

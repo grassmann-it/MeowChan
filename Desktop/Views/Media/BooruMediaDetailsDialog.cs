@@ -195,7 +195,7 @@ internal sealed class BooruMediaDetailsDialog : Window
     {
         List<string> parts = new() { BooruMessages.Finding(finding.Kind) };
         if (!string.IsNullOrEmpty(finding.Query)) parts.Add("“" + finding.Query + "”");
-        parts.Add(finding.FoundAtUtc.ToLocalTime().ToString("g", Texts.Culture));
+        parts.Add(TimestampText.Detail(finding.FoundAtUtc));
         if (finding.Watcher == BooruMediaWatcherStatus.Removed) parts.Add(Texts.T("booru.media.finding.watcherRemoved"));
         else if (finding.Watcher == BooruMediaWatcherStatus.Observing && finding.WatcherState != null)
             parts.Add(Texts.T("booru.media.finding.watcherState", WatcherStateText(finding.WatcherState)));
