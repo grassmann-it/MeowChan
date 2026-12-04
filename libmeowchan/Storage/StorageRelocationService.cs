@@ -622,10 +622,11 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         using var sourceDirectory = LegacyMediaWindowsFile.OpenRelocationDirectory(stage.Source, stage.SourceIdentity);
         using var targetDirectory = LegacyMediaWindowsFile.OpenRelocationDirectory(target, stage.TargetIdentity);
         ProfileCopyOperation operation = new(null, null, token);
+        bool replaying = stage.Releasing;
         Dictionary<string, RelocationReleaseEvidence>? verified = stage.ReleaseEvidence;
         if (verified == null)
         {
-            if (stage.Releasing)
+            if (replaying)
                 throw new InvalidDataException("An older release checkpoint has no verified file identities. The remaining sources were kept.");
             verified = new(StringComparer.Ordinal);
             foreach (RelocationFile file in stage.Files)
@@ -647,7 +648,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             file.Name is MediaStore.ManifestFileName or ".ochan-manifest.json"))
         {
             string path = Path.Combine(stage.Source, file.Name);
-            if (!StorageRelocationPaths.Exists(path)) continue;
+            if (replaying && !StorageRelocationPaths.Exists(path)) continue;
             RelocationReleaseEvidence expected = verified[file.Name];
             using (FileStream sourceFile = RegularProfileFile.OpenReadRelative(sourceDirectory, file.Name, forRename: true))
             using (FileStream targetFile = RegularProfileFile.OpenReadRelative(targetDirectory, file.Name, pinName: true))
