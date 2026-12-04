@@ -37,7 +37,7 @@ internal sealed record MediaTagKeyHandover(string FromRevisionKey, AttachmentRev
 /// assignments over: the same tags are added for the new key. Nothing is removed or rewritten, the operation
 /// is a no-op when the assignments already exist, and different bytes are a different attachment version.
 /// </summary>
-internal static class MediaTagKeyCarryOver
+internal static partial class MediaTagKeyCarryOver
 {
     internal static IReadOnlyList<MediaTagKeyHandover> Handovers(MediaAssetSnapshot manifest,
         IEnumerable<AttachmentRevisionReference> committed)

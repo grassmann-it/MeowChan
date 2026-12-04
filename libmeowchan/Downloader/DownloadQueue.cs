@@ -1705,6 +1705,10 @@ public partial class DownloadQueue
     private async Task CarryMediaTagsAsync(DownloadItem item, MediaCommitResult? committed, ProfileAdmissionToken? admission)
     {
         if (admission == null || item.AttachmentReferences.Count == 0) return;
+        ResourceId thread = item.AttachmentReferences[0].Resource;
+        // P-037: nothing to hand over and the thread was already reconciled this session → no store, no read.
+        bool hasHandovers = committed != null && committed.TagHandovers.Count > 0;
+        if (!hasHandovers && _tagReconciledThreads.ContainsKey(thread)) return;
         ProfileLease? lease;
         try { lease = ResolveExecutionProfileLease(item); }
         catch (Exception failure)
@@ -1713,35 +1717,36 @@ public partial class DownloadQueue
             return;
         }
         if (lease == null) return;
-        ResourceId thread = item.AttachmentReferences[0].Resource;
         bool reconcile = _tagReconciledThreads.TryAdd(thread, 0);
-        await CarryAsync(persons: false).ConfigureAwait(false);
-        await CarryAsync(persons: true).ConfigureAwait(false);
+        bool completed = await CarryAsync(persons: false).ConfigureAwait(false);
+        completed &= await CarryAsync(persons: true).ConfigureAwait(false);
+        // A failed hand-over stays restartable: the next completion of this thread reconciles again (the chain
+        // reconcile also recovers lost commit-time hand-overs). A process stop reconciles at the next start.
+        if (!completed && reconcile) _tagReconciledThreads.TryRemove(thread, out _);
 
-        async Task CarryAsync(bool persons)
+        async Task<bool> CarryAsync(bool persons)
         {
             try
             {
-                Tags.MediaPersonStore personStore = new(lease.ProfileDirectory, lease);
                 bool Apply(IReadOnlyCollection<Tags.MediaTagKeyHandover> changes) => changes.Count > 0 && (persons
-                    ? personStore.CarryAssignments(changes, admission, CancellationToken.None)
+                    ? new Tags.MediaPersonStore(lease.ProfileDirectory, lease).CarryAssignments(changes, admission, CancellationToken.None)
                     : Tags.MediaTagKeyCarryOver.Apply(lease, admission, changes, CancellationToken.None, PrivateTagLimits));
-                if (committed != null && Apply(committed.TagHandovers)) RaiseMediaTagsCarriedOver();
-                if (!reconcile) return;
-                IEnumerable<Tags.PrivateMediaTagTarget> targets = persons
-                    ? personStore.ReadSnapshot().Assignments.Select(a => a.Bound).OfType<Tags.PrivateMediaTagTarget>()
-                    : new Tags.PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot().MediaAssignments.Select(a => a.Target);
-                var keys = targets.Where(t => t.Reference.Resource == thread).Select(t => t.Reference.RevisionKey)
-                    .ToHashSet(StringComparer.Ordinal);
-                if (keys.Count == 0) return;
+                if (hasHandovers && Apply(committed!.TagHandovers)) RaiseMediaTagsCarriedOver();
+                if (!reconcile) return true;
+                // One validated profile-wide read per document state, shared by every thread (P-037).
+                IReadOnlySet<string> keys = Tags.MediaTagKeyCarryOver.TaggedKeysOfThread(lease,
+                    persons ? Tags.MediaTagKeyCarryOver.TaggedKeyKind.Persons : Tags.MediaTagKeyCarryOver.TaggedKeyKind.Tags, thread);
+                if (keys.Count == 0) return true;
                 string directory = Path.GetDirectoryName(Path.GetFullPath(item.DestinationPath))!;
                 var pending = await Tags.MediaTagKeyCarryOver.FindPendingForThreadAsync(thread, keys,
                     (_, _) => Task.FromResult<IReadOnlyList<string>>([directory]), CancellationToken.None).ConfigureAwait(false);
                 if (Apply(pending)) RaiseMediaTagsCarriedOver();
+                return true;
             }
             catch (Exception failure)
             {
                 _logger.Warning(failure, "Could not carry private media assignments to the new revision of {MediaId}", item.MediaIdentifier);
+                return false;
             }
         }
     }
