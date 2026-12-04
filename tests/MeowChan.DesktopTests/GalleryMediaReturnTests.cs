@@ -23,10 +23,11 @@ public sealed class GalleryMediaReturnTests
     [Fact]
     public void AGalleryFromTheMediaPageTakesItsReturnPointBeforeTheViewerCoversThePage()
     {
-        string start = Body(Gallery, "StartGalleryAsync");
+        Assert.Contains("await StartClaimedGalleryAsync(", Body(Gallery, "StartGalleryAsync"));
+        string start = Body(Gallery, "StartClaimedGalleryAsync");
         int capture = start.IndexOf("_galleryMediaReturn = CaptureGalleryMediaReturn(GalleryReturnTargetFor(origin, readerOrigin, originPage));", StringComparison.Ordinal);
         int retire = start.IndexOf("await _galleryCleanupTask;", StringComparison.Ordinal);
-        Assert.True(capture >= 0, "StartGalleryAsync must capture the Media return point.");
+        Assert.True(capture >= 0, "The claimed gallery start must capture the Media return point.");
         Assert.True(capture < start.IndexOf("new GalleryViewer", StringComparison.Ordinal), "The point is taken while the page is still in front.");
         Assert.True(retire >= 0 && retire < capture, "The point belongs to this open, after the retired viewer.");
 
