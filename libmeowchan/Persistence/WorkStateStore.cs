@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using MeowChan.Diagnostics;
+using MeowChan.Downloader;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using MeowChan.Storage;
@@ -25,6 +26,7 @@ public interface IWorkStateStore
 public enum ThreadSourceStateValue { Active, Archived, NotFound }
 public enum WorkIntent { Watching, Suppressed, Completed, Repairing }
 public enum MediaWorkStatus { Ready, Waiting, Succeeded, NeedsIntervention, Expired, Excluded }
+internal enum MediaWorkFailureReason { ResponseEnded = 1 }
 
 public sealed record WorkResource
 {
@@ -74,6 +76,9 @@ public sealed record MediaWork
     [System.Text.Json.Serialization.JsonInclude]
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     internal LocalOriginalReceipt? LocalOriginal { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal MediaDownloadResumeReceipt? ResumeReceipt { get; init; }
     public long? ExpectedSize { get; init; }
     public string? OriginalFileName { get; init; }
     public string? LegacyPath { get; init; }
@@ -83,6 +88,10 @@ public sealed record MediaWork
     public DateTimeOffset? LastAttemptAt { get; init; }
     public DateTimeOffset? DueAt { get; init; }
     public string? Failure { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal MediaWorkFailureReason? FailureReason { get; init; }
+    internal bool HasFailure => Failure != null || FailureReason != null;
     public int? HttpStatus { get; init; }
     public bool ManualAttempt { get; init; }
 }

@@ -59,7 +59,7 @@ internal static class DiagnosticFailurePresentation
 
     /// <summary>Headline and message on one line: the form used where space is short (Sources detail, media list).</summary>
     internal static string Line(FailureInfo failure, DiagnosticOperation operation) =>
-        Redact(Headline(failure, operation) + " · " + failure.Message);
+        Redact(Headline(failure, operation) + (string.IsNullOrEmpty(failure.Message) ? string.Empty : " · " + failure.Message));
 
     /// <summary>
     /// Downloads inspector form: the headline, the same observed-result sentences Diagnostics shows, then the
@@ -69,7 +69,7 @@ internal static class DiagnosticFailurePresentation
     {
         List<string> lines = new() { Headline(failure, operation) };
         lines.AddRange(Facts(failure, operation).Select(fact => fact.Long));
-        lines.Add(failure.Message);
+        if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         return Redact(string.Join(Environment.NewLine, lines));
     }
 
@@ -83,7 +83,7 @@ internal static class DiagnosticFailurePresentation
         // Keep the established technical category, HTTP spelling and original message intact.
         lines.Add(failure.Kind + (failure.HttpStatusCode is System.Net.HttpStatusCode code
             ? " · HTTP " + ((int)code).ToString(CultureInfo.InvariantCulture) : string.Empty));
-        lines.Add(failure.Message);
+        if (!string.IsNullOrEmpty(failure.Message)) lines.Add(failure.Message);
         if (!string.IsNullOrWhiteSpace(failure.DiagnosticCode))
             lines.Add(Texts.T("diagnostics.observed.code", failure.DiagnosticCode));
         if (failure.RetryAt is DateTimeOffset retryAt)
@@ -145,7 +145,7 @@ internal static class DiagnosticFailurePresentation
             }
             if (media.HttpStatus is int http)
                 lines.Add(HttpEvidence(http, DiagnosticOperation.Media).Long);
-            else if (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired)
+            else if (media.FailureReason == null && (media.Failure != null || media.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired))
                 lines.Add(Texts.T("diagnostics.observed.unknown"));
             if (media.DueAt is DateTimeOffset due) lines.Add(RetryAt(due));
             lines.Add(media.Status == MediaWorkStatus.Waiting ? Next("diagnostics.observed.wait")
@@ -180,6 +180,8 @@ internal static class DiagnosticFailurePresentation
     private static List<Fact> Facts(FailureInfo failure, DiagnosticOperation operation)
     {
         List<Fact> facts = new();
+        if (operation == DiagnosticOperation.Media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode)
+            facts.Add(Of("work.responseEnded", "work.responseEnded"));
         // Selection uses Storage as a legacy catch-all, including an unavailable filter host.
         // Without typed origin evidence this category does not establish a local storage failure.
         if (failure.Kind == FailureKind.Storage)

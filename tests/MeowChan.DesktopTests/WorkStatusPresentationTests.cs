@@ -36,6 +36,36 @@ public sealed class WorkStatusPresentationTests
     }
 
     [Fact]
+    public void PrematureResponseUsesLocalizedDetailsInEveryLanguage()
+    {
+        const string TechnicalMessage = "The media response ended before its advertised length.";
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            ThreadWorkSnapshot work = Work(WorkIntent.Watching, MediaWorkStatus.Waiting);
+            work = work with { Media = work.Media.Select(item => item.Status == MediaWorkStatus.Waiting ? item with
+                { HttpStatus = null, Failure = null, FailureReason = MediaWorkFailureReason.ResponseEnded } : item).ToArray() };
+            FailureInfo failure = FailureInfo.FromException(new System.Net.Http.HttpIOException(
+                System.Net.Http.HttpRequestError.ResponseEnded, TechnicalMessage), media: true);
+            ThreadSnapshot snapshot = RowSnapshot(work) with { MediaFailures = new Dictionary<string, FailureInfo> { ["video"] = failure } };
+            HashSet<string> translations = new(StringComparer.Ordinal);
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                using ThreadRow row = new(new DesktopThreadEntry(1, snapshot, "Fixture", "b"));
+                string localized = Texts.T("work.responseEnded");
+                Assert.True(translations.Add(localized), language.Code);
+                Assert.Contains(localized, WorkStatusFormatter.Format(work).IssueDetails);
+                Assert.Contains(localized, row.IssueDetails);
+                Assert.DoesNotContain(TechnicalMessage, row.ErrorDetails, StringComparison.Ordinal);
+            }
+            Assert.Equal(12, translations.Count);
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
     public void WatchingAtFullMediaCompletionStillWatchesAndPauseDoesNotChangeDeadline()
     {
         ThreadWorkSnapshot work = Work(WorkIntent.Watching, MediaWorkStatus.Succeeded) with { Source = ThreadSourceStateValue.Active, EndObservedAt = null };

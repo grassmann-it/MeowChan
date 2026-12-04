@@ -21,6 +21,8 @@ public interface IFailureInfoProvider
 /// <summary>Projects exception facts only; never parses messages, performs I/O, or schedules retries.</summary>
 internal static class FailureDiagnostics
 {
+    internal const string ResponseEndedCode = "http-response-ended";
+
     internal static FailureInfo FromException(Exception exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
@@ -101,7 +103,7 @@ internal static class FailureDiagnostics
         HttpRequestError.SecureConnectionError => "http-secure-connection",
         HttpRequestError.HttpProtocolError => "http-protocol",
         HttpRequestError.InvalidResponse => "http-invalid-response",
-        HttpRequestError.ResponseEnded => "http-response-ended",
+        HttpRequestError.ResponseEnded => ResponseEndedCode,
         _ => null
     };
 

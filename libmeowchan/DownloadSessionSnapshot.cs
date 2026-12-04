@@ -33,7 +33,9 @@ public sealed record FailureInfo(FailureKind Kind, string Message, HttpStatusCod
     {
         // Retain the existing call shape, but a media operation can fail while reading
         // the network OR writing storage. The flag alone cannot establish an I/O cause.
-        return FailureDiagnostics.FromException(exception);
+        FailureInfo failure = FailureDiagnostics.FromException(exception);
+        return media && failure.DiagnosticCode == FailureDiagnostics.ResponseEndedCode
+            ? failure with { Message = string.Empty } : failure;
     }
 }
 

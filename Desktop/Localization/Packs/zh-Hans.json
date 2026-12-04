@@ -2207,6 +2207,7 @@
     "work.pendingCount": "{0} 个待处理（{1}）",
     "work.transferPending": "等待传输",
     "work.transferFailure": "传输失败",
+    "work.responseEnded": "传输提前结束",
     "work.nextDue": "最早重试：{0}。队列和来源限制仍然适用。",
     "work.deadline": "自动重试截止于：{0}",
     "work.capturePending": "最终抓取尚待保存；无法完成。",

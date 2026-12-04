@@ -2342,6 +2342,7 @@
     "work.pendingCount": "{0} pendientes ({1})",
     "work.transferPending": "pendiente de transferencia",
     "work.transferFailure": "fallo de transferencia",
+    "work.responseEnded": "la transferencia terminó antes de tiempo",
     "work.nextDue": "Próximo reintento posible: {0}. Siguen vigentes la cola y los límites de las fuentes.",
     "work.deadline": "Fin de los reintentos automáticos: {0}",
     "work.capturePending": "Aún está pendiente guardar la captura final; se bloquea la finalización.",

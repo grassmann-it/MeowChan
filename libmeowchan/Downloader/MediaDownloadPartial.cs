@@ -54,6 +54,25 @@ internal sealed record MediaDownloadPartial(string Path, DownloadItem Item, stri
     MediaRangeValidator Validator, RegularProfileFileIdentity Identity)
 {
     internal long Offset => Identity.Size;
+    internal long Remaining => Validator.Length - Offset;
+
+    internal MediaDownloadResumeReceipt ToReceipt() => new(System.IO.Path.GetFileName(Path), Revision,
+        Item.ExpectedTargetVolume!, Validator.Uri.AbsoluteUri, Validator.Length, Validator.ETag?.ToString(),
+        Validator.LastModified, Identity);
+}
+
+// Store the private filename relative to the journal destination, never an independent path.
+internal sealed record MediaDownloadResumeReceipt(string FileName, string Revision, string TargetVolume,
+    string ResponseUri, long Length, string? ETag, DateTimeOffset? LastModified, RegularProfileFileIdentity Identity)
+{
+    internal MediaRangeValidator? ReadValidator()
+    {
+        if (Identity.Size <= 0 || Identity.Size >= Length || !Uri.TryCreate(ResponseUri, UriKind.Absolute, out Uri? uri)
+            || uri.Scheme is not ("http" or "https")) return null;
+        if (ETag == null) return LastModified != null ? new(uri, Length, null, LastModified) : null;
+        return LastModified == null && EntityTagHeaderValue.TryParse(ETag, out EntityTagHeaderValue? tag)
+            && !tag.IsWeak && tag != EntityTagHeaderValue.Any ? new(uri, Length, tag, null) : null;
+    }
 }
 
 internal sealed class ResumeMediaFromStartException : Exception { }

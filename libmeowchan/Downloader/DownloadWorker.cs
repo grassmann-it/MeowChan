@@ -29,6 +29,10 @@ public sealed class DownloadWorker
     internal MediaCommitResult? CompletedResult { get; private set; }
     internal bool EnableResume { get; init; }
     internal MediaDownloadPartial? PartialDownload { get; set; }
+    internal long InitialPartialOffset { get; private set; }
+    internal Func<long, CancellationToken, Task<bool>>? CheckFullTransferSpace { get; init; }
+    internal long? FullTransferDemand { get; set; }
+    internal bool TargetBlocked { get; private set; }
     internal long ReceivedBodyBytes { get; private set; }
     internal long? ExpectedBodyBytes { get; private set; }
     internal string? TransferHost { get; private set; }
@@ -107,7 +111,8 @@ public sealed class DownloadWorker
         await using IOriginalMediaFilterLease? filterLease = acquiringItem.Filter == null ? null
             : await acquiringItem.Filter.AcquireAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
         _store.PrepareDownloadDirectory(acquiringItem, cancellationToken);
-        if (LocalOriginalWorkStore is { } workStore && filterLease == null
+        // A verified prefix has reserved space for its tail. A local copy would need a new, full staging file.
+        if (PartialDownload == null && LocalOriginalWorkStore is { } workStore && filterLease == null
             && await _store.TryCopyLocalOriginalAsync(acquiringItem, workStore, localTarget, cancellationToken).ConfigureAwait(false) is { } copied)
         {
             DiscardPartial();
@@ -116,16 +121,20 @@ public sealed class DownloadWorker
             return;
         }
         bool resumable = EnableResume && filterLease == null && acquiringItem.ExpectedMimeType == null;
-        if (PartialDownload is { } partial && (!resumable || !_store.CanResumeDownload(acquiringItem, partial)))
-            DiscardPartial();
-        if (PartialDownload != null)
+        if (PartialDownload is { } partial)
         {
-            try
+            if (resumable && _store.CanResumeDownload(acquiringItem, partial))
             {
-                await DownloadResponseAsync(acquiringItem, filterLease, resumable, cancellationToken, drainLateBody).ConfigureAwait(false);
-                return;
+                InitialPartialOffset = partial.Offset;
+                try
+                {
+                    await DownloadResponseAsync(acquiringItem, filterLease, resumable, cancellationToken, drainLateBody).ConfigureAwait(false);
+                    return;
+                }
+                catch (ResumeMediaFromStartException) { }
             }
-            catch (ResumeMediaFromStartException) { DiscardPartial(); }
+            DiscardPartial();
+            if (!await CanStartFullTransferAsync(acquiringItem, partial.Validator.Length, cancellationToken).ConfigureAwait(false)) return;
         }
         await DownloadResponseAsync(acquiringItem, filterLease, resumable, cancellationToken, drainLateBody).ConfigureAwait(false);
     }
@@ -138,19 +147,22 @@ public sealed class DownloadWorker
         if (resumable) request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
         prefix?.Validator.SetRange(request, prefix.Offset);
         ReceivedBodyBytes = 0;
-        ExpectedBodyBytes = prefix == null ? null : prefix.Validator.Length - prefix.Offset;
+        ExpectedBodyBytes = prefix?.Remaining;
         TransferHost = null;
         HttpClient client = acquiringItem.ImageBoard.GetHttpClient();
         using HttpResponseMessage response = await client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         TransferHost = response.RequestMessage?.RequestUri?.IdnHost;
         MediaRangeValidator? validator = resumable ? MediaRangeValidator.FromResponse(response, acquiringItem.DownloadUri) : null;
+        long? contentLength = response.Content.Headers.ContentLength;
         if (prefix != null)
         {
             if (response.StatusCode == HttpStatusCode.OK)
             {
+                long length = contentLength ?? prefix.Validator.Length;
                 DiscardPartial();
                 prefix = null;
+                if (!await CanStartFullTransferAsync(acquiringItem, length, cancellationToken).ConfigureAwait(false)) return;
             }
             else if (response.StatusCode == HttpStatusCode.PartialContent)
             {
@@ -166,8 +178,9 @@ public sealed class DownloadWorker
         response.EnsureSuccessStatusCode();
         if (response.StatusCode == HttpStatusCode.PartialContent && prefix == null)
             throw new InvalidDataException("An unsolicited partial media response cannot be published.");
-        long? contentLength = response.Content.Headers.ContentLength;
-        ExpectedBodyBytes = prefix == null ? contentLength : prefix.Validator.Length - prefix.Offset;
+        if (prefix == null && FullTransferDemand is long checkedLength && contentLength > checkedLength
+            && !await CanStartFullTransferAsync(acquiringItem, contentLength.Value, cancellationToken).ConfigureAwait(false)) return;
+        ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
         MediaMimeValidation.ValidateContentType(acquiringItem.ExpectedMimeType,
             response.Content.Headers.ContentType?.MediaType);
         // Transport completeness is independent of provider metadata, including absent provider size.
@@ -216,6 +229,15 @@ public sealed class DownloadWorker
             if (mime != null) await mime.DisposeAsync().ConfigureAwait(false);
             if (raw != null) await raw.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    private async Task<bool> CanStartFullTransferAsync(DownloadItem item, long length, CancellationToken cancellationToken)
+    {
+        long demand = Math.Max(item.ExpectedSize ?? 0, length);
+        FullTransferDemand = demand;
+        if (CheckFullTransferSpace == null || await CheckFullTransferSpace(demand, cancellationToken).ConfigureAwait(false)) return true;
+        TargetBlocked = true;
+        return false;
     }
 
     private void DiscardPartial()

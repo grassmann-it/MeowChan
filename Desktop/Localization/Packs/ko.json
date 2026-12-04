@@ -2207,6 +2207,7 @@
     "work.pendingCount": "{0}개 보류 중({1})",
     "work.transferPending": "전송 대기 중",
     "work.transferFailure": "전송 실패",
+    "work.responseEnded": "전송이 도중에 종료되었습니다",
     "work.nextDue": "가장 빠른 재시도: {0}. 대기열 및 소스 한도는 계속 적용됩니다.",
     "work.deadline": "자동 재시도 종료: {0}",
     "work.capturePending": "최종 캡처 저장이 아직 보류 중이므로 완료할 수 없습니다.",

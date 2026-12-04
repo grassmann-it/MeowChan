@@ -44,7 +44,7 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             {
                 WorkStatusPresentation status = WorkStatusFormatter.Format(work);
                 bool mediaProblem = work.Media.Any(media => media.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention
-                    or MeowChan.Persistence.MediaWorkStatus.Expired || media.Failure != null);
+                    or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure);
                 DiagnosticKind kind = mediaProblem ? DiagnosticKind.Media
                     : work.CapturePending ? DiagnosticKind.Capture : DiagnosticKind.PendingWork;
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:work", Texts.T("diagnostics.media"), snapshot.Title,

@@ -48,15 +48,17 @@ public sealed class DownloadQueueRangeRetryTests
         }))
         {
             Assert.True(rig.Queue.TryEnqueue(rig.Item));
-            await rig.WaitForAttemptAsync(1);
+            await rig.WaitForAttemptAsync(0, Offset);
             Assert.False(File.Exists(rig.Item.DestinationPath));
             Assert.Null(rig.Row.CommittedAssetId);
+            Assert.Equal(MediaWorkFailureReason.ResponseEnded, rig.Row.FailureReason);
+            Assert.Null(rig.Row.Failure);
             Assert.Equal(2, body.Reads);
             Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(Assert.Single(rig.Partials())));
             LogEvent warning = Assert.Single(rig.TransferLogs);
             Assert.Equal(LogEventLevel.Warning, warning.Level);
             Assert.Equal("stub.test", Assert.IsType<ScalarValue>(warning.Properties["Host"]).Value);
-            Assert.Equal(1, Assert.IsType<ScalarValue>(warning.Properties["Attempt"]).Value);
+            Assert.Equal(0, Assert.IsType<ScalarValue>(warning.Properties["Attempt"]).Value);
             Assert.Equal(3, Assert.IsType<ScalarValue>(warning.Properties["MaxAttempts"]).Value);
             Assert.Equal(rig.Row.DueAt, Assert.IsType<ScalarValue>(warning.Properties["DueAt"]).Value);
             Assert.Equal("1 KiB (1024 bytes)", Assert.IsType<ScalarValue>(warning.Properties["Received"]).Value);
@@ -80,10 +82,44 @@ public sealed class DownloadQueueRangeRetryTests
         }
     }
 
+    [Fact]
+    public async Task ThreeGrowingPrefixesLeaveTheRetryBudgetAvailableUntilTheCompleteHashIsPublished()
+    {
+        const int Chunk = 256;
+        ConcurrentQueue<string?> ranges = new();
+        int calls = 0;
+        await using Rig rig = new((request, _) =>
+        {
+            ranges.Enqueue(request.Headers.Range?.ToString());
+            int offset = (Interlocked.Increment(ref calls) - 1) * Chunk;
+            HttpContent content = offset == 3 * Chunk ? new ByteArrayContent(Payload[offset..])
+                : new StreamContent(new MemoryStream(Payload[offset..(offset + Chunk)]));
+            return Task.FromResult(Response(content, offset));
+        });
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        for (int offset = Chunk; offset <= 3 * Chunk; offset += Chunk)
+        {
+            await rig.WaitForAttemptAsync(0, offset);
+            Assert.Equal(Payload[..offset], await File.ReadAllBytesAsync(Assert.Single(rig.Partials())));
+            Assert.False(File.Exists(rig.Item.DestinationPath));
+            Assert.Null(rig.Row.CommittedAssetId);
+            await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        }
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(rig.Item.DestinationPath)!);
+        MediaAssetReference asset = Assert.Single(manifest.GetPage());
+        Assert.Equal(rig.Row.CommittedAssetId, asset.AssetId);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Payload)), asset.Sha256, ignoreCase: true);
+        Assert.Equal<string?>([null, "bytes=256-", "bytes=512-", "bytes=768-"], ranges);
+        Assert.Null(rig.Row.ResumeReceipt);
+        Assert.Empty(rig.Partials());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ThreeInterruptedAttemptsStopAndManualRetryStartsFresh(bool startWithPrefix)
+    public async Task ThreeAttemptsWithoutProgressStopAndManualRetryStartsFresh(bool startWithPrefix)
     {
         ConcurrentQueue<string?> ranges = new();
         int calls = 0;
@@ -92,11 +128,16 @@ public sealed class DownloadQueueRangeRetryTests
             ranges.Enqueue(request.Headers.Range?.ToString());
             int attempt = Interlocked.Increment(ref calls);
             byte[] prefix = startWithPrefix && attempt == 1 ? Payload[..Offset] : [];
-            int offset = startWithPrefix && attempt is 2 or 3 ? Offset : 0;
+            int offset = startWithPrefix && attempt is >= 2 and <= 4 ? Offset : 0;
             return Task.FromResult(Response(new StreamContent(new InterruptedBody(prefix)), offset));
         }))
         {
             Assert.True(rig.Queue.TryEnqueue(rig.Item));
+            if (startWithPrefix)
+            {
+                await rig.WaitForAttemptAsync(0, Offset);
+                await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+            }
             await rig.WaitForAttemptAsync(1);
             await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
             await rig.WaitForAttemptAsync(2);
@@ -106,14 +147,16 @@ public sealed class DownloadQueueRangeRetryTests
             Assert.Null(rig.Row.DueAt);
             Assert.Null(rig.Row.CommittedAssetId);
             Assert.False(File.Exists(rig.Item.DestinationPath));
+            Assert.Null(rig.Row.ResumeReceipt);
             Assert.Empty(rig.Partials());
-            Assert.Equal([LogEventLevel.Warning, LogEventLevel.Warning, LogEventLevel.Error], rig.TransferLogs.Select(log => log.Level));
+            Assert.Equal([LogEventLevel.Warning, LogEventLevel.Warning, LogEventLevel.Error],
+                rig.TransferLogs.Skip(startWithPrefix ? 1 : 0).Select(log => log.Level));
 
             Assert.Equal(1, rig.Queue.RequestMediaRetry(rig.Item.Thread));
             await rig.WaitForAttemptAsync(4);
             Assert.Equal(MediaWorkStatus.NeedsIntervention, rig.Row.Status);
-            string? expectedRange = startWithPrefix ? $"bytes={Offset}-" : null;
-            Assert.Equal(new[] { null, expectedRange, expectedRange, null }, ranges.ToArray());
+            string range = $"bytes={Offset}-";
+            Assert.Equal(startWithPrefix ? [null, range, range, range, null] : new string?[4], ranges.ToArray());
             Assert.Empty(rig.Partials());
         }
     }
@@ -124,7 +167,7 @@ public sealed class DownloadQueueRangeRetryTests
         await using (Rig rig = new((_, _) => Task.FromResult(Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0))))
         {
             Assert.True(rig.Queue.TryEnqueue(rig.Item));
-            await rig.WaitForAttemptAsync(1);
+            await rig.WaitForAttemptAsync(0, Offset);
             Assert.Single(rig.Partials());
             await rig.Queue.CancelDownloadsForThreadAsync(rig.Item.Thread);
             Assert.Empty(rig.Partials());
@@ -146,7 +189,7 @@ public sealed class DownloadQueueRangeRetryTests
         }))
         {
             Assert.True(rig.Queue.TryEnqueue(rig.Item));
-            await rig.WaitForAttemptAsync(1);
+            await rig.WaitForAttemptAsync(0, Offset);
             Assert.Single(rig.Partials());
             DownloadItem revised = new(rig.Item.DownloadUri, rig.Item.DestinationPath, rig.Item.ImageBoard,
                 rig.Item.Thread, rig.Item.MediaIdentifier, originalFileName: "observed-new-name.mp4")
@@ -156,6 +199,160 @@ public sealed class DownloadQueueRangeRetryTests
             Assert.Equal(new string?[2], ranges.ToArray());
             Assert.Equal(replacement, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
             Assert.Empty(rig.Partials());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AdmissionAndWorkerProbeTheRemainingBytesEvenWithoutProviderSize(bool providerSizeKnown)
+    {
+        int calls = 0;
+        await using Rig rig = new((request, _) => Task.FromResult(Interlocked.Increment(ref calls) == 1
+            ? Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)
+            : Response(new ByteArrayContent(Payload[Offset..]), Assert.IsType<RangeHeaderValue>(request.Headers.Range).Ranges.Single().From == Offset
+                ? Offset : throw new InvalidOperationException("The retry did not begin at the validated offset."))),
+            expectedSize: providerSizeKnown ? Payload.Length : null);
+        SpaceProbe space = new(Payload.Length);
+        rig.Queue.TargetGate.ProbeOverride = space.ProbeAsync;
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        space.Demands.Clear();
+        space.Available = Payload.Length - Offset;
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal(2, calls);
+        Assert.Equal([(long?)Payload.Length - Offset, Payload.Length - Offset], space.Demands.ToArray());
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+    }
+
+    [Fact]
+    public async Task KnownRemainderCanBlockAdmissionWhenProviderSizeIsMissing()
+    {
+        int calls = 0;
+        await using Rig rig = new((_, _) => Task.FromResult(Interlocked.Increment(ref calls) == 1
+            ? Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0)
+            : Response(new ByteArrayContent(Payload[Offset..]), Offset)));
+        SpaceProbe space = new(Payload.Length);
+        rig.Queue.TargetGate.ProbeOverride = space.ProbeAsync;
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        space.Available = Payload.Length - Offset - 1;
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Queue.TargetWaitStates.Any(state => state.Reason == "free-space-reserve"));
+        Assert.Equal(1, calls);
+        Assert.Single(rig.Partials());
+        Assert.Equal((long?)Payload.Length - Offset, space.Demands.Last());
+        space.Available++;
+        await rig.Queue.CheckTargetsAsync();
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FallbackChecksFullDemandBeforeReadingOrRequestingTheFullBody(bool ignoredRange)
+    {
+        ConcurrentQueue<string?> ranges = new();
+        using InterruptedBody ignoredBody = new(Payload);
+        int calls = 0;
+        await using Rig rig = new((request, _) =>
+        {
+            ranges.Enqueue(request.Headers.Range?.ToString());
+            return Task.FromResult(Interlocked.Increment(ref calls) switch
+            {
+                1 => Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0),
+                2 when ignoredRange => Response(new StreamContent(ignoredBody), 0),
+                2 => new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable),
+                _ => Response(new ByteArrayContent(Payload), 0)
+            });
+        });
+        SpaceProbe space = new(Payload.Length);
+        rig.Queue.TargetGate.ProbeOverride = space.ProbeAsync;
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        space.Available = Payload.Length - Offset;
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Queue.GetCapacitySnapshot().Active == 0
+            && rig.Queue.TargetWaitStates.Any(state => state.Reason == "free-space-reserve"));
+        Assert.Equal(2, calls);
+        Assert.Equal(0, ignoredBody.Reads);
+        Assert.False(File.Exists(rig.Item.DestinationPath));
+        Assert.Empty(rig.Partials());
+        Assert.Equal(0, rig.Row.Attempts);
+        Assert.Equal((long?)Payload.Length, space.Demands.Last());
+
+        space.Available = Payload.Length;
+        await rig.Queue.CheckTargetsAsync();
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal<string?>([null, $"bytes={Offset}-", null], ranges);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+    }
+
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("old-profile")]
+    [InlineData("wrong-revision")]
+    [InlineData("wrong-volume")]
+    [InlineData("invalid-validator")]
+    [InlineData("replaced-file")]
+    public async Task RestartVerifiesTheReceiptBeforeReusingThePrefix(string receiptState)
+    {
+        ConcurrentQueue<string?> ranges = new();
+        int calls = 0;
+        await using Rig rig = new((request, _) =>
+        {
+            long? offset = request.Headers.Range?.Ranges.Single().From;
+            ranges.Enqueue(request.Headers.Range?.ToString());
+            HttpContent content = Interlocked.Increment(ref calls) == 1
+                ? new StreamContent(new InterruptedBody(Payload[..Offset])) : new ByteArrayContent(Payload[(int)(offset ?? 0)..]);
+            return Task.FromResult(Response(content, (int)(offset ?? 0)));
+        }, persistent: true);
+        Assert.True(rig.Queue.TryEnqueue(rig.Item));
+        await rig.WaitForAttemptAsync(0, Offset);
+        string prefix = Assert.Single(rig.Partials());
+        await rig.RestartAsync((store, row) =>
+        {
+            Assert.True(File.Exists(prefix));
+            if (receiptState == "old-profile") Assert.True(store.CommitMedia(row with { ResumeReceipt = null }));
+            if (receiptState == "wrong-revision")
+                Assert.True(store.CommitMedia(row with { OriginalFileName = "updated.mp4" }));
+            if (receiptState == "wrong-volume")
+                Assert.True(store.CommitMedia(row with { ResumeReceipt = row.ResumeReceipt! with { TargetVolume = "other-volume" } }));
+            if (receiptState == "invalid-validator")
+                Assert.True(store.CommitMedia(row with { ResumeReceipt = row.ResumeReceipt! with { ETag = "W/" + ETag } }));
+            if (receiptState == "replaced-file")
+            {
+                File.Move(prefix, prefix + ".moved");
+                File.WriteAllBytes(prefix, Payload[^Offset..]);
+            }
+        });
+        Assert.Equal(receiptState is not ("wrong-revision" or "invalid-validator"), File.Exists(prefix));
+
+        await rig.AdvanceToRetryAsync(TimeSpan.FromMinutes(1));
+        await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
+        Assert.Equal<string?>([null, receiptState == "valid" ? $"bytes={Offset}-" : null], ranges);
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(rig.Item.DestinationPath));
+        Assert.Null(rig.Row.ResumeReceipt);
+        if (receiptState == "replaced-file") Assert.Equal(Payload[^Offset..], await File.ReadAllBytesAsync(prefix));
+        else if (receiptState is "old-profile" or "wrong-volume") Assert.Equal(Payload[..Offset], await File.ReadAllBytesAsync(prefix));
+        else Assert.Empty(rig.Partials());
+    }
+
+    private sealed class SpaceProbe(long available)
+    {
+        private long _available = available;
+        internal long Available { get => Interlocked.Read(ref _available); set => Interlocked.Exchange(ref _available, value); }
+        internal ConcurrentQueue<long?> Demands { get; } = new();
+
+        internal Task<string?> ProbeAsync(string path, long reserve, long? size, CancellationToken token)
+        {
+            Demands.Enqueue(size);
+            return Task.FromResult<string?>(size > Available ? "free-space-reserve" : null);
         }
     }
 
@@ -192,30 +389,43 @@ public sealed class DownloadQueueRangeRetryTests
     {
         private readonly TempDirectory _root = new();
         private readonly BudgetTime _clock = new();
-        private readonly MemoryWorkStateStore _journal = new();
-        private readonly StubImageBoard _board;
-        private readonly ProfileLease _lease;
-        private readonly ProfileProducerEpoch _epoch;
+        private IWorkStateStore _journal = new MemoryWorkStateStore();
+        private StubImageBoard _board = null!;
+        private ProfileLease _lease = null!;
+        private ProfileProducerEpoch _epoch = null!;
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _send;
+        private readonly long? _expectedSize;
+        private readonly bool _persistent;
         private readonly Logger _logger;
         private readonly DateTimeOffset _start;
         private readonly ConcurrentQueue<LogEvent> _logs = new();
-        internal DownloadItem Item { get; }
-        internal DownloadQueue Queue { get; }
+        internal DownloadItem Item { get; private set; } = null!;
+        internal DownloadQueue Queue { get; private set; } = null!;
         internal MediaWork Row => _journal.LoadMedia(Item.Thread.Url, 1).Single();
         internal IEnumerable<LogEvent> TransferLogs => _logs.Where(log => log.Exception is HttpIOException);
 
-        internal Rig(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send)
+        internal Rig(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, long? expectedSize = null,
+            bool persistent = false)
         {
+            _send = send;
+            _expectedSize = expectedSize;
+            _persistent = persistent;
             _start = _clock.GetUtcNow();
+            _logger = new LoggerConfiguration().WriteTo.Sink(this).CreateLogger();
+            OpenQueue();
+        }
+
+        private void OpenQueue(Action<WorkStateStore, MediaWork>? beforeBind = null)
+        {
             _lease = ProfileLease.Acquire(_root.Path);
+            if (_persistent) _journal = new WorkStateStore(_root.Path, _lease);
             _lease.Admission.CompleteStartup();
             _epoch = new(_lease.Admission.EnterOrdinaryWriter());
-            _logger = new LoggerConfiguration().WriteTo.Sink(this).CreateLogger();
-            _board = StubImageBoardFactory.Create(send);
+            _board = StubImageBoardFactory.Create(_send);
             var thread = _board.GetThread(new Uri("https://stub.test/g/thread/123"));
             Item = new DownloadItem(new Uri("https://stub.test/media/video.mp4"), Path.Combine(_root.Path, "video.mp4"),
-                _board, thread, "video") { ContentProfileLease = _lease };
-            WorkResource owner = _journal.CommitIntent(new()
+                _board, thread, "video", _expectedSize) { ContentProfileLease = _lease };
+            WorkResource owner = _journal.LoadResources().SingleOrDefault() ?? _journal.CommitIntent(new()
             {
                 Url = thread.Url, Generation = 1, OutputRoot = _root.Path, Intent = WorkIntent.Watching, IsThread = true
             });
@@ -223,12 +433,15 @@ public sealed class DownloadQueueRangeRetryTests
             Queue.ConfigureWorkState(_journal);
             Queue.BindProfileLease(_lease);
             Queue.InstallProfileEpoch(_epoch);
+            if (beforeBind != null) beforeBind((WorkStateStore)_journal, Row);
             Queue.BindWork(thread, owner);
         }
 
         internal string[] Partials() => Directory.GetFiles(_root.Path, ".meowchan-media-*.part");
-        internal Task WaitForAttemptAsync(int attempt) => TestWait.UntilAsync(() =>
-            _journal.LoadMedia(Item.Thread.Url, 1).SingleOrDefault()?.Attempts == attempt && Queue.GetCapacitySnapshot().Active == 0);
+        internal Task WaitForAttemptAsync(int attempt, int? retainedOffset = null) => TestWait.UntilAsync(() =>
+            _journal.LoadMedia(Item.Thread.Url, 1).SingleOrDefault() is { LastAttemptAt: not null } row
+            && row.Attempts == attempt && (retainedOffset == null || row.ResumeReceipt?.Identity.Size == retainedOffset)
+            && Queue.GetCapacitySnapshot().Active == 0);
 
         internal async Task AdvanceToRetryAsync(TimeSpan delay)
         {
@@ -239,14 +452,26 @@ public sealed class DownloadQueueRangeRetryTests
         }
 
         void ILogEventSink.Emit(LogEvent logEvent) => _logs.Enqueue(logEvent);
-        public async ValueTask DisposeAsync()
+
+        internal async Task RestartAsync(Action<WorkStateStore, MediaWork> beforeBind)
+        {
+            await CloseQueueAsync();
+            OpenQueue(beforeBind);
+        }
+
+        private async Task CloseQueueAsync()
         {
             await Queue.StopAllAsync();
             await _epoch.Close();
             _epoch.Dispose();
-            _logger.Dispose();
             _board.Dispose();
             _lease.Dispose();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await CloseQueueAsync();
+            _logger.Dispose();
             _root.Dispose();
         }
     }

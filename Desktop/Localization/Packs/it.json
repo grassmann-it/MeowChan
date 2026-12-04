@@ -1866,6 +1866,7 @@
     "work.pendingCount": "{0} in sospeso ({1})",
     "work.transferPending": "in attesa di trasferimento",
     "work.transferFailure": "trasferimento non riuscito",
+    "work.responseEnded": "trasferimento terminato prematuramente",
     "work.nextDue": "Primo nuovo tentativo: {0}. Coda e limiti delle fonti restano validi.",
     "work.deadline": "Fine dei nuovi tentativi automatici: {0}",
     "work.capturePending": "Il salvataggio dell’acquisizione finale è ancora in sospeso; il completamento è bloccato.",

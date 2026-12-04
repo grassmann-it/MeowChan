@@ -24,6 +24,7 @@ internal static class WorkCatalog
         ("work.pendingCount", "{0} pending ({1})", "{0} ausstehend ({1})"),
         ("work.transferPending", "awaiting transfer", "wartet auf Transfer"),
         ("work.transferFailure", "transfer failure", "Transferfehler"),
+        ("work.responseEnded", "transfer ended prematurely", "Übertragung vorzeitig beendet"),
         ("work.nextDue", "Earliest retry: {0}. Queue and source limits still apply.", "Frühester Wiederholungsversuch: {0}. Warteschlange und Quellenlimits gelten weiterhin."),
         ("work.deadline", "Automatic retries end: {0}", "Automatische Wiederholungen enden: {0}"),
         ("work.capturePending", "Saving the final capture is still pending; completion is blocked.", "Die letzte Erfassung ist noch nicht gespeichert; der Abschluss ist blockiert."),

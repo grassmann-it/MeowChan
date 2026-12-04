@@ -148,12 +148,14 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             {
                 _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
                 if (item.Status == MediaWorkStatus.Succeeded) AddCompletedLocked(item.MediaIdentifier, item.Variant);
-                else if (item.Status != MediaWorkStatus.Excluded && item.Failure != null)
+                else if (item.Status != MediaWorkStatus.Excluded && item.HasFailure)
                 {
                     if (!_destinationFailures.TryGetValue(item.MediaIdentifier, out Dictionary<string, FailureInfo>? failures))
                         _destinationFailures[item.MediaIdentifier] = failures = new Dictionary<string, FailureInfo>(DestinationComparer);
-                    failures[item.DestinationPath] = new FailureInfo(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
-                        item.Failure, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null);
+                    failures[item.DestinationPath] = item.FailureReason == MediaWorkFailureReason.ResponseEnded
+                        ? new FailureInfo(FailureKind.Network, string.Empty) { DiagnosticCode = FailureDiagnostics.ResponseEndedCode }
+                        : new FailureInfo(item.HttpStatus != null ? FailureKind.Http : FailureKind.Unknown,
+                            item.Failure ?? string.Empty, item.HttpStatus is int status ? (System.Net.HttpStatusCode)status : null);
                     RefreshMediaFailureLocked(item.MediaIdentifier);
                 }
             }
