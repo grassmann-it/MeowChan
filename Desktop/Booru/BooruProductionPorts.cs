@@ -76,6 +76,19 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
 
     public BooruPostView? ResolveContent(BooruPostView post) => ResolveContent(post, stored: null);
 
+    public Func<BooruPostView, BooruPostView?> ResolveSavedContent()
+    {
+        try
+        {
+            BooruCatalogSnapshot catalog = _catalog.Read();
+            return post => ResolveContent(post, catalog.TryGetPost(post.Identity)?.Post);
+        }
+        catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+        {
+            return _ => null;
+        }
+    }
+
     private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
         CancellationToken cancellationToken)
     {

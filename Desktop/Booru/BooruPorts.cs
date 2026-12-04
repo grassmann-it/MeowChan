@@ -133,6 +133,9 @@ internal interface IBooruQueuePort
     /// <summary>Checks an open result against content metadata already observed in this session.</summary>
     BooruPostView? ResolveContent(BooruPostView post) => post;
 
+    /// <summary>Checks rows from one saved tab against the current local catalog before display.</summary>
+    Func<BooruPostView, BooruPostView?> ResolveSavedContent() => ResolveContent;
+
     /// <summary>Persists an original withdrawal for a bound post. Returns an error code if persistence fails.</summary>
     Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, long observationStamp, CancellationToken cancellationToken) =>
         Task.FromResult<string?>(null);

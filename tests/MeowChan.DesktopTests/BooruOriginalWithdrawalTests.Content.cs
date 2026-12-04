@@ -148,6 +148,62 @@ public sealed partial class BooruOriginalWithdrawalTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavedTabUsesLatestContentBeforeRenderingAndAfterProfileSwitch(bool catalogChangedAfterSave)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        BooruContentSettings wide = new(BooruPostClaimRating.Explicit, "", []);
+        BooruContentProfileSnapshot initial = new(BooruContentProfileState.Ready, wide, new(1, wide));
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn, new(initial));
+            using BooruSearchModel search = target.Workbench();
+            BooruSearchTabs tabs = new(search);
+            BooruPost general = GeneralPost(target);
+            target.Answer = general with { Media = [.. general.Media!,
+                new(BooruMediaRole.Preview, new("https://static1.e621.net/42-preview.jpg"), ".jpg")] };
+            await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+            await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ Preview: BooruPreviewState.Ready }], "saved preview");
+            if (catalogChangedAfterSave)
+            {
+                first.Tabs.Write(tabs.CaptureTargets());
+                // An older on-disk tab can predate the catalog's latest observation.
+                first.Catalog.UpsertPost(new(key.SourceId, key.PostId, BooruPostClaimPresence.Rating,
+                    Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UtcNow);
+            }
+            else
+            {
+                int newer = tabs.Add(copyCurrent: false);
+                target.Answer = target.Answer with { Rating = BooruRating.Explicit, RawRating = "e" };
+                await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+                Assert.True(tabs.Close(newer));
+                Assert.True(await first.Tabs.Save(tabs.CaptureTargets()));
+                Assert.Null(first.Catalog.TryGetPost(key));
+            }
+        }
+
+        await using Session reopened = new(root.Path);
+        BooruWorkspaceContent content = new(initial);
+        using Source restarted = new(reopened, key, cdn, content);
+        using BooruSearchModel restored = restarted.Workbench();
+        BooruSearchTabs reopenedTabs = new(restored);
+        var saved = Assert.IsType<BooruSearchTabState>(await reopened.Tabs.RestoreAsync());
+        reopenedTabs.RestoreTargets(saved);
+        BooruPostView effective = Assert.Single(restored.View.Rows).Post;
+        Assert.Equal(BooruRating.Explicit, effective.Rating);
+        Assert.NotEmpty(Assert.Single(restored.View.Rows).PreviewBytes!);
+        content.Publish(GeneralOnly().Snapshot);
+        Assert.Empty(restored.View.Rows);
+        Assert.Equal(effective.Post.Id, Assert.Single(restored.View.HiddenPosts));
+        Assert.Equal(BooruCodes.ContentBlocked, (await restarted.Port.LoadOriginalAsync(effective, BooruLoadOrigin.Search,
+            default)).Code);
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void EarlierTabMasksItsPictureInGridGalleryAndViewer(bool hide) => BooruComponentDispatcher.Run(async () =>
