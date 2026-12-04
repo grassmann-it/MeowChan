@@ -409,7 +409,13 @@ public sealed class MediaPageContentBoundaryTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temporary = new();
         ConfigureWindow(temporary.Path);
-        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        string downloads = Path.Combine(temporary.Path, "downloads");
+        ResourceId thread = new("4chan", "g", "42");
+        string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset("media-a", "original", "a.png", "a.png", BooruUiFixtures.Png(41)),
+            new ArchiveCleanupFixtures.Asset("media-b", "original", "b.png", "b.png", BooruUiFixtures.Png(42)));
+        await ArchiveCleanupFixtures.RegisterAsync(temporary.Path, downloads, thread);
         await using DesktopSessionHost session = CreateSession(temporary.Path);
         await using MainWindow window = await ShowWindowAsync(session);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
@@ -419,11 +425,14 @@ public sealed class MediaPageContentBoundaryTests
         await page.PresentTask;
 
         string group = Assert.Single((await session.CreateTagQueueGroupAsync("Media queue")).Groups).Id;
-        TagQueueItem outsideGroup = Assert.IsType<TagQueueItem>(TagQueueItem.From(entries[1], DateTimeOffset.UnixEpoch));
+        MediaLibraryEntry outside = Assert.Single(page.ShownEntries, entry => entry.Thread == thread && entry.Name == "b.png");
+        TagQueueItem outsideGroup = Assert.IsType<TagQueueItem>(TagQueueItem.From(outside, DateTimeOffset.UnixEpoch));
         await session.EnqueueTagQueueAsync([outsideGroup]);
-        MediaLibraryEntry selected = Assert.Single(page.ShownEntries, entry => entry.BooruPostId == "101");
+        MediaLibraryEntry selected = Assert.Single(page.ShownEntries, entry => entry.Thread == thread && entry.Name == "a.png");
+        TagQueueItem expected = Assert.IsType<TagQueueItem>(TagQueueItem.From(selected, DateTimeOffset.UnixEpoch));
         await page.AddEntriesToQueueInGroupAsync([selected], group);
         TagQueueItem added = Assert.Single(session.GetTagQueue()!.Items, item => item.GroupId == group);
+        Assert.Equal(expected.Key, added.Key);
 
         string walkLabel = Texts.T("media.queue.walkNow");
         IEnumerable<FeedbackToastContent> Offers() => window.GetVisualDescendants().OfType<FeedbackToastContent>()
