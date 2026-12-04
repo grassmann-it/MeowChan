@@ -21,6 +21,7 @@ using MeowChan.Persistence;
 using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
