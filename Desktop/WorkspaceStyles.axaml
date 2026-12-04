@@ -2384,6 +2384,8 @@
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow) TextBlock:not(.chip-label)">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar-toggle.surface-toggle:checked:not(:disabled):not(:in-overflow):not(.details-toggle) TextBlock:not(.chip-label)">
         <Setter Property="TextDecorations" Value="Underline" />
     </Style>
     <Style Selector="ToggleButton.header-icon.surface-toggle:checked Path.header-icon">

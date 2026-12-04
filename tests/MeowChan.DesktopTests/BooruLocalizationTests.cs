@@ -62,6 +62,29 @@ public sealed class BooruLocalizationTests : IDisposable
         }
     }
 
+    [BooruSharedFact]
+    public void WatcherLabelsAndFilterCountHaveOwnTranslationsInAllTwelveLanguages()
+    {
+        string[] keys =
+        [
+            "downloads.watcher.tabCount", "downloads.watcher.filter", "downloads.watcher.state.All",
+            "downloads.watcher.counts", "downloads.watcher.visit.newRow", "downloads.watcher.openBooru",
+            "booru.ui.watcher.checkNow", "booru.ui.watcher.pause", "booru.ui.watcher.resume", "booru.ui.watcher.remove",
+            "booru.ui.loadFilter.count", "detail.title"
+        ];
+        Assert.Equal(12, Texts.Languages.Count);
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            foreach (string key in keys)
+            {
+                string? translated = Texts.Own(key);
+                Assert.False(string.IsNullOrWhiteSpace(translated), language.Code + " " + key);
+                Assert.Equal(Placeholders(BuiltInCatalog.English[key]), Placeholders(translated!));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(523, "httpOriginUnreachable")]
     [InlineData(400, "httpUnexpected")]

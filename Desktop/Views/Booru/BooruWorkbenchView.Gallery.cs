@@ -121,6 +121,8 @@ internal sealed partial class BooruWorkbenchView
         {
             _cursorPostId = postId;
             ApplyCursor();
+            BooruSearchView view = _model.Search.View;
+            RenderSearchNotice(view, view.VisibleRows);
         }
         else if (!requestSidebarSample) return;
         RenderMediaSidebar(_model.Search.View, requestSidebarSample);

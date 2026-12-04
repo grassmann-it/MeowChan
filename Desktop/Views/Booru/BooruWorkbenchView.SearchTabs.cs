@@ -200,7 +200,8 @@ internal sealed partial class BooruWorkbenchView
         bool below = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && !_retry.IsVisible;
         bool compact = below && view.Status == BooruSearchStatus.Results && _pager.IsVisible
             && _resultView == BooruResultView.Gallery;
-        _bottomStatusHost.IsVisible = below && !compact;
+        string? filterSummary = compact ? LoadFilterSummary(view, view.VisibleRows.Length) : null;
+        _bottomStatusHost.IsVisible = below && (!compact || filterSummary is not null);
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible || _pagerRow.IsVisible || _pageLimit.IsVisible;
         WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
@@ -210,9 +211,17 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_pageInfo, compact ? $"{_pageInfo.Text} · {_statusText.Text}" : null);
         AutomationProperties.SetHelpText(_pageInfo, executed);
         if (!below) return;
-        _bottomStatusText.Text = _statusText.Text;
-        AutomationProperties.SetName(_bottomStatusText, _statusText.Text);
+        _bottomStatusText.Text = compact ? filterSummary : _statusText.Text;
+        AutomationProperties.SetName(_bottomStatusText, _bottomStatusText.Text);
         ApplyTone(_bottomStatusHost, ToneOf(view.Status));
+    }
+
+    private static string? LoadFilterSummary(BooruSearchView view, int visibleCount)
+    {
+        if (view.LoadFilter == BooruLoadFilter.All || view.Rows.IsEmpty) return null;
+        return Texts.T("booru.ui.loadFilter.count", visibleCount, view.Rows.Length,
+            Texts.T(view.LoadFilter == BooruLoadFilter.ToLoad ? "booru.ui.loadFilter.toLoad" : "booru.ui.loadFilter.saved"),
+            view.Rows.Length - visibleCount);
     }
 
     /// <summary>The List/Grid switch shows the words next to its icons while there is room; narrow, it is the icons alone (the words stay tooltip and name).</summary>

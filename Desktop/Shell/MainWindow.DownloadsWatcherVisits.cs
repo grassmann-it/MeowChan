@@ -57,11 +57,12 @@ public partial class MainWindow
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) => _downloadsWatcherArrival = null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) =>
+        DownloadsWatcherCounts.EffectiveViewportChanged += (_, _) =>
         {
             QueueDownloadsWatcherVisitCheck();
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
         };
+        DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherQuery.EffectiveViewportChanged += (_, _) =>
         {
             if (_downloadsWatcherArrival is { } arrival) QueueDownloadsWatcherArrivalFocus(arrival.Target);
@@ -94,7 +95,8 @@ public partial class MainWindow
         DownloadsWatcherVisitSummary.IsVisible = false;
     }
 
-    private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings)
+    private DownloadsWatcherFinding[] RenderDownloadsWatcherVisit(WatcherRow target, DownloadsWatcherFindings? findings,
+        BooruWatcherView watcher)
     {
         if (findings is null || _downloadsWatcherContent?.HasChoice != true || !_downloadsWatcherDetailsOpen)
         {
@@ -118,7 +120,8 @@ public partial class MainWindow
             return findings.Rows;
         }
         DownloadsWatcherNoNewFindings.IsVisible = false;
-        DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false;
+        DownloadsWatcherVisitNotice.IsVisible = visit.Unavailable || baseline?.HasVisited == false && !watcher.BaselineEstablished
+            && watcher.LastCheckedAt is null && watcher.LastCheck is null && watcher.LastCheckReport is null;
         DownloadsWatcherVisitNotice.Text = Texts.T(visit.Unavailable
             ? "downloads.watcher.visit.unavailable" : "downloads.watcher.visit.first");
         DownloadsWatcherNewFindings.IsVisible = baseline?.HasVisited == true;
@@ -138,7 +141,7 @@ public partial class MainWindow
             DownloadsWatcherNewFindings.IsEnabled = CanUseDownloadsWatchers;
             DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
         }
-        DownloadsWatcherVisitSummary.IsVisible = true;
+        DownloadsWatcherVisitSummary.IsVisible = DownloadsWatcherVisitNotice.IsVisible || DownloadsWatcherNewFindings.IsVisible;
         QueueDownloadsWatcherVisitCheck();
         return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
     }
@@ -220,7 +223,7 @@ public partial class MainWindow
     private void QueueDownloadsWatcherVisitCheck()
     {
         if (_downloadsWatcherVisitCheckQueued || _downloadsWatcherFindingsVisit is not { Baseline: not null, Unavailable: false }
-            || !DownloadsWatcherVisitSummary.IsEffectivelyVisible)
+            || !DownloadsWatcherVisitAnchor.IsEffectivelyVisible)
             return;
         _downloadsWatcherVisitCheckQueued = true;
         // Check the current projection only after the UI has had a chance to lay it out and render it.
@@ -240,7 +243,7 @@ public partial class MainWindow
             || !HasDownloadsWatcherDetails(target) || !IsDownloadsWatcherCurrent(target)
             || _downloadsWatcherDetails?.Findings is not { } findings || ReferenceEquals(visit.Presented, findings)
             || !ReferenceEquals(visit.Projected, findings)
-            || !IsDownloadsWatcherVisitSummaryOnScreen())
+            || !IsDownloadsWatcherVisitAnchorOnScreen())
             return;
         // Only the first published snapshot sets a neutral first-visit baseline. Updates later
         // in that visit have no new-since-last-visit indicator, so those arrivals stay new next time.
@@ -257,9 +260,12 @@ public partial class MainWindow
             "booru watcher visit write");
     }
 
-    private bool IsDownloadsWatcherVisitSummaryOnScreen()
+    private Control DownloadsWatcherVisitAnchor => DownloadsWatcherVisitSummary.IsVisible
+        ? DownloadsWatcherVisitSummary : DownloadsWatcherCounts;
+
+    private bool IsDownloadsWatcherVisitAnchorOnScreen()
     {
-        Control summary = DownloadsWatcherVisitSummary;
+        Control summary = DownloadsWatcherVisitAnchor;
         if (!summary.IsEffectivelyVisible || summary.Bounds.Height <= 0
             || summary.FindAncestorOfType<ScrollContentPresenter>() is not { } viewport
             || summary.TranslatePoint(default, viewport) is not { } origin)

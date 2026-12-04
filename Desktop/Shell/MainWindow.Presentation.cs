@@ -75,6 +75,7 @@ public partial class MainWindow
         if (!_workspaceInitialized) return;
         EndWatcherAccountVisit();
         EndDownloadsWatcherVisit();
+        foreach (var services in _downloadsWatcherSources.Keys.ToArray()) RemoveDownloadsWatcherSource(services);
         _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
@@ -433,7 +434,7 @@ public partial class MainWindow
         DetailsToggleButton.IsChecked = visible;
         CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
             tip => visible ? Texts.T("action.hideDetails") + " · Esc" : tip);
-        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact);
+        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact && !IsDownloadsWatcherTab);
         if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
     }
 

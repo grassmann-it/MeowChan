@@ -169,7 +169,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private ImmutableArray<BooruResultRowView> _renderedRows;
     private BooruResultRevision _renderedResultRevision;
     // The cards are rebuilt on every change; their newest state is repeated in the persistent notice lines (live regions).
-    private readonly BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
+    private BooruLiveMirror<(BooruRowLoad, string?)?> _loadMirror = new();
     private readonly BooruLiveMirror<BooruNotice> _watcherMirror = new(ReferenceEqualityComparer.Instance);
     private string? _confirmingId;
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
@@ -722,6 +722,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
         CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward");
+        _resetCooldown.Classes.Add("subtle");
+        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Left;
+        _resetCooldown.MetaText();
         _watchersReload.Click += async (_, _) => await DisplayedWatchers.RefreshAsync();
         _resetCooldown.Click += async (_, _) => await DisplayedWatchers.ResetProviderCooldownAsync();
         StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
@@ -898,26 +901,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetHelpText(_createWatcher, createHelp);
         ToolTip.SetTip(_createWatcher, createHelp);
 
+        if (_renderedResultRevision != view.ResultRevision) _loadMirror = new();
         _loadMirror.Update(view.Rows.Select(row => (row.Post.PostId,
             row.Load == BooruRowLoad.Idle ? default((BooruRowLoad, string?)?) : (row.Load, row.LoadCode))), view.Notice);
-        if (_loadMirror.RowId is { } mirrored && view.Rows.FirstOrDefault(row => row.Post.PostId == mirrored) is { } loadRow
-            && BooruText.Load(loadRow) is { } loadText)
-        {
-            _noticeText.Text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
-            ApplyTone(_noticeHost, LoadTone(loadRow.Load));
-            _noticeHost.IsVisible = true;
-        }
-        else
-        {
-            if (view.Notice is { } notice)
-            {
-                _noticeText.Text = BooruText.Notice(notice);
-                ApplyTone(_noticeHost, notice.Kind);
-            }
-            _noticeHost.IsVisible = view.Notice is not null;
-        }
-        // The work-view gate owns presentation, while this state remains the model's notice state.
-        WorkViewElement.SetStateVisible(_noticeHost, _noticeHost.IsVisible);
 
         // Errors interrupt (as the dialog error strips do); progress and limits wait their turn. A running build that cannot
         // bind to this SDK replaces the plain failure (and the idle prompt) with its repair route; a confirmed repair is calm.
@@ -937,9 +923,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
             _statusText.Text = view.Rows.IsEmpty ? hidden : _statusText.Text + Environment.NewLine + hidden;
         }
-        if (view.LoadFilter != BooruLoadFilter.All && !view.Rows.IsEmpty)
-            _statusText.Text += Environment.NewLine + (shown.IsEmpty ? Texts.T("booru.ui.loadFilter.empty")
-                : Texts.T("booru.ui.loadFilter.count", shown.Length, view.Rows.Length));
+        if (LoadFilterSummary(view, shown.Length) is { } summary)
+            _statusText.Text += Environment.NewLine + summary;
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
         _retry.Content = Texts.T(view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
@@ -990,6 +975,29 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         RenderTagDraft(view);
         RenderMediaSidebar(view);
+        RenderSearchNotice(view, shown);
+    }
+
+    private void RenderSearchNotice(BooruSearchView view, ImmutableArray<BooruResultRowView> shown)
+    {
+        BooruResultRowView? loadRow = _renderedResultRevision == view.ResultRevision
+            && _loadMirror.RowId is { } mirrored && mirrored == _cursorPostId
+            ? shown.FirstOrDefault(row => row.Post.PostId == mirrored) : null;
+        bool visible;
+        if (loadRow is not null && BooruText.Load(loadRow) is { } loadText)
+        {
+            _noticeText.Text = Texts.T("booru.ui.post.title", loadRow.Post.PostId) + ": " + loadText;
+            ApplyTone(_noticeHost, LoadTone(loadRow.Load));
+            visible = true;
+        }
+        else
+        {
+            _noticeText.Text = view.Notice is { } notice ? BooruText.Notice(notice) : string.Empty;
+            if (view.Notice is { } tabNotice) ApplyTone(_noticeHost, tabNotice.Kind);
+            visible = view.Notice is not null;
+        }
+        WorkViewElement.SetStateVisible(_noticeHost, visible);
+        if (_workViewRegistered && !_applying) WorkViewGate.Apply(_noticeHost, _workView, visible);
     }
 
     private bool ResultActionsChanged(ImmutableArray<BooruResultRowView> rows)
@@ -1602,7 +1610,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
         }
-        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.runSearch",
+        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.openBooru",
             "downloads.watcher.runSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
             {
                 if (!Current()) return;
@@ -1618,7 +1626,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                     return Task.CompletedTask;
                 }, "list", ghost: true));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
-        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, BooruText.WatcherCheckLabel(watcher), BooruText.WatcherCheckName(watcher),
+        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", BooruText.WatcherCheckName(watcher),
             watcher.Query, checkBlock, cooling, async () =>
             {
                 if (ResolveWatcherAccount?.Invoke(binding.Services).CheckProblem is null)
@@ -1639,10 +1647,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         if (watcher.Status == BooruWatcherStatus.Paused)
         {
-            bool timed = watcher.PauseUntilUtc is not null;
             Button resume = WatcherButton(ResumePrefix + watcher.WatcherId,
-                timed ? "downloads.watcher.resumeNow" : "booru.ui.watcher.resume",
-                timed ? "downloads.watcher.resumeNowFor" : "booru.ui.watcher.resumeFor",
+                "booru.ui.watcher.resume", "booru.ui.watcher.resumeFor",
                 watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume, ghost: true);
             RegisterWorkViewAction(resume, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(resume);
