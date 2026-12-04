@@ -16,6 +16,7 @@ namespace MeowChan.Desktop;
 internal sealed class GifDecodedFrame : IDisposable
 {
     private byte[]? _pixels;
+    private readonly Action<byte[]>? _recycle;
     internal byte[] Pixels => Volatile.Read(ref _pixels) ?? throw new ObjectDisposedException(nameof(GifDecodedFrame));
     internal int Width { get; }
     internal int Height { get; }
@@ -24,14 +25,19 @@ internal sealed class GifDecodedFrame : IDisposable
     internal int DurationMs { get; }
     internal int PixelLength => checked(RowBytes * Height);
 
-    internal GifDecodedFrame(byte[] pixels, int width, int height, int rowBytes, int index, int durationMs)
+    /// <param name="recycle">P-087: hands the pixel buffer back to the decoder that made it (one spare buffer per player) instead of
+    /// clearing it into the shared pool; null returns it to the pool as before.</param>
+    internal GifDecodedFrame(byte[] pixels, int width, int height, int rowBytes, int index, int durationMs, Action<byte[]>? recycle = null)
     {
         _pixels = pixels; Width = width; Height = height; RowBytes = rowBytes; Index = index; DurationMs = durationMs;
+        _recycle = recycle;
     }
     public void Dispose()
     {
         byte[]? pixels = Interlocked.Exchange(ref _pixels, null);
-        if (pixels != null) ArrayPool<byte>.Shared.Return(pixels, clearArray: true);
+        if (pixels == null) return;
+        if (_recycle != null) _recycle(pixels);
+        else ArrayPool<byte>.Shared.Return(pixels, clearArray: true);
     }
 }
 
@@ -61,6 +67,8 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     private ApngAnimation? _apng;
     private readonly SKImageInfo _output;
     private int _lastFrame = -1;
+    // P-087: the pixel buffer of the last presented frame, reused for the next one (every byte is overwritten by the copy).
+    private byte[]? _spare;
 
     internal GalleryImageInfo Info { get; }
     internal int FrameCount => DurationsMs.Count;
@@ -453,10 +461,10 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 output = preview;
             }
             int length = checked(output.RowBytes * output.Height);
-            pixels = ArrayPool<byte>.Shared.Rent(length);
+            pixels = TakeBuffer(length);
             Marshal.Copy(output.GetPixels(), pixels, 0, length);
             token.ThrowIfCancellationRequested();
-            GifDecodedFrame frame = new(pixels, output.Width, output.Height, output.RowBytes, index, DurationsMs[index]);
+            GifDecodedFrame frame = new(pixels, output.Width, output.Height, output.RowBytes, index, DurationsMs[index], Recycle);
             pixels = null;
             return frame;
         }
@@ -468,6 +476,27 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         }
         finally { if (pixels != null) ArrayPool<byte>.Shared.Return(pixels, clearArray: true); }
     }
+
+    // P-087: a player alternates between two frames (the one shown and the one decoded next), so one spare buffer avoids a rent
+    // and a full clear per frame. A buffer of another size, or one arriving after close, goes back to the shared pool as before.
+    private byte[] TakeBuffer(int length)
+    {
+        byte[]? spare = Interlocked.Exchange(ref _spare, null);
+        if (spare != null && spare.Length >= length) return spare;
+        if (spare != null) ArrayPool<byte>.Shared.Return(spare, clearArray: true);
+        return ArrayPool<byte>.Shared.Rent(length);
+    }
+
+    private void Recycle(byte[] pixels)
+    {
+        bool closed;
+        lock (_state) closed = _closed;
+        if (closed || Interlocked.CompareExchange(ref _spare, pixels, null) != null)
+            ArrayPool<byte>.Shared.Return(pixels, clearArray: true);
+    }
+
+    /// <summary>Whether a recycled frame buffer is held (tests).</summary>
+    internal bool HasSpareBuffer => Volatile.Read(ref _spare) != null;
 
     public ValueTask DisposeAsync()
     {
@@ -496,6 +525,7 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 try
                 {
                     _apng?.Dispose(); _apng = null;
+                    if (Interlocked.Exchange(ref _spare, null) is { } spare) ArrayPool<byte>.Shared.Return(spare, clearArray: true);
                     _preview?.Dispose(); _preview = null;
                     _canvas?.Dispose(); _canvas = null;
                     _codec?.Dispose(); _codec = null;

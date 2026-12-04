@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using MeowChan.Desktop;
+using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -530,6 +532,75 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         await released.WaitAsync(Wait);
         Assert.False(File.Exists(path));
         Assert.Equal(0, context.Active);
+    }
+
+    // ---- P-087: animations reuse their buffers and frame plans ----
+
+    private static Task<byte[]> ApngFixtureAsync(string name)
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+        {
+            string file = Path.Combine(directory.FullName, "tests", "Fixtures", "apng-playback", name);
+            if (File.Exists(file)) return File.ReadAllBytesAsync(file);
+        }
+        throw new FileNotFoundException("APNG playback fixture was not found.", name);
+    }
+
+    private static string FrameHash(SKBitmap bitmap) => Convert.ToHexString(SHA256.HashData(bitmap.GetPixelSpan()));
+
+    [Theory]
+    [InlineData("finite.png")]
+    [InlineData("separate-default.apng")]
+    public async Task AnApngPlansEachFrameOnceAndRendersEveryLoopPixelIdentically(string name)
+    {
+        byte[] bytes = await ApngFixtureAsync(name);
+        using ApngAnimation animation = ApngAnimation.Parse(bytes, CancellationToken.None)!;
+        using SKBitmap canvas = new(new SKImageInfo(animation.Width, animation.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        List<string> first = new();
+        for (int index = 0; index < animation.Count; index++)
+        {
+            animation.Render(index, canvas, CancellationToken.None);
+            first.Add(FrameHash(canvas));
+        }
+        Assert.Equal(animation.Count, animation.PlannedFrames);
+
+        // Second loop (restart from frame 0) and a backwards seek: same plans, same pixels as a fresh animation.
+        using ApngAnimation fresh = ApngAnimation.Parse(bytes, CancellationToken.None)!;
+        using SKBitmap reference = new(canvas.Info);
+        foreach (int index in new[] { 0, 1, 2, 3, 4, 2, 0, 4 }.Where(index => index < animation.Count))
+        {
+            animation.Render(index, canvas, CancellationToken.None);
+            fresh.Reset();
+            for (int step = 0; step <= index; step++) fresh.Render(step, reference, CancellationToken.None);
+            Assert.Equal(FrameHash(reference), FrameHash(canvas));
+            Assert.Equal(first[index], FrameHash(canvas));
+        }
+        Assert.Equal(animation.Count, animation.PlannedFrames);
+    }
+
+    [Fact]
+    public async Task AnAnimationPlayerReusesItsFrameBufferAndReleasesItOnClose()
+    {
+        using TempDirectory temp = new();
+        byte[] bytes = await ApngFixtureAsync("finite.png");
+        string path = Path.Combine(temp.Path, "finite.png");
+        await File.WriteAllBytesAsync(path, bytes);
+        MediaAssetReference asset = new("finite.png", "finite.png", "original", "finite.png", path, bytes.Length,
+            Convert.ToHexStringLower(SHA256.HashData(bytes)), "", "finite.png", true);
+        MediaAssetSnapshot snapshot = new(temp.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "b", "apng"), temp.Path, "finite.png"), snapshot, asset, null, null, false, false);
+        GifFrameDecoder decoder = (await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None))!;
+
+        byte[] firstBuffer;
+        using (GifDecodedFrame first = await decoder.DecodeAsync(0, CancellationToken.None)) firstBuffer = first.Pixels;
+        Assert.True(decoder.HasSpareBuffer);
+        using (GifDecodedFrame second = await decoder.DecodeAsync(1, CancellationToken.None))
+        {
+            Assert.Same(firstBuffer, second.Pixels); // no new rent and no clear for the next frame
+            Assert.False(decoder.HasSpareBuffer);
+        }
+        await decoder.DisposeAsync();
+        Assert.False(decoder.HasSpareBuffer);
     }
 
     private static async Task WaitUntil(Func<bool> condition)
