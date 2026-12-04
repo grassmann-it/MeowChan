@@ -13,6 +13,7 @@ public sealed partial class MediaPage
 {
     private readonly TextBlock _selectionLabelMeasure = new();
     private List<Control> _selectionOverflow = new();
+    private Control? _selectionOverflowFocus;
 
     internal IReadOnlyList<Control> SelectionActionsMovedByWidth => _selectionOverflow;
 
@@ -55,17 +56,28 @@ public sealed partial class MediaPage
         Control? openedAction = menuChanged && previousFocus is MenuItem item
             ? _selectionOverflow.FirstOrDefault(button => WorkViewElement.GetId(button) == item.Tag as string || button.Name == item.Name)
             : null;
+        Control? returnAction = openedAction ?? (_selMore.IsKeyboardFocusWithin ? _selectionOverflowFocus : null);
         if (menuChanged) _selMore.Flyout?.Hide();
         _selectionOverflow = overflow;
         foreach (Button button in actions) button.IsVisible = direct.Contains(button);
         UpdateMore(_selMore, overflow);
-        if ((openedAction != null || previousFocus != null && _selectionActions.Children.Contains(previousFocus)
-                && !previousFocus.IsEffectivelyVisible) && _selectionRow.IsEffectivelyVisible)
+        if (!_selectionRow.IsEffectivelyVisible) return;
+
+        if (returnAction != null && !overflow.Contains(returnAction))
         {
-            if (openedAction is { IsEffectivelyVisible: true } && openedAction.Focus(NavigationMethod.Tab)) return;
-            if (_selMore.IsEffectivelyVisible && _selMore.Focus(NavigationMethod.Tab)) return;
-            if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
+            _selectionOverflowFocus = null;
+            if (returnAction.IsEffectivelyVisible && returnAction.Focus(NavigationMethod.Tab)) return;
         }
+
+        bool lostInlineFocus = previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible;
+        if (openedAction == null && !lostInlineFocus) return;
+        if (_selMore.IsEffectivelyVisible && (_selMore.IsFocused || _selMore.Focus(NavigationMethod.Tab)))
+        {
+            Control? displaced = openedAction ?? previousFocus;
+            _selectionOverflowFocus = displaced != null && overflow.Contains(displaced) ? displaced : null;
+            return;
+        }
+        if (!_selClear.Focus(NavigationMethod.Tab)) FocusGrid();
     }
 
     private double SelectionActionWidth(Button button)

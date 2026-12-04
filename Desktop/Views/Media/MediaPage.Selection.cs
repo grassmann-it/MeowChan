@@ -89,6 +89,8 @@ public sealed partial class MediaPage
         _selectionRow.Children.AddRange([_selectionActions, _selectionContext, _selectionEnd]);
         _selectionRow.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
         _selectionEnd.SizeChanged += (_, e) => { if (e.WidthChanged) FitSelectionLine(); };
+        // The displaced command owns a return path only while focus stays on More.
+        _selMore.LostFocus += (_, _) => _selectionOverflowFocus = null;
         CommandBindings.EnsureIconBeforeText(_selQueue, CommandCatalog.Get("media.queue.add").Icon);
         CommandBindings.EnsureIconBeforeText(_selTag, CommandCatalog.Get("tagging.tag-together").Icon);
         CommandBindings.EnsureIconBeforeText(_selGallery, CommandCatalog.Get("gallery.open").Icon);
