@@ -11,7 +11,7 @@ using SkiaSharp;
 
 namespace MeowChan.Desktop;
 
-internal enum VideoDecodeFailure { BackendError, NoFrame, BlackFrames, AutomaticUnavailable }
+internal enum VideoDecodeFailure { BackendError, NoFrame, BlackFrames, AutomaticUnavailable, EngineUnavailable }
 
 internal sealed partial class GalleryVideoPlayer
 {
@@ -121,7 +121,8 @@ internal sealed partial class GalleryVideoPlayer
                     VideoDecodeFailure? failure = watch.Observe(frames, nonBlack, now);
                     VideoStartupProbe probe = watch.Probe;
                     bool confirmedSoftwarePicture = probe.HasFrame
-                        && playback.Fallback is VideoDecodeFailure.BackendError or VideoDecodeFailure.NoFrame;
+                        && playback.Fallback is VideoDecodeFailure.BackendError or VideoDecodeFailure.NoFrame
+                            or VideoDecodeFailure.EngineUnavailable;
                     if (probe.HasContent || confirmedSoftwarePicture)
                     {
                         playback.HasUsableFrame = true;
