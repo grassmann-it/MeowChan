@@ -93,9 +93,6 @@ internal static class OfflineDemo
 
     internal static DesktopSessionHost CreateSession(string profile, string language)
     {
-        var host = new DesktopSessionHost(profile, providers: Array.Empty<IImageBoard>(),
-            updateSessionFactory: (profile, config) =>
-                new UpdateSession(profile, config, new HttpClient(new OfflineTransport()), disableEnvironment: () => "1"));
         var clock = new BooruManualClock();
         var watchers = new FakeBooruWatcherPort(clock);
         watchers.Seed(
@@ -111,9 +108,45 @@ internal static class OfflineDemo
         {
             OnLoad = (_, _) => Task.FromResult(new BooruLoadResult(BooruLoadStatus.Offline))
         };
-        host.BooruServices = new BooruWorkbenchServices(search, queue, watchers, new FakeBooruPreviewPort(),
+        var services = new BooruWorkbenchServices(search, queue, watchers, new FakeBooruPreviewPort(),
             clock, new FakeBooruLinks().Actions);
-        return host;
+        var host = new DesktopSessionHost(profile, providers: Array.Empty<IImageBoard>(),
+            updateSessionFactory: CreateOfflineUpdateSession);
+        try
+        {
+            host.BooruServices = services;
+            return host;
+        }
+        catch
+        {
+            // No window has taken ownership of the unstarted host yet.
+            host.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
+    }
+
+    private static UpdateSession CreateOfflineUpdateSession(string profile, Config config)
+    {
+        HttpClient? client = CreateOfflineClient();
+        try
+        {
+            var session = new UpdateSession(profile, config, client, disableEnvironment: () => "1");
+            client = null; // The update session now owns the client.
+            return session;
+        }
+        finally { client?.Dispose(); }
+    }
+
+    private static HttpClient CreateOfflineClient()
+    {
+        OfflineTransport? handler = new();
+        try
+        {
+            var client = new HttpClient(handler, disposeHandler: true);
+            handler = null; // Disposing the client now disposes the handler.
+            return client;
+        }
+        finally { handler?.Dispose(); }
     }
 
     private static async void InitializeAsync(object? sender, EventArgs args)

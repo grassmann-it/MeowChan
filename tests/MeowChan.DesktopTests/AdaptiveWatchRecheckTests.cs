@@ -39,7 +39,7 @@ public sealed class AdaptiveWatchRecheckTests
         File.WriteAllText(settingsPath, legacySettings.ToJsonString());
         var clock = new CheckClock();
         using var transport = new ThreadTransport(check => Posts(hasReply: check > 1));
-        using var client = new HttpClient(transport);
+        using var client = new HttpClient(transport, disposeHandler: false);
         await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, clock)], downloadClock: clock);
         await host.StartAsync().WaitAsync(Deadline);
         Assert.True(host.Config.AdaptiveRecheckEnabled);
@@ -75,7 +75,7 @@ public sealed class AdaptiveWatchRecheckTests
                 initialNoSend: false, new HttpRequestException("The source requested a longer cooldown.")),
             _ => new HttpResponseMessage(HttpStatusCode.NotModified)
         });
-        using var client = new HttpClient(transport);
+        using var client = new HttpClient(transport, disposeHandler: false);
         var board = new ClockedBoard(client, clock);
         var thread = new ClockedThread(board.GetBoard(new Uri("https://boards.4chan.org/g/")), new Uri(ThreadUrl), clock);
         var queue = new DownloadQueue(1, 1024 * 1024, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };

@@ -105,10 +105,12 @@ public sealed class TaggingPageSelectionTests
 
             list.SelectedIndex = 0;
             continuedAt = null;
-            first.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                new PointerEventArgs(InputElement.PointerReleasedEvent, first,
-                    new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), first, default, 0,
-                    PointerPointProperties.None, KeyModifiers.None)));
+            using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+            {
+                first.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                    new PointerEventArgs(InputElement.PointerReleasedEvent, first, pointer, first, default, 0,
+                        PointerPointProperties.None, KeyModifiers.None)));
+            }
             BooruComponentDispatcher.WaitUntil(() => continuedAt.HasValue, "the selected entry is passed to the gallery after the cursor write");
             Assert.Equal(page.Rows[0].Key, continuedAt);
             page.ClearSelection();

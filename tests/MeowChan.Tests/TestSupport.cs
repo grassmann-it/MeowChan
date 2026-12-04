@@ -84,14 +84,15 @@ internal static class TestWait
 
 internal sealed class AsyncStepGate
 {
-    private readonly SemaphoreSlim _steps = new(0);
+    private readonly System.Threading.Channels.Channel<bool> _steps = System.Threading.Channels.Channel.CreateUnbounded<bool>();
     private int _waits;
     public int Waits => Volatile.Read(ref _waits);
-    public void Advance() => _steps.Release();
+    public void Advance() => _steps.Writer.TryWrite(true);
     public async Task WaitAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _waits);
-        await _steps.WaitAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        await _steps.Reader.ReadAsync(cancellationToken);
     }
 }
 
@@ -104,11 +105,33 @@ internal sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken
 internal sealed class StubImageBoard : IImageBoard, IDisposable
 {
     private readonly HttpClient _client;
-    public StubImageBoard(HttpMessageHandler? handler = null)
+    public StubImageBoard() : this((_, _) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) })) { }
+
+    // Explicit transports are owned by the caller; a delegate creates an owned transport instead.
+    public StubImageBoard(HttpMessageHandler handler)
     {
-        _client = new HttpClient(handler ?? new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) })));
         Board = new ProbeBoard(this);
+        _client = new HttpClient(handler, disposeHandler: false);
+    }
+
+    internal StubImageBoard(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)
+    {
+        Board = new ProbeBoard(this);
+        _client = CreateClient(response);
+    }
+
+    internal static HttpClient CreateClient(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)
+    {
+        DelegateHandler? handler = null;
+        try
+        {
+            handler = new DelegateHandler(response);
+            HttpClient client = new(handler);
+            handler = null; // The client now owns the handler.
+            return client;
+        }
+        finally { handler?.Dispose(); }
     }
 
     public string Name => "stub";

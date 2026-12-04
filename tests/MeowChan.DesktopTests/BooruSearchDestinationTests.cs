@@ -203,8 +203,9 @@ public sealed class BooruSearchDestinationTests
                 }
                 else if (gesture == "double tap")
                 {
+                    using Pointer pointer = new(0, PointerType.Mouse, true);
                     tab.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                        new PointerEventArgs(InputElement.PointerReleasedEvent, tab, new Pointer(0, PointerType.Mouse, true),
+                        new PointerEventArgs(InputElement.PointerReleasedEvent, tab, pointer,
                             null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
                 }
                 else

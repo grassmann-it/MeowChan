@@ -730,7 +730,7 @@ public sealed class PluginSourceContentAdmissionTests(Xunit.Abstractions.ITestOu
             _responses = responses;
             Lease = ProfileLease.Acquire(_profile.Path);
             Content = new(_profile.Path, Lease);
-            _http = new HttpClient(_deny);
+            _http = new HttpClient(_deny, disposeHandler: false);
             _worker = new((request, operation, token) =>
             {
                 int index = Interlocked.Increment(ref _reads) - 1;

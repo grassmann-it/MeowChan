@@ -137,10 +137,12 @@ public sealed class DataGridSelectionTests
                 page.OpenReaderRequested = origin => readerOrigin = origin;
                 TextBlock target = Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text == rows[1].TitleOrId);
-                target.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-                    new PointerEventArgs(InputElement.PointerReleasedEvent, target,
-                        new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), target, default, 0,
-                        PointerPointProperties.None, KeyModifiers.None)));
+                using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+                {
+                    target.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                        new PointerEventArgs(InputElement.PointerReleasedEvent, target, pointer, target, default, 0,
+                            PointerPointProperties.None, KeyModifiers.None)));
+                }
                 Assert.Same(row, readerOrigin);
                 BooruComponentDispatcher.WaitUntil(() => page.CurrentThread?.Summary.Id == rows[1].Summary.Id,
                     "the double-tapped archive thread");

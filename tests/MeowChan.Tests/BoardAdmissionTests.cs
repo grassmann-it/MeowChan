@@ -54,13 +54,14 @@ public sealed class BoardAdmissionTests
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         var requests = new List<string>();
-        using HttpClient client = new(new DelegateHandler((request, _) =>
+        using DelegateHandler handler = new((request, _) =>
         {
             string path = request.RequestUri!.AbsolutePath; requests.Add(path);
             string body = path == "/boards.json" ? eightKun ? "[]" : "{\"boards\":[]}" :
                 "[{\"page\":1,\"threads\":[{\"no\":123,\"sub\":\"Cats &amp; dogs\",\"com\":\"Hello<br>world<script>bad()</script> &amp; friends\"}]}]";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
-        }));
+        });
+        using HttpClient client = new(handler, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         await using Registry registry = new([provider], new DownloadQueue(1, 1024), directory.Path, TimeSpan.FromMinutes(1), 60);
         registry.ConfigureBoardAdmission(new(directory.Path, lease));

@@ -16,7 +16,7 @@ public sealed partial class DownloadQueueTests
     public async Task PauseCancelsActiveTransferAndBoundsPendingAdmissionUntilResume()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(3, UnthrottledBandwidth, maxPendingDownloads: 1);
         DownloadItem first = CreateItem(board, Thread(board, 1), directory, "1/media.bin", "one");
@@ -181,7 +181,7 @@ public sealed partial class DownloadQueueTests
         const int workerLimit = 3;
         const int jobCount = 24;
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
         DownloadItem[] items = Enumerable.Range(1, jobCount)
@@ -223,7 +223,7 @@ public sealed partial class DownloadQueueTests
     public async Task ConcurrentEquivalentJobsAreAdmittedOnceWhileQueuedOrRunning(bool keepJobQueued)
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread thread = Thread(board, 1);
@@ -281,7 +281,7 @@ public sealed partial class DownloadQueueTests
         int workerLimit)
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(workerLimit, UnthrottledBandwidth);
         IThread firstThread = Thread(board, 1);
@@ -325,7 +325,7 @@ public sealed partial class DownloadQueueTests
     public async Task CompletedJobsReleaseTheirReservation()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "medium");
@@ -356,7 +356,7 @@ public sealed partial class DownloadQueueTests
     public async Task FailedJobsReleaseTheirReservationForAnotherAttempt()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler(HttpStatusCode.ServiceUnavailable);
+        using GatedMediaHandler handler = new GatedMediaHandler(HttpStatusCode.ServiceUnavailable);
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, Thread(board, 1), directory, "media.bin", "medium");
@@ -386,7 +386,7 @@ public sealed partial class DownloadQueueTests
     public async Task ThreadCancellationRejectsLateJobsAndKeepsItsIdentityUntilTheWorkerFinishes()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
+        using GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         IThread oldThread = Thread(board, 1);
@@ -444,7 +444,7 @@ public sealed partial class DownloadQueueTests
     public async Task RepeatedStopCallsAwaitTheSameOperationAndCloseAdmission()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
+        using GatedMediaHandler handler = new GatedMediaHandler(delayCancellationCompletion: true);
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem active = CreateItem(board, Thread(board, 1), directory, "active.bin", "active");
@@ -488,7 +488,7 @@ public sealed partial class DownloadQueueTests
     public async Task ResizingAnIdleQueueUsesTheFinalWorkerLimit()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
 
@@ -520,7 +520,7 @@ public sealed partial class DownloadQueueTests
     {
         const int jobCount = 8;
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(5, UnthrottledBandwidth);
 
@@ -565,7 +565,7 @@ public sealed partial class DownloadQueueTests
     public async Task FullCapacityWaitsWithoutAcceptingOrDroppingMediaAndCancellationOnlyEndsTheWait()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try
@@ -599,7 +599,7 @@ public sealed partial class DownloadQueueTests
     public async Task StopAndWatchCancellationWakeAdmissionsEvenWhenNoJobForThatWatchWasAdmitted()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try
@@ -624,7 +624,7 @@ public sealed partial class DownloadQueueTests
     public async Task ManualAndBoardWorkAlternateAndSeparateBoardWatchesReceiveTurns()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 4);
         IThread firstBoard = Thread(board, 1);
@@ -657,7 +657,7 @@ public sealed partial class DownloadQueueTests
     public async Task ManualAdmissionGetsATurnAheadOfAnExistingBoardBacklogWithoutStarvingIt()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         IThread automatic = Thread(board, 1);
@@ -695,7 +695,7 @@ public sealed partial class DownloadQueueTests
     public async Task NewlyArrivingWatchesDoNotContinuallyOvertakeOlderWaitingWork()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 3);
         IThread original = Thread(board, 1);
@@ -722,7 +722,7 @@ public sealed partial class DownloadQueueTests
     public async Task PromotingAWatchReclassifiesItsExistingAdmissionWait()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         IThread active = Thread(board, 1);
@@ -759,7 +759,7 @@ public sealed partial class DownloadQueueTests
     {
         using TempDirectory directory = new TempDirectory();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         SessionStore store = new SessionStore(directory.Path, lease);
         string discoveredUrl = "https://stub.test/g/thread/1";
@@ -793,7 +793,7 @@ public sealed partial class DownloadQueueTests
     public async Task ThirtyTwoProducersRespectWorkerAndPendingBudgetsAndEveryJobCompletes()
     {
         using TempDirectory directory = new TempDirectory();
-        GatedMediaHandler handler = new GatedMediaHandler();
+        using GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
         DownloadQueue queue = new DownloadQueue(32, UnthrottledBandwidth, maxPendingDownloads: 8);
         try

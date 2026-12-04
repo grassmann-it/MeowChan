@@ -17,8 +17,8 @@ public sealed class DownloadFailureTests
     {
         using TempDirectory directory = new TempDirectory();
         GatedResponse response = new GatedResponse();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, cancellationToken) =>
-            response.SendAsync(cancellationToken)));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, cancellationToken) =>
+            response.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 1);
         ConcurrentQueue<string> statuses = ObserveStatuses(thread);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
@@ -56,10 +56,10 @@ public sealed class DownloadFailureTests
         using TempDirectory directory = new TempDirectory();
         GatedResponse failingResponse = new GatedResponse();
         GatedResponse successfulResponse = new GatedResponse();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((request, cancellationToken) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((request, cancellationToken) =>
             request.RequestUri!.AbsolutePath == "/media/failed.bin"
                 ? failingResponse.SendAsync(cancellationToken)
-                : successfulResponse.SendAsync(cancellationToken)));
+                : successfulResponse.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 2);
         DownloadQueue queue = new DownloadQueue(2, UnthrottledBandwidth);
         DownloadItem failedItem = CreateItem(board, thread, directory, "failed");
@@ -104,8 +104,8 @@ public sealed class DownloadFailureTests
     {
         using TempDirectory directory = new TempDirectory();
         GatedResponse response = new GatedResponse();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, cancellationToken) =>
-            response.SendAsync(cancellationToken)));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, cancellationToken) =>
+            response.SendAsync(cancellationToken));
         ProbeThread thread = CreateThread(board, totalMediaCount: 1);
         DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth);
         DownloadItem item = CreateItem(board, thread, directory, "cancelled");

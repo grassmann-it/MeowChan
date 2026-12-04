@@ -16,14 +16,14 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         int requests = 0;
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             int attempt = Interlocked.Increment(ref requests);
             HttpContent content = attempt == 1
                 ? new StreamContent(new PartialFailureStream(Payload))
                 : new ByteArrayContent(Payload);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
-        }));
+        });
         DownloadItem item = CreateItem(board, directory);
         long bytes = 0;
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore())
@@ -53,11 +53,11 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         using CancellationTokenSource cancellation = new CancellationTokenSource();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StreamContent(new PartialFailureStream(Payload, cancellation.Cancel))
-            })));
+            }));
         DownloadItem item = CreateItem(board, directory);
         int removals = 0;
         using IDisposable removalRegistration = item.Thread.RegisterRemovalSink(_ => Interlocked.Increment(ref removals));
@@ -75,9 +75,9 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new();
         using CancellationTokenSource cancellation = new();
-        GatedBodyStream body = new();
-        using StubImageBoard board = new(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) })));
+        using GatedBodyStream body = new();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
         DownloadItem item = CreateItem(board, directory);
         long bytes = 0;
         DownloadWorker worker = new(item, new BandwidthLimiter(1L << 30), new MediaStore())
@@ -109,8 +109,8 @@ public sealed class DownloadWorkerTests
     public async Task Media404IsAnObservableMediaFailureAndDoesNotRemoveTheThread()
     {
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         DownloadItem item = CreateItem(board, directory);
         int removals = 0;
         using IDisposable removalRegistration = item.Thread.RegisterRemovalSink(_ => Interlocked.Increment(ref removals));
@@ -130,11 +130,11 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         int requests = 0;
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) });
-        }));
+        });
         DownloadItem first = CreateItem(board, directory, provideHash: false);
         await new DownloadWorker(first, new BandwidthLimiter(1L << 30), new MediaStore())
             .ExecuteAsync(CancellationToken.None);
@@ -154,8 +154,8 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         HttpStatusCode responseStatus = HttpStatusCode.OK;
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(responseStatus) { Content = new ByteArrayContent(Payload) })));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(responseStatus) { Content = new ByteArrayContent(Payload) }));
         DownloadItem first = CreateItem(board, directory);
         DownloadItem second = new DownloadItem(first.DownloadUri,
             Path.Combine(directory.Path, "second", "456.bin"), board, first.Thread, first.MediaIdentifier,
@@ -200,8 +200,8 @@ public sealed class DownloadWorkerTests
     public async Task ASizeMismatchDoesNotMarkTheMediumCompleted()
     {
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) })));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) }));
         DownloadItem item = CreateItem(board, directory, Payload.Length + 1);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore());
 
@@ -216,11 +216,11 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         int requests = 0;
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) });
-        }));
+        });
         DownloadItem item = CreateItem(board, directory);
         MediaStore failingStore = new MediaStore((source, destination, overwrite) =>
         {
@@ -248,12 +248,12 @@ public sealed class DownloadWorkerTests
     public async Task ContradictoryOrTruncatedHttpContentLengthCannotProduceSuccess(bool hasProviderSize)
     {
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             ByteArrayContent content = new ByteArrayContent(Payload);
             content.Headers.ContentLength = Payload.Length + 1;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
-        }));
+        });
         IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
         DownloadItem item = new DownloadItem(new Uri("https://stub.test/media/456.bin"),
             Path.Combine(directory.Path, "456.bin"), board, thread, "456",
@@ -270,11 +270,11 @@ public sealed class DownloadWorkerTests
     public async Task UnexpectedPartialResponseCannotBecomeACompletedMedium()
     {
         using TempDirectory directory = new TempDirectory();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent)
             {
                 Content = new ByteArrayContent(Payload[..3])
-            })));
+            }));
         IThread thread = board.GetThread(new Uri("https://stub.test/g/thread/123"));
         DownloadItem item = new DownloadItem(new Uri("https://stub.test/media/456.bin"),
             Path.Combine(directory.Path, "456.bin"), board, thread, "456");
@@ -293,9 +293,9 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         ManualWorkerTime clock = new ManualWorkerTime();
-        StalledBodyStream body = new StalledBodyStream(ignoreCancellation, emitPrefix: true);
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) })));
+        using StalledBodyStream body = new StalledBodyStream(ignoreCancellation, emitPrefix: true);
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -319,9 +319,9 @@ public sealed class DownloadWorkerTests
         using TempDirectory directory = new TempDirectory();
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         ManualWorkerTime clock = new ManualWorkerTime();
-        StalledBodyStream body = new StalledBodyStream(ignoreCancellation: true);
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) })));
+        using StalledBodyStream body = new StalledBodyStream(ignoreCancellation: true);
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -349,9 +349,9 @@ public sealed class DownloadWorkerTests
         using TempDirectory directory = new TempDirectory();
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         ManualWorkerTime clock = new ManualWorkerTime();
-        DelayedBodyContent content = new DelayedBodyContent();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content })));
+        using DelayedBodyContent content = new DelayedBodyContent();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -370,7 +370,7 @@ public sealed class DownloadWorkerTests
             clock.Advance(TimeSpan.FromSeconds(1));
             await Assert.ThrowsAsync<TimeoutException>(() => execution.WaitAsync(TestWait.Timeout));
         }
-        TrackingBodyStream lateBody = new TrackingBodyStream();
+        using TrackingBodyStream lateBody = new TrackingBodyStream();
         content.Complete(lateBody);
         await TestWait.UntilAsync(() => lateBody.WasDisposed, "A body arriving after its deadline was not disposed.");
 
@@ -385,9 +385,9 @@ public sealed class DownloadWorkerTests
         using TempDirectory directory = new TempDirectory();
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         ManualWorkerTime clock = new ManualWorkerTime();
-        DrainingBodyStream body = new DrainingBodyStream();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) })));
+        using DrainingBodyStream body = new DrainingBodyStream();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -411,9 +411,9 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         ManualWorkerTime clock = new ManualWorkerTime();
-        GatedBodyStream body = new GatedBodyStream();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) })));
+        using GatedBodyStream body = new GatedBodyStream();
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(body) }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1L << 30), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -439,8 +439,8 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         ManualWorkerTime clock = new ManualWorkerTime();
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) })));
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) }));
         DownloadItem item = CreateItem(board, directory);
         DownloadWorker worker = new DownloadWorker(item, new BandwidthLimiter(1, clock), new MediaStore(),
             TimeSpan.FromSeconds(1), clock);
@@ -462,9 +462,9 @@ public sealed class DownloadWorkerTests
     {
         using TempDirectory directory = new TempDirectory();
         ManualWorkerTime clock = new ManualWorkerTime();
-        StalledBodyStream stalled = new StalledBodyStream(ignoreCancellation: true);
+        using StalledBodyStream stalled = new StalledBodyStream(ignoreCancellation: true);
         TaskCompletionSource nextRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using StubImageBoard board = new StubImageBoard(new DelegateHandler((request, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
         {
             HttpContent content;
             if (request.RequestUri!.AbsolutePath.EndsWith("stall.bin", StringComparison.Ordinal))
@@ -475,7 +475,7 @@ public sealed class DownloadWorkerTests
                 content = new ByteArrayContent(Payload);
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
-        }));
+        });
         IThread firstThread = board.GetThread(new Uri("https://stub.test/g/thread/1"));
         IThread secondThread = board.GetThread(new Uri("https://stub.test/g/thread/2"));
         DownloadItem first = new DownloadItem(new Uri("https://stub.test/media/stall.bin"),
