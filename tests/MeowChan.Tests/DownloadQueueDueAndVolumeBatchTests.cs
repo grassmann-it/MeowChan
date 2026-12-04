@@ -165,7 +165,7 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
         await started.Task.WaitAsync(Timeout);
         release.SetResult();
 
-        Assert.All(await Task.WhenAll(checks).WaitAsync(Timeout), Assert.False);
+        Assert.All(await Task.WhenAll(checks).WaitAsync(Timeout), ready => Assert.False(ready));
         Assert.Equal(1, measurements);
         Assert.Equal("target-unavailable", Assert.Single(gate.Snapshot()).Reason);
     }
