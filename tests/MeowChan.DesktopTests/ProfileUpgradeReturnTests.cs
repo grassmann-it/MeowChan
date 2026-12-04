@@ -7,6 +7,10 @@ using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -1021,8 +1025,10 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
     }
 
-    [Fact]
-    public void FreshMigrationOpensWithoutAReturnPromptAndOffersReturnInProfileBackups() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(1380, false)]
+    [InlineData(740, true)]
+    public void FreshMigrationOpensWithoutAReturnPromptAndOffersReturnInProfileBackups(int width, bool compact) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory root = new();
@@ -1030,12 +1036,17 @@ public sealed class ProfileUpgradeReturnTests
         Config settings = Config.LoadConfig(source);
         settings.FirstRunSetupPending = false;
         settings.Language = "en";
+        settings.WindowWidth = width;
         settings.SaveConfig();
         await using DesktopSessionHost session = new(source, providers: [], admitProfileUpgrade: true);
         Assert.True(session.OfferProfileReturnAtStartup);
         Assert.False(session.LegacyProfileSourceChanged);
         // Keep this headless interaction check free of transitions that can outlive its scoped clock.
-        await using MainWindow main = new(session) { Classes = { MotionPolicy.OffClass } };
+        await using MainWindow main = new(session)
+        {
+            Classes = { MotionPolicy.OffClass },
+            ProfileRegistryPath = Path.Combine(root.Path, "profiles.json")
+        };
         const string returnPromptId = "ProfileUpgradeReturn";
         using IDisposable reduceDialogMotion = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
         {
@@ -1050,6 +1061,7 @@ public sealed class ProfileUpgradeReturnTests
         var lifetime = new ClassicDesktopStyleApplicationLifetime();
         App.SetMainWindow(lifetime, main);
         main.Show();
+        main.PlatformImpl!.Activated?.Invoke();
 
         main.UpdateLayout();
         await BooruTestSupport.WaitAsync(() => main.GetVisualDescendants().OfType<FeedbackToastContent>()
@@ -1061,26 +1073,29 @@ public sealed class ProfileUpgradeReturnTests
         Assert.DoesNotContain(main.OwnedWindows, window =>
             AutomationProperties.GetAutomationId(window) is returnPromptId or "ProfileUpgradeSourceChanged");
 
-        main.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Activate(main, main.FindControl<Button>("SettingsNavigationButton")!);
         Assert.True(main.SettingsPageVisible);
         SettingsEditor editor = main.SettingsEditor;
-        // Selecting Settings is synchronous; its hosted editor and responsive navigation need a layout pass.
-        await Dispatcher.UIThread.InvokeAsync(main.UpdateLayout, DispatcherPriority.Background);
+        ContextGestures.Settle(main);
         Assert.True(editor.CanOpenSectionNavigation);
         const string storageSection = "settings.worker-budgets";
         var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
-        if (categories.IsEffectivelyVisible)
+        var sections = editor.FindControl<SectionNavigationControl>("SettingsSections")!;
+        Assert.Equal(!compact, categories.IsEffectivelyVisible);
+        Assert.Equal(compact, sections.IsEffectivelyVisible);
+        if (compact)
         {
-            Button storage = Assert.Single(categories.Children.OfType<Button>(), button => Equals(button.Tag, storageSection));
-            Assert.True(storage.IsEffectivelyVisible && storage.IsEffectivelyEnabled);
-            storage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(sections.IsExpanded);
+            ToggleButton opener = Assert.Single(sections.GetVisualDescendants().OfType<ToggleButton>(),
+                button => button.IsEffectivelyVisible);
+            Activate(main, opener);
+            Assert.True(sections.IsExpanded);
+            ContextGestures.Settle(main);
         }
-        else
-        {
-            editor.OpenSectionNavigation();
-            Assert.True(editor.CanGoToSection(storageSection));
-            editor.GoToSection(storageSection);
-        }
+        Control navigation = compact ? sections : categories;
+        Button storage = Assert.Single(navigation.GetVisualDescendants().OfType<Button>(),
+            button => Equals(button.Tag, storageSection));
+        Activate(main, storage);
         ContextGestures.Settle(main);
         Expander backups = SidePanelDesignTests.ById<Expander>(editor, "ProfileBackups");
         Assert.True(backups.IsEffectivelyVisible);
@@ -1102,7 +1117,7 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Equal("Return to 1.1.3…", restore.Content);
         Assert.True(restore.IsEffectivelyEnabled);
         Assert.Contains(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == "ProfileBackupOpen-before-upgrade");
-        restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Activate(main, restore);
         await BooruTestSupport.WaitAsync(() => main.OwnedWindows.Any(window => window.IsVisible &&
             AutomationProperties.GetAutomationId(window) == returnPromptId), "the restore prompt from profile backups");
         Window prompt = Assert.Single(main.OwnedWindows, window => window.IsVisible && AutomationProperties.GetAutomationId(window) == returnPromptId);
@@ -1113,6 +1128,16 @@ public sealed class ProfileUpgradeReturnTests
         close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => !prompt.IsVisible && !main.OwnedWindows.Contains(prompt) && restore.IsEffectivelyEnabled,
             "the restore prompt to close and re-enable the backup action");
+
+        static void Activate(Window window, Button button)
+        {
+            Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+            Assert.True(button.IsTabStop);
+            Assert.True(button.Focus(NavigationMethod.Tab));
+            Assert.Same(button, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+        }
     });
 
     [Theory]
