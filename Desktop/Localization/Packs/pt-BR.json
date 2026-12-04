@@ -530,7 +530,7 @@
     "tagging.back.undoSkip": "Desfazer o pulo da mídia",
     "tagging.back.undoDone": "Desfazer a marcação da mídia como concluída",
     "tagging.checklist.apply": "Adicionar tag e concluir",
-    "tagging.checklist.batch": "Faltam tags da lista em {0} itens selecionados ou não foi possível verificá-las. Concluir a seleção sem adicionar tags?",
+    "tagging.checklist.batch": "Faltam tags da lista ou não foi possível verificá-las (itens selecionados afetados: {0}). Concluir a seleção sem adicionar tags?",
     "tagging.checklist.bypass": "Concluir sem adicionar",
     "tagging.checklist.delete": "A lista de verificação do grupo também será removida.",
     "tagging.checklist.edit": "Lista de verificação de tags · {0}",

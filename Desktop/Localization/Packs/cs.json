@@ -6853,7 +6853,7 @@
     "booru.searchMemory.noPins": "Pro tento zdroj nejsou připnuté žádné štítky.",
     "booru.searchMemory.noHistory": "Pro tento zdroj nejsou v historii dokončená hledání podle štítků.",
     "booru.searchMemory.failed": "Místní seznam hledání nelze načíst ani upravit.",
-    "booru.searchMemory.pinLimit": "Pro tento zdroj lze připnout až {0} štítků.",
+    "booru.searchMemory.pinLimit": "Nejvyšší počet připnutých štítků pro tento zdroj: {0}.",
     "booru.searchMemory.pinScopeLimit": "Štítky lze připnout pro nejvýše {0} instancí zdrojů.",
     "media.collections.title": "Sbírky",
     "media.collections.saveCurrent": "Uložit aktuální filtry…",

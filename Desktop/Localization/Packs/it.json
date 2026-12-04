@@ -530,7 +530,7 @@
     "tagging.back.undoSkip": "Annulla il salto del contenuto",
     "tagging.back.undoDone": "Annulla la marcatura del contenuto come completato",
     "tagging.checklist.apply": "Aggiungi il tag e termina",
-    "tagging.checklist.batch": "Per {0} elementi selezionati mancano tag della lista o non è stato possibile verificarli. Terminare senza aggiungere tag?",
+    "tagging.checklist.batch": "Mancano tag della lista o non è stato possibile verificarli (elementi selezionati interessati: {0}). Terminare senza aggiungere tag?",
     "tagging.checklist.bypass": "Termina senza aggiungere",
     "tagging.checklist.delete": "Verrà rimossa anche la lista di controllo del gruppo.",
     "tagging.checklist.edit": "Lista di controllo dei tag · {0}",

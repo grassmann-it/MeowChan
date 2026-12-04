@@ -19,7 +19,7 @@ internal static class TagQueueCatalog
         ("tagging.checklist.unavailable", "The checklist could not be verified or tags cannot be added to this item right now. You can finish without adding a tag.", "Die Checkliste lässt sich gerade nicht prüfen oder dieser Eintrag lässt sich gerade nicht taggen. Du kannst ohne Ergänzung fertigstellen."),
         ("tagging.checklist.suggested", "Suggested tags", "Vorgeschlagene Tags"),
         ("tagging.checklist.apply", "Add tag and finish", "Tag ergänzen und fertigstellen"),
-        ("tagging.checklist.batch", "Checklist tags are missing or could not be verified for {0} selected items. Finish the selection without adding tags?", "Bei {0} ausgewählten Einträgen fehlen Checklisten-Tags oder lassen sich nicht prüfen. Auswahl ohne Ergänzung fertigstellen?"),
+        ("tagging.checklist.batch", "Checklist tags are missing or could not be verified (selected items affected: {0}). Finish the selection without adding tags?", "Checklisten-Tags fehlen oder konnten nicht geprüft werden (betroffene ausgewählte Einträge: {0}). Auswahl ohne Ergänzung fertigstellen?"),
         ("tagging.checklist.bypass", "Finish without adding", "Ohne Ergänzung fertigstellen"),
         ("media.selection.queue", "Add to tagging queue", "Zur Tagging-Warteschlange"),
         ("media.selection.queue.hint", "Adds the selected media files to the tagging queue. Nothing is tagged by adding.", "Fügt die ausgewählten Mediendateien der Tagging-Warteschlange hinzu. Beim Hinzufügen wird nichts getaggt."),

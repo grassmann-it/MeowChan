@@ -22,7 +22,7 @@ internal static class BooruSearchTabsCatalog
         ("booru.searchMemory.noPins", "No pinned tags for this source.", "Für diese Quelle sind keine Tags angeheftet."),
         ("booru.searchMemory.noHistory", "No completed tag searches for this source.", "Für diese Quelle gibt es keine abgeschlossenen Tag-Suchen."),
         ("booru.searchMemory.failed", "Could not read or change the local search list.", "Die lokale Suchliste konnte nicht gelesen oder geändert werden."),
-        ("booru.searchMemory.pinLimit", "You can pin up to {0} tags for this source.", "Du kannst bis zu {0} Tags für diese Quelle anheften."),
+        ("booru.searchMemory.pinLimit", "Maximum pinned tags for this source: {0}.", "Höchstzahl angehefteter Tags für diese Quelle: {0}."),
         ("booru.searchMemory.pinScopeLimit", "You can pin tags for up to {0} source instances.", "Du kannst für bis zu {0} Quelleninstanzen Tags anheften."),
         ("booru.tabs.source", "Search source", "Suchquelle"),
         ("booru.tabs.watchers", "Watchers", "Suchbeobachtungen"),

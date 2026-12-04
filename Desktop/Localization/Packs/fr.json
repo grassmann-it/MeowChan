@@ -530,7 +530,7 @@
     "tagging.back.undoSkip": "Annuler le passage du média",
     "tagging.back.undoDone": "Annuler le marquage du média comme terminé",
     "tagging.checklist.apply": "Ajouter l’étiquette et terminer",
-    "tagging.checklist.batch": "Les étiquettes de la liste manquent ou n’ont pas pu être vérifiées pour {0} éléments sélectionnés. Terminer la sélection sans ajout ?",
+    "tagging.checklist.batch": "Les étiquettes de la liste manquent ou n’ont pas pu être vérifiées (éléments sélectionnés concernés : {0}). Terminer la sélection sans ajout ?",
     "tagging.checklist.bypass": "Terminer sans ajout",
     "tagging.checklist.delete": "La liste de contrôle du groupe sera également supprimée.",
     "tagging.checklist.edit": "Liste de contrôle des étiquettes · {0}",

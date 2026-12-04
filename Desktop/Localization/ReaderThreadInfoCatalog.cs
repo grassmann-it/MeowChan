@@ -7,7 +7,7 @@ internal static class ReaderThreadInfoCatalog
         ("readerThreadInfo.open", "Thread info", "Thread-Info"),
         ("readerThreadInfo.openDay", "Jump to day…", "Zum Datum…"),
         ("readerThreadInfo.days", "Jump to day ({0})", "Zum Datum springen ({0})"),
-        ("readerThreadInfo.day", "{0} · {1} posts", "{0} · {1} Beiträge"),
+        ("readerThreadInfo.day", "{0} · Posts: {1}", "{0} · Beiträge: {1}"),
         ("readerThreadInfo.undated", "Unknown date", "Unbekanntes Datum"),
         ("readerThreadInfo.onePostDay", "{0} · 1 post", "{0} · 1 Beitrag"),
         ("readerThreadInfo.media", "Media ({0})", "Medien ({0})"),

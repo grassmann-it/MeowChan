@@ -530,7 +530,7 @@
     "tagging.back.undoSkip": "Deshacer la omisión del archivo",
     "tagging.back.undoDone": "Deshacer el marcado del archivo como completado",
     "tagging.checklist.apply": "Añadir etiqueta y finalizar",
-    "tagging.checklist.batch": "Faltan etiquetas de la lista en {0} elementos seleccionados o no se han podido comprobar. ¿Finalizar la selección sin añadir etiquetas?",
+    "tagging.checklist.batch": "Faltan etiquetas de la lista o no se han podido comprobar (elementos seleccionados afectados: {0}). ¿Finalizar la selección sin añadir etiquetas?",
     "tagging.checklist.bypass": "Finalizar sin añadir",
     "tagging.checklist.delete": "También se eliminará la lista de comprobación del grupo.",
     "tagging.checklist.edit": "Lista de comprobación de etiquetas · {0}",
