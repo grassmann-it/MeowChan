@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Http;
-using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
 
@@ -30,7 +29,7 @@ public sealed partial class MediaStore
 
     private async Task<(MediaCommitResult? Result, bool Ambiguous)> TryRestoreStrictAsync(MediaManifest manifest,
         DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token,
-        RegularProfileFileIdentity? manifestStamp)
+        VerifiedManifestStamp? manifestStamp)
     {
         manifest.AssetsByRequestedName ??= manifest.Assets.Values.ToLookup(asset => asset.RequestedFileName, StringComparer.Ordinal);
         MediaManifestEntry[] candidates = manifest.AssetsByRequestedName[Path.GetFileName(item.DestinationPath)]
@@ -51,8 +50,9 @@ public sealed partial class MediaStore
                 captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
             if (digest == null) continue;
             verified++;
-            result = ToResult(item, path!, digest, true) with
-            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp) };
+            MediaCommitResult verifiedResult = ToResult(item, path!, digest, true);
+            result = verifiedResult with
+            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, verifiedResult.AssetId!) };
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
@@ -193,7 +193,7 @@ public sealed partial class MediaStore
     }
 
     private async Task<MediaCommitResult?> TryRestoreBoundAsync(MediaManifest manifest, DownloadItem item, string directory, CancellationToken token,
-        Action<string>? observeBoundDigest, RegularProfileFileIdentity? manifestStamp)
+        Action<string>? observeBoundDigest, VerifiedManifestStamp? manifestStamp)
     {
         if (item.AttachmentReferences.Count == 0) return null;
         MediaAttachmentBinding? first = null;
@@ -233,7 +233,7 @@ public sealed partial class MediaStore
         ValidateBindingCollisions(manifest, item, first.AssetId, actual);
         return new MediaCommitResult(path!, digest.Length, digest.Sha256, true) {
             AssetId = first.AssetId, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
-            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp),
+            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, first.AssetId),
             AttachmentRevisionKeys = Array.AsReadOnly(item.AttachmentReferences.Select(reference => reference.RevisionKey).ToArray()) };
     }
 }

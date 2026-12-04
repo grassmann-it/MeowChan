@@ -66,6 +66,28 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task AnOwnedManifestCommitDoesNotReviveProofFromBeforeAnExternalEdit()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem first = Item(board, directory.Path, 0, bound: true);
+        DownloadItem added = Item(board, directory.Path, 1, bound: true);
+        first = first.WithWorkAuthority(first.Thread.Url, 1);
+        added = added.WithWorkAuthority(added.Thread.Url, 1);
+        MediaStore store = new();
+
+        VerifiedOriginalStamp previous = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, first)).Verification);
+        Assert.True(previous.Matches());
+        string path = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        await File.AppendAllTextAsync(path, "\n");
+        Assert.False(previous.Matches());
+
+        VerifiedOriginalStamp current = Assert.IsType<VerifiedOriginalStamp>((await Commit(store, added)).Verification);
+        Assert.True(current.Matches());
+        Assert.False(previous.Matches());
+    }
+
+    [Fact]
     public async Task PrettyManifestMigratesOnceAndSubsequentIdenticalCommitsKeepItsIdentity()
     {
         using TempDirectory directory = new();

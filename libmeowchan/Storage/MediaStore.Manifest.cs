@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -9,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Diagnostics;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
@@ -25,6 +27,21 @@ public sealed partial class MediaStore
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly object _writerManifestSync = new();
     private long _cachedManifestBytes;
+    private readonly ConditionalWeakTable<IThread, Dictionary<string, VerifiedManifestStamp>> _verifiedManifests = new();
+
+    // Receipts outlive eviction of the parsed writer manifest. Keep their generations scoped to the live watch.
+    private VerifiedManifestStamp? GetVerifiedManifest(DownloadItem item, string directory, RegularProfileFileIdentity? identity)
+    {
+        if (item.WorkResourceUrl == null || identity is not { } current || current.Inode == 0 && current.InodeHigh == 0) return null;
+        var manifests = _verifiedManifests.GetValue(item.Thread, static _ => new(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal));
+        lock (manifests)
+        {
+            if (!manifests.TryGetValue(directory, out VerifiedManifestStamp? stamp) || !stamp.IsCurrent(current))
+                manifests[directory] = stamp = new VerifiedManifestStamp(current);
+            return stamp;
+        }
+    }
 
     // The directory lease covers these reads and later edits. A caller detaches the
     // object before mutation and returns it to the cache only after a successful save.
@@ -295,7 +312,7 @@ public sealed partial class MediaStore
 
     private async Task<RegularProfileFileIdentity?> SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
         LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, Action? verifyLocalPublication = null,
-        bool changed = true)
+        bool changed = true, VerifiedManifestStamp? verifiedManifest = null, string? changedAssetId = null)
     {
         RequireTargetVolume(directory, item, localImportTarget);
         string destination = Path.Combine(directory, ManifestFileName);
@@ -351,21 +368,29 @@ public sealed partial class MediaStore
             }
 
             RequireTargetVolume(directory, item, localImportTarget);
-            if (verifyLocalPublication == null) _moveFile(temporaryPath, destination, true);
+            bool canAdvanceVerification = false;
+            if (verifyLocalPublication == null) Publish();
             else item!.ContentProfileLease!.RunExclusive(() =>
             {
                 verifyLocalPublication();
-                _moveFile(temporaryPath, destination, true);
+                Publish();
                 return true;
             });
             ownsTemporary = false;
             RegularProfileFileIdentity? stamp = ReadRenamedStamp(destination, stagedStamp);
+            if (canAdvanceVerification && stamp is { } published) verifiedManifest!.Advance(published, changedAssetId);
             RememberWriterManifest(directory, new ManifestRead(manifestRead.Manifest, false, false, null, manifestRead.Manifest.Version)
             {
                 Identity = stamp, Canonical = true
             });
             PerformanceDiagnostics.Record("media.manifest.write", value: bytes!.Length);
             return stamp;
+
+            void Publish()
+            {
+                canAdvanceVerification = verifiedManifest != null && RegularProfileFile.TryGetIdentity(destination) == manifestRead.Identity;
+                _moveFile(temporaryPath, destination, true);
+            }
         }
         finally
         {

@@ -125,7 +125,7 @@ public sealed partial class MediaStore
             using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
             LocalOriginalTargetProof? localTarget = observeBoundTarget == null ? null : ReadLocalOriginalTarget(item, directory);
             ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
-            RegularProfileFileIdentity? manifestStamp = item.WorkResourceUrl != null ? manifestRead.Identity : null;
+            VerifiedManifestStamp? manifestStamp = GetVerifiedManifest(item, directory, manifestRead.Identity);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
             RequireAvailableBindings(manifestRead.Manifest, item, directory);
@@ -402,6 +402,7 @@ public sealed partial class MediaStore
                 string publishedPath = destination;
                 bool reused = false;
                 RegularProfileFileIdentity? damagedOriginal = null;
+                RegularProfileFileIdentity? publishedStamp = null;
                 MediaActualIntegrity actual = Actual(digest);
                 var bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
 
@@ -413,9 +414,15 @@ public sealed partial class MediaStore
                     && (!File.Exists(path) || HasConflictingBinding(path));
 
                 bool destinationReserved = IsReservedForBoundOriginal(destination);
-                Task<bool> HasSamePublishContentAsync(string path) => localTargetRoot == null
-                    ? HasSameContentAsync(path, digest, cancellationToken, counters)
-                    : HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters);
+                async Task<bool> HasSamePublishContentAsync(string path)
+                {
+                    if (localTargetRoot != null)
+                        return await HasSameLocalContentAsync(path, localTargetRoot, digest, cancellationToken, counters).ConfigureAwait(false);
+                    FileDigest? matching = await FindSameContentAsync(path, digest, cancellationToken, counters,
+                        captureIdentity: item.WorkResourceUrl != null).ConfigureAwait(false);
+                    publishedStamp = matching?.Identity;
+                    return matching != null;
+                }
 
                 // An exact prior binding is immutable, even when another version became current.
                 string? boundPath = BoundPathForCommit(manifestRead.Manifest, item, digest, directory);
@@ -508,7 +515,6 @@ public sealed partial class MediaStore
                 // Park authorizes and journals its move under the same profile lease. Keep the final name
                 // check and no-replace publish together, including files with a conflict suffix.
                 LocalOriginalReceipt? localOriginal = null;
-                RegularProfileFileIdentity? publishedStamp = null;
                 if (item.ContentProfileLease is { } lease) lease.RunExclusive(Publish);
                 else Publish();
 
@@ -554,12 +560,17 @@ public sealed partial class MediaStore
                         RequireCurrentLocalSource(localSource!);
                         LegacyTrashMediaAccess.RequireAvailable(localOwner.ProfileDirectory, publishedPath);
                         RegularProfileFileIdentity verified = localPublication.EnsureCurrent();
+                        if (reused) publishedStamp = verified;
                         if (!reused) localOriginal = CaptureLocalOriginal(localOwner, directory, publishedPath, digest, verified);
                     };
                 }
 
                 AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
                     reference => !manifestRead.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)));
+                VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, manifestRead.Identity);
+                // Download commits only add bindings. The selected asset's metadata can also change.
+                MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
+                    ? savedAsset.Entry with { } : null;
                 bool manifestChanged;
                 if (boundAssetId == null)
                 {
@@ -579,12 +590,14 @@ public sealed partial class MediaStore
                 IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
                     ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
                     : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
+                string? changedAssetId = previousAsset != null && previousAsset != manifestRead.Manifest.Assets[assetId].Entry ? assetId : null;
                 RegularProfileFileIdentity? manifestStamp = await SaveManifestAsync(directory, manifestRead, CancellationToken.None,
-                    item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged).ConfigureAwait(false);
+                    item: item, verifyLocalPublication: verifyLocalManifest, changed: manifestChanged,
+                    verifiedManifest: verifiedManifest, changedAssetId: changedAssetId).ConfigureAwait(false);
                 return ToResult(item, publishedPath, digest, reused) with
                 {
                     AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal,
-                    Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, manifestStamp)
+                    Verification = VerifiedOriginalStamp.Create(publishedPath, publishedStamp, GetVerifiedManifest(item, directory, manifestStamp), assetId)
                 };
             }
             finally
@@ -890,12 +903,15 @@ public sealed partial class MediaStore
         }
     }
 
-    private async Task<bool> HasSameContentAsync(string path, FileDigest expected, CancellationToken cancellationToken,
-        SourceCounters? counters = null)
+    private async Task<bool> HasSameContentAsync(string path, FileDigest expected, CancellationToken cancellationToken)
+        => await FindSameContentAsync(path, expected, cancellationToken).ConfigureAwait(false) != null;
+
+    private async Task<FileDigest?> FindSameContentAsync(string path, FileDigest expected, CancellationToken cancellationToken,
+        SourceCounters? counters = null, bool captureIdentity = false)
     {
         FileDigest? actual = await TryHashFileAsync(path, cancellationToken, expected.Length, counters,
-            additional: AdditionalDigests.None).ConfigureAwait(false);
-        return actual != null && actual.Length == expected.Length && actual.Sha256 == expected.Sha256;
+            captureIdentity: captureIdentity, additional: AdditionalDigests.None).ConfigureAwait(false);
+        return actual != null && actual.Length == expected.Length && actual.Sha256 == expected.Sha256 ? actual : null;
     }
 
     private async Task<FileDigest?> VerifyManifestFileAsync(DownloadItem item, string cacheKey, string actualPath,
