@@ -315,7 +315,7 @@ public partial class MainWindow
 
             _taglineHistoryDirty = true;
             if (release || newDailyChoice || firstDisplay)
-                _ = FlushTaglineHistoryAsync();
+                OpenActions.Start(FlushTaglineHistoryAsync, "tagline.history");
             else
                 QueueTaglineHistorySave();
         }, DispatcherPriority.Background);
@@ -324,7 +324,7 @@ public partial class MainWindow
     private void QueueTaglineHistorySave()
     {
         _taglineHistoryTimer ??= new DispatcherTimer(TimeSpan.FromMinutes(5), DispatcherPriority.Background,
-            (_, _) => { _ = FlushTaglineHistoryAsync(); });
+            (_, _) => OpenActions.Start(FlushTaglineHistoryAsync, "tagline.history"));
         if (!_taglineHistoryTimer.IsEnabled) _taglineHistoryTimer.Start();
     }
 

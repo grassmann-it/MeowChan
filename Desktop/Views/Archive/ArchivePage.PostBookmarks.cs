@@ -162,7 +162,11 @@ public partial class ArchivePage
         {
             bool CanSaveAnchor() => textAnchor != null && SavePostBookmarkText != null && CanUsePostBody(thread, row);
             builder.Item("post-bookmarks.save-text", Texts.T("bookmarks.saveText"),
-                () => { if (CanSaveAnchor()) _ = SaveTextAnchorAsync(new PostBookmarkKey(thread, row.Id), textAnchor!); },
+                () =>
+                {
+                    if (CanSaveAnchor())
+                        OpenActions.Start(() => SaveTextAnchorAsync(new PostBookmarkKey(thread, row.Id), textAnchor!), "reader.saveTextBookmark");
+                },
                 available: CanSaveAnchor(), availableWhen: CanSaveAnchor, icon: "bookmark",
                 reason: textAnchor == null ? Texts.T("bookmarks.textSelectionUnavailable") : null);
         }

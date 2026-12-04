@@ -108,7 +108,7 @@ internal sealed partial class GalleryViewer
         _rotationWriteAsset = entry.Key;
         _rotationWrite = WriteSavedRotationAsync(store, entry, _request, degrees, _rotation, _sessionCancellation);
         RefreshSavedRotationMenu();
-        _ = RefreshWhenRotationSavedAsync(_rotationWrite);
+        OpenActions.Start(() => RefreshWhenRotationSavedAsync(_rotationWrite), "gallery.savedRotation");
     }
 
     private async Task RefreshWhenRotationSavedAsync(Task write)

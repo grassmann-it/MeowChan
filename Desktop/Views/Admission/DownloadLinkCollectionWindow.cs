@@ -146,14 +146,14 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         e.Handled = true;
     }
 
-    private async void OnDrop(object? sender, DragEventArgs e)
+    private void OnDrop(object? sender, DragEventArgs e)
     {
         // Read while the platform still owns the transfer.
         OnDragOver(sender, e);
         string? text = _dragContent?.Text;
         EndDrag();
         if (e.DragEffects != DragDropEffects.None && text != null)
-            await CollectAsync(() => Task.FromResult<string?>(text), DownloadLinkOrigin.Drop);
+            OpenActions.Start(() => CollectAsync(() => Task.FromResult<string?>(text), DownloadLinkOrigin.Drop), "downloads.collectLinks.drop");
     }
 
     private void EndDrag()

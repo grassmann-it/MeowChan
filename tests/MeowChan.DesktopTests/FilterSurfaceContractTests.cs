@@ -54,11 +54,13 @@ public sealed class FilterSurfaceContractTests
     [Fact]
     public void TheMediaHeadFollowsThePageGrid()
     {
-        string page = Source("Desktop/Views/Media/MediaPage.cs");
-        Assert.Contains("Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8)", page);
+        string layout = Source("Desktop/Views/Media/MediaPage.Layout.cs");
+        Assert.Contains("Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8)", layout);
         Assert.Equal(12d, MediaToolbarLayout.HorizontalMargin);
-        Assert.Contains("Classes = { \"workspace-page-header\" }", page);
-        Assert.Contains("_headerBody = new() { Spacing = 8 }", page);
+        Assert.Contains("Classes = { \"workspace-page-header\" }", layout);
+        Assert.Contains("Grid.SetColumn(_pageHeader, surfaceColumn);", layout);
+        Assert.Contains("Grid.SetColumn(surface, surfaceColumn);", layout);
+        Assert.Contains("_headerBody = new() { Spacing = 8 }", Source("Desktop/Views/Media/MediaPage.cs"));
     }
 
     [Fact]

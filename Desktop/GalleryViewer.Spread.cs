@@ -35,9 +35,9 @@ internal sealed partial class GalleryViewer
         Name = "GallerySpreadMissing", Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly RadioButton _spreadSingle = new() { GroupName = "GalleryPageLayout" };
-    private readonly RadioButton _spreadLtr = new() { GroupName = "GalleryPageLayout" };
-    private readonly RadioButton _spreadRtl = new() { GroupName = "GalleryPageLayout" };
+    private readonly RadioButton _spreadSingle = new();
+    private readonly RadioButton _spreadLtr = new();
+    private readonly RadioButton _spreadRtl = new();
     private readonly CheckBox _spreadCover = new();
 
     private SpreadMode _spreadMode;
@@ -61,6 +61,9 @@ internal sealed partial class GalleryViewer
 
     private void InitializeSpreadMenu()
     {
+        // The menu rows can be detached. Their selection must still belong to this viewer alone.
+        string group = $"GalleryPageLayout-{Guid.NewGuid():N}";
+        _spreadSingle.GroupName = _spreadLtr.GroupName = _spreadRtl.GroupName = group;
         AddSpreadChoice(_spreadSingle, "gallery.spread.single", SpreadMode.Single);
         AddSpreadChoice(_spreadLtr, "gallery.spread.ltr", SpreadMode.LeftToRight);
         AddSpreadChoice(_spreadRtl, "gallery.spread.rtl", SpreadMode.RightToLeft);
@@ -146,7 +149,7 @@ internal sealed partial class GalleryViewer
         {
             ClearSpread();
             _spreadNeighborEntry = entry;
-            _ = LoadSpreadNeighborAsync(primary, entry);
+            OpenActions.Start(() => LoadSpreadNeighborAsync(primary, entry), "gallery.spread");
         }
         PresentSpreadStage();
     }

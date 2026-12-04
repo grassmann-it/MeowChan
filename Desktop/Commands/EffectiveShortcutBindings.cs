@@ -117,7 +117,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 36;
+    public const int DefaultsRevision = 37;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -131,6 +131,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["booru.preview-privacy"] = 37,
         ["booru.tabs.reopen"] = 36,
         ["workspace.command-palette"] = 35,
         ["reader.history-forward"] = 34,
@@ -306,7 +307,8 @@ public sealed class EffectiveShortcutBindings
     private static readonly HashSet<string> MacOnlyDefaultChanges = new(StringComparer.Ordinal)
     {
         "window.fullscreen", "viewer.shortcut-help", "watch.remove", "archive.delete-permanently", "thread.details",
-        "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close"
+        "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close",
+        "booru.preview-privacy"
     };
     /// <summary>Whether the default of <paramref name="id"/> yields to saved bindings on <paramref name="platform"/>.</summary>
     public static bool YieldsOn(string id, ShortcutPlatform platform) =>
@@ -474,6 +476,7 @@ public sealed class EffectiveShortcutBindings
             // (W for watch, L for "load all"); ⇧⌘F7 / ⇧⌘F8 stay extras.
             "booru.search.watch" => Of("Primary+Alt+W", "Primary+Shift+F7"),
             "booru.search.download-all" => Of("Primary+Alt+L", "Primary+Shift+F8"),
+            "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
             _ => null
         };
     }

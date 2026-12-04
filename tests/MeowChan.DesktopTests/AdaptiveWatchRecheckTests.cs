@@ -25,8 +25,8 @@ public sealed class AdaptiveWatchRecheckTests
     public async Task ADesktopWatchUsesAdaptiveDefaultsAndCanSwitchToItsFixedProfileInterval()
     {
         using var profile = new TempDirectory();
-        string media = Path.Combine(profile.Path, "media");
-        var config = new Config { AutomaticUpdateChecks = false, DownloadPath = media, RecheckTimer = 75 };
+        string media = Directory.CreateDirectory(Path.Combine(profile.Path, "media")).FullName;
+        var config = new Config { AutomaticUpdateChecks = false, DownloadsPaused = false, DownloadPath = media, RecheckTimer = 75 };
         config.SaveConfig(profile.Path);
         string settingsPath = Path.Combine(profile.Path, "settings.json");
         JsonObject legacySettings = JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
@@ -38,8 +38,11 @@ public sealed class AdaptiveWatchRecheckTests
         var clock = new CheckClock();
         using var transport = new ThreadTransport(check => Posts(hasReply: check > 1));
         using var client = new HttpClient(transport);
-        await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, clock)]);
+        await using var host = new DesktopSessionHost(profile.Path, [new ClockedBoard(client, clock)], downloadClock: clock);
         await host.StartAsync().WaitAsync(Deadline);
+        Assert.True(host.Config.AdaptiveRecheckEnabled);
+        Assert.Equal((60, 10, 900), (host.Config.AdaptiveRecheckStartSeconds,
+            host.Config.AdaptiveRecheckMinimumSeconds, host.Config.AdaptiveRecheckMaximumSeconds));
         Assert.NotNull((await host.AddAsync(ThreadUrl).WaitAsync(Deadline)).WatchId);
 
         await clock.ExpectAsync(60);
@@ -233,9 +236,13 @@ public sealed class AdaptiveWatchRecheckTests
         private readonly Channel<(TimeSpan Delay, TaskCompletionSource Release)> _waits =
             Channel.CreateUnbounded<(TimeSpan, TaskCompletionSource)>();
         private (TimeSpan Delay, TaskCompletionSource Release) _current;
-        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
+        private long _ticks;
 
-        public override DateTimeOffset GetUtcNow() => _now;
+        // The catalog-aware path subtracts monotonic elapsed time, while a deferred
+        // reply sets a wall-clock deadline. Advance both only when the test releases a check.
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
 
         internal Task WaitAsync(TimeSpan delay, CancellationToken cancellationToken)
         {
@@ -252,7 +259,7 @@ public sealed class AdaptiveWatchRecheckTests
 
         internal void Advance()
         {
-            _now += _current.Delay;
+            Interlocked.Add(ref _ticks, _current.Delay.Ticks);
             _current.Release.SetResult();
         }
     }
