@@ -25,9 +25,16 @@ public sealed class DvachPluginTests
         Assert.Equal(SourceMaturity.Experimental, source.Maturity);
         Assert.Equal(PostOrderKind.DecimalPostId, source.PostOrder);
         Assert.Equal("2ch.su", Assert.Single(source.Routes, r => r.Kind == SourceResourceKind.Thread && r.IsCanonical).Host);
-        Assert.Contains(source.Routes, r => r.Host == "2ch.hk" && r.Kind == SourceResourceKind.Thread && !r.IsCanonical);
-        Assert.Contains(source.HttpHosts, h => h.Host == "2ch.hk" && h.Purpose.HasFlag(HttpHostPurpose.Metadata));
-        Assert.Equal(HttpHostPurpose.OriginalMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.su").Purpose);
+        foreach (string host in new[] { "2ch.su", "2ch.hk", "2ch.life", "2ch.org" })
+        {
+            Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Board);
+            Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Thread && r.PathTemplate == "/{board}/res/{thread}.html");
+            Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Thread && !r.IsCanonical && r.PathTemplate == "/{board}/arch/{date}/res/{thread}.html");
+            Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Thread && !r.IsCanonical && r.PathTemplate == "/{board}/arch/res/{thread}.html");
+        }
+        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.hk").Purpose);
+        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.su").Purpose);
+        Assert.DoesNotContain(source.HttpHosts, h => h.Host is "2ch.life" or "2ch.org");
         Assert.Single(typeof(DvachPlugin).Assembly.GetExportedTypes(), t => typeof(IPlugin).IsAssignableFrom(t));
         Assert.DoesNotContain(typeof(DvachPlugin).Assembly.GetReferencedAssemblies(), a => a.Name is "libmeowchan" or "MeowChan.PluginHost" or "Avalonia");
     }
@@ -208,5 +215,93 @@ public sealed class DvachPluginTests
         h = Harness(); using var during = new CancellationTokenSource(); h.Http.OnSend = during.Cancel;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => h.ReadThread(during.Token));
         h = Harness(); Assert.IsType<CatalogFailure>(await h.Plugin.ReadCatalogAsync(h.CatalogRequest with { Page = 1 }, h.Context)); Assert.Empty(h.Http.Requests);
+    }
+
+    [Fact]
+    public async Task Live404FallsBackToArchiveJsonAndRewritesArchivedMediaPaths()
+    {
+        byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dvach-archive-thread.json"));
+        var h = Harness();
+        var request = new ThreadReadRequest(new SourceThreadId("2ch", "media", "471209"));
+        h.Http.Handler = req => req.Url.AbsoluteUri switch
+        {
+            "https://2ch.hk/media/res/471209.json" => new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null),
+            "https://2ch.su/media/arch/res/471209.json" => new HostHttpResponse(200,
+                new Uri("https://2ch.su/media/arch/2022-09-23/res/471209.json"), new Dictionary<string, string>(), fixture, h.Validators),
+            _ => throw new InvalidOperationException("Unexpected URL: " + req.Url)
+        };
+
+        var result = Assert.IsType<ThreadSnapshot>(await h.Plugin.ReadThreadAsync(request, h.Context));
+        Assert.Empty(SdkValidation.ValidateThreadResult(request, result, h.Source));
+        var roundtrip = Assert.IsType<ThreadSnapshot>(SdkJson.Deserialize<ThreadReadResult>(SdkJson.Serialize<ThreadReadResult>(result)));
+        Assert.Empty(SdkValidation.ValidateThreadResult(request, roundtrip, h.Source));
+        Assert.Equal(SourceThreadState.Archived, result.Snapshot.SourceState);
+        Assert.Equal("https://2ch.su/media/res/471209.html", result.Snapshot.Url.AbsoluteUri);
+        Assert.Equal("Archived media fixture", result.Snapshot.Title);
+        Assert.Equal(new[] { "471209", "471210", "471211", "471212" }, result.Snapshot.Posts.Select(p => p.PostId));
+        var opFiles = result.Snapshot.Posts[0].Attachments!;
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000001230.jpg", opFiles[0].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000001231.mp4", opFiles[1].Url!.AbsoluteUri);
+        var replyFiles = result.Snapshot.Posts[1].Attachments!;
+        Assert.Equal("https://2ch.su/stickers/pack0001/stk00001.png", replyFiles[0].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000012340.png", replyFiles[1].Url!.AbsoluteUri);
+        Assert.Null(result.Snapshot.Posts[2].Attachments);
+        Assert.Empty(result.Snapshot.Posts[3].Attachments!);
+        Assert.Equal(new[] { "https://2ch.hk/media/res/471209.json", "https://2ch.su/media/arch/res/471209.json" },
+            h.Http.Requests.Select(r => r.Url.AbsoluteUri));
+    }
+
+    [Fact]
+    public async Task Legacy2016ArchiveRelativeSrcPathsRewriteToDatedArchiveOriginals()
+    {
+        byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dvach-archive-legacy-thread.json"));
+        var h = Harness();
+        var request = new ThreadReadRequest(new SourceThreadId("2ch", "media", "2239"));
+        h.Http.Handler = req => req.Url.AbsoluteUri.Contains("/arch/", StringComparison.Ordinal)
+            ? new HostHttpResponse(200, new Uri("https://2ch.su/media/arch/2016-08-14/res/2239.json"), new Dictionary<string, string>(), fixture, null)
+            : new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null);
+
+        var result = Assert.IsType<ThreadSnapshot>(await h.Plugin.ReadThreadAsync(request, h.Context));
+        Assert.Empty(SdkValidation.ValidateThreadResult(request, result, h.Source));
+        Assert.Equal(SourceThreadState.Archived, result.Snapshot.SourceState);
+        var file = Assert.Single(result.Snapshot.Posts[0].Attachments!);
+        Assert.Equal("https://2ch.su/media/arch/2016-08-14/src/2239/1355677722606.gif", file.Url!.AbsoluteUri);
+        Assert.Equal("legacy.gif", file.OriginalFileName);
+    }
+
+    [Fact]
+    public async Task ArchiveFallbackReportsAbsenceOnlyOnValidatedArchive404AndPreservesErrors()
+    {
+        var request = new ThreadReadRequest(new SourceThreadId("2ch", "media", "471209"));
+
+        // Dated 404 from archive endpoint is a real ThreadNotFound.
+        var missing = Harness();
+        missing.Http.Handler = req => req.Url.AbsoluteUri.Contains("/arch/", StringComparison.Ordinal)
+            ? new HostHttpResponse(404, new Uri("https://2ch.su/media/arch/2026-12-05/res/471209.json"), new Dictionary<string, string>(), [], null)
+            : new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null);
+        Assert.IsType<ThreadNotFound>(await missing.Plugin.ReadThreadAsync(request, missing.Context));
+
+        // 503 on archive endpoint stays a ThreadFailure, never a false 404.
+        var unavailable = Harness();
+        unavailable.Http.Handler = req => req.Url.AbsoluteUri.Contains("/arch/", StringComparison.Ordinal)
+            ? new HostHttpResponse(503, new Uri("https://2ch.su/media/arch/2022-09-23/res/471209.json"), new Dictionary<string, string>(), [], null)
+            : new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null);
+        Assert.IsType<ThreadFailure>(await unavailable.Plugin.ReadThreadAsync(request, unavailable.Context));
+
+        // Foreign or wrong-thread archive redirect fails closed instead of becoming 404.
+        var wrongThread = Harness();
+        wrongThread.Http.Handler = req => req.Url.AbsoluteUri.Contains("/arch/", StringComparison.Ordinal)
+            ? new HostHttpResponse(404, new Uri("https://2ch.su/media/arch/2022-09-23/res/999999.json"), new Dictionary<string, string>(), [], null)
+            : new HostHttpResponse(404, req.Url, new Dictionary<string, string>(), [], null);
+        Assert.Equal("unexpected_endpoint", Assert.IsType<ThreadFailure>(await wrongThread.Plugin.ReadThreadAsync(request, wrongThread.Context)).Failure.Code);
+
+        // Live endpoint redirecting straight to archive JSON parses as archived in one request.
+        byte[] fixture = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", "dvach-archive-thread.json"));
+        var directRedirect = Harness();
+        directRedirect.Http.Handler = _ => new HostHttpResponse(200, new Uri("https://2ch.su/media/arch/2022-09-23/res/471209.json"),
+            new Dictionary<string, string>(), fixture, null);
+        var archived = Assert.IsType<ThreadSnapshot>(await directRedirect.Plugin.ReadThreadAsync(request, directRedirect.Context));
+        Assert.Equal(SourceThreadState.Archived, archived.Snapshot.SourceState);
+        Assert.Single(directRedirect.Http.Requests);
     }
 }

@@ -293,10 +293,11 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 ObjectDisposedException.ThrowIf(_stopping, this);
                 EnsureRestoredForPersistence();
-                AdmissionStatus status = Resolve(url, out Resource? resource);
+                AdmissionStatus status = Resolve(url, out Resource? resource, out bool isArchiveThread);
                 if (resource == null) return new AdmissionResult(status);
                 if (archiveOnce && !SupportsArchiveOnce(resource))
                     return new AdmissionResult(AdmissionStatus.Unsupported);
+                bool effectiveArchiveOnce = archiveOnce || (isArchiveThread && SupportsArchiveOnce(resource));
                 Watch? current;
                 lock (_state) { _watches.TryGetValue(resource.Key, out current); }
                 if (_archiveCleanupReservations.TryGetValue(resource.Key, out TaskCompletionSource? cleanup))
@@ -304,11 +305,11 @@ public sealed partial class Registry : IAsyncDisposable
                 else if (current != null)
                 {
                     if (current.Stopping) oldLifetime = current.Stopped.Task;
-                    else if (!archiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
+                    else if (!effectiveArchiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
                         return new AdmissionResult(AdmissionStatus.ArchiveOncePending, current.Thread);
                     else
                     {
-                        if (current.Thread != null && !archiveOnce)
+                        if (current.Thread != null && !effectiveArchiveOnce)
                         {
                             SessionSnapshot next = CopySnapshot(_session);
                             next.DiscoveredThreadUrls = next.DiscoveredThreadUrls.Where(value => value != resource.Url).ToArray();
@@ -327,9 +328,10 @@ public sealed partial class Registry : IAsyncDisposable
                     WorkResource? previous = _workResources.GetValueOrDefault(resource.Key)
                         ?? (_workStore == null ? null : WorkStateAccess.For(_workStore).FindResource(resource.Url));
                     bool unfinishedArchive = HasUnfinishedArchive(previous);
-                    if (!archiveOnce && unfinishedArchive)
+                    if (!effectiveArchiveOnce && unfinishedArchive)
                         return new AdmissionResult(AdmissionStatus.ArchiveOncePending);
-                    if (archiveOnce && previous is { ArchiveOnce: true, Intent: WorkIntent.Completed })
+                    if (effectiveArchiveOnce && previous is { Intent: WorkIntent.Completed }
+                        && (previous.ArchiveOnce || previous.Source == ThreadSourceStateValue.Archived))
                         return new AdmissionResult(AdmissionStatus.AlreadyPresent);
                     string root = previous?.OutputRoot ?? _outputDirectory;
                     oldLifetime = ArchiveCleanupWait(resource, root);
@@ -337,7 +339,7 @@ public sealed partial class Registry : IAsyncDisposable
                     {
                         if (unfinishedArchive) _workResources[resource.Key] = previous!;
                         result = await AdmitAsync(resource, root, persist: !unfinishedArchive, admission: admission,
-                            archiveOnce: archiveOnce).ConfigureAwait(false);
+                            archiveOnce: effectiveArchiveOnce).ConfigureAwait(false);
                     }
                 }
             }
@@ -1223,9 +1225,12 @@ public sealed partial class Registry : IAsyncDisposable
         return normalized;
     }
 
-    private AdmissionStatus Resolve(string url, out Resource? resource)
+    private AdmissionStatus Resolve(string url, out Resource? resource) => Resolve(url, out resource, out _);
+
+    private AdmissionStatus Resolve(string url, out Resource? resource, out bool isArchiveThread)
     {
         resource = null;
+        isArchiveThread = false;
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || !string.IsNullOrEmpty(uri.UserInfo))
             return AdmissionStatus.Invalid;
@@ -1233,6 +1238,7 @@ public sealed partial class Registry : IAsyncDisposable
         if (provider == null) return AdmissionStatus.Unsupported;
         if (provider.IsThreadUri(uri))
         {
+            isArchiveThread = provider is BaseImageBoard imageBoard && imageBoard.IsArchiveThreadUri(uri);
             IThread thread = provider.GetThread(uri);
             resource = new Resource(Key(thread), thread.ThreadUri.AbsoluteUri, thread, null);
         }

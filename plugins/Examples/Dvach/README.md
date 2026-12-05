@@ -4,11 +4,20 @@ SDK-only, independently editable `Dvach.cs`; no Core/Host dependency or helper
 assembly. Stable plugin ID `meowchan.source.2ch`, source ID `2ch`.
 
 Metadata is requested from `https://2ch.hk/{board}/catalog.json` and
-`https://2ch.hk/{board}/res/{thread}.json` through HostHttp. Canonical human
-board/thread links use `2ch.su`; the corresponding observed `2ch.hk` redirects
-are accepted aliases. Only `.hk` is declared for metadata. Originals retain the
-provider's `.hk` path; both `.hk` and `.su` are declared for original media so the
-host can validate the observed redirect. No plugin downloads original bytes.
+`https://2ch.hk/{board}/res/{thread}.json` through HostHttp. When the live
+thread endpoint returns HTTP 404, the adapter checks the archive JSON endpoint
+`https://2ch.su/{board}/arch/res/{thread}.json` (which redirects to
+`https://2ch.su/{board}/arch/{YYYY-MM-DD}/res/{thread}.json`) and reports an
+archived snapshot (`SourceThreadState.Archived`) instead of a 404. Canonical
+human board/thread links use `2ch.su`; `2ch.hk`, `2ch.life` and `2ch.org` live
+and archive thread URLs (`/{board}/arch/{date}/res/{thread}.html` and
+`/{board}/arch/res/{thread}.html`) are accepted route aliases and canonicalize
+to the same `(2ch, board, thread)` identity. Both `2ch.hk` and `2ch.su` are
+declared for metadata and original media; `2ch.life` and `2ch.org` remain URL
+route aliases only. Live originals retain the provider's `.hk` path; archived
+originals rewrite `/{board}/src/...` (and legacy 2016 relative `src/...`) to
+`https://2ch.su/{board}/arch/{YYYY-MM-DD}/src/...`, while stickers remain under
+`/stickers/{pack}/{name}`. No plugin downloads original bytes.
 
 The adapter reads catalog `threads[]` and full thread `threads[0].posts[]`;
 post IDs are lossless decimal identities. `comment` is inert HTML. `files:null`
@@ -70,6 +79,8 @@ nullable warnings in existing test assertions; plugin projects emitted none.
 `makaba-uboachan-focused-tests/binding03.json` outside the checkout binds source,
 TRX and log bytes. The earlier46-case run covered the temporary fail-closed
 boundary and is retained only as historical evidence.
-No automatic board list, preview retrieval, posting/login, archive fallback or
-Delta API is supplied. Productive original/reader/gallery/offline-restart
+No automatic board list, preview retrieval, posting/login or Delta API is
+supplied. Old archived threads may no longer serve purged original files (HTTP
+404 on `/arch/{date}/src/...`), while post text, stickers and reply links remain
+available from the archive JSON. Productive original/reader/gallery/offline-restart
 acceptance and native package delivery belong to NW-07.

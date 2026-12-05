@@ -47,6 +47,10 @@ public abstract class BaseImageBoard : IImageBoard
     // acquisition. Arbitrary transport handlers may impose additional restrictions.
     internal virtual bool AllowsLocalOriginal(Uri uri) => false;
 
+    // Optional archive-thread URL alias (e.g. /{board}/arch/{date}/res/{id}.html) that
+    // identifies an already finished thread and should be captured once instead of watched.
+    internal virtual bool IsArchiveThreadUri(Uri uri) => false;
+
     internal static bool IsOriginalMediaUri(Uri uri) => OriginalMediaUri.IsAllowed(uri);
 
     public abstract bool CanHandle(Uri uri);

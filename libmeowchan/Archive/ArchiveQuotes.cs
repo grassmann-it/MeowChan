@@ -26,7 +26,7 @@ public static class ArchiveQuoteParser
 {
     private static readonly Regex Anchors = new Regex("""<a\b(?<attributes>(?:[^>"']|"[^"]*"|'[^']*')*)>(?<label>[\s\S]*?)</a\s*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
-    private static readonly Regex ThreadPath = new Regex(@"^/(?<board>[^/]+)/(?:thread/(?<thread>[0-9]+)(?:\.html|/[^/]*)?|res/(?<thread>[0-9]+)\.html)/?$",
+    private static readonly Regex ThreadPath = new Regex(@"^/(?<board>[^/]+)/(?:thread/(?<thread>[0-9]+)(?:\.html|/[^/]*)?|(?:(?:arch/(?:[0-9]{4}-[0-9]{2}-[0-9]{2}/)?|archive/)?res/(?<thread>[0-9]+)\.html))/?$",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(1));
     private static readonly Regex TextReferences = new Regex(@">>(?:>/(?<board>[^/<>\s]+)/)?(?<post>[0-9]+)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(2));
@@ -139,6 +139,7 @@ public static class ArchiveQuoteParser
     {
         "4chan" => host is "boards.4chan.org" or "boards.4channel.org",
         "8kun" => host is "8kun.top" or "www.8kun.top",
+        "2ch" => host is "2ch.su" or "2ch.hk" or "2ch.life" or "2ch.org",
         "endchan" => host is "endchan.net" or "endchan.org",
         "magrathea" => host is "magrathea.endchan.net" or "magrathea.endchan.org",
         _ => false

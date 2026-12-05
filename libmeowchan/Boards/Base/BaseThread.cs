@@ -237,6 +237,15 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     internal Task LoadSavedMediaDestinationsAsync(CancellationToken cancellationToken) =>
         _content?.LoadSavedDestinationsAsync(cancellationToken) ?? Task.CompletedTask;
 
+    internal CandidateMetadata? FindSavedMediaMetadata(string mediaId, string variant)
+    {
+        CandidateMetadata? metadata = _content?.FindDecision(mediaId, variant)?.Metadata;
+        if (metadata == null) return null;
+        string? savedPath = _content?.FindPreviouslySavedDestination(mediaId, variant);
+        if (savedPath != null && File.Exists(savedPath)) return metadata;
+        return IsMediaDownloaded(mediaId, variant) && File.Exists(metadata.DestinationPath) ? metadata : null;
+    }
+
     internal void RememberJournalDestination(DownloadItem item)
     {
         lock (_stateLock)

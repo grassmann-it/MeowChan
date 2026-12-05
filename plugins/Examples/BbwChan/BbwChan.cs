@@ -187,8 +187,10 @@ public sealed class BbwChanPlugin : ISourcePlugin
                 posts.Add(ParsePost(thread, reply, id, posts.Count));
             }
         }
+        bool archived = root.TryGetProperty("archived", out JsonElement archivedValue)
+            && archivedValue.ValueKind == JsonValueKind.True;
         return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(thread.BoardId, thread.ThreadId),
-            Text(root, "subject"), SourceThreadState.Active, posts.AsReadOnly(), validators));
+            Text(root, "subject"), archived ? SourceThreadState.Archived : SourceThreadState.Active, posts.AsReadOnly(), validators));
     }
 
     private static SourcePost ParsePost(SourceThreadId thread, JsonElement entry, string postId, long ordinal)

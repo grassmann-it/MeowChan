@@ -1383,6 +1383,40 @@ or a thread such as `https://rf.dobrochan.net/vichan/d/res/1307.html` under **Do
 If the site is disabled, enable it under **Plugins → Sources**. Updating an older
 vichan bundle can require approval for the added source and host.
 
+For **2ch / Двач**, MeowChan accepts live and archive thread links from `2ch.su`,
+`2ch.hk`, `2ch.life` and `2ch.org`, including dated archive pages such as
+`https://2ch.life/media/arch/2022-09-23/res/471209.html` and dateless
+`/<board>/arch/res/<id>.html`. **Wizchan** also accepts archived thread pages
+under `https://wizchan.org/<board>/archive/res/<id>.html` (HTML archive with
+originals under `/<board>/archive/src/`). Adding an archive thread URL captures
+the finished thread once (**Archive thread once** behavior) without continuous
+polling or a 404 false alarm. If the same thread already exists in your profile,
+MeowChan maps it to the same `(source, board, thread)` identity and skips
+re-downloading media files that are already saved on disk. Old 2ch archived
+threads may no longer serve purged originals while posts, stickers and reply
+links remain readable. Updating an older 2ch bundle can require approval for the
+added `2ch.su` metadata host grant. On Kohlchan, BBW-Chan and CapybaraChan,
+archived threads keep their regular `/<board>/res/<id>.html` URL and stop
+polling once `"archived": true` is reported; on 4chan and 8kun, archived threads
+likewise use their regular thread URLs.
+
+**Deutsch (Archivseiten):** Für **2ch / Двач** akzeptiert MeowChan Live- und
+Archiv-Threadlinks auf `2ch.su`, `2ch.hk`, `2ch.life` und `2ch.org`, darunter
+datierte Archivseiten wie `https://2ch.life/media/arch/2022-09-23/res/471209.html`
+und `/<board>/arch/res/<id>.html`. **Wizchan** unterstützt zudem Archivseiten
+unter `https://wizchan.org/<board>/archive/res/<id>.html` (HTML-Archiv mit
+Originalen unter `/<board>/archive/src/`). Eine Archiv-Thread-URL wird einmalig
+erfasst (**Thread einmal archivieren**), ohne Dauer-Watch und ohne
+404-Fehlalarm. Ist derselbe Thread bereits im Profil vorhanden, ordnet MeowChan
+ihn derselben `(Quelle, Board, Thread)`-Identität zu und lädt bereits lokal
+gespeicherte Medien nicht doppelt herunter. Bei älteren 2ch-Archivthreads können
+bereinigte Originaldateien auf dem Server fehlen, während Beiträge, Sticker und
+Antwortverweise lesbar bleiben. Beim Aktualisieren eines älteren 2ch-Bundles
+kann eine Bestätigung für die ergänzte Metadaten-Hostfreigabe von `2ch.su` nötig
+sein. Kohlchan, BBW-Chan, CapybaraChan, 4chan und 8kun nutzen für archivierte
+Threads ihre reguläre Thread-URL (Kohlchan, BBW-Chan, CapybaraChan und 4chan
+beenden die Beobachtung bei gemeldetem Archivstatus automatisch).
+
 Adding a matching URL for a disabled experimental source offers activation.
 For Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5

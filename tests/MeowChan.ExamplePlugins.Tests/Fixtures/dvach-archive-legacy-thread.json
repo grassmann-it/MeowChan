@@ -1,0 +1,35 @@
+{
+  "Board": "media",
+  "current_thread": "2239",
+  "is_closed": 1,
+  "threads": [
+    {
+      "posts": [
+        {
+          "num": 2239,
+          "parent": "0",
+          "timestamp": 1355677722,
+          "subject": "Legacy archive fixture",
+          "name": "Аноним",
+          "comment": "Legacy 2016 relative src path",
+          "files": [
+            {
+              "path": "src/2239/1355677722606.gif",
+              "name": "1355677722606.gif",
+              "fullname": "legacy.gif",
+              "md5": "11111111111111111111111111111111",
+              "size": 95
+            }
+          ]
+        },
+        {
+          "num": 2240,
+          "parent": "2239",
+          "timestamp": 1355677800,
+          "comment": "<a href=\"/media/res/2239.html#2239\" class=\"post-reply-link\">&gt;&gt;2239</a><br>Reply",
+          "files": []
+        }
+      ]
+    }
+  ]
+}

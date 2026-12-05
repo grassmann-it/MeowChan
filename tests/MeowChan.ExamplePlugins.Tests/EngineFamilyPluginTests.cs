@@ -69,7 +69,9 @@ public sealed class EngineFamilyPluginTests
             "leftypol" => Legacy("leftypol", "Leftypol", "leftypol.org", [Board("leftypol.org"), Thread("leftypol.org")], SourceMaturity.Experimental),
             "sushichan" => Legacy("sushichan", "SushiChan", "sushigirl.cafe", [Board("sushigirl.cafe"), Thread("sushigirl.cafe")], SourceMaturity.Experimental),
             "uboachan" => Legacy("uboachan", "Uboachan", "uboachan.net", [Board("uboachan.net"), Thread("uboachan.net")], SourceMaturity.Experimental),
-            "wizchan" => Legacy("wizchan", "Wizchan", "wizchan.org", [Board("wizchan.org"), Index("wizchan.org"), Thread("wizchan.org")], SourceMaturity.Experimental),
+            "wizchan" => Legacy("wizchan", "Wizchan", "wizchan.org", [Board("wizchan.org"), Index("wizchan.org"), Thread("wizchan.org"),
+                new UrlRoute(SourceResourceKind.Thread, "wizchan.org", "/{board}/archive/res/{thread}.html", AllowTrailingSlash: false)
+                    { ThreadIdentifierKind = RouteIdentifierKind.Decimal }], SourceMaturity.Experimental),
             "zzzchan" => Legacy("zzzchan", "ZZZchan", "zzzchan.xyz", [Board("zzzchan.xyz"), Index("zzzchan.xyz"), Thread("zzzchan.xyz", "/{board}/thread/{thread}.html")], SourceMaturity.Experimental),
             _ => throw new ArgumentOutOfRangeException(nameof(sourceId))
         };
