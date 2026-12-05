@@ -458,13 +458,18 @@ public sealed partial class MediaStore
                 RegularProfileFileIdentity? publishedStamp = null;
                 RegularProfileFileIdentity? originalProof = null;
                 MediaActualIntegrity actual = Actual(digest);
-                var bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
+                Dictionary<string, List<MediaAttachmentBinding>> bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
 
-                bool HasConflictingBinding(string path) => System.Linq.Enumerable.Any(bindingsByFileName[Path.GetFileName(path)],
-                    binding => !MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual));
+                bool HasConflictingBinding(string path)
+                {
+                    if (!bindingsByFileName.TryGetValue(Path.GetFileName(path), out List<MediaAttachmentBinding>? bound)) return false;
+                    foreach (MediaAttachmentBinding binding in bound)
+                        if (!MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual)) return true;
+                    return false;
+                }
 
                 // New revisions may share verified bytes. A missing original still owns its name.
-                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.Contains(Path.GetFileName(path))
+                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.ContainsKey(Path.GetFileName(path))
                     && (!File.Exists(path) || HasConflictingBinding(path));
 
                 bool destinationReserved = IsReservedForBoundOriginal(destination);
@@ -1407,7 +1412,7 @@ public sealed partial class MediaStore
         };
         string id = GetAssetId(requestedName, entry);
         bool hasSameEntry = manifest.Entries.TryGetValue(requestedName, out MediaManifestEntry? current) && current == entry;
-        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy);
+        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy, entry.FileName);
         if (!hasSameEntry)
         {
             manifest.Entries[requestedName] = entry;
