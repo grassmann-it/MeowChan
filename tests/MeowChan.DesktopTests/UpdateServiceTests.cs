@@ -102,6 +102,21 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public async Task FutureLastCheckedTimeDoesNotThrottleTheFirstAutomaticCheck()
+    {
+        using Fixture fixture = new(Release("2.0.0"));
+        DateTimeOffset now = fixture.Time.GetUtcNow();
+        fixture.Store.Save(new UpdateState(LastCheckedUtc: now.AddDays(30)));
+
+        Assert.Equal(UpdateCheckStatus.Available, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        Assert.Equal(1, fixture.Handler.Requests);
+        Assert.Equal(now, fixture.Store.Load().LastCheckedUtc);
+
+        Assert.Equal(UpdateCheckStatus.Throttled, (await fixture.Service.CheckAsync(UpdateCheckKind.Automatic)).Status);
+        Assert.Equal(1, fixture.Handler.Requests);
+    }
+
+    [Fact]
     public async Task SkipPersistsAndSuppressesOnlyAutomaticAnnouncementsOfThatExactVersion()
     {
         using Fixture fixture = new(Release("2.0.0"));
