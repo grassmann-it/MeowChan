@@ -131,7 +131,8 @@ public partial class MainWindow
         foreach (TabItem tab in new[] { ThreadsTab, BoardsTab, BooruWatchersTab }) tab.HeaderTemplate = tabLabel;
         DownloadsWatcherList.ItemTemplate = new FuncDataTemplate<WatcherRow>((row, _) =>
         {
-            StackPanel content = new() { Spacing = 2, Margin = new Thickness(4) };
+            // Vertical breathing room only: the row's own inset (12) puts the query on the same line as "Show:" above the list (polish 05.12.).
+            StackPanel content = new() { Spacing = 2, Margin = new Thickness(0, 4) };
             if (row is null) return content;
             content.Children.Add(WatcherRowText(row.Query, "card-title"));
             content.Children.Add(WatcherRowText(row.Source + " · " + row.Status, "workspace-meta"));
