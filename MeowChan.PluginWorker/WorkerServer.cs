@@ -108,7 +108,7 @@ internal sealed class WorkerServer : IDisposable
         _serviceSlots.Dispose();
     }
 
-    private static async Task<Assembly> LoadVerifiedAssemblyAsync(string path, string? expectedSha256, CancellationToken token)
+    private static async Task<(Assembly Assembly, string? SdkBindingProblem)> LoadVerifiedAssemblyAsync(string path, string? expectedSha256, CancellationToken token)
     {
         // The compiler and prebuilt installation paths already cap a plugin assembly at 32 MiB.
         const int maximumAssemblyBytes = 32 * 1024 * 1024;
@@ -122,21 +122,21 @@ internal sealed class WorkerServer : IDisposable
             throw new InvalidDataException("The loaded adapter must match the approved SHA-256.");
         token.ThrowIfCancellationRequested();
         using MemoryStream verified = new(bytes, writable: false);
-        using (PEReader reader = new(verified, PEStreamOptions.LeaveOpen))
+        using PEReader reader = new(verified, PEStreamOptions.LeaveOpen);
+        MetadataReader metadata = reader.GetMetadataReader();
+        foreach (AssemblyReferenceHandle handle in metadata.AssemblyReferences)
         {
-            MetadataReader metadata = reader.GetMetadataReader();
-            foreach (AssemblyReferenceHandle handle in metadata.AssemblyReferences)
-            {
-                string name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
-                if (name is "MeowChan.PluginSdk" or "netstandard" or "mscorlib"
-                    || name.StartsWith("System.", StringComparison.Ordinal)
-                    || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
-                    continue;
-                throw new ForbiddenReferenceException(name);
-            }
+            string name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+            if (name is "MeowChan.PluginSdk" or "netstandard" or "mscorlib"
+                || name.StartsWith("System.", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
+                continue;
+            throw new ForbiddenReferenceException(name);
         }
         verified.Position = 0;
-        return AssemblyLoadContext.Default.LoadFromStream(verified);
+        Assembly assembly = AssemblyLoadContext.Default.LoadFromStream(verified);
+        string? sdkBindingProblem = PluginSdkBinding.FindMissingSdkReference(assembly, reader);
+        return (assembly, sdkBindingProblem);
     }
 
     private async Task ExecuteAsync(WireEnvelope envelope, CancellationTokenSource callCancellation)
@@ -150,7 +150,7 @@ internal sealed class WorkerServer : IDisposable
                 InitializeRequest initialize = WireJson.Read<InitializeRequest>(envelope.Payload);
                 if (initialize.Configuration.Revision != envelope.ConfigurationRevision)
                     throw new InvalidDataException("Configuration revision mismatch.");
-                Assembly assembly = await LoadVerifiedAssemblyAsync(initialize.AssemblyPath, initialize.RequiredAssemblySha256, token).ConfigureAwait(false);
+                (Assembly assembly, string? sdkBindingProblem) = await LoadVerifiedAssemblyAsync(initialize.AssemblyPath, initialize.RequiredAssemblySha256, token).ConfigureAwait(false);
                 Type[] entries = assembly.GetExportedTypes().Where(type => typeof(IPlugin).IsAssignableFrom(type)
                     && type is { IsAbstract: false, IsInterface: false } && type.GetConstructor(Type.EmptyTypes) != null).ToArray();
                 if (entries.Length != 1) throw new InvalidDataException("Exactly one public plugin entrypoint is required.");
@@ -167,7 +167,7 @@ internal sealed class WorkerServer : IDisposable
                 _resources = initialize.ResourcePaths;
                 // Describe stays usable, but every call of a binary that does not bind to this SDK fails with one clear
                 // code instead of a MissingMethodException in whichever method happens to run first.
-                _sdkBindingProblem = PluginSdkBinding.FindMissingSdkReference(assembly, initialize.AssemblyPath);
+                _sdkBindingProblem = sdkBindingProblem;
                 if (_sdkBindingProblem is not null)
                     Console.Error.WriteLine("Warning: the plugin was built against another MeowChan.PluginSdk: " + _sdkBindingProblem);
                 token.ThrowIfCancellationRequested();
