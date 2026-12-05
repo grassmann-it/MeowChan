@@ -674,8 +674,8 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
     private void ApplyCommandIcons()
     {
         CommandBindings.ApplyLabeled(OpenSavedRuleButton, "rules.open-scope", OpenLabel);
-        CommandBindings.ApplyLabeled(DiscardRuleButton, "rules.discard", DiscardLabel);
-        CommandBindings.ApplyLabeled(SaveRuleButton, "rules.save", SaveLabel);
+        CommandBindings.ApplyLabeled(DiscardRuleButton, "rules.discard", DiscardLabel, describe: null, wrapLabel: true);
+        CommandBindings.ApplyLabeled(SaveRuleButton, "rules.save", SaveLabel, describe: null, wrapLabel: true);
         CommandBindings.ApplyLabeled(OpenParentRuleButton, "rules.open-parent", CommandCatalog.Label("rules.open-parent"));
         CommandBindings.ApplyLabeled(OpenTypesOriginButton, "rules.open-origin", CommandCatalog.Label("rules.open-origin"));
         CommandBindings.ApplyLabeled(OpenSizeOriginButton, "rules.open-origin", CommandCatalog.Label("rules.open-origin"));
@@ -694,13 +694,8 @@ public sealed partial class RulesPage : UserControl, INotifyPropertyChanged, IAs
         RefreshSubtitlePresentation();
         bool narrowChanged = _narrowRules != width < 700;
         _narrowRules = width < 700;
-        bool narrow = _narrowRules;
         ApplyRuleRowLayout();
         if (narrowChanged) RefreshOverview();
-        Grid.SetColumn(RulesFooterActions, narrow ? 0 : 1);
-        Grid.SetRow(RulesFooterActions, narrow ? 1 : 0);
-        Grid.SetColumnSpan(RulesFooterActions, narrow ? 2 : 1);
-        Grid.SetColumnSpan(RulesFooter.Children[0], narrow ? 2 : 1);
     }
 
     private bool _narrowRules;
