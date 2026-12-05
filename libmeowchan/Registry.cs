@@ -1452,21 +1452,21 @@ public sealed partial class Registry : IAsyncDisposable
                 // Mark the retiring watch Stopping under _gate before releasing it so live retries and
                 // storage confirmations cannot target a watch whose durable authority is already Completed.
                 lock (_state) { watch.Stopping = true; }
-                DetachObservers(watch);
                 completed.Add((key, watch));
+                DetachObservers(watch);
                 SessionSnapshot next = RemovalSnapshot(state.Url, true);
                 next.SuppressedThreadUrls = next.SuppressedThreadUrls.Where(url => url != state.Url).ToArray();
                 try { await SaveSessionAsync(next, admission).ConfigureAwait(false); }
                 catch (Exception exception) { Warn($"Session projection could not be saved: {exception.Message}"); }
                 _session = next;
             }
-            if (completed.Count > 0) PublishWorkCache();
         }
         finally
         {
-            _gate.Release();
             try
             {
+                try { if (completed.Count > 0) PublishWorkCache(); }
+                finally { _gate.Release(); }
                 // Invalidate event-only consumers without scheduling another completion scan.
                 if (refreshed) _stateChanges.Signal();
             }

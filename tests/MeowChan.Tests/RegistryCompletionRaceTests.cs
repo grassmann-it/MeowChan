@@ -240,6 +240,7 @@ public sealed class RegistryCompletionRaceTests
             await registry.DrainBackgroundTasksAsync(timeout.Token);
             Assert.Contains(registry.GetSnapshot().Warnings, warning => warning.Contains("fixture: second completion failed", StringComparison.Ordinal));
             var completed = Assert.Single(work.LoadResources(), resource => resource.Intent == WorkIntent.Completed);
+            Assert.Contains(registry.GetWorkSnapshots(), snapshot => snapshot.Url == completed.Url && snapshot.Intent == WorkIntent.Completed);
             // A stale stopping watch would wait indefinitely instead of probing the empty repair selection.
             Assert.Equal(0, await registry.RetryCompletedMediaAsync(completed.Url).WaitAsync(TestWait.Timeout));
         }
