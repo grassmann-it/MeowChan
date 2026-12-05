@@ -835,6 +835,96 @@ public sealed class MediaPageContentBoundaryTests
         else Assert.True(dialog.IsVisible);
     });
 
+    [Fact]
+    public void TighteningContentBoundaryKeepsSupersededAudioResultsOutOfTheCache() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        string audioCachePath = Path.Combine(temporary.Path, "cache", MediaAudioCache.FileName);
+        string staleKey = MediaAudioMap.KeyOf(new string('a', 64), 1);
+        Assert.True(MediaAudioCache.Save(audioCachePath, MediaAudioMap.Empty.With([new(staleKey, MediaAudio.Silent)])));
+        string videoPath;
+        byte[] videoBytes = [1, 2, 3, 4];
+        using (ProfileLease seedLease = ProfileLease.Acquire(temporary.Path))
+        {
+            seedLease.Admission.CompleteStartup();
+            SetCeiling(new BooruContentProfileStore(seedLease), seedLease, BooruPostClaimRating.Explicit);
+            BooruCatalogStore catalog = new(temporary.Path, seedLease);
+            string directory = Path.Combine(temporary.Path, "downloads", "105");
+            Directory.CreateDirectory(directory);
+            const string name = "clip.mp4";
+            videoPath = Path.Combine(directory, name);
+            await File.WriteAllBytesAsync(videoPath, videoBytes);
+            var item = new
+            {
+                MediaIdentifier = BooruMediaIdentity.MediaIdentifier("105"), Variant = "original", SourceUrl = "https://offline.invalid/105",
+                FileName = name, OriginalFileName = name, Length = videoBytes.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(videoBytes)),
+                Md5 = Convert.ToBase64String(MD5.HashData(videoBytes))
+            };
+            await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+                JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [name] = item } }));
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+            MediaAssetReference asset = Assert.Single(manifest.GetPage());
+            catalog.UpsertPost(new BooruPostClaim("danbooru", "105", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"), DateTimeOffset.UnixEpoch);
+            catalog.LinkLocalAsset("danbooru", "105", asset.AssetId, videoPath);
+        }
+
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        TaskCompletionSource<MediaAudioMap> probed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+        page.AudioScanProgressForTests = (map, progress) =>
+        {
+            if (progress.Done > 0 && probed.TrySetResult(map))
+                release.Task.WaitAsync(deadline).GetAwaiter().GetResult();
+        };
+        Task? firstScan = null;
+        try
+        {
+            ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await page.BuildTask;
+            firstScan = page.AudioScanTask;
+            MediaAudioMap oldResult = await probed.Task.WaitAsync(deadline);
+            MediaLibrarySnapshot snapshot = Assert.IsType<MediaLibrarySnapshot>(page.Snapshot);
+            Assert.True(snapshot.Complete);
+            MediaLibraryEntry video = Assert.Single(snapshot.Entries, entry => entry.BooruPostId == "105");
+            string videoKey = Assert.IsType<string>(MediaAudioMap.KeyOf(video));
+            Assert.True(oldResult.WasProbed(videoKey));
+            Assert.False(firstScan.IsCompleted);
+            Assert.True(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).WasProbed(staleKey));
+
+            // The old worker already has a result. Let the replacement persist its cleanup before the old worker resumes.
+            SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            page.RefreshContentBoundary();
+            Task replacementScan = page.AudioScanTask;
+            Assert.NotSame(firstScan, replacementScan);
+            await replacementScan.WaitAsync(deadline);
+            Assert.Empty(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).Entries);
+            release.TrySetResult();
+
+            await firstScan.WaitAsync(deadline);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(page.AudioResults.WasProbed(videoKey));
+            Assert.Empty(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).Entries);
+
+            // Re-admitting Explicit media restarts probing and records the now-allowed video.
+            SetCeiling(new BooruContentProfileStore(session.ProfileLeaseForTests), session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
+            page.RefreshContentBoundary();
+            await page.AudioScanTask.WaitAsync(deadline);
+            await BooruTestSupport.WaitAsync(() => page.AudioResults.WasProbed(videoKey), "re-admitted Booru video audio probe");
+            Assert.True(Assert.IsType<MediaAudioMap>(MediaAudioCache.Load(audioCachePath)).WasProbed(videoKey));
+        }
+        finally
+        {
+            release.TrySetResult();
+            page.AudioScanProgressForTests = null;
+            if (firstScan != null) await firstScan.WaitAsync(deadline);
+        }
+    });
+
     private static T ById<T>(Visual view, string id) where T : Control =>
         Assert.Single(view.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 

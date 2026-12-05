@@ -304,7 +304,14 @@ internal sealed class ThreadContentContext
                 _pendingTitle = observed.Title == _savedTitle ? null : observed.Title;
                 if (_pendingTitle == null) lock (_state) _titleFailure = null;
             }
-            _latest = observed; _lastObservedSourceState = observed.SourceState; RememberPostIds(observed.Posts);
+            _latest = observed;
+            if (!restoredObservation)
+            {
+                _lastObservedSourceState = observed.SourceState;
+                if (_sourceStateToSave != null) _sourceStateToSave = observed.SourceState;
+            }
+            else _lastObservedSourceState ??= observed.SourceState;
+            RememberPostIds(observed.Posts);
         }
         observed ??= enabled && (forceLatest || _capturedAt == null) ? _latest : null;
         if (enabled && observed != null)
@@ -329,12 +336,14 @@ internal sealed class ThreadContentContext
             if (route != null) RememberCapturedDestinations(capture.Posts);
             _savedTitle = title;
             _pendingTitle = null;
+            _sourceStateToSave = null;
             lock (_state)
             {
                 _capturedAt = _pending.CapturedAt;
                 _captureRevision++;
                 _captureFailure = null;
                 _titleFailure = null;
+                _sourceFailure = null;
             }
             _pending = null;
             ConfirmCommittedSources();

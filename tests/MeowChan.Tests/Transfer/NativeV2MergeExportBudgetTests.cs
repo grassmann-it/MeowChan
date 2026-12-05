@@ -198,6 +198,46 @@ public sealed class NativeV2MergeExportBudgetTests
         Assert.Equal(cancellation.Token, error.CancellationToken);
     }
 
+    [Fact]
+    public async Task TargetArchivePreviewFallbackDoesNotBlockV3OrV4MergeExportBudget()
+    {
+        byte[] previewBytes = [0xFF, 0xD8, 0xFF, 0xD9];
+        string previewHash = NativeV2ImportFixture.Hash(previewBytes);
+        var previewAsset = new MediaAssetReference(NativeV2ImportFixture.Hash([9, 8, 7]), "113",
+            ArchivePreviewMedia.Variant, "113~preview.jpg", "nonexistent-target/113~preview.jpg",
+            previewBytes.Length, previewHash, "https://i.4cdn.org/b/113s.jpg", null, true)
+        {
+            PreviewOnly = true
+        };
+        var targetWithPreview = new MediaAssetSnapshot("nonexistent-target", MediaManifestStatus.Available, 5,
+            NativeV2ImportFixture.Hash([4, 5, 6]), [previewAsset]);
+
+        var v4Content = NativeV2ImportFixture.Content(originalContained: true, derived: true, presence: false);
+        using var v4Files = new NativeV2ImportFixture.Workspace();
+        await using var v4Stage = await NativeV2ImportFixture.StageAsync(v4Files, v4Content,
+            NativeV2ImportFixture.Original, NativeV2ImportFixture.Preview);
+        var v4Plan = NativeMediaMaterializationPlan.Create(v4Stage, NativeV2ImportFixture.Id);
+        var v4Budget = NativeMediaMergeInventoryExportBudget.Measure(v4Plan, View(v4Content.Threads[0]),
+            [targetWithPreview], v4Plan.FullSelection, Operation, At);
+        await AssertExact(v4Content, [NativeV2ImportFixture.Original, NativeV2ImportFixture.Preview], v4Budget);
+
+        var v3Content = NativeV2ImportFixture.Content(originalContained: true, derived: false, presence: false);
+        TransferThread v3Thread = v3Content.Threads[0];
+        TransferAttachment v3Attachment = v3Thread.Posts[0].Attachments[0];
+        using var v3Files = new NativeV2ImportFixture.Workspace();
+        await using var v3Stage = await NativeV2ImportFixture.StageAsync(v3Files, v3Content, NativeV2ImportFixture.Original);
+        string key = v3Attachment.Metadata.AttachmentRevisionKey!;
+        var input = new NativeMediaImportAttachment("15", key, v3Attachment, Provider(v3Attachment.Metadata));
+        TransferAttachment v3ExpectedAttachment = v3Attachment with { OriginalByteVersion = null };
+        NativeTransferCatalog v3Expected = v3Content with
+        {
+            Threads = [v3Thread with { Posts = [v3Thread.Posts[0] with { Attachments = [v3ExpectedAttachment] }] }]
+        };
+        var v3Budget = NativeMediaMergeExportBudget.Measure(v3Stage.Package, [input], View(v3Thread),
+            [targetWithPreview], new HashSet<string>(StringComparer.Ordinal) { key }, Operation);
+        await AssertExact(v3Expected, [NativeV2ImportFixture.Original], v3Budget);
+    }
+
     private static MediaProviderMetadata Provider(CapturedAttachment raw) => new(raw.MediaId!, raw.Variant,
         raw.Url!, raw.OriginalFileName, raw.ExpectedSize, raw.ExpectedMd5, raw.ExpectedSha256)
         { ExpectedSha1 = raw.ExpectedSha1, ProviderSizeHint = raw.ProviderSizeHint };

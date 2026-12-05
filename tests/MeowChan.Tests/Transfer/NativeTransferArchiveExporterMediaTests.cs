@@ -106,6 +106,62 @@ public sealed class NativeTransferArchiveExporterMediaTests
         Assert.Equal(TransferArchiveError.UnrepresentedAssets, result.Error); Assert.Null(result.Snapshot);
         Assert.Equal(3, (await MediaAssetReader.OpenAsync(fixture.MediaDirectory)).Count);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ArchivePreviewFallbackThumbnailDoesNotBlockNativeTransferExport(bool readInventory)
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        byte[] previewBytes = [0xFF, 0xD8, 0xFF, 0xD9];
+        await CommitPreviewOnlyAsync("113", previewBytes, Path.Combine(fixture.MediaDirectory, "113~preview.jpg"),
+            ArchivePreviewMedia.Variant, fixture.UnavailableRevision);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(fixture.MediaDirectory);
+        Assert.Equal(3, manifest.Count);
+        Assert.Single(manifest.GetPage(), asset => asset.PreviewOnly);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        NativeTransferArchiveMediaOptions options = new(ReadInventory: readInventory, IncludeOriginals: true, IncludeDerived: false);
+        TransferArchiveFreezeResult frozen = await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, PackageId, options);
+        Assert.True(frozen.IsFrozen, frozen.Error.ToString());
+        Assert.Equal(2, frozen.Snapshot!.Payloads.Length);
+        Assert.DoesNotContain(frozen.Snapshot.Payloads, payload => payload.Descriptor.Sha256 == Hash(previewBytes));
+
+        using MemoryStream stage = new();
+        TransferArchiveWriteResult written = await NativeTransferArchiveExporter.WriteAsync(frozen.Snapshot, stage);
+        Assert.True(written.IsComplete, written.Error + " / " + written.WriteError);
+        stage.Position = 0;
+        TransferPackageInspection package = await NativeTransferPackageValidator.InspectAsync(stage);
+        Assert.True(package.IsPackageValid, package.ToString());
+        // The inventory code path does not force v4: this fixture has no portable representations.
+        Assert.Equal("chan-v1", package.Package!.Envelope.ContentSchema);
+        Assert.DoesNotContain(package.Package.Envelope.Payloads, payload => payload.Sha256 == Hash(previewBytes));
+        TransferAttachment missing = package.Package.Catalog.Threads.Single().Posts
+            .Single(p => p.Metadata.PostId == NativeTransferArchiveFixture.UnavailablePostId).Attachments.Single();
+        Assert.Equal(TransferContentStatus.Unknown, missing.Status);
+        Assert.Null(missing.PayloadSha256);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnrepresentedPreviewOnlyAssetWithUnknownVariantBlocksNativeTransferExport(bool readInventory)
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        const string variant = "unknown-preview";
+        await CommitPreviewOnlyAsync("114", [0xFF, 0xD8, 0xFF, 0xD9],
+            Path.Combine(fixture.MediaDirectory, "114.jpg"), variant);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(fixture.MediaDirectory);
+        MediaAssetReference unknown = Assert.Single(manifest.GetPage(), asset => asset.Variant == variant);
+        Assert.True(unknown.PreviewOnly);
+        Assert.DoesNotContain(manifest.AttachmentBindings.Values, binding => binding.AssetId == unknown.AssetId);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        NativeTransferArchiveMediaOptions options = new(ReadInventory: readInventory, IncludeOriginals: true, IncludeDerived: false);
+        TransferArchiveFreezeResult frozen = await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, PackageId, options);
+        Assert.False(frozen.IsFrozen);
+        Assert.Equal(TransferArchiveError.UnrepresentedAssets, frozen.Error);
+        Assert.Null(frozen.Snapshot);
+    }
     [Fact]
     public async Task ExactBoundNoncurrentAssetIsIncludedWhenEveryOtherRetainedAssetAlsoHasARealOccurrence()
     {
@@ -233,6 +289,20 @@ public sealed class NativeTransferArchiveExporterMediaTests
         using StubImageBoard board = StubImageBoardFactory.Create((_, _) => throw new InvalidOperationException("No network in synthetic commit."));
         DownloadItem item = new(new Uri("https://i.4cdn.org/b/" + mediaId + ".jpg"), path, board,
             board.GetThread(new Uri("https://stub.test/g/thread/7001")), mediaId, bytes.Length, Convert.ToBase64String(MD5.HashData(bytes)), "synthetic-extra.jpg");
+        using MemoryStream input = new(bytes, false);
+        return await new MediaStore().CommitAsync(item, input, CancellationToken.None);
+    }
+    private static async Task<MediaCommitResult> CommitPreviewOnlyAsync(string mediaId,
+        byte[] bytes, string path, string variant, string? previewForRevisionKey = null)
+    {
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) => throw new InvalidOperationException("No network in synthetic commit."));
+        DownloadItem item = new(new Uri("https://i.4cdn.org/b/" + mediaId + "s.jpg"), path, board,
+            board.GetThread(new Uri("https://stub.test/g/thread/7001")), mediaId, expectedSize: null, expectedMd5: null,
+            originalFileName: null, legacyPath: null, variant: variant)
+        {
+            PreviewOnly = true,
+            PreviewForRevisionKeys = previewForRevisionKey
+        };
         using MemoryStream input = new(bytes, false);
         return await new MediaStore().CommitAsync(item, input, CancellationToken.None);
     }

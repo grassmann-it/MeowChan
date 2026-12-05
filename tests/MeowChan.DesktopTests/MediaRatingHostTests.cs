@@ -64,6 +64,58 @@ public sealed class MediaRatingHostTests
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path);
         Assert.Null(await reader.ReadThreadAsync(Key.Thread));
     }
+
+    [Fact]
+    public async Task RetryMediaRatingCleanupPreservesRatingsAndLabelsOnReimportedThread()
+    {
+        using TempDirectory temp = new();
+        new Config().SaveConfig(temp.Path);
+        FavoriteAssetKey reimported = Key;
+        FavoriteAssetKey absent = Key with { Thread = new("4chan", "g", "43") };
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
+        {
+            await catalog.RegisterThreadAsync(new(reimported.Thread, "https://boards.4chan.org/g/thread/42", "42", Path.Combine(temp.Path, "missing-42"), true));
+            await catalog.RegisterThreadAsync(new(absent.Thread, "https://boards.4chan.org/g/thread/43", "43", Path.Combine(temp.Path, "missing-43"), true));
+            MediaRatingStore store = new(temp.Path, lease);
+            store.Set(reimported, 5);
+            store.SetLabel(reimported, MediaLabelColors.Red);
+            store.Set(absent, 3);
+            store.SetLabel(absent, MediaLabelColors.Green);
+            File.Delete(Path.Combine(temp.Path, "media-ratings.json.bak"));
+        }
+
+        IReadOnlyList<ResourceId> cleanupThreads;
+        await using (DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>()))
+        {
+            await host.StartAsync();
+            ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([reimported.Thread, absent.Thread]);
+            Directory.CreateDirectory(Path.Combine(temp.Path, "media-ratings.json.bak"));
+            ArchivePermanentDeletionResult result = await host.DeleteArchivePermanentlyAsync(plan);
+            cleanupThreads = Assert.IsAssignableFrom<IReadOnlyList<ResourceId>>(result.RatingCleanupThreads);
+            Assert.Equal(2, cleanupThreads.Count);
+        }
+
+        // Simulate reimporting one of the deleted threads before retrying the failed ratings cleanup.
+        Directory.Delete(Path.Combine(temp.Path, "media-ratings.json.bak"));
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
+        {
+            await catalog.RegisterThreadAsync(new(reimported.Thread, "https://boards.4chan.org/g/thread/42", "42 reimported", Path.Combine(temp.Path, "missing-42"), true));
+        }
+
+        await using DesktopSessionHost restarted = new(temp.Path, Array.Empty<IImageBoard>());
+        await restarted.StartAsync();
+        await restarted.SetMediaRatingAsync(reimported, 4);
+        await restarted.SetMediaLabelAsync(reimported, MediaLabelColors.Blue);
+
+        await restarted.RetryMediaRatingCleanupAsync(cleanupThreads);
+
+        Assert.Equal(4, restarted.GetMediaRating(reimported));
+        Assert.Equal(MediaLabelColors.Blue, restarted.GetMediaLabel(reimported));
+        Assert.Null(restarted.GetMediaRating(absent));
+        Assert.Null(restarted.GetMediaLabel(absent));
+    }
     [Fact]
     public async Task ArchiveDeletionCountsColorLabelsWithoutStarsOnlyForSelectedThreads()
     {

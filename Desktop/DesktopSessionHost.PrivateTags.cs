@@ -322,34 +322,49 @@ internal sealed partial class DesktopSessionHost
     // Called by the deletion owner while _commands is held, only for actually deleted IDs.
     // The catalog deletions are already committed, so this is not cancelable. Removes thread, bound and local
     // assignments of those threads and their local registrations; tag definitions stay.
-    private void CleanupPrivateTags(IReadOnlyCollection<ResourceId> deleted, ProfileAdmissionToken admission)
+    private void CleanupPrivateTags(IReadOnlyCollection<ResourceId> deleted, ProfileAdmissionToken admission, CancellationToken token = default)
     {
         lock (_privateTagsSync)
         {
             _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
-            PrivateTagCommit commit = _privateTagStore.RemoveThreadsAdmitted(deleted, admission);
+            PrivateTagCommit commit = _privateTagStore.RemoveThreadsAdmitted(deleted, admission, token);
             Volatile.Write(ref _publishedPrivateTags, new(PrivateTagLoadState.Ready, commit.Snapshot, null));
         }
     }
 
     /// <summary>
     /// Retries the tag cleanup of permanently deleted threads after it failed (for example a damaged backup).
-    /// Idempotent: assignments already removed change nothing. Tag definitions stay.
+    /// Idempotent: assignments already removed change nothing. Threads reimported meanwhile stay untouched.
+    /// Tag definitions stay.
     /// </summary>
     internal Task RetryPrivateTagCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
     {
-        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).ToArray();
+        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).Distinct().ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(RetryPrivateTagCleanupAsync), "profile", async admission =>
         {
+            bool removed;
             await _commands.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 EnsureReady();
                 token.ThrowIfCancellationRequested();
-                CleanupPrivateTags(frozen, admission);
+                removed = await Task.Run(() =>
+                {
+                    lock (_privateTagsSync)
+                    {
+                        return _profileLease.RunStoreWrite(admission, () =>
+                        {
+                            IReadOnlyList<ResourceId> absent = _content.Catalog.ReadAbsentThreads(frozen, token);
+                            token.ThrowIfCancellationRequested();
+                            if (absent.Count == 0) return false;
+                            CleanupPrivateTags(absent, admission, token);
+                            return true;
+                        });
+                    }
+                }, token).ConfigureAwait(false);
             }
             finally { _commands.Release(); }
-            SignalChanged();
+            if (removed) SignalChanged();
         });
     }
 

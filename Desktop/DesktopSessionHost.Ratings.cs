@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
@@ -135,27 +136,47 @@ internal sealed partial class DesktopSessionHost
     }
 
     // Called by the deletion owner while _commands is held, only for actually deleted IDs.
-    private void CleanupMediaRatings(IReadOnlyCollection<ResourceId> ids)
+    private void CleanupMediaRatings(IReadOnlyCollection<ResourceId> ids, CancellationToken token = default)
     {
         lock (_ratingsSync)
         {
             LoadMediaRatingsIfNeeded();
-            _ratingsStore!.RemoveThreads(ids);
+            _ratingsStore!.RemoveThreads(ids, token);
             PublishMediaRatings(_ratingEntries!.Where(entry => !ids.Contains(entry.Key.Thread)).ToArray());
             PublishMediaLabels(_ratingsStore.ListLabels());
         }
     }
     internal Task RetryMediaRatingCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
     {
-        ResourceId[] frozen = frozenIds.ToArray();
-        return RunInteractiveAsync(nameof(RetryMediaRatingCleanupAsync), "profile", () => RetryMediaRatingCleanupAdmittedCoreAsync(frozen, token));
+        ResourceId[] frozen = (frozenIds ?? throw new ArgumentNullException(nameof(frozenIds))).Distinct().ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(RetryMediaRatingCleanupAsync), "profile",
+            admission => RetryMediaRatingCleanupAdmittedCoreAsync(frozen, admission, token));
     }
 
-    private async Task RetryMediaRatingCleanupAdmittedCoreAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
+    private async Task RetryMediaRatingCleanupAdmittedCoreAsync(ResourceId[] ids,
+        ProfileAdmissionToken admission, CancellationToken token = default)
     {
-        ResourceId[] ids = frozenIds.ToArray();
         await _commands.WaitAsync(token).ConfigureAwait(false);
-        try { EnsureReady(); token.ThrowIfCancellationRequested(); CleanupMediaRatings(ids); SignalChanged(); }
+        try
+        {
+            EnsureReady();
+            token.ThrowIfCancellationRequested();
+            bool removed = await Task.Run(() =>
+            {
+                lock (_ratingsSync)
+                {
+                    return _profileLease.RunStoreWrite(admission, () =>
+                    {
+                        IReadOnlyList<ResourceId> absent = _content.Catalog.ReadAbsentThreads(ids, token);
+                        token.ThrowIfCancellationRequested();
+                        if (absent.Count == 0) return false;
+                        CleanupMediaRatings(absent, token);
+                        return true;
+                    });
+                }
+            }, token).ConfigureAwait(false);
+            if (removed) SignalChanged();
+        }
         finally { _commands.Release(); }
     }
     private void LoadMediaRatingsIfNeeded()

@@ -215,7 +215,7 @@ internal sealed partial class DesktopSessionHost
                 }
                 if (deleted.Count > 0)
                 {
-                    try { CleanupMediaRatings(deleted); }
+                    try { CleanupMediaRatings(deleted, CancellationToken.None); }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
                         ratingCleanupThreads = Array.AsReadOnly(deleted.ToArray());
@@ -246,7 +246,7 @@ internal sealed partial class DesktopSessionHost
                         errors.Add(Texts.T("archive.delete.galleryMetadataCleanupFailed", exception.Message));
                     }
                     // Own tags of a permanently deleted thread go with it, like favorites and ratings.
-                    try { CleanupPrivateTags(deleted, admission); }
+                    try { CleanupPrivateTags(deleted, admission, CancellationToken.None); }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     {
                         // Visible and retryable: the deleted threads' assignments stay until a retry succeeds.

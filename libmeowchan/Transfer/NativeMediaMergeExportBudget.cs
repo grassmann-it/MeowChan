@@ -134,7 +134,8 @@ internal static class NativeMediaMergeExportBudget
             foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!represented.Contains((snapshot.Directory, asset.AssetId)))
+                if (!ArchivePreviewMedia.IsPreviewAsset(asset)
+                    && !represented.Contains((snapshot.Directory, asset.AssetId)))
                     throw new InvalidDataException("A target asset cannot be represented by native export.");
             }
 
