@@ -27,6 +27,10 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
     /// <summary>The checksum of the published bytes; permits matching a captured provider attachment.</summary>
     public string Md5 { get; init; } = string.Empty;
     public string? Sha1 { get; init; }
+    /// <summary>True when this asset is a clearly marked preview-only fallback thumbnail, never an original.</summary>
+    internal bool PreviewOnly { get; init; }
+    /// <summary>Newline-delimited original attachment revision keys this preview fallback stands in for.</summary>
+    internal string? PreviewForRevisionKeys { get; init; }
 }
 
 /// <summary>
@@ -343,7 +347,13 @@ public sealed partial class MediaStore
             bool current = ReferenceEquals(entry, read.Manifest.Entries.GetValueOrDefault(asset.RequestedFileName));
             assets.Add(new MediaAssetReference(pair.Key, entry.MediaIdentifier, entry.Variant, asset.RequestedFileName,
                 Path.Combine(directory, entry.FileName), entry.Length, entry.Sha256.ToLowerInvariant(),
-                entry.SourceUrl, entry.OriginalFileName, current) { Md5 = entry.Md5, Sha1 = entry.Sha1 });
+                entry.SourceUrl, entry.OriginalFileName, current)
+            {
+                Md5 = entry.Md5,
+                Sha1 = entry.Sha1,
+                PreviewOnly = entry.PreviewOnly || ArchivePreviewMedia.IsPreviewVariant(entry.Variant),
+                PreviewForRevisionKeys = entry.PreviewForRevisionKeys
+            });
         }
         MediaAssetSnapshot snapshot = new(directory, MediaManifestStatus.Available, read.SourceVersion,
             read.Generation, assets, attachmentBindings: read.Manifest.AttachmentBindings,
@@ -373,6 +383,7 @@ public sealed partial class MediaStore
     {
         if (!TryGetEntryPath(directory, requestedName, out _) || entry == null
             || !TryGetEntryPath(directory, entry.FileName, out _) || string.IsNullOrWhiteSpace(entry.MediaIdentifier) || string.IsNullOrWhiteSpace(entry.Variant)
+            || (entry.PreviewOnly && entry.Variant == "original")
             || entry.Length < 0 || entry.Sha256 == null || entry.Sha256.Length != 64
             || !Uri.TryCreate(entry.SourceUrl, UriKind.Absolute, out _)) return false;
         try { MediaIntegrityValidation.ValidateSha1(entry.Sha1); }

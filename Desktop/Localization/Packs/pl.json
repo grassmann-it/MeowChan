@@ -7122,6 +7122,17 @@
     "budgets.sourceHeapHint": "Pułap pamięci zarządzanej na proces roboczy źródła przed recyklingiem w spoczynku (działa po ponownym uruchomieniu). Zwiększ tylko, gdy ogromne katalogi osiągają limit pamięci; zmniejsz przy małej ilości RAM (128–1024 MiB, domyślnie 256 MiB).",
     "budgets.filterHeapHint": "Pułap pamięci zarządzanej na proces roboczy filtra lub taggera (działa po ponownym uruchomieniu). Zwiększ dla wymagających filtrów lub modeli; zmniejsz, gdy brakuje pamięci RAM (256–2048 MiB, domyślnie 512 MiB).",
     "budgets.folderSourceReadBudget": "Foldery: limit odczytu w tle (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Ogranicza ilość danych odczytywanych na minutę przez haszowanie w tle we wszystkich folderach multimediów łącznie; galeria i ręczne działania nadal czytają z pełną prędkością. Zmniejsz na dyskach twardych lub NAS dla cichej pracy; zwiększ na szybkich SSD, aby szybciej zakończyć indeksowanie. Domyślnie: {0} MiB/min. Zakres: {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Ogranicza ilość danych odczytywanych na minutę przez haszowanie w tle we wszystkich folderach multimediów łącznie; galeria i ręczne działania nadal czytają z pełną prędkością. Zmniejsz na dyskach twardych lub NAS dla cichej pracy; zwiększ na szybkich SSD, aby szybciej zakończyć indeksowanie. Domyślnie: {0} MiB/min. Zakres: {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Zapisuj miniatury przy brakujących oryginałach w archiwum",
+    "settings.downloads.archiveThumbnailsHint": "Domyślnie włączone. Gdy oryginalny plik w zarchiwizowanym wątku zwraca HTTP 404, MeowChan zapisuje jego miniaturę z wątku wyraźnie oznaczoną jako podgląd zamiast ponawiać bez końca. Podglądy nigdy nie są eksportowane jako oryginały, a jeśli oryginał stanie się później dostępny, zastąpi podgląd.",
+    "archive.thumbnailsOnly": "Zarchiwizowany wątek – dostępne tylko miniatury",
+    "archive.someThumbnailsOnly": "Zarchiwizowany wątek – część oryginałów dostępna tylko jako miniatury",
+    "media.badge.preview": "Podgląd",
+    "media.badge.previewOnly": "Tylko podgląd",
+    "media.provenance.previewOnly": "Tylko podgląd – oryginał nie jest już dostępny w archiwum",
+    "work.archivedOriginalMissing": "Oryginał nie jest już dostępny w archiwum",
+    "work.guidance.archivedOriginalMissing": "Oryginalne pliki w tym zarchiwizowanym wątku nie są już dostępne w źródle (HTTP 404). Automatyczne ponawianie nie jest planowane.",
+    "diagnostics.observed.archivedOriginalMissing": "Oryginał nie jest już dostępny w archiwum (HTTP 404); nie zaplanowano automatycznego ponawiania.",
+    "diagnostics.archivedOriginalMissingSummary": "Oryginał nie jest już dostępny w archiwum ({0:N0})"
   }
 }

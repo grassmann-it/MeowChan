@@ -51,6 +51,23 @@ public static class MediaAttachmentResolver
         string postId, CapturedAttachment attachment)
         => new SnapshotSet(snapshots, CancellationToken.None).Resolve(resource, postId, attachment, indexLegacy: false);
 
+    /// <summary>
+    /// Resolves a clearly marked preview-only fallback thumbnail for display surfaces when the original is missing.
+    /// Never returns an original binding; export/merge/integrity callers must continue using <see cref="Resolve(IEnumerable{MediaAssetSnapshot}, ResourceId, string, CapturedAttachment)"/>.
+    /// </summary>
+    internal static ResolvedMediaAttachment? ResolvePreviewFallback(IEnumerable<MediaAssetSnapshot> snapshots,
+        ResourceId resource, string postId, CapturedAttachment attachment)
+        => new SnapshotSet(snapshots, CancellationToken.None).ResolvePreviewFallback(resource, postId, attachment);
+
+    /// <summary>Resolves the exact original first, falling back to a preview-only thumbnail only when no original exists.</summary>
+    internal static ResolvedMediaAttachment? ResolveOrPreview(IEnumerable<MediaAssetSnapshot> snapshots,
+        ResourceId resource, string postId, CapturedAttachment attachment)
+    {
+        SnapshotSet set = new(snapshots, CancellationToken.None);
+        return set.Resolve(resource, postId, attachment, indexLegacy: false)
+            ?? set.ResolvePreviewFallback(resource, postId, attachment);
+    }
+
     internal sealed class SnapshotSet
     {
         private readonly MediaAssetSnapshot[] _ordered;
@@ -97,6 +114,23 @@ public static class MediaAttachmentResolver
                     ambiguous = true;
             }
             return !ambiguous && first is { } match ? new(match.Snapshot, match.Asset, null, true) : null;
+        }
+
+        internal ResolvedMediaAttachment? ResolvePreviewFallback(ResourceId resource, string postId, CapturedAttachment attachment)
+        {
+            if (_corrupt || attachment.IsDeleted || attachment.MediaId == null || attachment.Variant != "original") return null;
+            (MediaAssetSnapshot Snapshot, MediaAssetReference Asset)? mediaIdMatch = null;
+            foreach ((MediaAssetSnapshot snapshot, MediaAssetReference asset) in EnumerateAssets())
+            {
+                if (!asset.IsCurrent || !asset.PreviewOnly || !ArchivePreviewMedia.IsPreviewVariant(asset.Variant)) continue;
+                if (attachment.AttachmentRevisionKey != null
+                    && ArchivePreviewMedia.MatchesRevisionKey(asset.PreviewForRevisionKeys, attachment.AttachmentRevisionKey))
+                    return new(snapshot, asset, null, false);
+                if (mediaIdMatch == null && string.Equals(asset.MediaIdentifier, attachment.MediaId, StringComparison.Ordinal)
+                    && (attachment.AttachmentRevisionKey == null || string.IsNullOrEmpty(asset.PreviewForRevisionKeys)))
+                    mediaIdMatch = (snapshot, asset);
+            }
+            return mediaIdMatch is { } fallback ? new(fallback.Snapshot, fallback.Asset, null, false) : null;
         }
 
         private IEnumerable<(MediaAssetSnapshot Snapshot, MediaAssetReference Asset)> EnumerateAssets()

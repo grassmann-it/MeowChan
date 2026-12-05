@@ -57,6 +57,9 @@ internal sealed record MediaLibraryEntry(
 
     /// <summary>True for an entry that comes from a local catalog (Danbooru, manual import, folder source) instead of an archived thread.</summary>
     internal bool IsCatalogMedium => BooruPostId != null || ImportItemId != null || FolderItemId != null;
+
+    /// <summary>True when this occurrence is a clearly marked preview-only fallback thumbnail, never an original.</summary>
+    internal bool IsPreviewOnly => ArchivePreviewMedia.IsPreviewVariant(Variant);
 }
 
 /// <summary>What one thread's entries were derived from; equal state means the entries can be reused.</summary>

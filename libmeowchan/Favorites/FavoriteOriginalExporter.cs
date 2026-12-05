@@ -209,7 +209,7 @@ public static class FavoriteOriginalExporter
             throw new ArgumentException("The export asset is incomplete.", nameof(item));
         MediaAssetReference asset = item.Manifest.FindById(item.AssetId)
             ?? throw new ArgumentException("The asset is absent from its frozen manifest.", nameof(item));
-        if (asset.Length != item.Length || asset.MediaIdentifier != item.Key.MediaIdentifier
+        if (asset.PreviewOnly || asset.Length != item.Length || asset.MediaIdentifier != item.Key.MediaIdentifier
             || asset.Variant != item.Key.Variant
             || !string.Equals(asset.Sha256, item.Key.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The export identity does not match its frozen manifest.", nameof(item));

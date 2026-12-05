@@ -1543,6 +1543,18 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="SaveArchiveThumbnailsWhenOriginalMissingFieldLabel" Text="{Binding SaveArchiveThumbnailsWhenOriginalMissingLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SaveArchiveThumbnailsWhenOriginalMissingHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="SaveArchiveThumbnailsWhenOriginalMissingInput" AutomationProperties.AutomationId="SaveArchiveThumbnailsWhenOriginalMissingInput"
+                                AutomationProperties.LabeledBy="{Binding ElementName=SaveArchiveThumbnailsWhenOriginalMissingFieldLabel}" AutomationProperties.Name="{Binding SaveArchiveThumbnailsWhenOriginalMissingLabel}"
+                                AutomationProperties.HelpText="{Binding SaveArchiveThumbnailsWhenOriginalMissingHint}" ToolTip.Tip="{Binding SaveArchiveThumbnailsWhenOriginalMissingHint}" IsChecked="{Binding SaveArchiveThumbnailsWhenOriginalMissing, Mode=TwoWay}"
+                                Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" />
+                        </Grid>
+                    </Border>
                     <!-- P9: the filename template of exported originals; empty keeps the current naming. -->
                     <StackPanel Classes="workspace-field settings-wide" Margin="0,8,0,12">
                         <TextBlock x:Name="ExportFilenameTemplateFieldLabel" Text="{Binding ExportFilenameTemplateLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

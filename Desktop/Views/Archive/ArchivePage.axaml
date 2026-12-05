@@ -459,6 +459,10 @@
                         <TextBlock x:Name="ArchiveReaderStatus" wv:WorkViewElement.Id="reader.status.capture" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" />
                         <!-- R3: following live is "Show new posts automatically" in the settings popover (section Thread); this line only says whether it is on. -->
                         <TextBlock x:Name="ReaderLiveState" wv:WorkViewElement.Id="reader.status.follow-live" Classes="workspace-meta" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0" AutomationProperties.LiveSetting="Polite" />
+                        <Border x:Name="ReaderThumbnailsOnlyNotice" Classes="workspace-status-chip" IsVisible="False" VerticalAlignment="Center" Margin="0,0,16,0"
+                                AutomationProperties.LiveSetting="Polite">
+                            <TextBlock x:Name="ReaderThumbnailsOnlyText" Classes="workspace-meta" TextWrapping="Wrap" />
+                        </Border>
                     </WrapPanel>
                 </StackPanel>
                 <Border x:Name="ArchiveReaderContent" Grid.Row="1" Classes="workspace-section-flush">

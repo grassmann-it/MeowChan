@@ -14,6 +14,12 @@ internal static class MediaProvenanceText
         _ => string.Empty
     };
 
+    internal static string Summary(MediaAttachmentBinding? binding, MediaAssetReference? asset) =>
+        Summary(binding, asset?.PreviewOnly == true);
+
+    internal static string Summary(MediaAttachmentBinding? binding, bool previewOnly) =>
+        previewOnly ? Texts.T("media.provenance.previewOnly") : Summary(binding);
+
     internal static string FactSize(long bytes) => Texts.T("media.fact.byteSize", bytes, SizeText.Format(bytes));
 
     internal static string LocalSize(long length) => Texts.T("media.provenance.localSize", length, SizeText.Format(length));

@@ -828,7 +828,8 @@ public partial class ArchivePage
                 string details = target == null ? attachment?.Label + Environment.NewLine + MediaMenuReasons.NotSaved
                     : (target.Asset.OriginalFileName ?? target.Asset.Path) + Environment.NewLine + target.Asset.Path + Environment.NewLine
                         + MediaProvenanceText.LocalSize(target.Asset.Length) + Environment.NewLine + Texts.T("archive.media.sha256", target.Asset.Sha256)
-                        + Environment.NewLine + (severalPosts ? string.Empty : MediaProvenanceText.Details(target.AttachmentResolution?.Binding) + Environment.NewLine)
+                        + Environment.NewLine + (target.Asset.PreviewOnly ? MediaProvenanceText.Summary(null, true) + Environment.NewLine
+                            : (severalPosts ? string.Empty : MediaProvenanceText.Details(target.AttachmentResolution?.Binding) + Environment.NewLine))
                         + threadId.Source + " /" + threadId.Board + "/ " + threadId.Thread
                         + Environment.NewLine + (severalPosts ? Texts.T("media.menu.details.posts", string.Join(", ", postIds))
                             : target.Post?.PostId ?? Texts.T("gallery.noPost"));

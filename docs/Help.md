@@ -1394,7 +1394,15 @@ polling or a 404 false alarm. If the same thread already exists in your profile,
 MeowChan maps it to the same `(source, board, thread)` identity and skips
 re-downloading media files that are already saved on disk. Old 2ch archived
 threads may no longer serve purged originals while posts, stickers and reply
-links remain readable. Updating an older 2ch bundle can require approval for the
+links remain readable. When an original file in an archived thread returns HTTP
+404, MeowChan treats it as permanently unavailable in the archive (no retry loop
+and bundled diagnostics) while respecting per-host HTTP 429 rate-limit backoff.
+With **Settings → Downloads → Save thumbnails when archived originals are
+missing** enabled (on by default), MeowChan downloads the thread's thumbnail
+instead, stores it clearly marked as preview-only (`~preview` filename and
+manifest flag, **Preview** badge in Media/Reader views, subtle **Archived thread
+– only thumbnails available** notice), and never exports it as an original. If
+the original becomes available later, it replaces the saved preview. Updating an older 2ch bundle can require approval for the
 added `2ch.su` metadata host grant. On Kohlchan, BBW-Chan and CapybaraChan,
 archived threads keep their regular `/<board>/res/<id>.html` URL and stop
 polling once `"archived": true` is reported; on 4chan and 8kun, archived threads
@@ -1411,7 +1419,17 @@ erfasst (**Thread einmal archivieren**), ohne Dauer-Watch und ohne
 ihn derselben `(Quelle, Board, Thread)`-Identität zu und lädt bereits lokal
 gespeicherte Medien nicht doppelt herunter. Bei älteren 2ch-Archivthreads können
 bereinigte Originaldateien auf dem Server fehlen, während Beiträge, Sticker und
-Antwortverweise lesbar bleiben. Beim Aktualisieren eines älteren 2ch-Bundles
+Antwortverweise lesbar bleiben. Gibt ein Original in einem archivierten Thread
+HTTP 404 zurück, wertet MeowChan dies endgültig als „Original im Archiv nicht
+mehr verfügbar“ (ohne Retry-Zyklus und gebündelt in der Diagnose) und respektiert
+bei HTTP 429 ein Backoff je Host. Mit der standardmäßig aktiven Einstellung
+**Einstellungen → Downloads → Bei fehlenden Archiv-Originalen Vorschaubilder
+speichern** lädt MeowChan stattdessen das Vorschaubild aus dem Thread herunter,
+kennzeichnet es eindeutig als „nur Vorschau“ (`~preview`-Dateiname,
+Manifest-Flag, Badge **Vorschau** in der Medien- und Reader-Ansicht sowie
+dezenter Hinweis **Archivierter Thread – nur Vorschaubilder verfügbar**) und
+gibt es nie als Original aus; wird das Original später doch noch verfügbar,
+ersetzt es die Vorschau. Beim Aktualisieren eines älteren 2ch-Bundles
 kann eine Bestätigung für die ergänzte Metadaten-Hostfreigabe von `2ch.su` nötig
 sein. Kohlchan, BBW-Chan, CapybaraChan, 4chan und 8kun nutzen für archivierte
 Threads ihre reguläre Thread-URL (Kohlchan, BBW-Chan, CapybaraChan und 4chan

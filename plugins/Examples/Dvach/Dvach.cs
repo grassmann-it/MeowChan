@@ -28,7 +28,7 @@ public sealed class DvachPlugin : ISourcePlugin
         [Description()], Array.Empty<FilterDescription>(), EmptySchema,
         [new InformationEntry("support", "Accepted links", InformationKind.Text,
             "Accepts board, thread and archive thread links from 2ch.su, 2ch.hk, 2ch.life and 2ch.org."),
-         new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list or previews. Catalogs may be incomplete. Old archived threads may no longer serve purged original files.")],
+         new InformationEntry("limitations", "Limitations", InformationKind.Text, "No automatic board list. Catalogs may be incomplete. Old archived threads may no longer serve purged original files, in which case thumbnails can be saved as previews.")],
         Author: "MeowChan contributors", DocumentationUrl: new Uri("https://2ch.hk/"));
 
     private static SourceDescription Description()
@@ -53,10 +53,10 @@ public sealed class DvachPlugin : ISourcePlugin
                 { ThreadIdentifierKind = RouteIdentifierKind.Decimal });
         }
         return new SourceDescription(SourceId, "2ch / Двач", DisplayOrigin,
-            SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+            SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews,
             routes.ToArray(),
-            [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
-             new HttpHostDeclaration(ArchiveHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+            [new HttpHostDeclaration(Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia),
+             new HttpHostDeclaration(ArchiveHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)],
             EmptySchema, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
     }
 
@@ -231,6 +231,11 @@ public sealed class DvachPlugin : ISourcePlugin
         bool sticker = path.StartsWith("/stickers/", StringComparison.Ordinal) && Text(file, "sticker") is not null;
         Uri original = sticker ? StickerUri(path, archived) : OriginalUri(thread.BoardId, path, archived, archiveDate);
         string extension = Extension(original);
+        string? thumbnailPath = Text(file, "thumbnail");
+        Uri? thumbnail = string.IsNullOrWhiteSpace(thumbnailPath)
+            ? null
+            : sticker ? StickerUri(thumbnailPath, archived) : ThumbnailUri(thread.BoardId, thumbnailPath, archived, archiveDate);
+        if (thumbnail is not null) _ = Extension(thumbnail);
         string? name = Text(file, "fullname") ?? Text(file, "displayname");
         // The provider md5 (and its size) describe a different file than the bytes 2ch serves for current files
         // (checked against live runs on 11.11.2026), so it is never an integrity expectation. A stated value is
@@ -251,51 +256,57 @@ public sealed class DvachPlugin : ISourcePlugin
         }
         return new SourceAttachment(position, postId + "-" + position.ToString(CultureInfo.InvariantCulture),
             Url: original, OriginalFileName: name, Extension: extension, ExpectedSize: null, ExpectedMd5: null)
-            { ProviderSizeHint = sizeHint };
+            { ProviderSizeHint = sizeHint, ThumbnailUrl = thumbnail };
     }
 
     private static Uri OriginalUri(string board, string path, bool archived, string? archiveDate)
+        => BoardMediaUri(board, path, "src", archived, archiveDate, "original");
+
+    private static Uri ThumbnailUri(string board, string path, bool archived, string? archiveDate)
+        => BoardMediaUri(board, path, "thumb", archived, archiveDate, "thumbnail");
+
+    private static Uri BoardMediaUri(string board, string path, string directory, bool archived, string? archiveDate, string kind)
     {
         if (path.StartsWith("//", StringComparison.Ordinal) || path.IndexOfAny(['\\', '?', '#']) >= 0)
-            throw new JsonException("Invalid original path.");
+            throw new JsonException($"Invalid {kind} path.");
         string[] segments = path.Split('/');
         if (!archived)
         {
             if (!path.StartsWith("/", StringComparison.Ordinal)
-                || segments.Length != 5 || Uri.UnescapeDataString(segments[1]) != board || segments[2] != "src"
+                || segments.Length != 5 || Uri.UnescapeDataString(segments[1]) != board || segments[2] != directory
                 || segments.Skip(1).Any(segment => !ValidPathSegment(segment)))
-                throw new JsonException("Original path escapes its board or source media directory.");
+                throw new JsonException($"Media {kind} path escapes its board or source media directory.");
             Uri url = new Uri(Origin, path);
-            if (url.Host != Host || url.AbsolutePath != path) throw new JsonException("Invalid normalized original path.");
+            if (url.Host != Host || url.AbsolutePath != path) throw new JsonException($"Invalid normalized {kind} path.");
             return url;
         }
-        // Archived 2ch JSON keeps /{board}/src/{folder}/{file} (or legacy board-relative src/{folder}/{file}),
-        // while 2ch serves surviving archived originals under /{board}/arch/{YYYY-MM-DD}/src/{folder}/{file}.
+        // Archived 2ch JSON keeps /{board}/src|thumb/{folder}/{file} (or legacy board-relative src|thumb/{folder}/{file}),
+        // while 2ch serves archived media under /{board}/arch/{YYYY-MM-DD}/src|thumb/{folder}/{file}.
         string folder, file;
         string? pathDate = null;
-        if (segments.Length == 5 && segments[0].Length == 0 && Uri.UnescapeDataString(segments[1]) == board && segments[2] == "src")
+        if (segments.Length == 5 && segments[0].Length == 0 && Uri.UnescapeDataString(segments[1]) == board && segments[2] == directory)
         {
             folder = segments[3]; file = segments[4];
         }
-        else if (segments.Length == 3 && segments[0] == "src")
+        else if (segments.Length == 3 && segments[0] == directory)
         {
             folder = segments[1]; file = segments[2];
         }
         else if (segments.Length == 7 && segments[0].Length == 0 && Uri.UnescapeDataString(segments[1]) == board
-            && segments[2] == "arch" && IsIsoDate(segments[3]) && segments[4] == "src")
+            && segments[2] == "arch" && IsIsoDate(segments[3]) && segments[4] == directory)
         {
             pathDate = segments[3]; folder = segments[5]; file = segments[6];
         }
-        else throw new JsonException("Archived original path escapes its board or source media directory.");
+        else throw new JsonException($"Archived {kind} path escapes its board or source media directory.");
         if (!ValidPathSegment(folder) || !ValidPathSegment(file))
-            throw new JsonException("Archived original path contains an invalid segment.");
+            throw new JsonException($"Archived {kind} path contains an invalid segment.");
         string? effectiveDate = pathDate ?? archiveDate;
         string normalized = effectiveDate is not null
-            ? "/" + Uri.EscapeDataString(board) + "/arch/" + effectiveDate + "/src/" + folder + "/" + file
-            : "/" + Uri.EscapeDataString(board) + "/src/" + folder + "/" + file;
+            ? "/" + Uri.EscapeDataString(board) + "/arch/" + effectiveDate + "/" + directory + "/" + folder + "/" + file
+            : "/" + Uri.EscapeDataString(board) + "/" + directory + "/" + folder + "/" + file;
         Uri archivedUrl = new Uri(DisplayOrigin, normalized);
         if (archivedUrl.Host != ArchiveHost || archivedUrl.AbsolutePath != normalized)
-            throw new JsonException("Invalid normalized archived original path.");
+            throw new JsonException($"Invalid normalized archived {kind} path.");
         return archivedUrl;
     }
     private static Uri StickerUri(string path, bool archived)

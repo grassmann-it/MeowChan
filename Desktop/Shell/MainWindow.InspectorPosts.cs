@@ -272,7 +272,7 @@ public partial class MainWindow
                 token.ThrowIfCancellationRequested();
                 // A legacy match depends on comparing all roots. An explicit revision has its own receipt.
                 if (unreadableDirectory && attachment.AttachmentRevisionKey == null) continue;
-                if (MediaAttachmentResolver.Resolve(manifests, thread.Summary.Id, post.PostId, attachment) is not { } match) continue;
+                if (MediaAttachmentResolver.ResolveOrPreview(manifests, thread.Summary.Id, post.PostId, attachment) is not { } match) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
                 {

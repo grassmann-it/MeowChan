@@ -38,8 +38,19 @@ public static class WorkStatusFormatter
     public static WorkStatusPresentation Format(ThreadWorkSnapshot work, bool isPaused = false)
     {
         ArgumentNullException.ThrowIfNull(work);
+        HashSet<string>? previewCovered = null;
+        foreach (MediaWork item in work.Media)
+        {
+            if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
+                (previewCovered ??= new HashSet<string>(StringComparer.Ordinal)).Add(item.MediaIdentifier);
+        }
         MediaWork[] missing = work.Media
-            .Where(item => item.Status != MediaWorkStatus.Succeeded && !item.RequiresTargetConfirmation)
+            .Where(item => item.Status != MediaWorkStatus.Succeeded
+                && !item.RequiresTargetConfirmation
+                && !(MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status == MediaWorkStatus.Excluded)
+                && !(item.Status == MediaWorkStatus.Expired
+                    && item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing
+                    && previewCovered != null && previewCovered.Contains(item.MediaIdentifier)))
             .OrderBy(item => StatusPriority(item.Status))
             .ToArray();
         bool capturePending = work.CapturePending && !work.ArchiveOnce;
@@ -62,7 +73,8 @@ public static class WorkStatusFormatter
         string status = Texts.T(key);
         if (isPaused && work.Intent is WorkIntent.Watching or WorkIntent.Repairing)
             status += " · " + Texts.T("work.paused");
-        string progress = Texts.T("work.saved", work.SavedMedia, work.Media.Count);
+        int totalMedia = work.ActiveMediaCount;
+        string progress = Texts.T("work.saved", work.SavedMedia, totalMedia);
         List<string> details = new();
         List<string> exceptions = new();
         List<string> actionIssues = new();
@@ -73,6 +85,13 @@ public static class WorkStatusFormatter
         {
             string source = Texts.T(work.Source == ThreadSourceStateValue.Archived ? "work.sourceArchived" : "work.sourceEnded");
             details.Add(source); context.Add(source);
+        }
+        if (work.HasArchivePreviewFallbacks)
+        {
+            string previewNotice = Texts.T(work.IsArchivedThumbnailsOnly ? "archive.thumbnailsOnly" : "archive.someThumbnailsOnly");
+            details.Add(previewNotice);
+            context.Add(previewNotice);
+            progress += " · " + previewNotice;
         }
         if (needsLocation)
         {
@@ -115,7 +134,9 @@ public static class WorkStatusFormatter
             string retry = Texts.T("work.nextDue", TimestampText.Detail(due));
             details.Add(retry); context.Add(retry);
         }
-        if (work.Deadline is DateTimeOffset deadline)
+        bool skipArchivedDeadline = work.Source == ThreadSourceStateValue.Archived
+            && (work.HasArchivePreviewFallbacks || work.HasArchivedOriginalsMissing && !hasWaiting);
+        if (work.Deadline is DateTimeOffset deadline && !skipArchivedDeadline)
         {
             string limit = Texts.T("work.deadline", TimestampText.Detail(deadline));
             details.Add(limit); context.Add(limit);
@@ -156,7 +177,7 @@ public static class WorkStatusFormatter
         // Only the first five items are listed; say so instead of silently hiding the rest.
         if (missing.Length > 5) details.Add(Texts.T("work.moreItems", missing.Length - 5));
         List<string> issues = ComposeIssueDetails(actionIssues, waitingIssues, unavailableIssues);
-        double completion = work.Media.Count == 0 ? 0 : 100d * work.SavedMedia / work.Media.Count;
+        double completion = totalMedia == 0 ? 0 : 100d * work.SavedMedia / totalMedia;
         bool canRetry = work.Intent != WorkIntent.Suppressed && (needsLocation || missing.Any(item => item.CanRequestRetry));
         WorkStatusSeverity severity = work.Intent == WorkIntent.Suppressed
             ? WorkStatusSeverity.Normal
@@ -191,6 +212,7 @@ public static class WorkStatusFormatter
     private static (string Value, bool IsKey) ClassifyCause(MediaWork item)
     {
         if (item.Status == MediaWorkStatus.Excluded) return ("work.excludedCause", true);
+        if (item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing) return ("work.archivedOriginalMissing", true);
         if (item.HttpStatus is int code) return (code.ToString(CultureInfo.InvariantCulture), false);
         if (item.FailureReason == MediaWorkFailureReason.ResponseEnded) return ("work.responseEnded", true);
         if (item.Status == MediaWorkStatus.Ready && !item.HasFailure) return ("work.transferPending", true);
@@ -247,7 +269,13 @@ public static class WorkStatusFormatter
                 ? Texts.T("work.guidance.waitingThrottled")
                 : Texts.T("work.guidance.waitingAuto");
         }
-        if (hasExpired) return Texts.T("work.guidance.expired");
+        if (hasExpired)
+        {
+            MediaWork[] expired = missing.Where(item => item.Status == MediaWorkStatus.Expired).ToArray();
+            if (expired.Length > 0 && expired.All(item => item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing))
+                return Texts.T("work.guidance.archivedOriginalMissing");
+            return Texts.T("work.guidance.expired");
+        }
         return string.Empty;
     }
 }

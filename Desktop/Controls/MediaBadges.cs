@@ -33,7 +33,7 @@ internal enum MediaBadgeKind { Image, Video, Gif }
 internal enum MediaTaggingState { None, Done, Skipped }
 
 /// <summary>The badges, in the order that breaks a tie of priority.</summary>
-internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label }
+internal enum MediaBadgeId { Missing, Favorite, PlayMark, Video, Gif, Queued, Tagging, TagCount, Untagged, Rating, Booru, Label, Preview }
 
 internal enum MediaBadgeCorner { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
@@ -68,9 +68,11 @@ internal enum MediaBadgeMode { Hidden, Dots, Full }
 /// <param name="Missing">The file is not (or no longer) there.</param>
 /// <param name="Booru">The medium comes from a booru.</param>
 /// <param name="Label">The colour label (red, yellow, green, blue) or null; drawn as a coloured mark and always named in the sentence.</param>
+/// <param name="PreviewOnly">True when the saved file is only a preview thumbnail (original missing in archive).</param>
 internal readonly record struct MediaBadgeState(
     bool Favorite = false, int? Rating = null, MediaBadgeKind Kind = MediaBadgeKind.Image, TimeSpan? Duration = null,
-    int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null);
+    int? TagCount = null, bool Queued = false, MediaTaggingState Tagging = MediaTaggingState.None, bool Missing = false, bool Booru = false, string? Label = null,
+    bool PreviewOnly = false);
 
 /// <summary>What a surface shows of the badge set: two badges are opt-in per surface, the play mark and the density depend on the surface's picture.</summary>
 /// <param name="ShowUntagged">The "no tags yet" mark (media page and tagging grid only, F7).</param>
@@ -194,6 +196,7 @@ internal static class MediaBadgeModel
 
         if (state.Missing) Add(new(MediaBadgeId.Missing, MediaBadgeCorner.TopRight, 1, MediaBadgeIcons.Missing, null));
         if (state.Favorite) Add(new(MediaBadgeId.Favorite, MediaBadgeCorner.TopLeft, 2, MediaBadgeIcons.Favorite, null));
+        if (state.PreviewOnly) Add(new(MediaBadgeId.Preview, MediaBadgeCorner.BottomLeft, 2, null, Texts.T("media.badge.preview")));
         if (state.Kind == MediaBadgeKind.Video)
         {
             if (options.PlayMark == MediaPlayMarkMode.Drawn) Add(new(MediaBadgeId.PlayMark, MediaBadgeCorner.Center, 3, null, null));
@@ -324,7 +327,7 @@ internal static class MediaBadgeLayout
     internal static double EstimateTextWidth(string text, double fontSize)
     {
         double em = 0;
-        foreach (char c in text) em += char.IsDigit(c) ? 0.62 : c is ':' or '.' ? 0.3 : c == '+' ? 0.6 : c == 'I' ? 0.32 : 0.7;
+        foreach (char c in text) em += char.IsDigit(c) ? 0.62 : c is ':' or '.' ? 0.3 : c == '+' ? 0.6 : c == 'I' ? 0.32 : c >= 0x3000 ? 1.0 : 0.7;
         return em * fontSize;
     }
 
@@ -483,6 +486,7 @@ internal static class MediaBadgeText
         void Add(string text) => (parts ??= new List<string>(6)).Add(text);
 
         if (state.Missing) Add(Texts.T("media.badge.missing"));
+        if (state.PreviewOnly) Add(Texts.T("media.badge.previewOnly"));
         if (state.Favorite) Add(Texts.T("media.badge.favorite"));
         if (state.Kind == MediaBadgeKind.Video)
             Add(state.Duration is { } duration && duration >= TimeSpan.Zero
@@ -590,6 +594,7 @@ internal sealed partial class MediaBadgeView : Control
     private Size _picture, _slot;
     private MediaBadgeOptions _options;
     private MediaBadgeLimits? _limits;
+    private string? _language;
     private bool _applied;
     private MediaBadgePlan _plan = MediaBadgePlan.Empty;
     private FormattedText?[]? _texts;
@@ -671,14 +676,17 @@ internal sealed partial class MediaBadgeView : Control
     internal void Apply(in MediaBadgeState state, Size picture, Size slot, in MediaBadgeOptions options)
     {
         MediaBadgeLimits limits = MediaBadgeLimits.Current;
+        string language = Texts.Language;
         Size effectiveSlot = options.Anchor == MediaBadgeAnchor.Slot ? slot : picture; // the slot is part of the state only when it is the anchor
-        if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options && ReferenceEquals(limits, _limits)) return;
+        if (_applied && state.Equals(_state) && picture == _picture && effectiveSlot == _slot && options == _options
+            && ReferenceEquals(limits, _limits) && (!state.PreviewOnly || string.Equals(language, _language, StringComparison.Ordinal))) return;
         _applied = true;
         _state = state;
         _picture = picture;
         _slot = effectiveSlot;
         _options = options;
         _limits = limits;
+        _language = language;
         _plan = MediaBadgeLayout.Plan(state, picture, slot, options, limits);
         _texts = null;
         Size area = MediaBadgeLayout.Area(picture, slot, options.Anchor);

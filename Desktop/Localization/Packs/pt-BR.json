@@ -7060,6 +7060,17 @@
     "budgets.sourceHeapHint": "Teto de memória gerenciada por processo worker de fonte antes de reciclar em repouso (aplica-se após reiniciar). Aumente apenas se catálogos enormes atingirem limites de memória; reduza em máquinas com pouca RAM (128–1024 MiB, padrão 256 MiB).",
     "budgets.filterHeapHint": "Teto de memória gerenciada por processo worker de filtro ou tagger (aplica-se após reiniciar). Aumente para filtros ou modelos pesados; reduza se a RAM do sistema estiver curta (256–2048 MiB, padrão 512 MiB).",
     "budgets.folderSourceReadBudget": "Pastas: limite de leitura em segundo plano (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Limita quantos dados por minuto o cálculo de hash em segundo plano lê somando todas as pastas de mídia; a galeria e as ações manuais continuam lendo na velocidade máxima. Reduza em HDs ou NAS para manter leituras silenciosas; aumente em SSDs rápidos para concluir a indexação antes. Padrão: {0} MiB/min. Faixa: {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Limita quantos dados por minuto o cálculo de hash em segundo plano lê somando todas as pastas de mídia; a galeria e as ações manuais continuam lendo na velocidade máxima. Reduza em HDs ou NAS para manter leituras silenciosas; aumente em SSDs rápidos para concluir a indexação antes. Padrão: {0} MiB/min. Faixa: {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Salvar miniaturas quando originais arquivados estiverem ausentes",
+    "settings.downloads.archiveThumbnailsHint": "Ativado por padrão. Quando um arquivo original de um tópico arquivado retorna HTTP 404, o MeowChan salva a miniatura do tópico claramente marcada como prévia em vez de tentar novamente sem parar. Prévias nunca são exportadas como originais e, se o original voltar a ficar disponível depois, ele substitui a prévia.",
+    "archive.thumbnailsOnly": "Tópico arquivado – somente miniaturas disponíveis",
+    "archive.someThumbnailsOnly": "Tópico arquivado – alguns originais disponíveis somente como miniaturas",
+    "media.badge.preview": "Prévia",
+    "media.badge.previewOnly": "Somente prévia",
+    "media.provenance.previewOnly": "Somente prévia – original não está mais disponível no arquivo",
+    "work.archivedOriginalMissing": "Original não está mais disponível no arquivo",
+    "work.guidance.archivedOriginalMissing": "Os arquivos originais deste tópico arquivado não estão mais disponíveis na fonte (HTTP 404). Nenhuma nova tentativa automática está agendada.",
+    "diagnostics.observed.archivedOriginalMissing": "Original não está mais disponível no arquivo (HTTP 404); nenhuma nova tentativa automática agendada.",
+    "diagnostics.archivedOriginalMissingSummary": "Original não está mais disponível no arquivo ({0:N0})"
   }
 }

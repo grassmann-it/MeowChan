@@ -333,6 +333,7 @@ public partial class SettingsEditor
         RecheckTimer = defaults.RecheckTimer;
         LoadAdaptiveRecheckDraft(defaults);
         LoadMediaVerificationDraft(defaults);
+        LoadArchiveThumbnailsDraft(defaults);
         LoadBulkRetryDraft(defaults);
         MaxParallelDownloads = defaults.MaxParallelDownloads;
         ParallelDownloadsSafetyLimit = defaults.ParallelDownloadsSafetyLimit;

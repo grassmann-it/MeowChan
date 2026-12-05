@@ -1193,6 +1193,14 @@ public static partial class SdkValidation
                     Add(".url", "host_not_allowed", "Attachment URL must use a declared original-media host.");
             }
             else if (!attachment.IsDeleted) Add(".url", "missing_url", "A live attachment requires its original URL.");
+            if (attachment.ThumbnailUrl is not null)
+            {
+                WebUri(attachment.ThumbnailUrl, ".thumbnailUrl");
+                if (attachment.ThumbnailUrl.IsAbsoluteUri
+                    && !DeclaresHost(source, attachment.ThumbnailUrl, HttpHostPurpose.PreviewMedia)
+                    && !DeclaresHost(source, attachment.ThumbnailUrl, HttpHostPurpose.OriginalMedia))
+                    Add(".thumbnailUrl", "host_not_allowed", "Attachment thumbnail URL must use a declared media host.");
+            }
             Text(attachment.OriginalFileName, ".originalFileName", 4096);
             Text(attachment.MimeType, ".mimeType", 256);
             if (attachment.ExpectedSize < 0) Add(".expectedSize", "invalid_size", "Expected size must be nonnegative.");

@@ -13,11 +13,13 @@ human board/thread links use `2ch.su`; `2ch.hk`, `2ch.life` and `2ch.org` live
 and archive thread URLs (`/{board}/arch/{date}/res/{thread}.html` and
 `/{board}/arch/res/{thread}.html`) are accepted route aliases and canonicalize
 to the same `(2ch, board, thread)` identity. Both `2ch.hk` and `2ch.su` are
-declared for metadata and original media; `2ch.life` and `2ch.org` remain URL
+declared for metadata, original media and preview thumbnails; `2ch.life` and `2ch.org` remain URL
 route aliases only. Live originals retain the provider's `.hk` path; archived
 originals rewrite `/{board}/src/...` (and legacy 2016 relative `src/...`) to
-`https://2ch.su/{board}/arch/{YYYY-MM-DD}/src/...`, while stickers remain under
-`/stickers/{pack}/{name}`. No plugin downloads original bytes.
+`https://2ch.su/{board}/arch/{YYYY-MM-DD}/src/...`, and archived thumbnails
+similarly rewrite `/{board}/thumb/...` (and legacy `thumb/...`) to
+`https://2ch.su/{board}/arch/{YYYY-MM-DD}/thumb/...`, while stickers remain under
+`/stickers/{pack}/{name}`. No plugin downloads media bytes.
 
 The adapter reads catalog `threads[]` and full thread `threads[0].posts[]`;
 post IDs are lossless decimal identities. `comment` is inert HTML. `files:null`

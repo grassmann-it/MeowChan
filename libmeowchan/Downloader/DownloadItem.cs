@@ -97,6 +97,12 @@ public class DownloadItem
     public string? ExpectedSha256 { get; init; }
     public string? ExpectedSha1 { get; init; }
     public MeowChan.Storage.MediaProviderSizeHint? ProviderSizeHint { get; init; }
+    /// <summary>Optional thumbnail URL for clearly marked preview-only fallback when an archived original returns HTTP 404.</summary>
+    internal Uri? ThumbnailUri { get; init; }
+    /// <summary>True when this descriptor downloads a preview-only fallback thumbnail, never an original.</summary>
+    internal bool PreviewOnly { get; init; }
+    /// <summary>Original attachment revision keys (newline-delimited) this preview-only fallback stands in for when originals are missing.</summary>
+    internal string? PreviewForRevisionKeys { get; init; }
     public string? AcquisitionRevisionKey { get; init; }
     private IReadOnlyList<AttachmentRevisionReference> _attachmentReferences = MediaAttachmentReferences.Empty;
     public IReadOnlyList<AttachmentRevisionReference> AttachmentReferences

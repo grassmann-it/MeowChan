@@ -37,6 +37,7 @@ public sealed class DownloadWorker
     internal bool DownloadedFromNetwork { get; private set; }
     internal long? ExpectedBodyBytes { get; private set; }
     internal string? TransferHost { get; private set; }
+    internal TimeSpan? RetryAfterDelay { get; private set; }
 
     public DownloadWorker(DownloadItem downloadItem, BandwidthLimiter bandwidthLimiter, MediaStore? store = null,
         TimeSpan? bodyIdleTimeout = null, TimeProvider? timeProvider = null, ILogger? logger = null, bool notifyThread = true)
@@ -150,6 +151,7 @@ public sealed class DownloadWorker
         ReceivedBodyBytes = 0;
         ExpectedBodyBytes = prefix?.Remaining;
         TransferHost = null;
+        RetryAfterDelay = null;
         HttpClient client = acquiringItem.ImageBoard.GetHttpClient();
         using HttpResponseMessage response = await client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
@@ -176,6 +178,8 @@ public sealed class DownloadWorker
                 throw new ResumeMediaFromStartException();
         }
         // An unavailable media file is a failed media job, never a thread-removal signal.
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            RetryAfterDelay = ParseRetryAfter(response.Headers.RetryAfter, _timeProvider);
         response.EnsureSuccessStatusCode();
         if (response.StatusCode == HttpStatusCode.PartialContent && prefix == null)
             throw new InvalidDataException("An unsolicited partial media response cannot be published.");
@@ -334,6 +338,18 @@ public sealed class DownloadWorker
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static TimeSpan? ParseRetryAfter(RetryConditionHeaderValue? header, TimeProvider timeProvider)
+    {
+        if (header == null) return null;
+        TimeSpan delay;
+        if (header.Delta is TimeSpan delta) delay = delta;
+        else if (header.Date is DateTimeOffset date) delay = date - timeProvider.GetUtcNow();
+        else return null;
+        if (delay <= TimeSpan.Zero) return TimeSpan.Zero;
+        TimeSpan maximum = TimeSpan.FromHours(1);
+        return delay > maximum ? maximum : delay;
     }
 
     private static async Task DisposeLateBodyAsync(Task<Stream> opening)

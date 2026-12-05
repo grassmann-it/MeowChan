@@ -497,7 +497,8 @@ public sealed partial class TaggingPage
         panel.Describe(post != null ? Texts.T("reader.postNumber", post) : string.Empty, row.Name,
             source is { } size ? MediaFactGrid.FormatDimensions(size.Width, size.Height) : string.Empty, OpenGallery != null,
             threadPosition: position, savedBytes: entry.Length, mediumKey: key);
-        panel.SetSourceFacts(row.SourceText, null, null, entry.Length, null, null);
+        panel.SetSourceFacts(row.SourceText, null, null, entry.Length, null, null,
+            provenance: MediaProvenanceText.Summary(null, entry.IsPreviewOnly), previewOnly: entry.IsPreviewOnly);
         RefreshPanelActions();
         return position;
     }

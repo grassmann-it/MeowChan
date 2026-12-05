@@ -318,6 +318,7 @@ namespace MeowChan
             LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
             LoadMediaVerificationDraft(config);
+            LoadArchiveThumbnailsDraft(config);
             LoadFooterDraft(config);
             RefreshChoices(config.Theme, config.WorkspaceMode, config.Language);
             DataContext = this;
@@ -942,6 +943,7 @@ namespace MeowChan
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
             LoadMediaVerificationDraft(_config);
+            LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);
@@ -1103,6 +1105,7 @@ namespace MeowChan
                 RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
                 RaiseMediaVerificationTextsChanged();
+                RaiseArchiveThumbnailsTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseTransferTextsChanged();
                 RaiseThemeEditorTextsChanged();
@@ -1352,6 +1355,7 @@ namespace MeowChan
                 candidate.RecheckTimer = GetPositiveInteger(RecheckTimer, Texts.T("settings.recheckLabel"));
                 ApplyAdaptiveRecheckDraft(candidate);
                 ApplyMediaVerificationDraft(candidate);
+                ApplyArchiveThumbnailsDraft(candidate);
                 candidate.MaxParallelDownloads = GetInteger(MaxParallelDownloads, Texts.T("settings.parallelLabel"), Config.MaxParallelDownloadsMinimum, Config.MaxParallelDownloadsMaximum);
                 candidate.ParallelDownloadsSafetyLimit = GetInteger(ParallelDownloadsSafetyLimit, ParallelSafetyLabel, 1, Downloader.DownloadQueue.MaximumParallelDownloadsSafetyLimit);
                 candidate.ParallelDownloadsPerSource = GetInteger(ParallelDownloadsPerSource, ParallelDownloadsPerSourceLabel,
@@ -1562,6 +1566,7 @@ namespace MeowChan
             LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
             LoadMediaVerificationDraft(_config);
+            LoadArchiveThumbnailsDraft(_config);
             LoadFooterDraft(_config);
             RefreshChoices(_config.Theme, _config.WorkspaceMode, _config.Language);
             ResetNumber(RecheckTimerInput, RecheckTimer!.Value);

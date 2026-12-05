@@ -260,6 +260,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private long? _savedBytes, _sourceBytes;
     private MediaProviderSizeHint? _sourceHint;
     private bool _historical;
+    private bool _previewOnly;
     private readonly TextBlock _provenanceNote = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private GalleryTagPanelPosition? _threadPosition;
     private Action? _cancelTagEditor;
@@ -705,6 +706,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _sourceBytes = null;
         _sourceHint = null;
         _historical = false;
+        _previewOnly = false;
         SetThreadPosition(threadPosition);
         RefreshFacts();
         Open.IsEnabled = canOpen;
@@ -907,7 +909,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     internal void SetSourceFacts(string location, string? author, string? posted, long? savedBytes, long? sourceBytes,
-        MediaProviderSizeHint? sourceHint, string? provenance = null, bool historical = false, string? hash = null)
+        MediaProviderSizeHint? sourceHint, string? provenance = null, bool historical = false, string? hash = null, bool previewOnly = false)
     {
         _location = location;
         _author = author;
@@ -917,8 +919,10 @@ internal sealed partial class ReaderMediaSidebar : Border
         _sourceHint = sourceHint;
         _provenance = provenance;
         _historical = historical;
+        _previewOnly = previewOnly;
         _hash = hash;
         RefreshFacts();
+        UpdateBadges();
     }
 
     internal void ConfigureFavorite(ArchiveAttachmentRow? row)
@@ -1093,7 +1097,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     {
         if (!_badgesOn || !_image.IsVisible || _headBar.IsVisible) { _badges.Clear(); return; }
         // No Favorite here: the header's star toggle shows and changes the favourite, a second filled star on the picture only duplicated it.
-        _badges.Apply(new MediaBadgeState(Rating: _decision.View.Rating, Kind: _pictureKind), _image.Bounds.Size);
+        _badges.Apply(new MediaBadgeState(Rating: _decision.View.Rating, Kind: _previewOnly ? MediaBadgeKind.Image : _pictureKind, PreviewOnly: _previewOnly), _image.Bounds.Size);
     }
 
     internal void SetDetail(string detailLine)

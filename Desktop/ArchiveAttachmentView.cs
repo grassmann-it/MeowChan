@@ -579,7 +579,8 @@ public sealed class ArchiveAttachmentView : UserControl
     /// <summary>The inline video of this attachment (smoke seam); null until it was offered once.</summary>
     internal ReaderInlineVideoSlot? InlineVideo => _inlineVideo;
 
-    private bool InlineVideoOffered => ReaderInlineVideoRules.CanOfferInPost(GetValue(InlineVideoProperty)?.Options ?? default, DataContext as ArchiveAttachmentRow);
+    private bool InlineVideoOffered => (DataContext as ArchiveAttachmentRow)?.IsPreviewOnly != true
+        && ReaderInlineVideoRules.CanOfferInPost(GetValue(InlineVideoProperty)?.Options ?? default, DataContext as ArchiveAttachmentRow);
 
     private ReaderInlineVideoSlot EnsureInlineVideo()
     {
@@ -684,7 +685,7 @@ public sealed class ArchiveAttachmentView : UserControl
         // the file line takes the full width. Reader posts keep it.
         _favorite.IsVisible = !compact;
         _column.InvalidateArrange();
-        _provenance.Text = MediaProvenanceText.Summary(row?.Binding);
+        _provenance.Text = MediaProvenanceText.Summary(row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !string.IsNullOrEmpty(_provenance.Text);
         UpdateBadges(row);
         _status.Text = Texts.T("archive.loadingThumbnail");
@@ -786,7 +787,7 @@ public sealed class ArchiveAttachmentView : UserControl
             _image.IsVisible = bitmap != null;
             if (bitmap != null && WantsEnlarged) _ = EnlargeAsync();
             _status.IsVisible = bitmap == null;
-            bool video = MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
+            bool video = !row.IsPreviewOnly && MeowChan.Gallery.SavedMediaTypes.Classify(row.Shown.OriginalFileName ?? string.Empty)
                 == MeowChan.Gallery.SavedMediaKind.Video;
             _status.Text = Texts.T(video ? "reader.video" : "archive.inlineUnsupported");
             if (bitmap == null && video && row.RetryMediaRead != null) ShowRetry();

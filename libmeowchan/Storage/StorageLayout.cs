@@ -55,6 +55,26 @@ public static class StorageLayout
         return CombineInsideRoot(root, EncodePluginSegment(source), EncodePluginSegment(board), EncodePluginSegment(thread), fileName);
     }
 
+    /// <summary>
+    /// Derives a clearly marked preview-only filename (<c>{stem}~preview{ext}</c>) in the same thread directory
+    /// as an original destination path so thumbnails saved for missing archived originals never collide with originals.
+    /// </summary>
+    internal static string GetArchivePreviewPath(string originalDestinationPath, string mediaId, Uri thumbnailUri)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(originalDestinationPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(mediaId);
+        ArgumentNullException.ThrowIfNull(thumbnailUri);
+        string directory = Path.GetDirectoryName(Path.GetFullPath(originalDestinationPath))
+            ?? throw new ArgumentException("Original destination path must have a parent directory.", nameof(originalDestinationPath));
+        string rawExtension = Path.GetExtension(Uri.UnescapeDataString(thumbnailUri.AbsolutePath));
+        string extension;
+        try { extension = ValidateExtension(rawExtension, 32); }
+        catch (ArgumentException) { extension = ".jpg"; }
+        string stem = EncodePluginSegment(mediaId);
+        string fileName = stem + ArchivePreviewMedia.FileNameSuffix + extension;
+        return CombineInsideRoot(directory, fileName);
+    }
+
     private static string EncodePluginSegment(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);

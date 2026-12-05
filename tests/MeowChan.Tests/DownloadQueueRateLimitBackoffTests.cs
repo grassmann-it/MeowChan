@@ -1,0 +1,145 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+
+namespace MeowChan.Tests;
+
+public sealed class DownloadQueueRateLimitBackoffTests
+{
+    private const long UnthrottledBandwidth = 1L << 30;
+    private const string ThreadUrl = "https://stub.test/g/thread/4290";
+
+    [Fact]
+    public async Task Http429RespectsRetryAfterAndBacksOffOnlyTheRateLimitedHost()
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        MemoryWorkStateStore store = new();
+        WorkResource owner = store.CommitIntent(new WorkResource
+        {
+            Url = ThreadUrl, OutputRoot = directory.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true
+        });
+        int slowFirstCalls = 0;
+        ConcurrentQueue<string> requested = new();
+        using StubImageBoard board = new((request, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            string uri = request.RequestUri!.AbsoluteUri;
+            requested.Enqueue(uri);
+            if (uri.EndsWith("/slow-1.jpg", StringComparison.Ordinal) && Interlocked.Increment(ref slowFirstCalls) == 1)
+            {
+                HttpResponseMessage rateLimited = new(HttpStatusCode.TooManyRequests) { RequestMessage = request };
+                try
+                {
+                    rateLimited.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+                    return Task.FromResult(rateLimited);
+                }
+                catch { rateLimited.Dispose(); throw; }
+            }
+            HttpResponseMessage ok = new(HttpStatusCode.OK) { RequestMessage = request };
+            try
+            {
+                ByteArrayContent content = new([1, 2, 3, 4]);
+                try { ok.Content = content; }
+                catch { content.Dispose(); throw; }
+                return Task.FromResult(ok);
+            }
+            catch { ok.Dispose(); throw; }
+        });
+
+        ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
+        await using DownloadQueue queue = new(2, UnthrottledBandwidth, timeProvider: clock);
+        queue.UpdateMinimumFreeSpaceBytes(0);
+        queue.TargetGate.VolumeOverride = _ => "test-volume";
+        queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
+        queue.ConfigureWorkState(store);
+        try
+        {
+            queue.BindWork(thread, owner);
+            DateTimeOffset start = clock.GetUtcNow();
+
+            // First item hits slow.test and receives HTTP 429 with Retry-After: 30s.
+            DownloadItem slow1 = new(new Uri("https://slow.test/media/slow-1.jpg"),
+                Path.Combine(directory.Path, "slow-1.jpg"), board, thread, "slow-1");
+            Assert.True(await queue.EnqueueAsync(slow1));
+            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("slow.test") is DateTimeOffset until && until >= start.AddSeconds(30),
+                "Host backoff for slow.test was not recorded from Retry-After.");
+
+            MediaWork slow1Work = Assert.Single(store.LoadMedia(ThreadUrl, 1), row => row.MediaIdentifier == "slow-1");
+            Assert.Equal(MediaWorkStatus.Waiting, slow1Work.Status);
+            Assert.Equal(429, slow1Work.HttpStatus);
+            Assert.True(slow1Work.DueAt >= start.AddSeconds(30), "MediaWork.DueAt did not respect Retry-After.");
+
+            // While slow.test is backed off, another job on slow.test waits, while fast.test downloads immediately.
+            DownloadItem slow2 = new(new Uri("https://slow.test/media/slow-2.jpg"),
+                Path.Combine(directory.Path, "slow-2.jpg"), board, thread, "slow-2");
+            DownloadItem fast = new(new Uri("https://fast.test/media/fast-1.jpg"),
+                Path.Combine(directory.Path, "fast-1.jpg"), board, thread, "fast-1");
+            Assert.True(await queue.EnqueueAsync(slow2));
+            Assert.True(await queue.EnqueueAsync(fast));
+
+            await TestWait.UntilAsync(() => File.Exists(fast.DestinationPath), "Unrelated host fast.test should not be blocked by slow.test 429.");
+            Assert.DoesNotContain("https://slow.test/media/slow-2.jpg", requested);
+            Assert.False(File.Exists(slow2.DestinationPath));
+
+            // Wait until the scheduler registers the 30s backoff timer, then advance past Retry-After.
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(30));
+            clock.Advance(TimeSpan.FromSeconds(31));
+            await TestWait.UntilAsync(() => File.Exists(slow1.DestinationPath) && File.Exists(slow2.DestinationPath),
+                "Backed-off slow.test items did not resume after Retry-After elapsed.");
+            Assert.Null(queue.GetHostBackoffUntilForTests("slow.test"));
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    [Fact]
+    public async Task Http429WithoutRetryAfterAppliesPerHostBackoffAndClearsOnSuccess()
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        int calls = 0;
+        using StubImageBoard board = new((request, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (Interlocked.Increment(ref calls) == 1)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests) { RequestMessage = request });
+            HttpResponseMessage ok = new(HttpStatusCode.OK) { RequestMessage = request };
+            try
+            {
+                ByteArrayContent content = new([5, 6, 7]);
+                try { ok.Content = content; }
+                catch { content.Dispose(); throw; }
+                return Task.FromResult(ok);
+            }
+            catch { ok.Dispose(); throw; }
+        });
+
+        ProbeThread thread = new(board.Board, new Uri(ThreadUrl));
+        await using DownloadQueue queue = new(2, UnthrottledBandwidth, timeProvider: clock);
+        queue.UpdateMinimumFreeSpaceBytes(0);
+        try
+        {
+            DateTimeOffset start = clock.GetUtcNow();
+            DownloadItem first = new(new Uri("https://burst.test/media/a.jpg"),
+                Path.Combine(directory.Path, "a.jpg"), board, thread, "a");
+            Assert.True(await queue.EnqueueAsync(first));
+            await TestWait.UntilAsync(() => queue.GetHostBackoffUntilForTests("burst.test") is DateTimeOffset until && until >= start.AddSeconds(15),
+                "Exponential per-host backoff was not set on standalone HTTP 429.");
+
+            DownloadItem second = new(new Uri("https://burst.test/media/b.jpg"),
+                Path.Combine(directory.Path, "b.jpg"), board, thread, "b");
+            Assert.True(await queue.EnqueueAsync(second));
+            Assert.Equal(1, Volatile.Read(ref calls));
+
+            await clock.WaitForTimerAtAsync(TimeSpan.FromSeconds(15));
+            clock.Advance(TimeSpan.FromSeconds(16));
+            await TestWait.UntilAsync(() => File.Exists(second.DestinationPath),
+                "Queued item on burst.test did not resume after backoff expired.");
+            Assert.Null(queue.GetHostBackoffUntilForTests("burst.test"));
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+}

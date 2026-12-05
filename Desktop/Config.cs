@@ -176,6 +176,8 @@ namespace MeowChan
             : null;
         [JsonInclude]
         internal bool CheckInactiveMediaOnlyOnChange { get; set; } = true;
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool SaveArchiveThumbnailsWhenOriginalMissing { get; set; } = true;
         [JsonInclude]
         internal int CompletedMediaVerificationHours { get; set; } = Downloader.DownloadQueue.CompletedMediaVerificationDefaultHours;
         [JsonInclude]
@@ -2519,6 +2521,7 @@ namespace MeowChan
                 AdaptiveRecheckMinimumSeconds = AdaptiveRecheckMinimumSeconds,
                 AdaptiveRecheckMaximumSeconds = AdaptiveRecheckMaximumSeconds,
                 CheckInactiveMediaOnlyOnChange = CheckInactiveMediaOnlyOnChange,
+                SaveArchiveThumbnailsWhenOriginalMissing = SaveArchiveThumbnailsWhenOriginalMissing,
                 CompletedMediaVerificationHours = CompletedMediaVerificationHours,
                 CompletedMediaVerificationsPerMinute = CompletedMediaVerificationsPerMinute,
                 MediaVerificationHistoryLimit = MediaVerificationHistoryLimit,
@@ -2900,6 +2903,7 @@ namespace MeowChan
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
+            SaveArchiveThumbnailsWhenOriginalMissing = source.SaveArchiveThumbnailsWhenOriginalMissing;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;
@@ -3227,6 +3231,7 @@ namespace MeowChan
             AdaptiveRecheckMinimumSeconds = source.AdaptiveRecheckMinimumSeconds;
             AdaptiveRecheckMaximumSeconds = source.AdaptiveRecheckMaximumSeconds;
             CheckInactiveMediaOnlyOnChange = source.CheckInactiveMediaOnlyOnChange;
+            SaveArchiveThumbnailsWhenOriginalMissing = source.SaveArchiveThumbnailsWhenOriginalMissing;
             CompletedMediaVerificationHours = source.CompletedMediaVerificationHours;
             CompletedMediaVerificationsPerMinute = source.CompletedMediaVerificationsPerMinute;
             MediaVerificationHistoryLimit = source.MediaVerificationHistoryLimit;

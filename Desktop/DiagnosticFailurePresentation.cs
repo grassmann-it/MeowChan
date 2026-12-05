@@ -128,7 +128,26 @@ internal static class DiagnosticFailurePresentation
         lines.Add(existingDetails);
         // Match the existing work-detail window, without adding endpoints or interpreting durable Failure text.
         // These records retain status/attempt/due facts, but no diagnostic code or network-stage evidence.
-        foreach (MediaWork media in work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded).Take(5))
+        HashSet<string>? previewCovered = null;
+        foreach (MediaWork item in work.Media)
+            if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status != MediaWorkStatus.Excluded)
+                (previewCovered ??= new HashSet<string>(StringComparer.Ordinal)).Add(item.MediaIdentifier);
+        MediaWork[] uncoveredArchivedMissing = work.Media
+            .Where(item => item.Status == MediaWorkStatus.Expired
+                && item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing
+                && (previewCovered == null || !previewCovered.Contains(item.MediaIdentifier)))
+            .ToArray();
+        if (uncoveredArchivedMissing.Length > 0)
+        {
+            lines.Add(Operation(DiagnosticOperation.Media));
+            lines.Add(Texts.T("diagnostics.archivedOriginalMissingSummary", uncoveredArchivedMissing.Length));
+            lines.Add(Texts.T("diagnostics.observed.archivedOriginalMissing"));
+        }
+        foreach (MediaWork media in work.Media
+            .Where(item => item.Status != MediaWorkStatus.Succeeded
+                && !(MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(item.Variant) && item.Status == MediaWorkStatus.Excluded)
+                && !(item.Status == MediaWorkStatus.Expired && item.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing))
+            .Take(5))
         {
             string name = string.IsNullOrWhiteSpace(media.OriginalFileName)
                 ? Texts.T("work.unnamedMedia") : media.OriginalFileName;

@@ -44,12 +44,25 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             if (snapshot.Work is ThreadWorkSnapshot work && (work.MissingMedia > 0 || work.CapturePending))
             {
                 WorkStatusPresentation status = WorkStatusFormatter.Format(work);
-                bool mediaProblem = work.Media.Any(media => media.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention
-                    or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure);
+                HashSet<string>? previewCovered = null;
+                foreach (var media in work.Media)
+                    if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(media.Variant) && media.Status != MeowChan.Persistence.MediaWorkStatus.Excluded)
+                        (previewCovered ??= new HashSet<string>(StringComparer.Ordinal)).Add(media.MediaIdentifier);
+                bool IsActiveProblemMedia(MeowChan.Persistence.MediaWork media)
+                {
+                    if (MeowChan.Storage.ArchivePreviewMedia.IsPreviewVariant(media.Variant) && media.Status == MeowChan.Persistence.MediaWorkStatus.Excluded)
+                        return false;
+                    if (media.Status == MeowChan.Persistence.MediaWorkStatus.Expired
+                        && media.FailureReason == MeowChan.Persistence.MediaWorkFailureReason.ArchivedOriginalMissing
+                        && previewCovered != null && previewCovered.Contains(media.MediaIdentifier))
+                        return false;
+                    return media.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention
+                        or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure;
+                }
+                bool mediaProblem = work.Media.Any(IsActiveProblemMedia);
                 DiagnosticKind kind = mediaProblem ? DiagnosticKind.Media
                     : work.CapturePending ? DiagnosticKind.Capture : DiagnosticKind.PendingWork;
-                bool unconfirmedOnly = work.UnconfirmedTargets > 0 && !work.Media.Any(media => !media.RequiresTargetConfirmation
-                    && (media.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure));
+                bool unconfirmedOnly = work.UnconfirmedTargets > 0 && !work.Media.Any(media => !media.RequiresTargetConfirmation && IsActiveProblemMedia(media));
                 string category = unconfirmedOnly
                     ? Texts.T("work.confirmLocation")
                     : kind == DiagnosticKind.PendingWork
@@ -70,13 +83,36 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
             if (snapshot.Content?.SelectionFailure is FailureInfo selection)
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:selection", Texts.T("nav.rules"), snapshot.Title,
                     FailureSummary(selection, DiagnosticOperation.Selection), DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.Format(selection, DiagnosticOperation.Selection), target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Selection });
+            List<KeyValuePair<string, FailureInfo>>? archivedNotFoundFailures = null;
             foreach (KeyValuePair<string, FailureInfo> failure in snapshot.MediaFailures.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
+                if (snapshot.SourceState == MeowChan.Interfaces.ThreadSourceState.Archived
+                    && failure.Value.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    (archivedNotFoundFailures ??= new()).Add(failure);
+                    continue;
+                }
                 string details = DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine
                     + Texts.T("diagnostics.observed.mediaItem") + ": " + failure.Key + Environment.NewLine
                     + DiagnosticFailurePresentation.Format(failure.Value, DiagnosticOperation.Media);
                 entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:media:{failure.Key}", Texts.T("diagnostics.media"),
                     snapshot.Title, FailureSummary(failure.Value, DiagnosticOperation.Media), details, target) { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media });
+            }
+            if (archivedNotFoundFailures is { Count: > 0 })
+            {
+                string summary = Texts.T("diagnostics.archivedOriginalMissingSummary", archivedNotFoundFailures.Count);
+                List<string> detailLines =
+                [
+                    DiagnosticFailurePresentation.WatchUrl(snapshot.Url),
+                    Texts.T("diagnostics.observed.archivedOriginalMissing")
+                ];
+                foreach (KeyValuePair<string, FailureInfo> item in archivedNotFoundFailures.Take(5))
+                    detailLines.Add(Texts.T("diagnostics.observed.mediaItem") + ": " + item.Key);
+                if (archivedNotFoundFailures.Count > 5)
+                    detailLines.Add(Texts.T("work.moreItems", archivedNotFoundFailures.Count - 5));
+                entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:media:archived-404", Texts.T("diagnostics.media"),
+                    snapshot.Title, summary, string.Join(Environment.NewLine, detailLines), target)
+                { ResourceId = snapshot.Id, Kind = DiagnosticKind.Media });
             }
         }
         foreach (DesktopBoardEntry board in view.Boards)
