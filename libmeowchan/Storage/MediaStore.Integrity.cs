@@ -52,7 +52,7 @@ public sealed partial class MediaStore
             verified++;
             MediaCommitResult verifiedResult = ToResult(item, path!, digest, true);
             result = verifiedResult with
-            { Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, verifiedResult.AssetId!) };
+            { Verification = VerifiedOriginalStamp.Create(path!, digest.ReceiptIdentity, manifestStamp, verifiedResult.AssetId!) };
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
@@ -232,8 +232,8 @@ public sealed partial class MediaStore
         MediaActualIntegrity actual = hasHistoricalReference ? first.Actual with { Sha1 = Convert.ToBase64String(digest.Sha1) } : first.Actual;
         ValidateBindingCollisions(manifest, item, first.AssetId, actual);
         return new MediaCommitResult(path!, digest.Length, digest.Sha256, true) {
-            AssetId = first.AssetId, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
-            Verification = VerifiedOriginalStamp.Create(path!, digest.Identity, manifestStamp, first.AssetId),
+            AssetId = first.AssetId, MeasuredFile = digest.Identity, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
+            Verification = VerifiedOriginalStamp.Create(path!, digest.ReceiptIdentity, manifestStamp, first.AssetId),
             AttachmentRevisionKeys = Array.AsReadOnly(item.AttachmentReferences.Select(reference => reference.RevisionKey).ToArray()) };
     }
 }

@@ -265,11 +265,15 @@ public sealed partial class ArchiveCatalog
 
     private Task<T> ReadNativeTextIndependentAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read,
         CancellationToken cancellationToken)
-        => Task.Run(() =>
+    {
+        ProfileDatabaseGate gate = _lease.DatabaseGate;
+        long epoch = gate.Epoch;
+        return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Fresh read-only connection; no catalog/lease lifetime dependency, no repair/DDL.
             // OpenConnection supplies the existing bounded SQLite busy timeout.
+            using IDisposable pin = gate.Pin(epoch);
             using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadOnly);
             using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
             ArchiveSql.ValidateSchema(connection, transaction);
@@ -278,6 +282,7 @@ public sealed partial class ArchiveCatalog
             transaction.Commit();
             return result;
         }, cancellationToken);
+    }
 
     // One bounded scalar in the SAME evidence snapshot. Includes both operation families,
     // selected resources and separate profile blockers, matching the startup consistency gate.

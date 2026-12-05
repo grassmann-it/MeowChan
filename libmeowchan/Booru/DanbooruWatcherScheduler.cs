@@ -79,7 +79,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
     private Task _loop = Task.CompletedTask;
     private bool _loaded;
     private readonly string _sourceId;
-    private bool _stopping;
+    private volatile bool _stopping;
     private bool _sessionPaused;
     private string? _fault;
 
@@ -969,8 +969,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             int released = 0;
             try
             {
-                // A validated page is evidence even if the user pauses before its new findings are admitted.
-                // Keep later originals fenced while recording earlier rows (including on a partial disk failure).
+                // Even baselines and already-seen posts carry content evidence, independent of findings
+                // and intents. Record a validated page even if paused, and keep later originals fenced
+                // while recording earlier rows (including on a partial disk failure).
                 using (var pageFence = _catalog.HoldObservedPage(received.Posts))
                 {
                     BooruCatalogPersistenceException? failure = null;
@@ -1000,8 +1001,13 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                     if (admission.Release is null && admission.Result == DanbooruWatcherAdmissionResult.SourceUnavailable)
                         return CancelRun(watcherId, current, started, counters, manual, running);
                 }
-                check.Token.ThrowIfCancellationRequested();
-                try { _catalog.CommitPageBatch(pageBatch, running.Use?.Admission, check.Token); }
+                try
+                {
+                    // The catalog checks the persisted Checking state under the lease, which also orders Pause
+                    // and Remove. Never take the scheduler monitor while publishing catalog changes.
+                    _catalog.CommitPageBatch(pageBatch, running.Use?.Admission, check.Token, watcherId,
+                        canPublish: () => !_stopping && running.Use is not { IsCurrent: false });
+                }
                 catch (Exception exception) when (exception is not OperationCanceledException
                     && BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
                 {
@@ -1009,6 +1015,8 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
                 for (int item = 0; item < staged.Count; item++)
                 {
+                    if (_stopping || check.IsCancellationRequested || running.Use is { IsCurrent: false })
+                        return CancelRun(watcherId, current, started, counters, manual, running);
                     (string postId, DanbooruWatcherStagedAdmission admission) = staged[item];
                     released = item + 1;
                     DanbooruWatcherAdmissionResult result = admission.Release is { } release
@@ -1019,7 +1027,8 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                     counters.Count(postId, result);
                 }
             }
-            catch (OperationCanceledException) when (check.IsCancellationRequested)
+            catch (OperationCanceledException exception) when (check.IsCancellationRequested
+                || exception is BooruCatalogStore.PagePublicationCancelledException)
             {
                 return CancelRun(watcherId, current, started, counters, manual, running);
             }
@@ -1076,7 +1085,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
                 // The last admission can complete successfully concurrently with cancel/stop/cut too.
                 // Its finding is durable and idempotent, but the page must replay from the last durable cursor.
-                if (check.IsCancellationRequested || running.Use is { IsCurrent: false })
+                if (_stopping || check.IsCancellationRequested || running.Use is { IsCurrent: false })
                 {
                     CommitCancellationLocked(current, running);
                     return Cancelled(started, counters, manual, CancelCode(running));

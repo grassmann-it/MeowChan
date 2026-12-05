@@ -22,11 +22,13 @@ public static class WorkStatusFormatter
     public static WorkStatusPresentation Format(ThreadWorkSnapshot work, bool isPaused = false)
     {
         ArgumentNullException.ThrowIfNull(work);
-        MediaWork[] missing = work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded).ToArray();
-        bool intervention = work.CapturePending && !work.ArchiveOnce || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention);
+        MediaWork[] missing = work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded || item.RequiresTargetConfirmation).ToArray();
+        bool intervention = work.CapturePending && !work.ArchiveOnce
+            || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention || item.RequiresTargetConfirmation);
         string key = work.Intent switch
         {
             WorkIntent.Suppressed => "work.stopped",
+            WorkIntent.Completed when missing.Any(item => item.RequiresTargetConfirmation) => "work.intervention",
             WorkIntent.Completed => "work.completed",
             WorkIntent.Repairing => "work.repairing",
             _ when intervention => "work.intervention",
@@ -48,7 +50,8 @@ public static class WorkStatusFormatter
             details.Add(source); context.Add(source);
         }
         foreach (IGrouping<(MediaWorkStatus Status, int? HttpStatus), MediaWork> group in missing
-                     .GroupBy(item => (item.Status, item.HttpStatus)))
+                     .GroupBy(item => (item.RequiresTargetConfirmation && item.Status == MediaWorkStatus.Succeeded
+                         ? MediaWorkStatus.NeedsIntervention : item.Status, item.HttpStatus)))
         {
             string cause = group.Key.HttpStatus is int code ? code.ToString(CultureInfo.InvariantCulture)
                 : Texts.T(group.Key.Status == MediaWorkStatus.Ready ? "work.transferPending" : "work.transferFailure");
@@ -106,7 +109,7 @@ public static class WorkStatusFormatter
         // Only the first five items are listed; say so instead of silently hiding the rest.
         if (missing.Length > 5) details.Add(Texts.T("work.moreItems", missing.Length - 5));
         double completion = work.Media.Count == 0 ? 0 : 100d * work.SavedMedia / work.Media.Count;
-        bool canRetry = work.Intent != WorkIntent.Suppressed && missing.Any(item => !item.ManualAttempt);
+        bool canRetry = work.Intent != WorkIntent.Suppressed && missing.Any(item => item.CanRequestRetry);
         return new WorkStatusPresentation(status, progress, string.Join(Environment.NewLine, details), completion, canRetry)
         {
             ExceptionHint = string.Join(" · ", exceptions),

@@ -77,8 +77,12 @@ public sealed record ThreadWorkSnapshot(string Url, WorkIntent Intent, ThreadSou
         DateTimeOffset? next = null;
         foreach (MediaWork item in media)
         {
-            if (item.Status == MediaWorkStatus.Succeeded) saved++;
-            if (item.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired) errors++;
+            if (item.Status == MediaWorkStatus.Succeeded)
+            {
+                if (item.RequiresTargetConfirmation) errors++;
+                else saved++;
+            }
+            else if (item.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired) errors++;
             if (item.Status == MediaWorkStatus.Waiting && item.DueAt is { } due && (next == null || due < next)) next = due;
         }
         return new MediaCounts(saved, errors, next);

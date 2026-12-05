@@ -176,7 +176,9 @@ internal sealed partial class GalleryViewer
         if (_manualZoom || _highBitmap is not { } high || _fitBitmap is not { } fit || _info is not { } info || _gif != null) return;
         if (!GalleryFitTarget.Covers(fit.PixelSize, GalleryFitTarget.Calculate(info, CurrentFitRequest()))) return;
         _highBitmap = null;
-        _image.Source = fit; // Switch Source before releasing the old backing pixels.
+        // ApplyTransform may already have shown the spread using the detail bitmap. Switch both consumers before release.
+        _image.Source = fit;
+        PresentSpreadStage();
         DisposeBitmap(high, _entry?.Key, _navigationId, AssociationRevision);
     }
 }

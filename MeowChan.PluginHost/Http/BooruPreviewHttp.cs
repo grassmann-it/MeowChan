@@ -105,6 +105,9 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// <summary>Reads the configured byte budget whenever a thumbnail is kept; null keeps <see cref="PreviewCacheBytes"/>.</summary>
     internal Func<long>? PreviewCacheBudget { get; init; }
 
+    // Lets regression tests place a revocation after shared completion but before delivery.
+    internal Action? BeforeFlightDelivery { get; init; }
+
     /// <summary>The current access revision; bumped by <see cref="InvalidateAccess"/>.</summary>
     internal long AccessRevision => Interlocked.Read(ref _accessRevision);
 
@@ -121,10 +124,10 @@ public sealed partial class BooruPreviewHttp : IDisposable
             _cache.Clear();
             _order.Clear();
             _cachedBytes = 0;
+            ClearSamples();
             retired = [.. _inflight.Values];
             _inflight.Clear();
         }
-        ClearSamples();
         foreach (Inflight flight in retired) flight.Retire();
     }
 
@@ -142,11 +145,16 @@ public sealed partial class BooruPreviewHttp : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !IsAllowed(url) || HasForbiddenTransportDefaults()) return null;
         string key = url!.AbsoluteUri;
-        if (TryGetCached(key, out byte[]? cached)) return cached;
-        long revision = AccessRevision;
-        object? result = await JoinAsync("p\0" + revision + "\0" + key, cancellationToken,
+        long revision;
+        lock (_cacheSync)
+        {
+            revision = AccessRevision;
+            if (TryGetCached(key, revision, out byte[]? cached)) return cached;
+        }
+        object? result = await JoinAsync("p\0" + revision + "\0" + key, revision, cancellationToken,
             token => LoadPreviewAsync(url, key, revision, token)).ConfigureAwait(false);
-        return result as byte[];
+        lock (_cacheSync)
+            return IsCurrentAccess(revision) ? result as byte[] : null;
     }
 
     private async Task<object?> LoadPreviewAsync(Uri url, string key, long revision, CancellationToken token)
@@ -155,8 +163,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
         try
         {
             // A preview queued behind the gate may have waited across disposal: it must not start a request.
-            if (_disposed || revision != AccessRevision) return null;
-            if (TryGetCached(key, out byte[]? cached)) return cached;
+            if (!IsCurrentAccess(revision)) return null;
+            if (TryGetCached(key, revision, out byte[]? cached)) return cached;
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
             (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
@@ -172,13 +180,15 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// Joins the transfer of <paramref name="key"/> or starts it. The transfer runs under its own cancellation, which fires
     /// only when its last waiter leaves; each waiter's own cancellation is thrown to that waiter alone.
     /// </summary>
-    private async Task<object?> JoinAsync(string key, CancellationToken token, Func<CancellationToken, Task<object?>> start)
+    internal bool IsCurrentAccess(long revision) => !_disposed && revision == AccessRevision;
+
+    private async Task<object?> JoinAsync(string key, long revision, CancellationToken token, Func<CancellationToken, Task<object?>> start)
     {
         Inflight flight;
         bool leader = false;
         lock (_cacheSync)
         {
-            if (_disposed) return null;
+            if (!IsCurrentAccess(revision)) return null;
             if (!_inflight.TryGetValue(key, out flight!))
             {
                 flight = new Inflight();
@@ -187,12 +197,17 @@ public sealed partial class BooruPreviewHttp : IDisposable
             }
             flight.Waiters++;
         }
-        if (leader) _ = RunAsync(key, flight, start);
-        try { return await flight.Result.WaitAsync(token).ConfigureAwait(false); }
+        if (leader) _ = RunAsync(key, revision, flight, start);
+        try
+        {
+            object? result = await flight.Result.WaitAsync(token).ConfigureAwait(false);
+            BeforeFlightDelivery?.Invoke();
+            return result;
+        }
         finally { Leave(key, flight); }
     }
 
-    private async Task RunAsync(string key, Inflight flight, Func<CancellationToken, Task<object?>> start)
+    private async Task RunAsync(string key, long revision, Inflight flight, Func<CancellationToken, Task<object?>> start)
     {
         object? result = null;
         try { result = await start(flight.Token).ConfigureAwait(false); }
@@ -200,8 +215,13 @@ public sealed partial class BooruPreviewHttp : IDisposable
         finally
         {
             lock (_cacheSync)
-                if (_inflight.TryGetValue(key, out Inflight? current) && ReferenceEquals(current, flight)) _inflight.Remove(key);
-            await flight.CompleteAsync(result).ConfigureAwait(false);
+            {
+                bool registered = _inflight.TryGetValue(key, out Inflight? current) && ReferenceEquals(current, flight);
+                if (registered) _inflight.Remove(key);
+                // Completion and removal are one operation relative to access invalidation.
+                flight.Publish(registered && IsCurrentAccess(revision) ? result : null);
+            }
+            await flight.FinishAsync().ConfigureAwait(false);
         }
     }
 
@@ -218,7 +238,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         if (abandon) flight.Retire();
     }
 
-    /// <summary>One shared transfer. Waiters count under the cache lock; cancellation and completion run outside it.</summary>
+    /// <summary>One shared transfer. Waiter counts and result publication use the cache lock; cancellation does not.</summary>
     private sealed class Inflight : IDisposable
     {
         private readonly CancellationTokenSource _cancel = new();
@@ -230,14 +250,15 @@ public sealed partial class BooruPreviewHttp : IDisposable
         internal CancellationToken Token => _cancel.Token;
         internal Task<object?> Result => _result.Task;
 
-        internal async Task CompleteAsync(object? value)
+        internal void Publish(object? value) => _result.TrySetResult(value);
+
+        internal async Task FinishAsync()
         {
             Task? cancelling;
             lock (_lifetime)
             {
                 _finished = true;
                 cancelling = _cancelling;
-                _result.TrySetResult(value);
             }
             try { if (cancelling != null) await cancelling.ConfigureAwait(false); }
             catch (AggregateException) { }
@@ -385,11 +406,11 @@ public sealed partial class BooruPreviewHttp : IDisposable
         || _transport.DefaultRequestHeaders.Contains("Cookie")
         || _transport.DefaultRequestHeaders.Contains("Proxy-Authorization");
 
-    private bool TryGetCached(string key, out byte[]? bytes)
+    private bool TryGetCached(string key, long revision, out byte[]? bytes)
     {
         lock (_cacheSync)
         {
-            if (_cache.TryGetValue(key, out LinkedListNode<CachedMedia>? node))
+            if (IsCurrentAccess(revision) && _cache.TryGetValue(key, out LinkedListNode<CachedMedia>? node))
             {
                 _order.Remove(node);
                 if (node.Value.FreshUntil > _clock.GetUtcNow())
@@ -444,7 +465,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             _cache.Clear();
             _order.Clear();
             _cachedBytes = 0;
+            ClearSamples();
         }
-        ClearSamples();
     }
 }

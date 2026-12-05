@@ -68,6 +68,115 @@ public sealed class DanbooruWatcherPageCommitTests
         Assert.Empty(cdn.Requests);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    public async Task CancellationDoesNotPublishAnUncommittedPageButPreservesConfirmedIntents(
+        bool afterCommit, bool stop, bool duringOffer)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        using CancellationTokenSource cancel = new();
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+        search.Publish("cat", 100);
+        await using (SchedulerProfile profile = new(directory.Path, withQueue: true, cdn))
+        {
+            await profile.Queue!.SetPausedAsync(true);
+            DanbooruWatcherQueueAdmission queueAdmission = new(profile.Originals!, profile.Catalog);
+            HoldStagedAdmission admission = new(queueAdmission);
+            await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock,
+                new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+            scheduler.Load();
+            string watcherId = scheduler.AddWatcher("cat").Watcher!.WatcherId;
+            Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+            search.Publish("cat", 102, 101, 100);
+            clock.Advance(Interval);
+            if (afterCommit)
+            {
+                profile.Catalog.WatcherFindingsChanged += _ =>
+                {
+                    // Run on a different thread to detect either a scheduler-monitor or lease inversion.
+                    Task read = Task.Run(() => (scheduler.GetStatus(watcherId), profile.Catalog.Read()));
+                    read.WaitAsync(TestWait.Timeout).GetAwaiter().GetResult();
+                    if (!duringOffer) cancel.Cancel();
+                };
+                if (duringOffer)
+                    profile.Originals!.OutcomeChanged += outcome =>
+                    {
+                        if (outcome.State == BooruOriginalDownloadState.Queued) cancel.Cancel();
+                    };
+            }
+            else admission.Hold = true;
+
+            Task<DanbooruWatcherCheckSummary?> running = scheduler.RunNextAsync(cancel.Token);
+            Task stopping = Task.CompletedTask;
+            try
+            {
+                if (!afterCommit)
+                {
+                    await admission.Staged.Task.WaitAsync(TestWait.Timeout);
+                    Assert.Empty(profile.Catalog.Read().Posts);
+                    // An unrelated writer runs while the first intent is staged. Then CancelRun persists the
+                    // watcher's resume state. Neither write may serialize that private intent.
+                    profile.Catalog.UpsertPost(cdn.Claim(900), T0);
+                    if (stop)
+                    {
+                        stopping = scheduler.StopAsync();
+                        Assert.False(stopping.IsCompleted);
+                    }
+                    else cancel.Cancel();
+                }
+            }
+            finally { admission.Continue.TrySetResult(); }
+
+            await stopping.WaitAsync(TestWait.Timeout);
+            Assert.Equal(DanbooruWatcherCheckKind.Cancelled, (await running.WaitAsync(TestWait.Timeout))!.Kind);
+            Assert.Equal((0, 0, 0), profile.Queue.GetCapacitySnapshot());
+            Assert.Equal(0, profile.Originals!.ActiveCount);
+            Assert.Equal("100", Assert.Single(profile.Catalog.Read().Watchers).HighWaterMark);
+        }
+
+        await using SchedulerProfile reopened = new(directory.Path, withQueue: true, cdn);
+        await reopened.Queue!.SetPausedAsync(true);
+        BooruCatalogSnapshot stored = reopened.Catalog.Read();
+        Assert.Equal("100", Assert.Single(stored.Watchers).HighWaterMark);
+        Assert.Equal(afterCommit ? new[] { "101", "102" } : new[] { "900" }, stored.Posts.Select(post => post.PostId).Order());
+        Assert.Equal(afterCommit ? 2 : 0, stored.Posts.Count(post => post.HasPendingOriginal));
+        Assert.Equal(afterCommit ? 2 : 0, (await reopened.Originals!.RecoverPendingAsync()).Count);
+        Assert.Equal((0, afterCommit ? 2 : 0, 0), reopened.Queue.GetCapacitySnapshot());
+        Assert.Empty(cdn.Requests);
+    }
+
+    private sealed class HoldStagedAdmission(DanbooruWatcherQueueAdmission inner) : IDanbooruWatcherAdmissionPort
+    {
+        internal bool Hold { get; set; }
+        internal TaskCompletionSource Staged { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task ObserveAsync(BooruPostClaim post, long stamp, CancellationToken cancellationToken) =>
+            inner.ObserveAsync(post, stamp, cancellationToken);
+
+        public Task<DanbooruWatcherAdmissionResult> AdmitAsync(BooruPostClaim post, string watcherId, string query,
+            CancellationToken cancellationToken) => inner.AdmitAsync(post, watcherId, query, cancellationToken);
+
+        public async Task<DanbooruWatcherStagedAdmission> StageAsync(BooruPostClaim post, string watcherId, string query,
+            long stamp, BooruCatalogPageBatch pageBatch, CancellationToken cancellationToken)
+        {
+            DanbooruWatcherStagedAdmission staged = await inner.StageAsync(post, watcherId, query, stamp, pageBatch, cancellationToken);
+            if (Hold)
+            {
+                Hold = false;
+                Staged.TrySetResult();
+                await Continue.Task;
+            }
+            return staged;
+        }
+    }
+
     [Fact]
     public async Task AFailedPageCommitOffersNothingKeepsTheCursorAndReplaysAllPosts()
     {

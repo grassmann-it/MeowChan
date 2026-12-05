@@ -20,9 +20,16 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     private int _disposed;
     private readonly object _readGate = new();
     private readonly HashSet<Task> _reads = new();
-    private ArchiveReader(string path, bool hasIndexedBacklinks)
+    private readonly ProfileDatabaseGate _databaseGate;
+    private readonly long _databaseEpoch;
+
+    internal IDisposable PinDatabase() => _databaseGate.Pin(_databaseEpoch);
+
+    private ArchiveReader(string path, bool hasIndexedBacklinks, ProfileDatabaseGate gate, long epoch)
     {
         DatabasePath = path;
+        _databaseGate = gate;
+        _databaseEpoch = epoch;
         HasIndexedBacklinks = hasIndexedBacklinks;
     }
     public string DatabasePath { get; }
@@ -39,8 +46,11 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
         string path = Path.Combine(Path.GetFullPath(profileDirectory), "archive.db");
+        ProfileDatabaseGate gate = ProfileDatabaseGate.ForDatabase(path);
+        long epoch = gate.Epoch;
         return Task.Run(() =>
         {
+            using IDisposable pin = gate.Pin(epoch);
             cancellationToken.ThrowIfCancellationRequested();
             if (!File.Exists(path)) throw new FileNotFoundException("The profile has no archive catalog.", path);
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
@@ -49,7 +59,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             bool hasIndexedBacklinks = ArchiveSql.GetPragma(connection, "user_version", validation) > 1;
             validation.Commit();
             cancellationToken.ThrowIfCancellationRequested();
-            return new ArchiveReader(path, hasIndexedBacklinks);
+            return new ArchiveReader(path, hasIndexedBacklinks, gate, epoch);
         }, cancellationToken);
     }
 
@@ -172,7 +182,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     {
         using ExportDirectoryPins pins = new();
         ExportCandidate[] candidates = await Task.Run(() => ReadSnapshot(DatabasePath, (connection, transaction) =>
-            ReadExportCandidates(connection, transaction, readViews(connection, transaction), includeMedia, pins, token), token), token)
+            ReadExportCandidates(connection, transaction, readViews(connection, transaction), includeMedia, pins, token), token, _databaseGate, _databaseEpoch), token)
             .ConfigureAwait(false);
         ArchiveExportSnapshot[] snapshots = new ArchiveExportSnapshot[candidates.Length];
         for (int i = 0; i < candidates.Length; i++)
@@ -420,7 +430,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     }
 
     private Task<T> ReadAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken cancellationToken) =>
-        AdmitRead(() => Task.Run(() => ReadSnapshot(DatabasePath, read, cancellationToken), cancellationToken));
+        AdmitRead(() => Task.Run(() => ReadSnapshot(DatabasePath, read, cancellationToken, _databaseGate, _databaseEpoch), cancellationToken));
 
     private Task<T> AdmitRead<T>(Func<Task<T>> start)
     {
@@ -438,8 +448,10 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     }
 
     private static T ReadSnapshot<T>(string databasePath, Func<SqliteConnection, SqliteTransaction, T> read,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ProfileDatabaseGate? gate = null, long? epoch = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        using IDisposable pin = (gate ?? ProfileDatabaseGate.ForDatabase(databasePath)).Pin(epoch);
         cancellationToken.ThrowIfCancellationRequested();
         using SqliteConnection connection = ArchiveSql.OpenConnection(databasePath, SqliteOpenMode.ReadOnly);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);

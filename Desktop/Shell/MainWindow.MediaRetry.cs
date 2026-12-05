@@ -65,16 +65,44 @@ public partial class MainWindow
     {
         MediaWork[] journal = _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
             .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>();
-        MediaWork[] pending = journal.Where(media => media.RequiresTargetConfirmation).ToArray();
-        Dictionary<MediaWork, string>? confirmed = await ConfirmRetryTargetsAsync(pending,
+        Dictionary<MediaWork, string>? confirmed = await ConfirmJournalRetryTargetsAsync(journal,
+            () => _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
+                .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>());
+        return _isClosing || confirmed == null ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
+    }
+
+    private ThreadWorkSnapshot? FindCompletedTargetIntervention(string url) => string.IsNullOrEmpty(url) ? null
+        : _session.GetThreadWorkSnapshots().FirstOrDefault(work => work.Url == url && work.Intent == WorkIntent.Completed
+            && work.Media.Any(media => media.RequiresTargetConfirmation));
+
+    private async Task RetryCompletedTargetInterventionAsync(string url)
+    {
+        if (FindCompletedTargetIntervention(url) is not { } work) return;
+        try
+        {
+            MediaWork[] journal = work.Media.ToArray();
+            var confirmed = await ConfirmJournalRetryTargetsAsync(journal,
+                () => FindCompletedTargetIntervention(url)?.Media.ToArray() ?? Array.Empty<MediaWork>());
+            if (_isClosing || confirmed is not { Count: > 0 }) return;
+            int accepted = await _session.RetryCompletedMediaAsync(url, confirmedTargets: confirmed);
+            ShowNotification(Texts.T("notification.session"), accepted == 0 ? Texts.T("work.retryNoneUnavailable")
+                : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
+                NotificationType.Information, context: url, operation: "media.retry");
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            ShowNotification(Texts.T("notification.error"), DescribeMediaRetryFailure(exception), NotificationType.Error,
+                context: url, operation: "media.retry");
+        }
+    }
+
+    private Task<Dictionary<MediaWork, string>?> ConfirmJournalRetryTargetsAsync(MediaWork[] journal, Func<MediaWork[]> readJournal) =>
+        ConfirmRetryTargetsAsync(journal.Where(media => media.RequiresTargetConfirmation).ToArray(),
             directory => Task.Run(() => DownloadVolumeIdentity.Read(directory)),
             directory => DialogPrompt.ConfirmAsync(this, Texts.T("work.retryTargetTitle"),
                 Texts.T("work.retryTargetHint", directory), Texts.T("work.retryTargetConfirm"), Texts.T("action.cancel"), danger: false),
-            () => _isClosing,
-            () => _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
-                .Snapshot.Work?.Media.ToArray() ?? Array.Empty<MediaWork>(), journal);
-        return _isClosing || confirmed == null ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
-    }
+            () => _isClosing, readJournal, journal);
 
     // A historical journal can contain arbitrarily many unresolved roots. Never turn one click into
     // an unbounded native-volume/device scan or an unbounded series of modal prompts.

@@ -600,6 +600,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         string root = journal.Request.DestinationRoot;
         string target = stage.Target(root);
+        using IDisposable databases = _lease.DrainDatabaseSessions();
         // Downstream handle-relative opens use the kernel identity from this mount.
         var mounted = StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity, journal.TargetVolume);
         updates = _references.Switch(admission, stage with { TargetIdentity = mounted.RelocationToken }, target, () =>

@@ -131,7 +131,7 @@ internal static class ProfileUpgrade
             ProfileManifest? existing = ProfileManifest.Read(lease.ProfileDirectory);
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
             // The inspection opens the databases read-only and exclusively shared; close the open sessions first.
-            lease.QuiesceDatabaseSessions();
+            using IDisposable databases = lease.DrainDatabaseSessions();
             var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)

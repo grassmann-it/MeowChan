@@ -12,7 +12,7 @@ public sealed class BufferedLogSinkTests
     public void RoutineLinesWaitForABatchWhileAWarningWritesEverythingInOrderAtOnce()
     {
         RecordingSink inner = new();
-        using BufferedLogSink sink = new(inner);
+        using BufferedLogSink sink = new(inner, Timeout.InfiniteTimeSpan);
         sink.Emit(Event(LogEventLevel.Information, "first"));
         sink.Emit(Event(LogEventLevel.Debug, "second"));
         Assert.Empty(inner.Messages);
@@ -28,7 +28,7 @@ public sealed class BufferedLogSinkTests
     public void ThePendingThresholdAndDisposalWriteTheRemainingLines()
     {
         RecordingSink inner = new();
-        BufferedLogSink sink = new(inner);
+        using BufferedLogSink sink = new(inner, Timeout.InfiniteTimeSpan);
         for (int index = 0; index < BufferedLogSink.FlushThreshold; index++) sink.Emit(Event(LogEventLevel.Information, $"line {index}"));
         Assert.Equal(BufferedLogSink.FlushThreshold, inner.Messages.Count);
         sink.Emit(Event(LogEventLevel.Information, "tail"));
@@ -74,10 +74,109 @@ public sealed class BufferedLogSinkTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Fact]
+    public void ThresholdWarningAndDisposalEachAppendAndFlushOneBlockAtTheFileBoundary()
+    {
+        string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-log-io-batch-");
+        List<string> operations = new();
+        try
+        {
+            using (Logger log = DesktopLog.Configure(new LoggerConfiguration(), root,
+                openFile: path => new RecordingFile(RollingBatchLogFile.OpenFile(path), operations),
+                flushDelay: Timeout.InfiniteTimeSpan).CreateLogger())
+            {
+                for (int index = 0; index < BufferedLogSink.FlushThreshold - 1; index++)
+                    log.Information("Routine {Index}", index);
+                Assert.Empty(operations);
+
+                log.Information("Routine {Index}", BufferedLogSink.FlushThreshold - 1);
+                Assert.Equal(new[] { "write", "flush" }, operations);
+
+                log.Information("Before warning");
+                log.Information("Also before warning");
+                Assert.Equal(new[] { "write", "flush" }, operations);
+                log.Warning("Warning now");
+                Assert.Equal(new[] { "write", "flush", "write", "flush" }, operations);
+
+                string[] expected = Enumerable.Range(0, BufferedLogSink.FlushThreshold).Select(index => $"Routine {index}")
+                    .Concat(new[] { "Before warning", "Also before warning", "Warning now" }).ToArray();
+                Assert.Equal(expected, LogFiles(root).SelectMany(ReadMessages).ToArray());
+
+                log.Information("On close");
+                Assert.Equal(new[] { "write", "flush", "write", "flush" }, operations);
+            }
+            Assert.Equal(new[] { "write", "flush", "write", "flush", "write", "flush" }, operations);
+            Assert.Equal("On close", LogFiles(root).SelectMany(ReadMessages).Last());
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void ASizeRollSplitsTheBatchAtEventBoundariesWithOneWriteAndFlushPerFile()
+    {
+        string root = TemporaryWorkspacePaths.CreateDirectory("meowchan-log-io-roll-");
+        List<string> operations = new();
+        try
+        {
+            const int sizeLimit = 512;
+            string payload = new('ä', 120); // Two events exceed the limit in UTF-8, but not in characters.
+            string[] expected = Enumerable.Range(0, 8).Select(index => $"Routine {index}: {payload}").ToArray();
+            using (Logger log = DesktopLog.Configure(new LoggerConfiguration(), root, fileSizeLimitBytes: sizeLimit,
+                openFile: path => new RecordingFile(RollingBatchLogFile.OpenFile(path), operations),
+                flushDelay: Timeout.InfiniteTimeSpan).CreateLogger())
+            {
+                foreach (string message in expected) log.Information("{Message}", message);
+                Assert.Empty(operations);
+            }
+
+            string[] files = LogFiles(root);
+            Assert.Equal(4, files.Length);
+            Assert.All(files[..^1], path => Assert.True(new FileInfo(path).Length >= sizeLimit));
+            Assert.Equal(files.SelectMany(_ => new[] { "write", "flush" }).ToArray(), operations);
+            Assert.Equal(expected, files.SelectMany(ReadMessages).ToArray());
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static string[] LogFiles(string directory) => Directory.GetFiles(directory, "meowchan-*.log")
+        .OrderBy(path => path, StringComparer.Ordinal).ToArray();
+
+    private static string[] ReadMessages(string path) => File.ReadAllLines(path)
+        .Select(line => line[(line.IndexOf("] ", StringComparison.Ordinal) + 2)..]).ToArray();
+
+    // Count actual calls forwarded to the unbuffered FileStream, not BufferedLogSink drains.
+    private sealed class RecordingFile(Stream file, List<string> operations) : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => file.CanSeek;
+        public override bool CanWrite => file.CanWrite;
+        public override long Length => file.Length;
+        public override long Position { get => file.Position; set => file.Position = value; }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => file.Seek(offset, origin);
+        public override void SetLength(long value) => file.SetLength(value);
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            file.Write(buffer);
+            operations.Add("write");
+        }
+        public override void Flush()
+        {
+            file.Flush();
+            operations.Add("flush");
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) file.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     private static LogEvent Event(LogEventLevel level, string text) =>
         new(DateTimeOffset.Now, level, null, new MessageTemplate([new TextToken(text)]), []);
 
-    private sealed class RecordingSink : ILogEventSink, IDisposable
+    private sealed class RecordingSink : ILogBatchSink
     {
         private readonly object _gate = new();
         private readonly List<string> _messages = new();
@@ -85,7 +184,10 @@ public sealed class BufferedLogSinkTests
 
         internal List<string> Messages { get { lock (_gate) return _messages.ToList(); } }
 
-        public void Emit(LogEvent logEvent) { lock (_gate) _messages.Add(logEvent.RenderMessage()); }
+        public void WriteBatch(IReadOnlyList<LogEvent> events)
+        {
+            lock (_gate) _messages.AddRange(events.Select(logEvent => logEvent.RenderMessage()));
+        }
 
         public void Dispose() => Disposed = true;
     }

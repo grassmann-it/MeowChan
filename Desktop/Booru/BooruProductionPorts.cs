@@ -854,11 +854,18 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         using MediaAuthorization authorization = new(_content, post, operation.Token);
         try
         {
-            if (!operation.TryStart(() => _content?.Allows(post) == false ? Task.FromResult<byte[]?>(null)
-                : _http().LoadAsync(post.PreviewUrl, authorization.Token), out Task<byte[]?> pending))
-                return null;
+            BooruPreviewHttp? http = null;
+            long revision = 0;
+            if (!operation.TryStart(() =>
+                {
+                    if (_content?.Allows(post) == false) return Task.FromResult<byte[]?>(null);
+                    http = _http();
+                    revision = http.AccessRevision;
+                    return http.LoadAsync(post.PreviewUrl, authorization.Token);
+                }, out Task<byte[]?> pending)) return null;
             byte[]? bytes = await pending.ConfigureAwait(false);
-            return operation.IsCurrent && _content?.Allows(post) != false ? bytes : null;
+            return operation.IsCurrent && _content?.Allows(post) != false && !authorization.Token.IsCancellationRequested
+                && http?.IsCurrentAccess(revision) == true ? bytes : null;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
             && (!operation.IsCurrent || authorization.Token.IsCancellationRequested))
@@ -877,10 +884,18 @@ internal sealed class BooruHostPreviewPort : IBooruPreviewPort, IBooruSamplePort
         using MediaAuthorization authorization = new(_content, post, operation.Token);
         try
         {
-            if (!operation.TryStart(() => _content?.Allows(post) == false ? Task.FromResult(default(BooruSampleResult))
-                : _http().LoadSampleAsync(post.SampleUrl, maximumBytes, cacheBytes, responseTimeout, authorization.Token), out Task<BooruSampleResult> pending)) return default;
+            BooruPreviewHttp? http = null;
+            long revision = 0;
+            if (!operation.TryStart(() =>
+                {
+                    if (_content?.Allows(post) == false) return Task.FromResult(default(BooruSampleResult));
+                    http = _http();
+                    revision = http.AccessRevision;
+                    return http.LoadSampleAsync(post.SampleUrl, maximumBytes, cacheBytes, responseTimeout, authorization.Token);
+                }, out Task<BooruSampleResult> pending)) return default;
             BooruSampleResult result = await pending.ConfigureAwait(false);
-            return operation.IsCurrent && _content?.Allows(post) != false ? result : default;
+            return operation.IsCurrent && _content?.Allows(post) != false && !authorization.Token.IsCancellationRequested
+                && http?.IsCurrentAccess(revision) == true ? result : default;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
             && (!operation.IsCurrent || authorization.Token.IsCancellationRequested))

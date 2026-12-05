@@ -12,7 +12,7 @@ namespace MeowChan.Http;
 public static class ProviderHttpClientFactory
 {
     // Keep established connections on a bounded lifetime so long sessions observe DNS changes.
-    private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(10);
+    internal static TimeSpan PooledConnectionLifetime => TimeSpan.FromMinutes(10);
     private static readonly RequestPolicyState SharedPolicy = new RequestPolicyState();
     private static readonly HttpClient DefaultTransport = CreateTransport();
     // Logger identity is local to its consumer, while transport admission stays shared.

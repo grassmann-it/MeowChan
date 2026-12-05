@@ -374,4 +374,8 @@ internal static partial class RegularProfileFile
 /// <see cref="InodeHigh"/> is the high half of a 128-bit Windows file id and zero elsewhere.
 /// </summary>
 internal readonly record struct RegularProfileFileIdentity(long Device, long Inode, long Size,
-    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0);
+    long ModifiedSeconds, long ModifiedNanoseconds, long ChangedSeconds, long ChangedNanoseconds, long InodeHigh = 0,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    long? ChangeSequence = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ulong? ChangeJournal = null);

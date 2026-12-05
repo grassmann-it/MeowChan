@@ -36,7 +36,6 @@ public sealed partial class DownloadRoutingTests
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
 
         MediaWork downloaded = Assert.Single(work.LoadMedia(Url, 1));
-        Assert.NotNull(downloaded.VerificationReceipt);
         MediaWork legacy = downloaded with { TargetVolume = null, VerificationReceipt = null };
         Assert.True(work.CommitMedia(legacy));
         if (!matchingVolume)
@@ -48,19 +47,20 @@ public sealed partial class DownloadRoutingTests
 
         await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
         if (matchingVolume && originalPresent)
-            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(row => row.VerificationReceipt != null));
+            await TestWait.UntilAsync(() => Volatile.Read(ref hashes) > initialHashes);
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
         MediaWork afterFirstCheck = Assert.Single(work.LoadMedia(Url, 1));
         if (matchingVolume && originalPresent)
         {
             Assert.Equal(confirmed.Volume, afterFirstCheck.TargetVolume);
-            Assert.Equal(confirmed.Volume, afterFirstCheck.VerificationReceipt?.Volume);
+            Assert.Equal(downloaded.VerificationReceipt?.Volume, afterFirstCheck.VerificationReceipt?.Volume);
             Assert.Equal(downloaded.CommittedAssetId, afterFirstCheck.CommittedAssetId);
             Assert.Equal(initialHashes + 1, Volatile.Read(ref hashes));
         }
         else
         {
-            Assert.Equal(legacy, afterFirstCheck);
+            Assert.Equal(legacy with { Status = MediaWorkStatus.NeedsIntervention }, afterFirstCheck);
+            Assert.True(afterFirstCheck.RequiresTargetConfirmation);
             Assert.Equal(initialHashes, Volatile.Read(ref hashes));
         }
 

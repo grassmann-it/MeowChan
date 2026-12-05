@@ -8,35 +8,28 @@ namespace MeowChan.Persistence;
 /// <summary>
 /// The connections of one profile database for one lease lifetime (P53-PERF-3): one writer and one read-only reader,
 /// opened on first use and reused, instead of a new native connection per operation. Pooling stays off: the process-wide
-/// pool would keep handles beyond the lease. The lease closes every session before it releases the profile lock, and
-/// already when the profile admission completes its shutdown; a closed session hands out short-lived connections, so
-/// late reads still work without keeping the file open.
-///
-/// The writer switches the database to the write-ahead log (synchronous=NORMAL on a local disk, FULL on removable
-/// drives; the rollback journal with FULL on network drives or when WAL cannot be enabled). <see cref="Quiesce"/>
-/// checkpoints the log and switches back to the rollback journal before closing, so a database at rest is always a
-/// single self-contained file: backups, upgrades, read-only inspection and relocation keep seeing what they always saw.
+/// pool would keep handles beyond the lease. Once admission stops, reads may still use short-lived connections until
+/// the lease ends. Every use pins database admission until its handle has been returned.
 /// </summary>
 internal sealed class ProfileSqliteSession
 {
     private readonly object _gate = new();
-    private readonly Func<ProfileStorageKind> _storage;
+    private readonly ProfileLease _lease;
     private readonly Func<string, SqliteOpenMode, SqliteConnection>? _open;
     private readonly SqliteOpenMode _writerMode;
     private SqliteConnection? _writer;
     private SqliteConnection? _reader;
-    private bool _closed;
     private long _writerOpens, _readerOpens, _transientOpens, _quiesces;
     // Numbers every native connection the session opens, so users can remember "validated" without keeping it alive.
     private long _connectionGeneration, _writerGeneration, _readerGeneration;
 
     /// <param name="open">Opens one configured connection (busy timeout, foreign keys, functions); default: a plain one.</param>
     /// <param name="writerMode">ReadWrite for a database its owner created already; ReadWriteCreate by default.</param>
-    internal ProfileSqliteSession(string path, Func<ProfileStorageKind> storage,
+    internal ProfileSqliteSession(string path, ProfileLease lease,
         Func<string, SqliteOpenMode, SqliteConnection>? open = null, SqliteOpenMode writerMode = SqliteOpenMode.ReadWriteCreate)
     {
         Path = path;
-        _storage = storage;
+        _lease = lease;
         _open = open;
         _writerMode = writerMode;
     }
@@ -61,13 +54,16 @@ internal sealed class ProfileSqliteSession
 
     private SessionConnection Enter(bool write)
     {
-        Monitor.Enter(_gate);
+        IDisposable pin = _lease.PinDatabase();
+        bool entered = false;
         try
         {
-            if (_closed)
+            Monitor.Enter(_gate, ref entered);
+            if (_lease.Admission.Phase == ProfileAdmissionPhase.Stopped)
             {
+                if (write) throw new InvalidOperationException("Profile database writes have stopped.");
                 Interlocked.Increment(ref _transientOpens);
-                return new SessionConnection(this, OpenConnection(write ? _writerMode : SqliteOpenMode.ReadOnly), transient: true,
+                return new SessionConnection(this, pin, OpenConnection(SqliteOpenMode.ReadOnly), transient: true,
                     ++_connectionGeneration);
             }
             if (write ? _writer == null : _reader == null)
@@ -75,12 +71,13 @@ internal sealed class ProfileSqliteSession
                 if (write) { _writer = OpenWriter(); _writerGeneration = ++_connectionGeneration; }
                 else { _reader = OpenReader(); _readerGeneration = ++_connectionGeneration; }
             }
-            return write ? new SessionConnection(this, _writer!, transient: false, _writerGeneration)
-                : new SessionConnection(this, _reader!, transient: false, _readerGeneration);
+            return write ? new SessionConnection(this, pin, _writer!, transient: false, _writerGeneration)
+                : new SessionConnection(this, pin, _reader!, transient: false, _readerGeneration);
         }
         catch
         {
-            Monitor.Exit(_gate);
+            if (entered) Monitor.Exit(_gate);
+            pin.Dispose();
             throw;
         }
     }
@@ -102,51 +99,31 @@ internal sealed class ProfileSqliteSession
         connection.Dispose();
     }
 
-    /// <summary>
-    /// Checkpoints the write-ahead log into the database, returns it to the rollback journal and closes both connections.
-    /// The next use reopens them. Afterwards the database is a single file without -wal/-shm.
-    /// </summary>
-    internal void Quiesce()
+    // Called under exclusive database admission, after all uses (including passive readers) drain.
+    internal void Quiesce(bool strict)
     {
         lock (_gate)
         {
             Interlocked.Increment(ref _quiesces);
-            CloseConnectionsLocked();
-        }
-    }
-
-    /// <summary>Quiesces and keeps the session closed: every later use gets a short-lived connection.</summary>
-    internal void Close()
-    {
-        lock (_gate)
-        {
-            _closed = true;
-            CloseConnectionsLocked();
-        }
-    }
-
-    private void CloseConnectionsLocked()
-    {
-        SqliteConnection? reader = _reader, writer = _writer;
-        _reader = null;
-        _writer = null;
-        reader?.Dispose();
-        if (writer == null) return;
-        try
-        {
-            if (string.Equals(JournalMode, "wal", StringComparison.Ordinal))
+            SqliteConnection? reader = _reader, writer = _writer;
+            _reader = null;
+            _writer = null;
+            try
             {
-                Execute(writer, "PRAGMA wal_checkpoint(TRUNCATE)");
-                // Needs the only connection; otherwise the log stays and is checkpointed by the last close.
-                Execute(writer, "PRAGMA journal_mode=DELETE");
+                reader?.Dispose();
+                if (writer != null && JournalMode == "wal") ProfileSqliteMaintenance.RequireRollbackJournal(writer);
             }
-        }
-        catch (SqliteException) { }
-        finally
-        {
-            JournalMode = null;
-            Synchronous = null;
-            writer.Dispose();
+            catch (Exception error) when (!strict && error is (SqliteException or System.IO.IOException))
+            {
+                // Ordinary shutdown must still release handles. A foreign process can keep a WAL live;
+                // explicit copy/switch never accepts that outcome and must retry strict maintenance.
+            }
+            finally
+            {
+                JournalMode = null;
+                Synchronous = null;
+                writer?.Dispose();
+            }
         }
     }
 
@@ -162,7 +139,8 @@ internal sealed class ProfileSqliteSession
         SqliteConnection writer = OpenConnection(_writerMode);
         try
         {
-            ConfigureWriter(writer);
+            JournalMode = ProfileSqliteJournalPolicy.ConfigureWriter(writer, _lease.StorageKind());
+            Synchronous = (long)Scalar(writer, "PRAGMA synchronous")!;
             return writer;
         }
         catch
@@ -172,39 +150,11 @@ internal sealed class ProfileSqliteSession
         }
     }
 
-    // NORMAL is only safe with a working write-ahead log on a local disk; every other combination stays FULL.
-    private void ConfigureWriter(SqliteConnection writer)
-    {
-        ProfileStorageKind storage = _storage();
-        string mode = "delete";
-        if (storage != ProfileStorageKind.Network)
-        {
-            try { mode = Scalar(writer, "PRAGMA journal_mode=WAL") as string ?? "delete"; }
-            catch (SqliteException) { mode = Scalar(writer, "PRAGMA journal_mode") as string ?? "delete"; }
-        }
-        else if (string.Equals(Scalar(writer, "PRAGMA journal_mode") as string, "wal", StringComparison.OrdinalIgnoreCase))
-        {
-            // Left in WAL by a local session; bring it back to a journal that works on a share.
-            Execute(writer, "PRAGMA wal_checkpoint(TRUNCATE)");
-            mode = Scalar(writer, "PRAGMA journal_mode=DELETE") as string ?? "delete";
-        }
-        mode = mode.ToLowerInvariant();
-        bool wal = mode == "wal";
-        Execute(writer, wal && storage == ProfileStorageKind.LocalFixed ? "PRAGMA synchronous=NORMAL" : "PRAGMA synchronous=FULL");
-        if (wal)
-        {
-            Execute(writer, storage == ProfileStorageKind.Removable ? "PRAGMA wal_autocheckpoint=200" : "PRAGMA wal_autocheckpoint=1000");
-            Execute(writer, storage == ProfileStorageKind.Removable ? "PRAGMA journal_size_limit=16777216" : "PRAGMA journal_size_limit=67108864");
-        }
-        JournalMode = mode;
-        Synchronous = (long)Scalar(writer, "PRAGMA synchronous")!;
-    }
-
     private SqliteConnection OpenConnection(SqliteOpenMode mode)
     {
         if (_open != null) return _open(Path, mode);
         SqliteConnection connection = new(new SqliteConnectionStringBuilder
-        { DataSource = Path, Mode = mode, Pooling = false }.ToString());
+        { DataSource = Path, Mode = mode, Pooling = false, DefaultTimeout = 5 }.ToString());
         try
         {
             connection.Open();
@@ -215,13 +165,6 @@ internal sealed class ProfileSqliteSession
             connection.Dispose();
             throw;
         }
-    }
-
-    private static void Execute(SqliteConnection connection, string sql)
-    {
-        using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
     }
 
     private static object? Scalar(SqliteConnection connection, string sql)
@@ -239,11 +182,13 @@ internal sealed class ProfileSqliteSession
     {
         private readonly ProfileSqliteSession _owner;
         private readonly bool _transient;
+        private readonly IDisposable _pin;
         private bool _released;
 
-        internal SessionConnection(ProfileSqliteSession owner, SqliteConnection connection, bool transient, long generation)
+        internal SessionConnection(ProfileSqliteSession owner, IDisposable pin, SqliteConnection connection, bool transient, long generation)
         {
             _owner = owner;
+            _pin = pin;
             Connection = connection;
             _transient = transient;
             Generation = generation;
@@ -266,7 +211,8 @@ internal sealed class ProfileSqliteSession
         {
             if (_released) return;
             _released = true;
-            _owner.Release(Connection, _transient);
+            try { _owner.Release(Connection, _transient); }
+            finally { _pin.Dispose(); }
         }
     }
 }

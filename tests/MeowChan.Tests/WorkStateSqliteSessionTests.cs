@@ -12,7 +12,7 @@ public sealed class WorkStateSqliteSessionTests
     private const string Url = "https://stub.test/g/thread/123";
 
     [Fact]
-    public void HundredsOfOperationsReuseOneWriterAndOneReaderInWalWithNormalSync()
+    public void HundredsOfOperationsReuseOneWriterAndOneReaderInWalWithFullSync()
     {
         using TempDirectory temp = new();
         using StorageOverride local = new(temp.Path, ProfileStorageKind.LocalFixed);
@@ -31,22 +31,23 @@ public sealed class WorkStateSqliteSessionTests
         Assert.Same(store.DatabaseSession, second.DatabaseSession);
         Assert.Equal((1L, 1L, 0L), (counters.WriterOpens, counters.ReaderOpens, counters.TransientOpens));
         Assert.Equal("wal", store.DatabaseSession.JournalMode);
-        Assert.Equal(1L, store.DatabaseSession.Synchronous);
+        Assert.Equal(2L, store.DatabaseSession.Synchronous);
     }
 
     [Theory]
-    [InlineData(ProfileStorageKind.Removable, "wal", 2L)]
-    [InlineData(ProfileStorageKind.Network, "delete", 2L)]
-    public void RemovableDrivesKeepFullSyncAndNetworkDrivesKeepTheRollbackJournal(ProfileStorageKind kind, string mode, long synchronous)
+    [InlineData("Removable")]
+    [InlineData("Network")]
+    [InlineData("Unknown")]
+    public void NonInternalStorageUsesFullSyncAndTheRollbackJournal(string kind)
     {
         using TempDirectory temp = new();
-        using StorageOverride storage = new(temp.Path, kind);
+        using StorageOverride storage = new(temp.Path, Enum.Parse<ProfileStorageKind>(kind));
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
         store.CommitIntent(Resource(temp.Path));
-        Assert.Equal(mode, store.DatabaseSession.JournalMode);
-        Assert.Equal(synchronous, store.DatabaseSession.Synchronous);
-        if (kind == ProfileStorageKind.Network) Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
+        Assert.Equal("delete", store.DatabaseSession.JournalMode);
+        Assert.Equal(2L, store.DatabaseSession.Synchronous);
+        Assert.False(File.Exists(DatabasePath(temp.Path) + "-wal"));
     }
 
     [Fact]
@@ -66,6 +67,8 @@ public sealed class WorkStateSqliteSessionTests
         using StorageOverride network = new(temp.Path, ProfileStorageKind.Network);
         using ProfileLease lease = ProfileLease.Acquire(temp.Path);
         WorkStateStore store = new(temp.Path, lease);
+        // Schema bootstrap is itself a writer; it must leave inherited WAL before any runtime write.
+        Assert.Equal("delete", Pragma(path, "journal_mode"));
         Assert.True(store.CommitMedia(Media(temp.Path, "media", attempts: 1)));
         Assert.Equal("delete", store.DatabaseSession.JournalMode);
         Assert.Equal(2L, store.DatabaseSession.Synchronous);

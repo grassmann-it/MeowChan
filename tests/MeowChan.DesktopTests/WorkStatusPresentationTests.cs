@@ -303,7 +303,7 @@ public sealed class WorkStatusPresentationTests
     {
         ResourceUrl = "https://fixture.test/b/thread/1", Generation = 1, MediaIdentifier = id,
         DestinationPath = "/fixture/" + id, DownloadUrl = "https://fixture.test/" + id,
-        OriginalFileName = id + ".jpg", Status = status, HttpStatus = 404, Attempts = 2,
+        OriginalFileName = id + ".jpg", Status = status, HttpStatus = 404, Attempts = 2, TargetVolume = "fixture:known",
         DueAt = status == MediaWorkStatus.Waiting ? End.AddMinutes(15) : null
     };
 }

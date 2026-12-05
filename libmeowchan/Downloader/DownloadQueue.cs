@@ -662,8 +662,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (_mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, selected) is { } reserved)
                     throw new LegacyTrashMediaUnavailableException(reserved);
             }
-            if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded
-                || media.ManualAttempt && !media.RequiresTargetConfirmation) continue;
+            if (!media.CanRequestRetry) continue;
             string? confirmedVolume = confirmedTargets?.GetValueOrDefault(media);
             if (media.RequiresTargetConfirmation && string.IsNullOrWhiteSpace(confirmedVolume)) continue;
             if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume)) count++;
@@ -677,8 +676,7 @@ public partial class DownloadQueue : IAsyncDisposable
     {
         using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
-        if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt && !current.RequiresTargetConfirmation
-            || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
+        if (current == null || !WorkStateComparison.Equal(current, media) || !current.CanRequestRetry) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
         if (GetQueueProfileError(item, admission, out ProfileLease? lease, requireToken: true) != null
             || _mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, item) != null)
@@ -698,6 +696,8 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
             ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
+        if (current.RequiresTargetConfirmation)
+            manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null };
         if (!WorkStateAccess.For(store).TryCommitMedia(manual, current, admission)) return false;
         lock (_stateLock)
         {
@@ -1220,11 +1220,20 @@ public partial class DownloadQueue : IAsyncDisposable
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
-        if (previous is { Status: MediaWorkStatus.Succeeded } && string.IsNullOrWhiteSpace(volume)
+        if (previous is { Status: MediaWorkStatus.Succeeded, RequiresTargetConfirmation: true }
             && !newRevision && !legacyEvidenceUpgrade)
         {
             volume = previous.CommittedAssetId != null ? FindLegacyCompletedVolume(item) : null;
-            if (volume == null) return false;
+            if (volume == null)
+            {
+                if (WorkStateAccess.For(store).TryCommitMedia(previous with
+                    { Status = MediaWorkStatus.NeedsIntervention, DueAt = null, VerificationReceipt = null }, previous, admission))
+                {
+                    route?.RememberJournalDestination(item);
+                    _changes.Signal();
+                }
+                return false;
+            }
             item = item.WithTargetVolume(volume);
         }
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -2528,19 +2537,6 @@ public partial class DownloadQueue : IAsyncDisposable
         lock (_stateLock) if (!ItemOwnerCurrentLocked(item, owner)) return null;
         _changes.Signal();
         return next;
-    }
-
-    // A bound restore re-verifies the bytes of an asset that is already committed, but it does not capture
-    // a new local-original receipt. Keep the stored receipt while it still names exactly the verified file:
-    // dropping it would rewrite the journal row, retire the locator and stop other threads borrowing it.
-    private static LocalOriginalReceipt? RetainedLocalOriginal(MediaWork previous, MediaCommitResult committed)
-    {
-        if (!committed.Reused || previous.LocalOriginal is not { } receipt || previous.CommittedAssetId != committed.AssetId
-            || !string.Equals(receipt.Sha256, committed.Sha256, StringComparison.OrdinalIgnoreCase)
-            || receipt.FileIdentity.Size != committed.Length
-            || !string.Equals(receipt.Name, Path.GetFileName(committed.Path), StringComparison.Ordinal))
-            return null;
-        return committed.Verification?.File == receipt.FileIdentity ? receipt : null;
     }
 
     /// <summary>Removes queued jobs of the thread; returns external items the caller notifies outside the lock.</summary>

@@ -18,10 +18,13 @@ internal static class TemporaryProfileDiscard
     {
         ArchiveExportMetadataFile.RejectLinks(path);
         identity.EnsureMatches(path);
+        ProfileDatabaseGate gate = ProfileDatabaseGate.ForDirectory(path);
+        using IDisposable databases = gate.Drain();
         using (ProfileLease.AcquireDiscardLock(path))
         {
             identity.EnsureMatches(path);
             beforeMark?.Invoke();
+            ProfileSqliteMaintenance.PrepareProfileCopy(path, recover: true);
             string marker = MarkerPath(path);
             if (!File.Exists(marker))
                 AtomicJsonFile.WriteAllText(marker, identity.DiscardToken, backupCurrentFile: false);
@@ -33,6 +36,7 @@ internal static class TemporaryProfileDiscard
         string quarantine = path + DiscardSuffix + identity.DiscardToken;
         identity.EnsureMatches(path);
         Directory.Move(path, quarantine);
+        gate.InvalidateReaders();
         return quarantine;
     }
 

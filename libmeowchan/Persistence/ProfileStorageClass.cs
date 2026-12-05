@@ -1,26 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 
 namespace MeowChan.Persistence;
 
 /// <summary>Where a profile's SQLite files live; it decides their journal and sync mode.</summary>
 internal enum ProfileStorageKind
 {
-    /// <summary>An internal disk: write-ahead log with synchronous=NORMAL.</summary>
+    /// <summary>Positively identified local internal storage: WAL with FULL.</summary>
     LocalFixed,
-    /// <summary>A removable drive that may be pulled without ejecting: write-ahead log, but synchronous=FULL.</summary>
+    /// <summary>Removable or USB-backed: DELETE with FULL.</summary>
     Removable,
-    /// <summary>A network file system: the write-ahead log's shared memory is not reliable there, so rollback journal and FULL.</summary>
-    Network
+    /// <summary>Remote: DELETE with FULL.</summary>
+    Network,
+    /// <summary>Insufficient evidence for WAL: DELETE with FULL.</summary>
+    Unknown
 }
 
-/// <summary>
-/// Best-effort classification of the drive holding a profile. Anything not recognized as network or removable is a
-/// local disk; a wrong "local" answer is still caught at run time, because a failed switch to WAL keeps the rollback
-/// journal with synchronous=FULL.
-/// </summary>
+/// <summary>Only positive evidence of internal local storage enables WAL; a successful SQLite open is not evidence.</summary>
 internal static class ProfileStorageClass
 {
     /// <summary>Test seam: a directory listed here (by full path) is classified as given instead of detected.</summary>
@@ -40,14 +37,15 @@ internal static class ProfileStorageClass
             string full = Path.GetFullPath(directory);
             if (!OverridesForTests.IsEmpty && OverridesForTests.TryGetValue(Path.TrimEndingDirectorySeparator(full), out ProfileStorageKind forced))
                 return forced;
+            full = ProfileDirectoryIdentity.ResolvePhysicalDirectory(full).Path;
             if (OperatingSystem.IsWindows()) return ClassifyWindows(full);
             if (OperatingSystem.IsLinux()) return ClassifyLinux(full);
-            return ClassifyByDriveFormat(full);
+            return ProfileStorageKind.Unknown;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or System.Security.SecurityException)
         {
-            return ProfileStorageKind.LocalFixed;
+            return ProfileStorageKind.Unknown;
         }
     }
 
@@ -55,14 +53,18 @@ internal static class ProfileStorageClass
     {
         if (full.StartsWith(@"\\", StringComparison.Ordinal)) return ProfileStorageKind.Network;
         string? root = Path.GetPathRoot(full);
-        if (string.IsNullOrEmpty(root)) return ProfileStorageKind.LocalFixed;
+        if (string.IsNullOrEmpty(root)) return ProfileStorageKind.Unknown;
         return new DriveInfo(root).DriveType switch
         {
             DriveType.Network => ProfileStorageKind.Network,
             DriveType.Removable => ProfileStorageKind.Removable,
-            _ => ProfileStorageKind.LocalFixed
+            _ => ProfileStorageKind.Unknown
         };
     }
+
+    // These Linux filesystems can be backed directly by an identified platform block device.
+    private static readonly HashSet<string> LocalBlockFileSystems = new(StringComparer.Ordinal)
+    { "ext2", "ext3", "ext4", "xfs", "f2fs" };
 
     private static ProfileStorageKind ClassifyLinux(string full)
     {
@@ -72,22 +74,32 @@ internal static class ProfileStorageClass
             string[] fields = line.Split(' ');
             if (fields.Length < 3) continue;
             string mount = UnescapeMount(fields[1]);
-            if (!IsUnder(full, mount) || best is { } current && current.Mount.Length >= mount.Length) continue;
+            if (!IsUnder(full, mount) || best is { } current && current.Mount.Length > mount.Length) continue;
             best = (fields[0], mount, fields[2]);
         }
-        if (best is not { } found) return ProfileStorageKind.LocalFixed;
+        if (best is not { } found) return ProfileStorageKind.Unknown;
         if (NetworkFileSystems.Contains(found.Type)) return ProfileStorageKind.Network;
-        return IsRemovableBlockDevice(found.Device) ? ProfileStorageKind.Removable : ProfileStorageKind.LocalFixed;
+        if (!LocalBlockFileSystems.Contains(found.Type) || !found.Device.StartsWith("/dev/", StringComparison.Ordinal))
+            return ProfileStorageKind.Unknown;
+        // Resolve aliases such as /dev/root first. Stacked devices and missing sysfs evidence remain unknown.
+        string device = File.ResolveLinkTarget(found.Device, returnFinalTarget: true)?.FullName ?? found.Device;
+        string name = Path.GetFileName(device);
+        var sysfs = Directory.ResolveLinkTarget($"/sys/class/block/{name}", returnFinalTarget: true);
+        if (sysfs == null) return ProfileStorageKind.Unknown;
+        string disk = sysfs.FullName;
+        if (File.Exists(Path.Combine(disk, "partition"))) disk = Path.GetDirectoryName(disk)!;
+        return ClassifyLinuxBlockDevice(disk, File.ReadAllText(Path.Combine(disk, "removable")).Trim());
     }
 
-    private static ProfileStorageKind ClassifyByDriveFormat(string full)
+    internal static ProfileStorageKind ClassifyLinuxBlockDevice(string sysfsDisk, string removable)
     {
-        DriveInfo? best = DriveInfo.GetDrives().Where(drive => IsUnder(full, drive.Name))
-            .OrderByDescending(drive => drive.Name.Length).FirstOrDefault();
-        if (best == null) return ProfileStorageKind.LocalFixed;
-        if (best.DriveType == DriveType.Network || NetworkFileSystems.Contains(best.DriveFormat.ToLowerInvariant()))
-            return ProfileStorageKind.Network;
-        return best.DriveType == DriveType.Removable ? ProfileStorageKind.Removable : ProfileStorageKind.LocalFixed;
+        // USB SSDs often report removable=0. Check bus ancestry, not just the media flag.
+        if (removable == "1" || Array.Exists(sysfsDisk.Split('/'), part => part.StartsWith("usb", StringComparison.Ordinal)))
+            return ProfileStorageKind.Removable;
+        // Only direct platform-backed media is treated as internal. A PCI device can be hot-plugged
+        // through Thunderbolt/USB4; virtual/stacked devices don't identify their backing storage.
+        return removable == "0" && sysfsDisk.StartsWith("/sys/devices/platform/", StringComparison.Ordinal)
+            ? ProfileStorageKind.LocalFixed : ProfileStorageKind.Unknown;
     }
 
     // /proc/self/mounts escapes space, tab, newline and backslash as three octal digits.
@@ -121,17 +133,4 @@ internal static class ProfileStorageClass
             || path.StartsWith(trimmed + Path.AltDirectorySeparatorChar, comparison);
     }
 
-    private static bool IsRemovableBlockDevice(string device)
-    {
-        if (!device.StartsWith("/dev/", StringComparison.Ordinal)) return false;
-        string name = Path.GetFileName(device);
-        if (name.Length == 0) return false;
-        // A partition has no flag of its own; its parent disk directory does ("sdb1/.." is "sdb").
-        foreach (string flag in new[] { $"/sys/class/block/{name}/removable", $"/sys/class/block/{name}/../removable" })
-        {
-            try { return File.ReadAllText(flag).Trim() == "1"; }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        }
-        return false;
-    }
 }

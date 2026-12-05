@@ -890,6 +890,13 @@ internal sealed class BooruOriginalQueue
                                 owner = new PostOwner(this, record.Post, plan!, wasRequested,
                                     record.OriginalOutputRoot, record.OriginalOutputVolume,
                                     canChooseTarget: !wasRequested || record.OriginalAwaitingAdmission);
+                                if (observation?.PageBatch is { } page)
+                                {
+                                    PostOwner staged = owner;
+                                    // Do not acquire queue/owner locks under the catalog lease.
+                                    page.OwnerChecks.Add(() => !staged.CancelRequested && !staged.IsWithdrawn
+                                        && !staged.Completion.IsCompleted);
+                                }
                                 lock (_sync)
                                 {
                                     _active.Add(identity, owner);
@@ -924,7 +931,7 @@ internal sealed class BooruOriginalQueue
                     DeferredEnqueue = token =>
                     {
                         RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
-                        return EnqueueAsync(staged, token);
+                        return EnqueueAsync(staged, token, replayOnCallerCancellation: true);
                     },
                     AbandonDeferred = () => Settle(staged, new(BooruOriginalDownloadState.Interrupted, identity,
                         Failure: "The watcher page was not committed."), durable: null)
@@ -957,13 +964,19 @@ internal sealed class BooruOriginalQueue
         new(BooruOriginalAdmissionStatus.RefusalPending, identity,
             Task.FromResult(new BooruOriginalDownloadOutcome(BooruOriginalDownloadState.RefusalPending, identity, Failure: failure)));
 
-    private async Task<BooruOriginalAdmission> EnqueueAsync(PostOwner owner, CancellationToken cancellationToken)
+    private async Task<BooruOriginalAdmission> EnqueueAsync(PostOwner owner, CancellationToken cancellationToken,
+        bool replayOnCallerCancellation = false)
     {
         BooruMediaKey identity = owner.Plan.Identity;
         if (owner.IsWithdrawn)
             return await SettleWithdrawnBeforeAdmissionAsync(owner).ConfigureAwait(false);
         if (owner.CancelRequested)
             return await SettleCancelledBeforeAdmissionAsync(owner).ConfigureAwait(false);
+        if (replayOnCallerCancellation && cancellationToken.IsCancellationRequested)
+        {
+            Settle(owner, new(BooruOriginalDownloadState.Interrupted, identity), durable: null);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
         if (!IsEnabled)
             return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.SourceUnavailable,
                 owner.WasRequested
@@ -1005,8 +1018,12 @@ internal sealed class BooruOriginalQueue
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // A caller can abandon the wait when its profile generation is cut for exclusive work.
-            SettleRefused(owner, "The original admission was cancelled by its caller.", callerCancelled: true);
+            // A committed watcher page must replay an interrupted offer. An explicit user cancellation
+            // still wins; only cancellation of the check's wait is non-terminal.
+            if (replayOnCallerCancellation && !owner.CancelRequested)
+                Settle(owner, new(BooruOriginalDownloadState.Interrupted, identity), durable: null);
+            else
+                SettleRefused(owner, "The original admission was cancelled by its caller.", callerCancelled: true);
             throw;
         }
         catch (Exception exception)
@@ -1031,9 +1048,12 @@ internal sealed class BooruOriginalQueue
             if (owner.CommitRejection == AdmissionRejection.ContentBlocked)
                 return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.ContentBlocked,
                     new(BooruOriginalDownloadState.ContentBlocked, identity)).ConfigureAwait(false);
-            SettleRefused(owner, owner.CommitRejectionFailure ?? failure ?? (_queue.IsStopping
-                ? "The download queue is stopping."
-                : "The download queue refused the original."), callerCancelled: cancellationToken.IsCancellationRequested);
+            if (replayOnCallerCancellation && cancellationToken.IsCancellationRequested && !owner.CancelRequested)
+                Settle(owner, new(BooruOriginalDownloadState.Interrupted, identity), durable: null);
+            else
+                SettleRefused(owner, owner.CommitRejectionFailure ?? failure ?? (_queue.IsStopping
+                    ? "The download queue is stopping."
+                    : "The download queue refused the original."), callerCancelled: cancellationToken.IsCancellationRequested);
             BooruOriginalDownloadOutcome outcome = await owner.Completion.ConfigureAwait(false);
             if (outcome.State == BooruOriginalDownloadState.Unavailable) return WithdrawnAdmission(owner);
             BooruOriginalAdmissionStatus status = outcome.State == BooruOriginalDownloadState.RefusalPending

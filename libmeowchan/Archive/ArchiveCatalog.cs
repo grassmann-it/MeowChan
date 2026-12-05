@@ -44,6 +44,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             lease.EnsureMatches(directory);
             string path = Path.Combine(directory, "archive.db");
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate);
+            ProfileSqliteJournalPolicy.PrepareTransientWriter(connection, lease.StorageKind(), () => ArchiveSql.ValidateSchema(connection));
             using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
             {
                 int version = ArchiveSql.GetPragma(connection, "user_version", transaction);
@@ -414,7 +415,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     internal Task<T> ReadAsync<T>(Func<SqliteConnection, T> operation, CancellationToken cancellationToken = default)
         => Task.Run(() =>
         {
-            ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
+            using IDisposable pin = _lease.PinDatabase();
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancellationToken.ThrowIfCancellationRequested();
             using ProfileSqliteSession.SessionConnection session = Session.Read();
@@ -425,13 +426,12 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             return result;
         }, cancellationToken);
 
-    // The catalog's connections close at once (they reopen for another catalog of the same lease), so its file is a
-    // single closed rollback-journal file again before the lease itself ends.
     public ValueTask DisposeAsync()
         => new ValueTask(Task.Run(() => _lease.RunExclusive(() =>
         {
+            using IDisposable drain = _lease.DatabaseGate.Drain();
             _disposed = true;
-            if (_lease.IsHeld) _session?.Quiesce();
+            _session?.Quiesce(strict: false);
             return true;
         })));
 
