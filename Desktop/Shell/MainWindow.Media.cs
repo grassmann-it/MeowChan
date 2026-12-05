@@ -106,7 +106,9 @@ public partial class MainWindow
         _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
-        _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, ReaderSettingsPreferences.Gallery(_session.Config));
+        GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);
+        _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, fit);
+        _taggingPage?.ConfigurePanelFit(fit);
         ConfigureGalleryScrubPreview(); // the panel's timeline hover preview uses the profile's scrub cache (the gallery's)
         ConfigureTaggingPanelVideo();
     }

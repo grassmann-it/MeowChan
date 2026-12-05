@@ -663,6 +663,13 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
             MediaComparisonDecode.Needed(pane, MediaComparisonView.MaximumZoom, 2)));
         // Fractional DPI rounding is not a reason to decode again.
         Assert.False(MediaComparisonDecode.NeedsSharper(new Avalonia.PixelSize(899, 599), pane.Image, fit));
+
+        // A >16 MP image already decoded at the Fit pixel budget cannot get sharper from another Fit decode (no pan/zoom re-decode loop).
+        Avalonia.Size highZoom = MediaComparisonDecode.Needed(pane, MediaComparisonView.MaximumZoom, 2);
+        Avalonia.PixelSize capped = MediaComparisonDecode.Target(pane.Image, highZoom);
+        Assert.True((long)capped.Width * capped.Height <= GalleryFitTarget.MaximumPixels);
+        Assert.True(capped.Width < pane.Image.Width && capped.Height < pane.Image.Height);
+        Assert.False(MediaComparisonDecode.NeedsSharper(capped, pane.Image, highZoom));
     }
 
     private static async Task WaitUntil(Func<bool> condition)

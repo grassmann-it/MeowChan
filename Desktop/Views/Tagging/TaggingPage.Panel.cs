@@ -51,6 +51,8 @@ public sealed partial class TaggingPage
     private string _panelAnnouncement = string.Empty;
     private MediaPanelSide? _panelIconSide;
     private ReaderMediaPreferences _panelInfo = ReaderMediaPreferences.Default;
+    private GalleryFitPreferences? _panelFit;
+    private GalleryFitPreferences EffectivePanelFit => _panelFit ?? ReaderSettingsPreferences.Gallery(_host.Config);
 
     internal TimeProvider PanelClock { get; init; } = TimeProvider.System;
     internal Func<GalleryEntry, GalleryDecodeRequest, CancellationToken, Task<(Bitmap Image, GalleryImageInfo Info)>>? DecodePanelImageForTests
@@ -72,6 +74,32 @@ public sealed partial class TaggingPage
     {
         _panelInfo = preferences;
         _taggingPanel?.ConfigureInfo(preferences);
+    }
+
+    internal void ConfigurePanelFit(GalleryFitPreferences fit)
+    {
+        GalleryFitPreferences previous = EffectivePanelFit;
+        bool fitChanged = previous != fit;
+        bool limitChanged = previous.PreviewMaximumPixels != fit.PreviewMaximumPixels;
+        _panelFit = fit;
+        if (!IsPanelShown || _taggingPanel is not { } panel) return;
+        if (limitChanged && panel.Load.ShownSource is { } source
+            && (long)source.Width * source.Height > fit.PreviewMaximumPixels)
+        {
+            CancelPanelLoad();
+            panel.ShowPlaceholder(Texts.T("archive.tooLarge"));
+        }
+        else if (limitChanged && (panel.Load.Awaiting || (fit.PreviewMaximumPixels > previous.PreviewMaximumPixels && !panel.Load.HasPicture))
+            && _panelRow is { } row)
+        {
+            if (panel.Load.Awaiting) CancelPanelLoad();
+            SetPanelTarget(row);
+        }
+        else if (fitChanged && panel.Load.ShownSource is { } shown)
+        {
+            panel.LimitPicture(ReaderMediaSidebarRules.MaximumDisplay(shown.Width, fit),
+                ReaderMediaSidebarRules.MaximumDisplay(shown.Height, fit));
+        }
     }
 
     internal void RestorePanelEnabled(bool enabled)
@@ -441,8 +469,8 @@ public sealed partial class TaggingPage
     {
         CancellationTokenSource? loading = _panelLoading;
         _panelLoading = null;
-        loading?.Cancel();
-        loading?.Dispose();
+        try { loading?.Cancel(); } catch (ObjectDisposedException) { }
+        // LoadTaggingPanelAsync owns disposal of its CancellationTokenSource once the decode unwinds.
     }
 
     private void SetPanelTarget(TaggingQueueRow? row)
@@ -519,7 +547,7 @@ public sealed partial class TaggingPage
         CancellationToken stopped = loading.Token;
         _panelLoading = loading;
         bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request) && TaggingPreviewTreatment(entry) == treatment;
-        ReaderMediaSidebarImageLoad request = new(panel, key, ticket, ReaderSettingsPreferences.Gallery(_host.Config), Current, stopped);
+        ReaderMediaSidebarImageLoad request = new(panel, key, ticket, EffectivePanelFit, Current, stopped);
         try
         {
             await request.RunAsync(ReadContentAsync, picture =>

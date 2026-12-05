@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -85,14 +86,30 @@ internal static class MediaComparisonDecode
     }
 
     /// <summary>
-    /// Whether a sharper decode is worth it: the drawn size exceeds the decoded pixels and the decode is still smaller than the
-    /// source (a source-sized decode cannot get sharper).
+    /// The sharpest Fit decode achievable for <paramref name="source"/> at <paramref name="needed"/> physical pixels,
+    /// bounded by both the source size and <see cref="GalleryFitTarget.MaximumPixels"/>.
+    /// </summary>
+    internal static PixelSize Target(Size source, Size needed)
+    {
+        if (!double.IsFinite(source.Width) || !double.IsFinite(source.Height) || source.Width < 1 || source.Height < 1
+            || !double.IsFinite(needed.Width) || !double.IsFinite(needed.Height) || needed.Width <= 0 || needed.Height <= 0)
+            return default;
+        int sourceWidth = (int)Math.Clamp(Math.Round(source.Width), 1, int.MaxValue);
+        int sourceHeight = (int)Math.Clamp(Math.Round(source.Height), 1, int.MaxValue);
+        return GalleryFitTarget.Calculate(new GalleryImageInfo(sourceWidth, sourceHeight, string.Empty, StillFrame: false),
+            new GalleryDecodeRequest.Fit(needed.Width, needed.Height));
+    }
+
+    /// <summary>
+    /// Whether a sharper decode is worth it: the achievable Fit target exceeds the decoded pixels beyond tolerance
+    /// (bounded by both the source size and <see cref="GalleryFitTarget.MaximumPixels"/>, so panning a large image
+    /// at high zoom cannot re-decode the same capped bitmap repeatedly).
     /// </summary>
     internal static bool NeedsSharper(PixelSize decoded, Size source, Size needed)
     {
-        if (decoded.Width <= 0 || decoded.Height <= 0 || needed.Width <= 0 || needed.Height <= 0) return false;
-        bool belowSource = decoded.Width < source.Width || decoded.Height < source.Height;
-        bool blurred = needed.Width > decoded.Width * Tolerance || needed.Height > decoded.Height * Tolerance;
-        return belowSource && blurred;
+        if (decoded.Width <= 0 || decoded.Height <= 0) return false;
+        PixelSize target = Target(source, needed);
+        if (target.Width <= 0 || target.Height <= 0) return false;
+        return target.Width > decoded.Width * Tolerance || target.Height > decoded.Height * Tolerance;
     }
 }

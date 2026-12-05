@@ -110,6 +110,7 @@ public partial class MainWindow
     {
         if (_taggingPage is not { } page) return;
         page.ConfigurePanelVideo(ReaderInlineVideoOptions.From(_session.Config));
+        ConfigureGalleryScrubPreview();
         page.ConfigureScrubPreviewCache(_galleryScrubHost?.Cache);
     }
 
