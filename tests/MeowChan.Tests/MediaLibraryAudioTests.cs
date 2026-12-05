@@ -357,10 +357,15 @@ public sealed class MediaLibraryAudioTests
 
         using (FileStream stream = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('A')), Hash('a'))!)
             Assert.Equal(MediaAudio.Silent, MediaAudioProbe.Probe(stream));
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('a')), Hash('b'))); // manifest hash is not the indexed one
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length + 1, Hash('a')), Hash('a'))); // file has another length
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(Asset(1, Hash('a')) with { Path = Path.Combine(temp.Path, "gone.mp4") }, Hash('a')));
-        Assert.Null(MediaLibraryAudioScanner.OpenForProbe(null, Hash('a')));
+        using FileStream? otherHash = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length, Hash('a')), Hash('b'));
+        using FileStream? otherLength = MediaLibraryAudioScanner.OpenForProbe(Asset(Silent.Length + 1, Hash('a')), Hash('a'));
+        using FileStream? missing = MediaLibraryAudioScanner.OpenForProbe(
+            Asset(1, Hash('a')) with { Path = Path.Combine(temp.Path, "gone.mp4") }, Hash('a'));
+        using FileStream? absent = MediaLibraryAudioScanner.OpenForProbe(null, Hash('a'));
+        Assert.Null(otherHash);
+        Assert.Null(otherLength);
+        Assert.Null(missing);
+        Assert.Null(absent);
     }
 
     // ---- filter ----------------------------------------------------------------------------------------

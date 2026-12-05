@@ -42,7 +42,7 @@ public sealed partial class TaggingPage
     private ReaderMediaSidebar? _taggingPanel;
     private DispatcherTimer? _panelAnnounceTimer;
     private CancellationTokenSource? _panelFollowDelay;
-    private CancellationTokenSource? _panelLoading;
+    private Action? _cancelPanelLoading;
     private TaggingQueueRow? _panelRow, _panelWanted;
     private bool _panelEnabled = true, _panelTooNarrow, _panelFollowsPosted, _panelCursorPending, _panelResizePending;
     private bool _panelWriting, _panelOpening;
@@ -466,9 +466,9 @@ public sealed partial class TaggingPage
 
     private void CancelPanelLoadSource()
     {
-        CancellationTokenSource? loading = _panelLoading;
-        _panelLoading = null;
-        try { loading?.Cancel(); } catch (ObjectDisposedException) { }
+        Action? cancel = _cancelPanelLoading;
+        _cancelPanelLoading = null;
+        cancel?.Invoke();
         // LoadTaggingPanelAsync owns disposal of its CancellationTokenSource once the decode unwinds.
     }
 
@@ -542,9 +542,10 @@ public sealed partial class TaggingPage
         (double Width, double Height) target, BooruPreviewTreatment treatment)
     {
         // The field holds the newest load for cancelling; each load disposes its own source when it ends.
-        CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken stopped = loading.Token;
-        _panelLoading = loading;
+        Action cancel = loading.Cancel;
+        _cancelPanelLoading = cancel;
         bool Current() => IsPanelShown && panel.Load.IsCurrent(ticket.Request) && TaggingPreviewTreatment(entry) == treatment;
         ReaderMediaSidebarImageLoad request = new(panel, key, ticket, _panelFit, Current, stopped);
         try
@@ -561,8 +562,7 @@ public sealed partial class TaggingPage
         }
         finally
         {
-            if (ReferenceEquals(_panelLoading, loading)) _panelLoading = null;
-            loading.Dispose();
+            if (ReferenceEquals(_cancelPanelLoading, cancel)) _cancelPanelLoading = null;
         }
 
         async Task<ReaderMediaSidebarContent> ReadContentAsync(CancellationToken token)

@@ -302,7 +302,7 @@ public partial class MainWindow
             _mediaPage?.RefreshTagQueue();
             _archivePage?.RefreshFavoriteContentBoundary();
             _legacyTrashDialog?.RefreshContentBoundary();
-            _ratingsManagerDialog?.RefreshContentBoundary();
+            _refreshRatingsManagerBoundary?.Invoke();
             OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
         }, DispatcherPriority.Send);
     }

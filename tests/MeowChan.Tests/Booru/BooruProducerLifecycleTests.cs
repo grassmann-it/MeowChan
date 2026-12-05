@@ -399,7 +399,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task AKernelRefusalForAnAnnouncedTransitionIsNotAStorageErrorAndDoesNotBackOffTheResumedCheck()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         await profile.Queue!.SetPausedAsync(true);
         SchedulerClock clock = new(T0);
@@ -488,7 +488,7 @@ public sealed class BooruProducerLifecycleTests
         search.Publish("cat", 100);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
         lifecycle.Open();
-        DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, new CountingAdmission(), clock, Options(), lifecycle);
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, new CountingAdmission(), clock, Options(), lifecycle);
         scheduler.Load();
         scheduler.AddWatcher("cat");
         await scheduler.RunNextAsync();
@@ -517,7 +517,7 @@ public sealed class BooruProducerLifecycleTests
     // ---- Real shared queue: deadlock regressions ----------------------------------------------------
 
     /// <summary>A queue producer generation as the Registry installs and drains it around an exclusive operation.</summary>
-    private sealed class QueueFamily(SchedulerProfile profile)
+    private sealed class QueueFamily(SchedulerProfile profile) : IAsyncDisposable
     {
         private MeowChan.Persistence.ProfileProducerEpoch? _epoch;
 
@@ -543,15 +543,20 @@ public sealed class BooruProducerLifecycleTests
             Install();
             profile.Queue!.ResumeProfileProducers();
         }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_epoch is not null) await DrainAsync();
+        }
     }
 
     [Fact]
     public async Task AWatcherAdmissionParkedAtTheSuspendedQueueDoesNotPinTheDrainAndTheReplayedPageIsAdmittedOnce()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
-        QueueFamily queue = new(profile);
+        await using QueueFamily queue = new(profile);
         queue.Install();
         SchedulerClock clock = new(T0);
         FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
@@ -599,7 +604,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task PendingRecoveryParkedAtTheSuspendedQueueIsCutDrainedAndRestartedOnceInTheNewGeneration()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         BooruPostClaim post = cdn.Claim(73);
         await using (SchedulerProfile first = new(directory.Path, withQueue: true, cdn))
         {
@@ -610,7 +615,7 @@ public sealed class BooruProducerLifecycleTests
 
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         Assert.Single(profile.Originals!.GetPendingOriginals());
-        QueueFamily queue = new(profile);
+        await using QueueFamily queue = new(profile);
         queue.Install();
         await queue.SuspendAsync();
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
@@ -645,7 +650,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task TheHostStartWaitsForAnOpenGenerationAndFailsWhenTheFamilyRequiresRecovery()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         SchedulerClock clock = new(T0);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);
@@ -670,7 +675,7 @@ public sealed class BooruProducerLifecycleTests
     public async Task AStartWaitingForTheGenerationIsCancellableAndStaysRetryable()
     {
         using TempDirectory directory = new();
-        SchedulerCdn cdn = new();
+        using SchedulerCdn cdn = new();
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         SchedulerClock clock = new(T0);
         BooruProducerLifecycle lifecycle = new(profile.Lease.Admission);

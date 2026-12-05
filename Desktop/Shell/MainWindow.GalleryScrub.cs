@@ -17,7 +17,7 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
     private readonly Func<VideoScrubPreviewOptions, CancellationToken, Task> _configure;
     private readonly object _gate = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private CancellationTokenSource? _latestCancellation;
+    private Action? _cancelLatestConfiguration;
     private Task _configuration = Task.CompletedTask;
     private long _revision;
     private bool _disposed;
@@ -73,18 +73,19 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             long revision = ++_revision;
-            TryCancel(_latestCancellation);
+            _cancelLatestConfiguration?.Invoke();
             CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            _latestCancellation = cancellation;
+            Action cancel = () => TryCancel(cancellation);
+            _cancelLatestConfiguration = cancel;
             Task previous = _configuration;
-            Task next = ApplyLatestAsync(previous, revision, options, cancellation);
+            Task next = ApplyLatestAsync(previous, revision, options, cancellation, cancel);
             _configuration = next;
             return next;
         }
     }
 
     private async Task ApplyLatestAsync(Task previous, long revision, VideoScrubPreviewOptions options,
-        CancellationTokenSource cancellation)
+        CancellationTokenSource cancellation, Action cancel)
     {
         try
         {
@@ -112,7 +113,7 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_latestCancellation, cancellation)) _latestCancellation = null;
+                if (ReferenceEquals(_cancelLatestConfiguration, cancel)) _cancelLatestConfiguration = null;
             }
             cancellation.Dispose();
         }
@@ -129,7 +130,7 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
             {
                 _disposed = true;
                 ++_revision;
-                TryCancel(_latestCancellation);
+                _cancelLatestConfiguration?.Invoke();
                 _lifetime.Cancel();
             }
             pending = _configuration;

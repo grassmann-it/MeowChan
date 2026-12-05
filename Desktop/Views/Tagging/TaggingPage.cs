@@ -784,13 +784,11 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         DetachBooruPreviewPolicy();
         _keyContext.Dispose();
         EndTagging();
-        // The page owns both token sources; a waiting follow or load sees the cancellation and leaves them alone.
+        // The page owns the follow delay; an in-flight load disposes its own source.
         _panelFollowDelay?.Cancel();
         _panelFollowDelay?.Dispose();
         _panelFollowDelay = null;
-        _panelLoading?.Cancel();
-        _panelLoading?.Dispose();
-        _panelLoading = null;
+        CancelPanelLoadSource();
         _panelPointerFocus?.Dispose();
         StopPanel();
         _menuHost?.Dispose();
