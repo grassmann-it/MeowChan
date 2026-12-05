@@ -34,24 +34,33 @@ internal static class ProfileSqliteMaintenance
     }
 
     /// <summary>
-    /// Folds a log left by a crash into its database and returns it to the rollback journal. Without a -wal file nothing
-    /// is opened. Only an ordinary SQLite database file is recovered; links and foreign files are refused.
+    /// Checkpoints a WAL or lets SQLite replay a hot rollback journal before inspecting the owned copy.
+    /// Only an ordinary SQLite database is opened for recovery.
     /// </summary>
     internal static void RecoverAfterCrashIfNeeded(string profile)
     {
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
-            if (!HasLog(path)) continue;
+            bool wal = HasLog(path);
+            if (!wal && !HasRollbackHeader(path + "-journal")) continue;
             foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
                 ProfileSnapshot.CheckProfileEntry(path + suffix);
             if (!IsSqliteFile(path))
-                throw new InvalidDataException($"'{name}' has a write-ahead log but is not a SQLite database.");
+                throw new InvalidDataException($"'{name}' has a recovery journal but is not a SQLite database.");
             using (SqliteConnection db = new(new SqliteConnectionStringBuilder
                    { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString()))
             {
                 db.Open();
                 using SqliteCommand command = db.CreateCommand();
+                if (!wal)
+                {
+                    // In a 1.1.x rollback journal, spilled pages can contain uncommitted changes.
+                    // A read on the writable working copy lets SQLite roll them back before read-only inspection.
+                    command.CommandText = "PRAGMA schema_version";
+                    _ = command.ExecuteScalar();
+                    continue;
+                }
                 command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
                 using (SqliteDataReader result = command.ExecuteReader())
                 {
@@ -68,11 +77,23 @@ internal static class ProfileSqliteMaintenance
         }
     }
 
+    private static bool HasRollbackHeader(string journal)
+    {
+        if (!RegularProfileFile.TryGetEntryAttributes(journal, out _)) return false;
+        ProfileSnapshot.CheckProfileEntry(journal);
+        using FileStream stream = RegularProfileFile.OpenRead(journal);
+        ReadOnlySpan<byte> magic = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+        Span<byte> header = stackalloc byte[8];
+        return stream.Length > 512 && stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+            && header.SequenceEqual(magic);
+    }
+
     private static bool HasLog(string path)
     {
         try
         {
-            _ = RegularProfileFile.GetEntryAttributes(path + "-wal");
+            var attributes = RegularProfileFile.GetEntryAttributes(path + "-wal");
+            if ((attributes & FileAttributes.ReparsePoint) != 0) ProfileSnapshot.CheckProfileEntry(path + "-wal");
             return true;
         }
         catch (FileNotFoundException) { return false; }

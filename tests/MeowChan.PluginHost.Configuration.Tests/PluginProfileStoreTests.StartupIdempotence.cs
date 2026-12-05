@@ -17,6 +17,7 @@ public sealed partial class PluginProfileStoreTests
         var previous = first;
         for (int i = 1; i <= 10; i++)
         {
+            byte[] before = File.ReadAllBytes(store.StorePath);
             var current = await Delivered($"install-{i}", $"build-{i}");
             state = await store.ApplyBundledStartupAsync([current.Candidate], [current.Proof], [], state.Revision);
             var plugin = Assert.Single(state.Plugins);
@@ -24,6 +25,11 @@ public sealed partial class PluginProfileStoreTests
             Assert.Equal(previous.Candidate.CandidateId, plugin.LastGood!.CandidateId);
             Assert.Equal(2, plugin.Candidates.Count);
             Assert.False(Assert.Single(plugin.Candidates, c => c.CandidateId == previous.Candidate.CandidateId).IsPresent);
+            if (i >= 2)
+            {
+                string backup = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(store.StorePath)!, "state.pre-inventory-*.json"));
+                if (i == 2) Assert.Equal(before, File.ReadAllBytes(backup));
+            }
             previous = current;
         }
         var again = await Store().ApplyBundledStartupAsync([previous.Candidate], [previous.Proof], [], state.Revision);
@@ -36,6 +42,37 @@ public sealed partial class PluginProfileStoreTests
         var retained = Assert.Single(restarted.Plugins);
         Assert.Equal(pinned.Plugins[0].Pinned!.ExecutionRevision, retained.Active!.ExecutionRevision);
         Assert.Contains("identity changed", Assert.Single(retained.Candidates, c => c.CandidateId == foreign.CandidateId).Problem);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InventoryCleanupRetriesOnlyWithTheExactBackup(bool intact)
+    {
+        var store = Store();
+        var original = await Delivered("install-0", "0");
+        var moved = await Delivered("install-1", "1");
+        var latest = await Delivered("install-2", "2");
+        var state = await store.ApplyBundledStartupAsync([original.Candidate], [original.Proof], [], 0);
+        state = await store.ApplyBundledStartupAsync([moved.Candidate], [moved.Proof], [], state.Revision);
+        byte[] before = File.ReadAllBytes(store.StorePath);
+        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(before));
+        string backup = Path.Combine(Path.GetDirectoryName(store.StorePath)!, $"state.pre-inventory-{hash}.json");
+        byte[] saved = intact ? before : [0];
+        File.WriteAllBytes(backup, saved);
+        if (intact)
+        {
+            var next = await Store().ApplyBundledStartupAsync([latest.Candidate], [latest.Proof], [], state.Revision);
+            Assert.Equal(2, Assert.Single(next.Plugins).Candidates.Count);
+            var again = await Store().ApplyBundledStartupAsync([latest.Candidate], [latest.Proof], [], next.Revision);
+            Assert.Equal(next.Revision, again.Revision);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<IOException>(() => Store().ApplyBundledStartupAsync([latest.Candidate], [latest.Proof], [], state.Revision));
+            Assert.Equal(before, File.ReadAllBytes(store.StorePath));
+        }
+        Assert.Equal(saved, File.ReadAllBytes(backup));
     }
 
     [Fact]

@@ -1110,6 +1110,7 @@ internal sealed class BooruCatalogStore
             BooruWatcherPauseFile.Generation? timedPauses = null)
         {
             Snapshot = snapshot;
+            DurableSchemaVersion = snapshot.SchemaVersion;
             DocumentBytes = documentBytes;
             Identity = identity;
             TimedPauses = timedPauses;
@@ -1122,9 +1123,10 @@ internal sealed class BooruCatalogStore
         }
 
         private Cache(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers, BooruWatcherPauseFile.Generation? timedPauses)
+            Dictionary<BooruPostKey, int> posts, Dictionary<string, int> watchers, BooruWatcherPauseFile.Generation? timedPauses, int durableSchemaVersion)
         {
             Snapshot = snapshot;
+            DurableSchemaVersion = durableSchemaVersion;
             DocumentBytes = documentBytes;
             Identity = identity;
             TimedPauses = timedPauses;
@@ -1148,6 +1150,7 @@ internal sealed class BooruCatalogStore
         }
 
         internal BooruCatalogSnapshot Snapshot { get; }
+        internal int DurableSchemaVersion { get; }
         internal long DocumentBytes { get; }
         /// <summary>Null: this entry is not reusable (missing file, or the file changed while it was read).</summary>
         internal RegularProfileFileIdentity? Identity { get; }
@@ -1157,11 +1160,12 @@ internal sealed class BooruCatalogStore
 
         /// <summary>The entry after a successful write; this entry is no longer used afterwards.</summary>
         internal Cache Next(BooruCatalogSnapshot snapshot, long documentBytes, RegularProfileFileIdentity? identity,
-            BooruPostKey? addedPostKey, string? addedWatcherId, BooruWatcherPauseFile.Generation? timedPauses)
+            BooruPostKey? addedPostKey, string? addedWatcherId, BooruWatcherPauseFile.Generation? timedPauses, bool staged = false)
         {
             if (addedPostKey is { } key) Posts.Add(key, snapshot.Posts.Count - 1);
             if (addedWatcherId is not null) Watchers.Add(addedWatcherId, snapshot.Watchers.Count - 1);
-            return new Cache(snapshot, documentBytes, identity, Posts, Watchers, timedPauses);
+            return new Cache(snapshot, documentBytes, identity, Posts, Watchers, timedPauses,
+                staged ? DurableSchemaVersion : snapshot.SchemaVersion);
         }
     }
 
@@ -1314,7 +1318,7 @@ internal sealed class BooruCatalogStore
         if (batch.IsClosed) throw new InvalidOperationException("The Booru page batch was already committed.");
         if (batch.StagedRecords == 0) batch.Begin(_discardEpoch);
         _cache = cache.Next(snapshot, cache.DocumentBytes, cache.Identity, index < 0 ? frozen.Identity : null, null,
-            cache.TimedPauses);
+            cache.TimedPauses, staged: true);
         _cacheHasStaged = true;
         batch.Staged(_durableEpoch);
         BooruPostRecord? previous = index >= 0 ? cache.Snapshot.Posts[index] : null;
@@ -1468,7 +1472,13 @@ internal sealed class BooruCatalogStore
                 : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, bytes, deadlines, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             BeforeAdmittedMutationForTests?.Invoke(admission);
-            File.Move(temporary, _path, overwrite: true);
+            if (previous.DocumentBytes != 0 && previous.DurableSchemaVersion < snapshot.SchemaVersion)
+            {
+                string backup = _path + ".pre-scoped-" + Guid.NewGuid().ToString("N");
+                if (!OperatingSystem.IsWindows() || !WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporary, _path, backup))
+                    File.Replace(temporary, _path, backup);
+            }
+            else File.Move(temporary, _path, overwrite: true);
             Interlocked.Increment(ref _writes);
             if (timedPauses is null && previous.TimedPauses is not null) BooruWatcherPauseFile.Remove(_path);
             AfterAdmittedMutationForTests?.Invoke(admission);

@@ -199,6 +199,35 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.Equal(0, publications);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleasedManifestAndInterruptedPublicationPreserveTheOriginalAsset(bool interrupted)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        DownloadItem item = Item(board, directory.Path, 0, bound: false);
+        await File.WriteAllBytesAsync(item.DestinationPath, Payload);
+        string primary = Path.Combine(directory.Path, MediaStore.ManifestFileName);
+        string previous = interrupted ? Path.Combine(directory.Path, ".meowchan-manifest-publishing.json") : primary;
+        using (var fixture = typeof(MediaStoreManifestTests).Assembly.GetManifestResourceStream("media-manifest-v113.json")!)
+        await using (var file = File.Create(previous)) await fixture.CopyToAsync(file);
+        byte[] old = await File.ReadAllBytesAsync(previous);
+        var writer = new MediaStore();
+        Assert.True((await Commit(writer, item)).Reused);
+        byte[] compact = await File.ReadAllBytesAsync(primary);
+        string backup = Assert.Single(Directory.GetFiles(directory.Path, MediaStore.ManifestFileName + ".pre-compact-*"));
+        Assert.Equal(old, await File.ReadAllBytesAsync(backup));
+        Assert.True(compact.Length < old.Length);
+        Assert.DoesNotContain((byte)'\n', compact);
+        var snapshot = await MediaAssetReader.OpenAsync(directory.Path);
+        Assert.Equal("a125fec596f8f4945093f44d581936ac3ac2ced9999ea5d362738945e8278979", Assert.Single(snapshot.GetPage()).AssetId);
+        Assert.True((await Commit(new MediaStore(), item)).Reused);
+        Assert.Equal(compact, await File.ReadAllBytesAsync(primary));
+        Assert.Equal(backup, Assert.Single(Directory.GetFiles(directory.Path, MediaStore.ManifestFileName + ".pre-compact-*")));
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+    }
+
     [Fact]
     public async Task PrettyManifestMigratesOnceAndSubsequentIdenticalCommitsKeepItsIdentity()
     {

@@ -44,6 +44,27 @@ public sealed class MediaVerificationSettingsTests
     }
 
     [Theory]
+    [InlineData("""{"SchemaVersion":1,"PreferenceDefaultsRevision":2,"VideoVolume":31}""", 8, 4096)]
+    [InlineData("""{"VideoVolume":31,"WriterManifestCacheMiB":-1,"MediaVerificationHistoryLimit":0}""", 0, 1)]
+    [InlineData("""{"VideoVolume":31,"WriterManifestCacheMiB":33,"MediaVerificationHistoryLimit":65537}""", 32, 65536)]
+    public void LoadingOlderBudgetsKeepsUserPreferencesAndThePreSaveBackup(string json, int cache, int history)
+    {
+        using TempDirectory profile = new();
+        string path = Path.Combine(profile.Path, "settings.json");
+        File.WriteAllText(path, json);
+        Config settings = Config.LoadConfig(profile.Path);
+        Assert.Null(settings.LoadWarning);
+        Assert.Equal(31, settings.VideoVolume);
+        Assert.Equal((72, cache, history), (settings.CompletedMediaVerificationHours, settings.WriterManifestCacheMiB, settings.MediaVerificationHistoryLimit));
+        Assert.Equal(json, File.ReadAllText(path));
+        settings.SaveConfig();
+        Assert.Equal(json, File.ReadAllText(path + ".bak"));
+        Config reopened = Config.LoadConfig(profile.Path);
+        Assert.Null(reopened.LoadWarning);
+        Assert.Equal((cache, history), (reopened.WriterManifestCacheMiB, reopened.MediaVerificationHistoryLimit));
+    }
+
+    [Theory]
     [InlineData(1, 1)]
     [InlineData(720, 600)]
     public void ValidateAcceptsBothInclusiveBounds(int hours, int rate)

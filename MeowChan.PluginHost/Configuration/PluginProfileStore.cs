@@ -121,6 +121,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             // The binding in the envelope that this startup update is replacing.
             string? boundReselectionBackup = document.ReselectionBackupSha256;
             var priorProvenance = document.Provenance;
+            bool prunedInventory = false;
             Task<string?>? reselectionBackupCheck = null;
             if (proofs is not null)
             {
@@ -136,7 +137,10 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 }
                 document = document with { Provenance = evidence, RestrictedSourceIds = restricted ?? [] };
                 if (evidence.Count > BundledCandidateMigration.MaximumEvidence)
+                {
                     document = document with { Provenance = RetainProvenance(document, observations) };
+                    prunedInventory = document.Provenance.Count < evidence.Count;
+                }
                 BundledCandidateMigration.Validate(document);
             }
             // Capture the live authority itself, not only its union with persisted/startup
@@ -539,11 +543,23 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 // blocked or failed start never keeps presenting a stale active build. When the attempt
                 // ends exactly where it began, nothing changed: keep the persisted entry (and its fence)
                 // so a clean start on an unchanged profile writes nothing.
+                int candidatesBeforeCleanup = next.Candidates.Count;
                 next = RetireMissingCandidates(next, document.Bindings.FirstOrDefault(b => b.PluginId == pluginId), history, proofs);
+                prunedInventory |= candidatesBeforeCleanup != next.Candidates.Count;
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
             document = document with { Profile = state with { Plugins = plugins } };
-            return proofs is null ? document : document with { Provenance = RetainProvenance(document, observations) };
+            if (proofs is null) return document;
+            var retainedProofs = RetainProvenance(document, observations);
+            prunedInventory |= retainedProofs.Count < document.Provenance.Count;
+            if (prunedInventory && document.InventoryBackupSha256 is null && startupOriginal is not null)
+            {
+                string hash = Convert.ToHexStringLower(SHA256.HashData(startupOriginal));
+                await PreserveExactFileAsync(Path.Combine(directory, $"state.pre-inventory-{hash}.json"),
+                    startupOriginal, MaximumStoreBytes, cancellationToken, "Plugin inventory backup").ConfigureAwait(false);
+                document = document with { InventoryBackupSha256 = hash };
+            }
+            return document with { Provenance = retainedProofs };
         }, cancellationToken));
     }
 

@@ -12,6 +12,116 @@ public sealed class WorkStateSqliteSessionTests
     private const string Url = "https://stub.test/g/thread/123";
 
     [Fact]
+    public void ReleasedWorkRowsSurviveUpgradeBackupAndTwoWalSessionsWithoutInventingVerification()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "profile")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(temp.Path, "downloads")).FullName;
+        string target = Path.Combine(media, "legacy.bin");
+        string asset = new('a', 64);
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = DatabasePath(source), Pooling = false }.ToString()))
+        {
+            db.Open();
+            using StreamReader fixture = new(typeof(WorkStateSqliteSessionTests).Assembly.GetManifestResourceStream("work-state-v113.sql")!);
+            using SqliteCommand command = db.CreateCommand();
+            command.CommandText = fixture.ReadToEnd();
+            command.Parameters.AddWithValue("$url", Url);
+            command.Parameters.AddWithValue("$root", media);
+            command.Parameters.AddWithValue("$target", target);
+            command.Parameters.AddWithValue("$asset", asset);
+            command.ExecuteNonQuery();
+        }
+        byte[] original = File.ReadAllBytes(DatabasePath(source));
+        for (int start = 0; start < 2; start++)
+        {
+            using ProfileLease lease = ProfileUpgrade.Open(source, media);
+            using StorageOverride local = new(lease.ProfileDirectory, ProfileStorageKind.LocalFixed);
+            WorkStateStore store = new(lease.ProfileDirectory, lease);
+            Assert.Equal(Url, Assert.Single(store.LoadResources()).Url);
+            MediaWork row = Assert.Single(store.LoadMedia(Url, 1));
+            Assert.Equal((MediaWorkStatus.Succeeded, 3, asset, target), (row.Status, row.Attempts, row.CommittedAssetId, row.DestinationPath));
+            Assert.Null(row.VerificationReceipt);
+            Assert.Null(row.TargetVolume);
+            Assert.True(store.CommitMedia(row));
+            Assert.Equal("wal", store.DatabaseSession.JournalMode);
+            ProfileUpgrade.Complete(lease, [media]);
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+            Assert.Equal(original, File.ReadAllBytes(DatabasePath(Path.Combine(backup, ProfileSnapshot.DataName))));
+        }
+        Assert.Equal(original, File.ReadAllBytes(DatabasePath(source)));
+    }
+
+    [Fact]
+    public void UpgradeRollsBackUncommittedPagesOnlyInItsWorkingCopy()
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "crashed")).FullName;
+        string crashed = DatabasePath(source);
+        string live = Path.Combine(temp.Path, "writer.sqlite");
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = live, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using SqliteCommand setup = db.CreateCommand();
+            setup.CommandText = """
+                PRAGMA page_size=1024; PRAGMA synchronous=FULL; PRAGMA cache_size=2; PRAGMA user_version=1;
+                CREATE TABLE saved(id INTEGER PRIMARY KEY, label TEXT, payload BLOB);
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<32)
+                INSERT INTO saved SELECT i,'committed',zeroblob(2000) FROM n;
+                """;
+            setup.ExecuteNonQuery();
+            using SqliteTransaction uncommitted = db.BeginTransaction();
+            using SqliteCommand spill = db.CreateCommand();
+            spill.Transaction = uncommitted;
+            spill.CommandText = "UPDATE saved SET label='untrusted',payload=randomblob(2000)";
+            spill.ExecuteNonQuery();
+            File.Copy(live, crashed);
+            File.Copy(live + "-journal", crashed + "-journal");
+            uncommitted.Rollback();
+        }
+        byte[] before = File.ReadAllBytes(crashed), journal = File.ReadAllBytes(crashed + "-journal");
+        using ProfileLease working = ProfileUpgrade.Open(source, Path.Combine(temp.Path, "downloads"));
+        string recovered = DatabasePath(working.ProfileDirectory);
+        Assert.Equal("32", Scalar(recovered, "SELECT count(*) FROM saved WHERE label='committed'"));
+        Assert.False(File.Exists(recovered + "-journal"));
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        string saved = DatabasePath(Path.Combine(backup, ProfileSnapshot.DataName));
+        Assert.Equal(before, File.ReadAllBytes(saved));
+        Assert.Equal(journal, File.ReadAllBytes(saved + "-journal"));
+        Assert.Equal(before, File.ReadAllBytes(crashed));
+        Assert.Equal(journal, File.ReadAllBytes(crashed + "-journal"));
+    }
+
+    [Theory]
+    [InlineData("work-state.sqlite", 1)]
+    [InlineData("archive.db", 13)]
+    public void OpeningAReadyProfileDirectlyRecoversCommittedWalFramesBeforeInspection(string name, int version)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "working");
+        using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
+        string live = Path.Combine(temp.Path, "writer.sqlite");
+        string copied = Path.Combine(profile, name);
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = live, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using SqliteCommand write = db.CreateCommand();
+            write.CommandText = $"PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version={version};" +
+                "CREATE TABLE saved(v); INSERT INTO saved VALUES('committed');";
+            write.ExecuteNonQuery();
+            File.Copy(live, copied);
+            File.Copy(live + "-wal", copied + "-wal");
+        }
+        for (int start = 0; start < 2; start++)
+        {
+            using ProfileLease reopened = ProfileUpgrade.Open(profile, Path.Combine(temp.Path, "downloads"));
+            Assert.Equal(profile, reopened.ProfileDirectory);
+            Assert.False(File.Exists(copied + "-wal"));
+            Assert.Equal("delete", Pragma(copied, "journal_mode"));
+            Assert.Equal("committed", Scalar(copied, "SELECT v FROM saved"));
+        }
+    }
+
+    [Fact]
     public void HundredsOfOperationsReuseOneWriterAndOneReaderInWalWithNormalSync()
     {
         using TempDirectory temp = new();
@@ -163,6 +273,8 @@ public sealed class WorkStateSqliteSessionTests
         }
         Assert.True(new FileInfo(DatabasePath(crashed) + "-wal").Length > 0);
 
+        Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(crashed, Path.Combine(temp.Path, "downloads")));
+        Assert.False(File.Exists(DatabasePath(crashed) + "-shm"));
         Assert.Throws<InvalidDataException>(() => ProfileSqliteMaintenance.PrepareProfileCopy(crashed, recover: false));
         Assert.True(File.Exists(DatabasePath(crashed) + "-wal")); // an upgrade source is never changed
 

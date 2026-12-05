@@ -43,7 +43,11 @@ internal static class ProfileUpgrade
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         bool existingWithoutManifest = !temporary && Directory.Exists(directory) && !File.Exists(manifestPath);
         if (existingWithoutManifest)
+        {
+            // Even a read-only SQLite connection may create -shm beside an orphaned WAL.
+            ProfileSqliteMaintenance.PrepareProfileCopy(directory, recover: false);
             ProfileSnapshot.CheckProfileTree(directory, ProfileLease.NormalizeDirectory(legacyDownloads), token);
+        }
         // Never acquire a writable lease for a legacy source, even if its lock
         // and protocol files are missing. Only the working copy is adopted.
         if (existingWithoutManifest && !HasOnlyLeaseMetadata(directory))
@@ -211,9 +215,6 @@ internal static class ProfileUpgrade
         {
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
-            // After a hard crash a database can still have committed transactions in its write-ahead log. Fold them in
-            // under the new lease before the read-only inspection and the scheduled backup look at the files.
-            ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(work);
             legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation, mediaLinksSkipped);
             ProfileSnapshotRequest.Process(lease, manifest, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
             return lease;
@@ -230,6 +231,8 @@ internal static class ProfileUpgrade
     {
         operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
+        // Both a published generation and a directly opened 1.2 profile may have committed WAL frames.
+        ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(lease.ProfileDirectory);
         ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token);
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)

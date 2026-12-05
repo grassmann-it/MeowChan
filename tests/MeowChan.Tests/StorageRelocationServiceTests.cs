@@ -779,6 +779,58 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task EarlyCheckpointAcquiresVolumeEvidenceOnlyForTheExactRecordedDirectory(bool wrongDevice, bool atCurrentName)
+    {
+        using TempDirectory temp = new();
+        string profile = Directory.CreateDirectory(Path.Combine(temp.Path, "profile")).FullName;
+        string target = Directory.CreateDirectory(Path.Combine(temp.Path, "B")).FullName;
+        string profileId = ProfileDirectoryIdentity.Capture(profile).RelocationToken;
+        string targetId = ProfileDirectoryIdentity.Capture(target).RelocationToken;
+        if (wrongDevice) targetId = (targetId[0] == '0' ? "1" : "0") + targetId[1..];
+        // Compact d92abd94b envelope at the original name. No volume IDs or confirmed directory list existed.
+        string json = $$"""
+            {"version":1,"id":"ec01eb65-5dc8-4721-9eb3-55ea0e105656","request":{"destinationRoot":{{System.Text.Json.JsonSerializer.Serialize(target)}},"scope":1,"threads":null,"includeBooru":false,"previousRoot":null},"profileIdentity":"{{profileId}}","targetIdentity":"{{targetId}}","sourceIdentities":{},"selection":{"threads":[],"workUrls":[],"booru":[],"imports":[]},"completed":[],"current":null,"state":3,"releaseRequested":false,"findings":[]}
+            """;
+        string old = Path.Combine(profile, StorageRelocationJournal.LegacyFileName);
+        string current = Path.Combine(profile, StorageRelocationJournal.FileName);
+        File.WriteAllText(atCurrentName ? current : old, json);
+        byte[]? migrated = null;
+        for (int start = 0; start < 2; start++)
+        {
+            await using Fixture f = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+            var checkpoint = Assert.IsType<RelocationJournal>(new StorageRelocationJournal(f.Lease).Read());
+            Assert.Equal(StorageRelocationState.Paused, checkpoint.State);
+            Assert.Null(checkpoint.Selection.Directories);
+            if (!atCurrentName) Assert.Equal(json, File.ReadAllText(old));
+            if (wrongDevice)
+            {
+                Assert.Null(checkpoint.TargetVolume);
+                Assert.Equal(atCurrentName, File.Exists(current));
+                if (atCurrentName) Assert.Equal(json, File.ReadAllText(current));
+            }
+            else
+            {
+                Assert.NotNull(checkpoint.TargetVolume);
+                Assert.Equal(DownloadVolumeIdentity.Read(target, true), checkpoint.TargetVolume);
+                Assert.Equal(DownloadVolumeIdentity.Read(profile, true), checkpoint.ProfileVolume);
+                if (atCurrentName)
+                {
+                    string backup = Assert.Single(Directory.GetFiles(profile, StorageRelocationJournal.FileName + ".pre-volume-*"));
+                    Assert.Equal(json, File.ReadAllText(backup));
+                    using FileStream stream = File.OpenRead(backup);
+                    Assert.True(StorageRelocationJournal.IsLocalMetadata(Path.GetFileName(backup), stream));
+                }
+                migrated ??= File.ReadAllBytes(current);
+                Assert.Equal(migrated, File.ReadAllBytes(current));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task SwitchingAfterDeviceRenumberingRequiresTheRecordedVolume(bool sameVolume)
