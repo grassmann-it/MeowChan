@@ -48,6 +48,9 @@ public partial class SettingsEditor
             Config.CompletedMediaVerificationBacklogDefault, Config.CompletedMediaVerificationBacklogMinimum,
             Config.CompletedMediaVerificationBacklogMaximum,
             config => config.CompletedMediaVerificationBacklog, (config, value) => config.CompletedMediaVerificationBacklog = value);
+        AddCatalogLimitRow(nameof(Config.SessionVerifiedMediaHours), "budgets.sessionVerifiedHours",
+            Config.SessionVerifiedMediaHoursDefault, Config.SessionVerifiedMediaHoursMinimum, Config.SessionVerifiedMediaHoursMaximum,
+            config => config.SessionVerifiedMediaHours, (config, value) => config.SessionVerifiedMediaHours = value, "settings.unitHours");
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");

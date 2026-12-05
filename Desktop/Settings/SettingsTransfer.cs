@@ -144,6 +144,7 @@ public static class SettingsTransfer
             HostRecoverySeconds = source.HostRecoverySeconds,
             DirtyResourceBudget = source.DirtyResourceBudget,
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
+            SessionVerifiedMediaHours = source.SessionVerifiedMediaHours,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,

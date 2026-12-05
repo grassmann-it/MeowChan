@@ -1321,6 +1321,8 @@ public partial class DownloadQueue : IAsyncDisposable
             if (HasVerifiedMediaReceipt(item, owner, next, now, out bool repairNeeded)) return false;
             if (!repairNeeded)
             {
+                // Optional: without a durable proof, a file measured in this session may wait for its next full read.
+                if (HasSessionVerifiedOriginal(item, owner, next, prepared.Job, now)) return false;
                 ScheduleCompletedMediaVerification(item, owner, next, prepared.Job);
                 return false;
             }
@@ -2144,11 +2146,12 @@ public partial class DownloadQueue : IAsyncDisposable
             {
                 try
                 {
-                    if (RecordDurableResult(job.Item, null, committed, admission: producerAdmission) != null)
+                    if (RecordDurableResult(job.Item, null, committed, admission: producerAdmission) is { } recorded)
                     {
                         if (job.Item.Thread is Boards.Base.BaseThread thread)
                             thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath, job.Item.Variant);
                         else job.Item.Thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath);
+                        RememberSessionVerifiedOriginal(job.Identity, job.Item, recorded, committed!);
                     }
                 }
                 catch (Exception persistenceFailure)
