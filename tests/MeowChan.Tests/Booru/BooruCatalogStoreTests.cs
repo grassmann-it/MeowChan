@@ -1020,7 +1020,7 @@ public sealed partial class BooruCatalogStoreTests
     [Fact]
     public void LastPendingFenceStaysClosedWhenTheCatalogDirectoryFlushFails()
     {
-        // NTFS journals the rename itself, so the barrier only exists on POSIX filesystems.
+        // The injected directory-fsync failure covers the POSIX publication path.
         if (OperatingSystem.IsWindows()) return;
         using TempDirectory directory = new();
         var key = BooruPostKey.FromLegacy("danbooru", "42");
