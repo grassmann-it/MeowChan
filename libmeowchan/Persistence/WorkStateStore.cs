@@ -687,6 +687,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         try
         {
             db.Open();
+            if (mode != SqliteOpenMode.ReadOnly)
+                ProfileSqliteJournalPolicy.PrepareTransientWriter(db, _lease.StorageKind(), () => ValidateInheritedWalSchema(db));
             return db;
         }
         catch
@@ -694,6 +696,22 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             db.Dispose();
             throw;
         }
+    }
+
+    private static void ValidateInheritedWalSchema(SqliteConnection db)
+    {
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
+        using SqliteCommand command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "PRAGMA user_version";
+        if ((long)command.ExecuteScalar()! is < 0 or > SchemaVersion)
+            throw new InvalidDataException("The work journal schema is unsupported.");
+        // Version zero is a valid legacy journal but is also SQLite's default. Require the two core
+        // tables and their stable columns before changing journal mode. Older journals lack variant.
+        command.CommandText = "SELECT url,payload FROM work_resources LIMIT 0; " +
+            "SELECT resource_url,generation,media_id,target,payload FROM work_media LIMIT 0;";
+        using (SqliteDataReader rows = command.ExecuteReader()) { while (rows.NextResult()) { } }
+        transaction.Commit();
     }
 
     // PRAGMA user_version marks the journal layout. 0 is every journal written before the marker;
