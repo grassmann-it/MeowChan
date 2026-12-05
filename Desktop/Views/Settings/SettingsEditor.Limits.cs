@@ -96,12 +96,12 @@ public partial class SettingsEditor
             Config.CompletedMediaVerificationReadMiBPerMinuteDefault, Config.CompletedMediaVerificationReadMiBPerMinuteMinimum,
             Config.CompletedMediaVerificationReadMiBPerMinuteMaximum,
             config => config.CompletedMediaVerificationReadMiBPerMinute, (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value,
-            "settings.unitMiB");
+            "settings.unitMiBPerMinute");
         AddCatalogLimitRow(nameof(Config.FolderSourceHashReadMiBPerMinute), "budgets.folderSourceReadBudget",
             Config.FolderSourceHashReadMiBPerMinuteDefault, Config.FolderSourceHashReadMiBPerMinuteMinimum,
             Config.FolderSourceHashReadMiBPerMinuteMaximum,
             config => config.FolderSourceHashReadMiBPerMinute, (config, value) => config.FolderSourceHashReadMiBPerMinute = value,
-            "settings.unitMiB", before: FolderSourceBackgroundHashingRow);
+            "settings.unitMiBPerMinute", before: FolderSourceBackgroundHashingRow);
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
