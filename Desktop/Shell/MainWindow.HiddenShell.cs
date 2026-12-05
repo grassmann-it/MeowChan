@@ -41,7 +41,11 @@ public partial class MainWindow
         bool hidden = ShellHiddenNow;
         if (hidden == _shellHidden) return;
         _shellHidden = hidden;
-        if (hidden || _isClosing) return;
+        if (_isClosing) return;
+        // P-096 and the tray-only maintenance lane follow every hidden form (tray and taskbar minimize), so a window
+        // nobody sees stops hashing completed media and folder sources.
+        _session.SetWindowHiddenInTray(hidden);
+        if (hidden) return;
         ResumeDownloadsWatcherClock(); // P-090
         if (!_sessionDirtyWhileHidden) return;
         // Exactly one reconciliation with whatever projection is newest by then.

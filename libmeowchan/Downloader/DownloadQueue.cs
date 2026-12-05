@@ -1810,7 +1810,9 @@ public partial class DownloadQueue : IAsyncDisposable
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
                 if (candidate.Verification != null)
                 {
-                    if (_activeDownloads == 0 && _admissionWaiters.Count == 0) verification ??= node;
+                    // A hidden window keeps completed-media receipts for later: no full-file re-read in the tray.
+                    if (_activeDownloads == 0 && _admissionWaiters.Count == 0 && !_deferCompletedMediaVerification)
+                        verification ??= node;
                     continue;
                 }
                 if (GetDispatchPriorityLocked(candidate.Item.Thread) == UserDownloadPriority.High)

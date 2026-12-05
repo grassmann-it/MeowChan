@@ -980,8 +980,7 @@ public partial class MainWindow : Window
         if ((e.Property == IsVisibleProperty || e.Property == WindowStateProperty) && _trayIcon != null) RefreshTray();
         // Any way back to a visible window ends the tray watch: no timer, no subscriptions while shown.
         if (e.Property == IsVisibleProperty && IsVisible) _trayHost?.StopWatching();
-        // Only the tray hides this window: the opt-in background profile defers background work meanwhile (P-096).
-        if (e.Property == IsVisibleProperty && !Equals(e.OldValue, e.NewValue)) _session.SetWindowHiddenInTray(!IsVisible);
+        // Hidden forms (tray and minimize) publish their state through MainWindow.HiddenShell.UpdateShellHidden.
         // A user can restore from the taskbar while the host check is pending.
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)
             && WindowState != WindowState.Minimized && IsVisible)
