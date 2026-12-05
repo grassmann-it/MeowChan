@@ -75,9 +75,9 @@ public partial class SavedArchiveSearchesDialog : Window
         MinHeight = Math.Max(MinHeight, MinimumHeight);
         DialogWindow.Wrap(this, modal: true);
         DialogFooter.Fill(this.FindControl<Border>("DialogFrameFooter")!, Button("SavedSearchApply"),
-            new Control[] { Button("SavedSearchCreate"), Button("SavedSearchRename"), Button("SavedSearchReplace"), Button("SavedSearchDelete"),
-                Button("SavedSearchReload"), Button("SavedSearchRecover"), Button("SavedSearchClose") },
-            this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true);
+            [Button("SavedSearchClose")], this.FindControl<ScrollViewer>("SavedSearchStatusHost"), statusAbove: true,
+            leading: [Button("SavedSearchCreate"), Button("SavedSearchRename"), Button("SavedSearchReplace"), Button("SavedSearchDelete"),
+                Button("SavedSearchReload"), Button("SavedSearchRecover")]);
         _host = host; _page = page; _initialDefinition = initialDefinition;
         _router = new CommandRouter(this);
         AutomationProperties.SetLiveSetting(this.FindControl<TextBlock>("SavedSearchError")!, AutomationLiveSetting.Assertive);

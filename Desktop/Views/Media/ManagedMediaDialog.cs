@@ -77,7 +77,8 @@ internal sealed class ManagedMediaDialog : Window
         _purgeAll.Classes.Add("danger");
         ToolTip.SetTip(_compress, Texts.T("media.managed.compressHint"));
         ToolTip.SetTip(_export, Texts.T("media.managed.exportHint"));
-        Border footer = DialogFooter.Build(_close, [_legacyTrash, _import, _open, _export, _compress, _park, _restore, _purge, _purgeAll, _retry, _stop], _status, statusAbove: true);
+        Border footer = DialogFooter.Build(_close, [_stop], _status, statusAbove: true,
+            leading: [_legacyTrash, _import, _open, _export, _compress, _park, _restore, _purge, _purgeAll, _retry]);
         DialogWindow.Frame(this, DialogFrame.Build(null, _tabs, footer, fillBody: true), modal: true);
 
         _tabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.Source, _tabs)) UpdateActions(); };

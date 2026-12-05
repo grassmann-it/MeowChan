@@ -25,7 +25,7 @@ internal static class CommandPaletteDialog
         string title = CommandCatalog.Label("workspace.command-palette");
         Entry[] entries = commandIds.Select(id => new Entry(id, CommandCatalog.Label(id), CommandCatalog.ShortcutDisplay(id)))
             .OrderBy(entry => entry.Label, StringComparer.Create(Texts.Culture, ignoreCase: true)).ToArray();
-        Window window = DialogWindow.Create(title, DialogSize.M, modal: true);
+        Window window = DialogWindow.Create(title, DialogSize.M, modal: true, heightToContent: true);
         AutomationProperties.SetAutomationId(window, "CommandPalette");
         string searchLabel = Texts.T("command.palette.search");
         TextBox search = new() { Name = "CommandPaletteSearch", Watermark = searchLabel };
@@ -33,6 +33,7 @@ internal static class CommandPaletteDialog
         ListBox results = new()
         {
             Name = "CommandPaletteResults",
+            MaxHeight = WorkspaceMetrics.DialogPreferredSize(DialogSize.M).Height - 3 * WorkspaceMetrics.TitleBarHeight,
             ItemTemplate = new FuncDataTemplate<Entry>((entry, _) => entry == null ? null : BuildRow(entry))
         };
         AutomationProperties.SetName(results, Texts.T("command.palette.results"));
@@ -41,14 +42,18 @@ internal static class CommandPaletteDialog
             if (e.Container is ListBoxItem { Content: Entry entry })
                 AutomationProperties.SetName(e.Container, entry.Label);
         };
-        TextBlock empty = new() { Text = Texts.T("command.palette.empty"), TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(empty, AutomationLiveSetting.Polite);
+        WorkspaceEmptyState empty = WorkspaceEmptyState.Create("CommandPaletteEmpty", Texts.T("command.palette.empty"));
+        AutomationProperties.SetLiveSetting(empty.Sentence!, AutomationLiveSetting.Polite);
         Button run = new() { Name = "CommandPaletteRun", Content = Texts.T("command.palette.run") };
         run.Classes.Add("primary");
         Button cancel = new() { Content = Texts.T("action.cancel") };
 
-        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(16, 0, 16, 16) };
-        Grid resultArea = new() { Margin = new Thickness(0, 8, 0, 0) };
+        Grid body = new()
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
+        };
+        Grid resultArea = new();
         resultArea.Children.Add(results);
         resultArea.Children.Add(empty);
         Grid.SetRow(resultArea, 1);
@@ -110,17 +115,16 @@ internal static class CommandPaletteDialog
 
     private static Control BuildRow(Entry entry)
     {
-        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8 };
         Control icon = CommandBindings.Icon(entry.Id);
         icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
-        icon.Margin = new Thickness(0, 0, 8, 0);
         row.Children.Add(icon);
         TextBlock label = new() { Text = entry.Label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
         Grid.SetColumn(label, 1);
         row.Children.Add(label);
         if (entry.Shortcut != null)
         {
-            TextBlock shortcut = new() { Text = entry.Shortcut, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            TextBlock shortcut = new() { Text = entry.Shortcut, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
             Grid.SetColumn(shortcut, 2);
             row.Children.Add(shortcut);
         }

@@ -94,7 +94,7 @@ internal sealed class MediaSelectionTagDialog : Window, IDisposable
         body.Children.Add(_surface.ListArea); Grid.SetRow(_surface.ListArea, 2);
         body.Children.Add(_occurrenceFrame); Grid.SetRow(_occurrenceFrame, 3);
         // The last change's notice on the left, then Undo, and Close right-most.
-        Border footer = DialogFooter.Build(_close, new Control[] { _performers, _surface.Undo }, _surface.Notice);
+        Border footer = DialogFooter.Build(_close, status: _surface.Notice, leading: [_performers, _surface.Undo]);
         Grid frame = DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_status), fillBody: true);
         DialogWindow.Frame(this, frame, modal: true, captionName: "MediaSelectionTagChrome");
 

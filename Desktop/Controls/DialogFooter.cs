@@ -35,10 +35,8 @@ internal static class DialogFooter
     {
         WrapPanel actions = new()
         {
-            Name = ActionsName, ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center
+            Name = ActionsName, VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-actions" }
         };
-        actions.Classes.Add("workspace-actions"); // the shared action-row style: 8 dip spacing, right aligned (as set above)
         foreach (Control control in Order(primary, secondary)) actions.Children.Add(control);
         Border footer = new();
         footer.Classes.Add("workspace-dialog-footer");
@@ -50,10 +48,10 @@ internal static class DialogFooter
         if (statusAbove)
         {
             status.Margin = default;
-            footer.Child = new StackPanel { Spacing = 12, Children = { status, actions } };
+            footer.Child = new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { status, actions } };
             return footer;
         }
-        status.Margin = new Avalonia.Thickness(0, 0, 8, 0);
+        status.Margin = new Avalonia.Thickness(0, 0, WorkspaceMetrics.Space16, 0);
         // At a dialog's minimum width the actions can take nearly the whole row: the row then puts the status above them (DialogFooterRow).
         DialogFooterRow row = new() { LastChildFill = true };
         DockPanel.SetDock(actions, Dock.Right);
@@ -91,40 +89,39 @@ internal static class DialogFooter
     {
         WrapPanel lead = new()
         {
-            Name = LeadingName, ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center
+            Name = LeadingName, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center, Classes = { "workspace-tool-group" }
         };
-        lead.Classes.Add("workspace-tool-group");
         foreach (Control control in leading)
         {
             ArgumentNullException.ThrowIfNull(control);
             if (!actions.Children.Contains(control)) lead.Children.Add(control);
         }
         Control left = lead;
-        if (status != null)
+        if (status != null && !statusAbove)
         {
             status.Name ??= StatusName;
             status.VerticalAlignment = VerticalAlignment.Center;
-            status.Margin = new Avalonia.Thickness(lead.Children.Count > 0 ? 8 : 0, 0, 8, 0);
+            status.Margin = new Avalonia.Thickness(WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space16, 0);
             DockPanel group = new() { LastChildFill = true };
             DockPanel.SetDock(lead, Dock.Left);
             group.Children.Add(lead);
             group.Children.Add(status);
             left = group;
         }
-        if (statusAbove)
+        DialogFooterRow row = new()
         {
-            if (status != null) status.Margin = default;
-            StackPanel stacked = new() { Spacing = 12, Children = { left, actions } };
-            KeyboardNavigation.SetTabNavigation(stacked, KeyboardNavigationMode.Local);
-            return stacked;
-        }
-        DialogFooterRow row = new() { LastChildFill = true };
+            LastChildFill = true, HorizontalSpacing = ReferenceEquals(left, lead) ? WorkspaceMetrics.Space16 : 0
+        };
         DockPanel.SetDock(actions, Dock.Right);
         row.Children.Add(actions);
         row.Children.Add(left);
         KeyboardNavigation.SetTabNavigation(row, KeyboardNavigationMode.Local);
-        return row;
+        if (!statusAbove || status == null) return row;
+
+        status.Name ??= StatusName;
+        status.Margin = default;
+        return new StackPanel { Spacing = WorkspaceMetrics.Space8, Children = { status, row } };
     }
 
     private static void Detach(Control control)
@@ -165,7 +162,7 @@ internal sealed class DialogFooterRow : DockPanel
     internal const double StatusMinimumWidth = 160;
 
     /// <summary>The gap between a stacked status and the actions below it.</summary>
-    internal const double StackedGap = 8;
+    internal const double StackedGap = WorkspaceMetrics.Space8;
 
     /// <summary>Whether the last layout put the status above the actions (tests and smokes).</summary>
     internal bool Stacked { get; private set; }
@@ -191,7 +188,7 @@ internal sealed class DialogFooterRow : DockPanel
         status.Measure(new Avalonia.Size(double.PositiveInfinity, availableSize.Height));
         double leadingWidth = status is DockPanel { Children.Count: 2 } group && group.Children[0].Name == DialogFooter.LeadingName
             ? group.Children[0].DesiredSize.Width : 0;
-        Stacked = Stacks(availableSize.Width, actions.DesiredSize.Width, status.DesiredSize.Width, leadingWidth);
+        Stacked = Stacks(availableSize.Width - HorizontalSpacing, actions.DesiredSize.Width, status.DesiredSize.Width, leadingWidth);
         if (!Stacked) return base.MeasureOverride(availableSize);
         status.Measure(new Avalonia.Size(availableSize.Width, double.PositiveInfinity));
         double width = Math.Max(actions.DesiredSize.Width, status.DesiredSize.Width);

@@ -74,7 +74,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
         _zoomIn.Click += (_, _) => SetView(_view.ZoomBy(1.25, _left.Dimensions, default));
         _zoomOut.Click += (_, _) => SetView(_view.ZoomBy(.8, _left.Dimensions, default));
         Border body = new() { Padding = new Thickness(WorkspaceMetrics.Space16, 0), Child = panes };
-        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(close, [_zoomOut, _zoomIn, _fit], _status), fillBody: true),
+        DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(close, status: _status, leading: [_zoomOut, _zoomIn, _fit]), fillBody: true),
             modal: true);
         DialogEscape.Attach(this);
         Opened += async (_, _) =>
