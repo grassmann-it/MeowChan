@@ -779,17 +779,22 @@ public sealed class ProfileSnapshotRequestTests
         Assert.False(Directory.Exists(first));
     }
 
-    [Fact]
-    public void RestartWithAMissingSnapshotPayloadAllowsANewRequest()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplacementRequestKeepsTheOlderRestorableBackupWhenTheNewerPayloadIsInvalid(bool missingPayload)
     {
         using TempDirectory root = new();
         string profile = CreateProfile(root.Path, legacy: false);
         const string payload = "unfinished.journal";
         string live = Path.Combine(profile, payload);
         File.WriteAllText(live, "older copy");
-        Schedule(profile);
+        Schedule(profile, retention: 2);
         using (ProfileUpgrade.Open(profile, root.Path)) { }
         string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
+        // Make the ordering independent of clock resolution and adjustments.
+        ProfileSnapshot previous = ProfileSnapshot.Read(first) with { CreatedUtc = DateTimeOffset.UnixEpoch };
+        previous.Write(first);
 
         File.WriteAllText(live, "interrupted copy");
         Schedule(profile);
@@ -797,13 +802,13 @@ public sealed class ProfileSnapshotRequestTests
         using (ProfileUpgrade.Open(profile, root.Path)) { }
         string backups = profile + ".backups";
         string incomplete = Path.Combine(backups, interrupted.ToString("N"));
-        // Model a restart with the old request and a published name/index, but a lost data entry.
-        string missing = Path.Combine(incomplete, ProfileSnapshot.DataName, payload);
-        Assert.Equal("interrupted copy", File.ReadAllText(missing));
-        File.Delete(missing);
+        // The published index is intact, but the payload is missing or fails its checksum.
+        string damaged = Path.Combine(incomplete, ProfileSnapshot.DataName, payload);
+        Assert.Equal("interrupted copy", File.ReadAllText(damaged));
+        if (missingPayload) File.Delete(damaged);
+        else File.WriteAllText(damaged, "Interrupted copy");
         File.WriteAllText(Path.Combine(profile, ".meowchan-profile-backup-request"), JsonSerializer.Serialize(interrupted));
         string foreign = Directory.CreateDirectory(Path.Combine(backups, Guid.NewGuid().ToString("N"))).FullName;
-        ProfileSnapshot previous = ProfileSnapshot.Read(first);
         (previous with { Profile = previous.Profile with { ProfileId = Guid.NewGuid() } }).Write(foreign);
         string sentinel = Path.Combine(foreign, "keep.txt");
         File.WriteAllText(sentinel, "foreign data");
@@ -818,14 +823,24 @@ public sealed class ProfileSnapshotRequestTests
         Schedule(profile);
         Guid replacement = RequestId(profile);
         Assert.NotEqual(interrupted, replacement);
-        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        failures.Clear();
+        using (ProfileUpgrade.Open(profile, root.Path, backupFailed: failures.Add)) { }
+        Assert.Empty(failures);
         Assert.False(ProfileSnapshotRequest.HasPending(profile));
         string fresh = Path.Combine(backups, replacement.ToString("N"));
         ProfileSnapshot.Read(fresh).VerifyData(fresh);
         Assert.Equal("fresh copy", File.ReadAllText(Path.Combine(fresh, ProfileSnapshot.DataName, payload)));
         Assert.True(Directory.Exists(incomplete));
-        previous.VerifyData(first);
+        RestoreAndCheck(first, "restore-older", "older copy");
+        RestoreAndCheck(fresh, "restore-fresh", "fresh copy");
         Assert.Equal("foreign data", File.ReadAllText(sentinel));
+
+        void RestoreAndCheck(string backup, string target, string expected)
+        {
+            string restored = Path.Combine(root.Path, target);
+            ProfileSnapshot.Read(backup).Restore(backup, restored);
+            Assert.Equal(expected, File.ReadAllText(Path.Combine(restored, payload)));
+        }
     }
 
     [Fact]
