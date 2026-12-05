@@ -137,7 +137,7 @@ public static class FavoriteOriginalExporter
     }
 
     private const int MaxFileNameBytes = 255;
-    private const string PendingFilePrefix = ".favorite-pending-";
+    internal const string PendingFilePrefix = ".favorite-pending-";
 
     internal static bool IsProfileStagingFile(string name)
     {

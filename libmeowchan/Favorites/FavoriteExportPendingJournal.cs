@@ -29,6 +29,29 @@ internal static class FavoriteExportPendingJournal
         name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
         && FavoriteOriginalExporter.IsProfileStagingFile(name[Prefix.Length..]);
 
+    // Called with exclusive startup admission, before any export can start. Do not
+    // sweep the profile staging names from Recover(), which also runs during exports.
+    internal static void RecoverAtStartup(string profile)
+    {
+        Recover(profile);
+        try
+        {
+            ProfileSnapshot.CheckProfileEntry(profile);
+            foreach (string path in Directory.EnumerateFiles(profile, FavoriteOriginalExporter.PendingFilePrefix + "*"))
+            {
+                if (!FavoriteOriginalExporter.IsProfileStagingFile(Path.GetFileName(path))) continue;
+                try
+                {
+                    if (RegularProfileFile.TryGetEntryAttributes(path, out FileAttributes attributes)
+                        && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0)
+                        File.Delete(path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { }
+    }
+
     internal static void Recover(string profile)
     {
         lock (Sync)

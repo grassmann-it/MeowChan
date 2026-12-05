@@ -145,6 +145,32 @@ public sealed class FavoriteOriginalContentBoundaryTests
         }));
     }
 
+    [Fact]
+    public async Task StartupRemovesAbandonedProfileStagingOriginalAndSidecars()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string stem = Path.Combine(profile, ".favorite-pending-" + Guid.NewGuid().ToString("N"));
+        string[] residues = [stem, stem + ".json", stem + ".xmp"];
+        foreach (string path in residues) File.WriteAllBytes(path, [4, 5, 6]);
+        string unrelated = stem + ".txt";
+        File.WriteAllText(unrelated, "keep");
+        string directory = Directory.CreateDirectory(Path.Combine(profile, ".favorite-pending-" + Guid.NewGuid().ToString("N"))).FullName;
+        string nested = Path.Combine(directory, Path.GetFileName(stem));
+        File.WriteAllText(nested, "keep inside directory");
+
+        await using DesktopSessionHost session = new(profile, []);
+        await session.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, session.State);
+        Assert.All(residues, path => Assert.False(File.Exists(path)));
+        Assert.Equal("keep", File.ReadAllText(unrelated));
+        Assert.Equal("keep inside directory", File.ReadAllText(nested));
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
