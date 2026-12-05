@@ -195,11 +195,30 @@ internal sealed class MediaManifestCache
     }
 
     // Counts the view before its readers see it, so the budget already holds when an awaited open returns.
+    // Failed or cancelled reads leave the cache before rethrowing so later callers retry instead of replaying a faulted task.
     private async Task<MediaManifestRead> AccountedAsync(Slot slot, Task<MediaManifestRead> read)
     {
-        MediaManifestRead result = await read.ConfigureAwait(false);
-        Account(slot, result);
-        return result;
+        try
+        {
+            MediaManifestRead result = await read.ConfigureAwait(false);
+            Account(slot, result);
+            return result;
+        }
+        catch
+        {
+            Forget(slot);
+            throw;
+        }
+    }
+
+    private void Forget(Slot slot)
+    {
+        lock (_slots)
+        {
+            // A slot replaced or dropped meanwhile is already gone; never drop its successor.
+            if (_slots.TryGetValue(slot.Node.Value, out Slot? current) && ReferenceEquals(current, slot))
+                ForgetLocked(slot);
+        }
     }
 
     private void Account(Slot slot, MediaManifestRead read)
