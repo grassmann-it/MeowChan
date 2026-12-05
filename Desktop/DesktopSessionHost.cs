@@ -381,7 +381,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             Plugins?.AttachContent(_content);
             using IDisposable? sharedJournal = _booruWatcherVisits?.ShareValidatedPayloads(_registry.JournalStartupCacheMiB);
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
-                await _registry.RestoreAdmittedAsync(_profileStartupAdmission).ConfigureAwait(false);
+                await _registry.RestoreAdmittedAsync(_profileStartupAdmission, _startupCancellation.Token).ConfigureAwait(false);
             InitializePassiveMetadata();
             lock (_lifecycle)
             {
@@ -773,7 +773,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 {
                     candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
                     PublishConfig(candidate);
-                }, admission).ConfigureAwait(false);
+                }, admission, reconfirmedRoot: settings.PendingDownloadRootBinding != null).ConfigureAwait(false);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;

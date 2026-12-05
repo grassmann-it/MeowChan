@@ -44,7 +44,7 @@ public sealed partial class Registry
         => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())) { ArchiveOnce = resource.ArchiveOnce });
 
-    private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null)
+    private void RefreshWorkCache(List<string>? warnings = null, IReadOnlySet<string>? reportedUnreadable = null, bool publish = true)
     {
         if (_workStore == null) return;
         WorkStateAccess access = WorkStateAccess.For(_workStore);
@@ -75,7 +75,7 @@ public sealed partial class Registry
                 }
             }
             _workCacheEntries = next;
-            PublishWorkCache();
+            if (publish) PublishWorkCache();
             PerformanceDiagnostics.Record("registry.work-cache", full ? "full" : "targeted", value: urls.Length);
         }
         catch

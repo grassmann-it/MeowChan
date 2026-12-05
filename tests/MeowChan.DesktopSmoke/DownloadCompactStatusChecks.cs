@@ -24,7 +24,7 @@ internal static class DownloadCompactStatusChecks
         {
             ResourceUrl = entry.Snapshot.Url, Generation = 1, MediaIdentifier = id,
             DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, id), DownloadUrl = "https://fixture.invalid/" + id,
-            OriginalFileName = id + ".jpg", Status = state, HttpStatus = 429, Attempts = 2
+            OriginalFileName = id + ".jpg", Status = state, TargetVolume = "fixture:known", HttpStatus = 429, Attempts = 2
         };
         ThreadWorkSnapshot work = new(entry.Snapshot.Url, WorkIntent.Watching, ThreadSourceStateValue.Active,
             null, false, new[] { Media("saved", MediaWorkStatus.Succeeded), Media("missing", MediaWorkStatus.NeedsIntervention) });

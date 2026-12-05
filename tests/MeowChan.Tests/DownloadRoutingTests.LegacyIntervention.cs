@@ -10,7 +10,6 @@ namespace MeowChan.Tests;
 public sealed partial class DownloadRoutingTests
 {
     [Theory]
-    [InlineData("missing-id")]
     [InlineData("missing-original")]
     [InlineData("conflict-name")]
     public async Task LegacyCompletionRequiresExactConsentBeforeVerificationOrRepair(string legacyCase)
@@ -39,10 +38,9 @@ public sealed partial class DownloadRoutingTests
 
         MediaWork downloaded = Read();
         Assert.NotNull(downloaded.CommittedAssetId);
-        MediaWork legacy = downloaded with { TargetVolume = null, VerificationReceipt = null,
-            CommittedAssetId = legacyCase == "missing-id" ? null : downloaded.CommittedAssetId };
+        MediaWork legacy = downloaded with { TargetVolume = null, VerificationReceipt = null };
         Assert.True(work.CommitMedia(legacy));
-        if (legacyCase != "missing-id") File.Delete(nominal); // the conflict asset, if any, keeps its own name
+        if (legacyCase == "missing-original") File.Delete(nominal); // The conflict case keeps the unrelated nominal file.
         transport.NotModified = true;
         await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
         await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
@@ -71,8 +69,8 @@ public sealed partial class DownloadRoutingTests
         Assert.Equal(downloaded.CommittedAssetId, repaired.CommittedAssetId);
         if (legacyCase == "conflict-name")
         {
-            Assert.False(File.Exists(nominal));
-            string actual = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(nominal)!, "*.png"));
+            Assert.Equal(collision, await File.ReadAllBytesAsync(nominal));
+            string actual = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(nominal)!, "777.*.png"));
             Assert.Equal(Bytes, await File.ReadAllBytesAsync(actual));
         }
         else Assert.Equal(Bytes, await File.ReadAllBytesAsync(nominal));

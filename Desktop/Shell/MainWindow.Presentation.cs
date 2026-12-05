@@ -564,7 +564,11 @@ public partial class MainWindow
         InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry;
         InspectorMediaRetryButton.IsVisible = showRetry;
         InspectorNextStep.IsVisible = showRetry;
-        InspectorNextStep.Text = showRetry ? WorkNextStep.Text(CommandCatalog.Label("watch.retry-media"),
+        bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
+        string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");
+        if (showRetry && AutomationProperties.GetName(InspectorMediaRetryButton) != retryLabel)
+            CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", retryLabel);
+        InspectorNextStep.Text = showRetry ? WorkNextStep.Text(confirmLocation ? retryLabel : CommandCatalog.Label("watch.retry-media"),
             CommandCatalog.ShortcutDisplay("watch.retry-media")) : string.Empty;
 
         InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");

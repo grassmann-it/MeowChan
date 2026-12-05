@@ -55,13 +55,14 @@ public sealed partial class DownloadRoutingTests
         if (matchingVolume && originalPresent)
         {
             Assert.Equal(confirmed.Volume, afterFirstCheck.TargetVolume);
-            Assert.Equal(downloaded.VerificationReceipt?.Volume, afterFirstCheck.VerificationReceipt?.Volume);
+            Assert.Equal(MediaWorkStatus.Succeeded, afterFirstCheck.Status);
+            Assert.False(afterFirstCheck.RequiresTargetConfirmation);
             Assert.Equal(downloaded.CommittedAssetId, afterFirstCheck.CommittedAssetId);
             Assert.Equal(initialHashes + 1, Volatile.Read(ref hashes));
         }
         else
         {
-            Assert.Equal(legacy with { Status = MediaWorkStatus.NeedsIntervention }, afterFirstCheck);
+            Assert.Equal(legacy with { Status = MediaWorkStatus.NeedsIntervention, LegacyTarget = new(null, null, null) }, afterFirstCheck);
             Assert.True(afterFirstCheck.RequiresTargetConfirmation);
             Assert.Equal(initialHashes, Volatile.Read(ref hashes));
         }

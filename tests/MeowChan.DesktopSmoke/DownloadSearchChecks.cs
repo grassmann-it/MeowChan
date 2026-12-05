@@ -24,7 +24,7 @@ internal static class DownloadSearchChecks
         ThreadRow complete = rows[0], waiting = rows[1];
         MediaWork Saved(int value) => new() { ResourceUrl = complete.Url, Generation = 1, MediaIdentifier = value.ToString(),
             DestinationPath = "/never/read/" + value, DownloadUrl = "https://fixture.invalid/" + value,
-            OriginalFileName = value + ".jpg", Status = MediaWorkStatus.Succeeded };
+            OriginalFileName = value + ".jpg", TargetVolume = "fixture:known", Status = MediaWorkStatus.Succeeded };
         ThreadWorkSnapshot completeWork = new(complete.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false,
             Enumerable.Range(1, 5).Select(Saved).ToArray());
         complete.UpdateSnapshot(new DesktopThreadEntry(complete.WatchId, complete.Snapshot with { KnownMedia = 10, CompletedMedia = 5,

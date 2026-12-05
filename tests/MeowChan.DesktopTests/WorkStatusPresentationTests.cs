@@ -9,6 +9,37 @@ public sealed class WorkStatusPresentationTests
 {
     private static readonly DateTimeOffset End = new(2026, 10, 20, 10, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData("de", "Speicherort bestätigen")]
+    [InlineData("en", "Confirm storage location")]
+    public void UnconfirmedTargetsHaveOneRestoreNoticeAndNoTransferFailure(string language, string label)
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.SetLanguage(language);
+            var watched = Work(WorkIntent.Watching, MediaWorkStatus.Succeeded);
+            Assert.Null(WorkStatusFormatter.StorageConfirmationSummary([watched]));
+            var legacy = watched with { Media = watched.Media.Select(row => row with { TargetVolume = null }).ToArray() };
+            var completed = legacy with { Intent = WorkIntent.Completed };
+            Assert.Equal(Texts.T("work.confirmLocationSummary", 4), WorkStatusFormatter.StorageConfirmationSummary(
+                [legacy, completed, legacy with { Intent = WorkIntent.Suppressed }]));
+            foreach (var work in new[] { legacy, completed })
+            {
+                var status = WorkStatusFormatter.Format(work);
+                Assert.Equal(label, status.Status);
+                Assert.True(status.CanRetry);
+                Assert.Empty(status.ExceptionHint);
+                Assert.Equal(Texts.T("work.unconfirmedFiles", 2), status.IssueDetails);
+                Assert.DoesNotContain(Texts.T("work.transferFailure"), status.Details);
+                Assert.DoesNotContain(Texts.T("work.intervention"), status.Progress);
+            }
+            var mixed = legacy with { Media = [legacy.Media[0], Media("failed", MediaWorkStatus.NeedsIntervention)] };
+            Assert.Contains("404", WorkStatusFormatter.Format(mixed).ExceptionHint);
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
     [Fact]
     public void RowUsesDurableMissingCountEvenIfLegacyActivitySaysFinished()
     {

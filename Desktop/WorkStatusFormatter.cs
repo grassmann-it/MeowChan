@@ -12,23 +12,29 @@ public sealed record WorkStatusPresentation(string Status, string Progress, stri
     public string ExceptionHint { get; init; } = string.Empty;
     public string IssueDetails { get; init; } = string.Empty;
     public string ContextDetails { get; init; } = string.Empty;
-    /// <summary>The generic "needs a retry" state: the next step is the retry command, not waiting.</summary>
+    /// <summary>The inspector offers a manual action for this status.</summary>
     public bool NeedsIntervention { get; init; }
 }
 
 /// <summary>Passive, shared projection of authoritative work; displaying it never schedules work.</summary>
 public static class WorkStatusFormatter
 {
+    internal static string? StorageConfirmationSummary(IEnumerable<ThreadWorkSnapshot> works)
+    {
+        long files = works.Where(work => work.Intent != WorkIntent.Suppressed).Sum(work => (long)work.UnconfirmedTargets);
+        return files == 0 ? null : Texts.T("work.confirmLocationSummary", files);
+    }
+
     public static WorkStatusPresentation Format(ThreadWorkSnapshot work, bool isPaused = false)
     {
         ArgumentNullException.ThrowIfNull(work);
-        MediaWork[] missing = work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded || item.RequiresTargetConfirmation).ToArray();
+        MediaWork[] missing = work.Media.Where(item => item.Status != MediaWorkStatus.Succeeded && !item.RequiresTargetConfirmation).ToArray();
         bool intervention = work.CapturePending && !work.ArchiveOnce
-            || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention || item.RequiresTargetConfirmation);
+            || missing.Any(item => item.Status == MediaWorkStatus.NeedsIntervention);
         string key = work.Intent switch
         {
             WorkIntent.Suppressed => "work.stopped",
-            WorkIntent.Completed when missing.Any(item => item.RequiresTargetConfirmation) => "work.intervention",
+            _ when work.UnconfirmedTargets > 0 => "work.confirmLocation",
             WorkIntent.Completed => "work.completed",
             WorkIntent.Repairing => "work.repairing",
             _ when intervention => "work.intervention",
@@ -49,9 +55,14 @@ public static class WorkStatusFormatter
             string source = Texts.T(work.Source == ThreadSourceStateValue.Archived ? "work.sourceArchived" : "work.sourceEnded");
             details.Add(source); context.Add(source);
         }
+        if (work.UnconfirmedTargets > 0)
+        {
+            string location = Texts.T("work.unconfirmedFiles", work.UnconfirmedTargets);
+            details.Add(location);
+            issues.Add(location);
+        }
         foreach (IGrouping<(MediaWorkStatus Status, int? HttpStatus), MediaWork> group in missing
-                     .GroupBy(item => (item.RequiresTargetConfirmation && item.Status == MediaWorkStatus.Succeeded
-                         ? MediaWorkStatus.NeedsIntervention : item.Status, item.HttpStatus)))
+                     .GroupBy(item => (item.Status, item.HttpStatus)))
         {
             string cause = group.Key.HttpStatus is int code ? code.ToString(CultureInfo.InvariantCulture)
                 : Texts.T(group.Key.Status == MediaWorkStatus.Ready ? "work.transferPending" : "work.transferFailure");
@@ -109,13 +120,13 @@ public static class WorkStatusFormatter
         // Only the first five items are listed; say so instead of silently hiding the rest.
         if (missing.Length > 5) details.Add(Texts.T("work.moreItems", missing.Length - 5));
         double completion = work.Media.Count == 0 ? 0 : 100d * work.SavedMedia / work.Media.Count;
-        bool canRetry = work.Intent != WorkIntent.Suppressed && missing.Any(item => item.CanRequestRetry);
+        bool canRetry = work.Intent != WorkIntent.Suppressed && (work.UnconfirmedTargets > 0 || missing.Any(item => item.CanRequestRetry));
         return new WorkStatusPresentation(status, progress, string.Join(Environment.NewLine, details), completion, canRetry)
         {
             ExceptionHint = string.Join(" · ", exceptions),
             IssueDetails = string.Join(Environment.NewLine, issues.Distinct()),
             ContextDetails = string.Join(Environment.NewLine, context.Distinct()),
-            NeedsIntervention = key == "work.intervention"
+            NeedsIntervention = key is "work.intervention" or "work.confirmLocation"
         };
     }
 }
