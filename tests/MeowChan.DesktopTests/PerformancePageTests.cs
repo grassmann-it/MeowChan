@@ -135,11 +135,40 @@ public sealed class PerformancePageTests
         Assert.Equal(PerformanceMinuteFormatter.TsvHeader, lines[0]);
         Assert.Equal(3, lines.Length); // header + 1 completed minute + 1 final partial row
 
+        Assert.Equal(Texts.T("perf.export.done", "2"), page.StatusMessage.Text);
+        Texts.SetLanguage("de");
+        Assert.True(page.StatusOverlay.IsVisible);
+        Assert.Equal("2 Zeilen als TSV exportiert.", page.StatusMessage.Text);
+
         page.ClearHistory();
         Settle(window);
         Assert.Equal(0, hub.Snapshot().SampleCount);
         Assert.True(page.CpuSparkline.IsIdle);
         Assert.Equal(Texts.T("perf.clear.done"), page.StatusMessage.Text);
+        Texts.SetLanguage("en");
+        Assert.Equal("Performance history cleared.", page.StatusMessage.Text);
+    });
+
+    [Fact]
+    public void EllipsizedMetricCaptionsKeepTheirFullLocalizedTooltips() => Run(() =>
+    {
+        using PerformancePage page = new();
+        using PageHostWindow window = new(page);
+        (string Name, string Key)[] labels =
+        [
+            ("MemoryRssCaption", "perf.memory.rss"), ("MemoryHeapCaption", "perf.memory.heap"),
+            ("DiskReadCaption", "perf.disk.read"), ("DiskWriteCaption", "perf.disk.write")
+        ];
+        foreach (string language in new[] { "en", "de", "ru" })
+        {
+            Texts.SetLanguage(language);
+            foreach (var (name, key) in labels)
+            {
+                TextBlock caption = page.FindControl<TextBlock>(name)!;
+                Assert.Equal(Texts.Own(key), caption.Text);
+                Assert.Equal(caption.Text, ToolTip.GetTip(caption));
+            }
+        }
     });
 
     [Fact]
