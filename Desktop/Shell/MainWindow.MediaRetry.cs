@@ -164,5 +164,6 @@ public partial class MainWindow
         bool menuEnabled = enabled || (_restoreCompleted && !WorkspaceCommandBusy && DownloadsTabs.SelectedIndex == 0
             && SelectedThreads().Any(thread => thread.CanRetryMedia && !_mediaRetryCommands.Contains(thread.WatchId)));
         if (InspectorRetryMenu.IsEnabled != menuEnabled) InspectorRetryMenu.IsEnabled = menuEnabled;
+        if (InspectorRetryAction.IsEnabled != menuEnabled) InspectorRetryAction.IsEnabled = menuEnabled;
     }
 }
