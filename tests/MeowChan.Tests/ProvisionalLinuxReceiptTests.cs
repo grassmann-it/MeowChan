@@ -246,40 +246,78 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
-    public async Task ConfirmStorageHashesPublishedConflictWithoutAProvisionalReceipt()
+    public Task ConfirmStorageHashesPublishedConflictWithoutAProvisionalReceipt() =>
+        CheckConflictConfirmationAsync(legacy: false);
+
+    [UnixMediaReceiptFact]
+    public Task ConfirmStorageHashesPublishedConflictWithOnlyALegacySha256() =>
+        CheckConflictConfirmationAsync(legacy: true);
+
+    [UnixMediaReceiptFact]
+    public Task ConfirmStorageKeepsLegacySha256WhenThePublishedConflictIsMissing() =>
+        CheckConflictConfirmationAsync(legacy: true, missing: true);
+
+    private static async Task CheckConflictConfirmationAsync(bool legacy, bool missing = false)
     {
         using TempDirectory profile = new();
         using TempDirectory downloads = new();
         var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
-        string actualName = $"a.{Convert.ToHexStringLower(SHA256.HashData(Bytes))}.bin";
+        string sha = Convert.ToHexStringLower(SHA256.HashData(Bytes));
+        string actualName = $"a.{sha}.bin";
         string actualPath = Path.Combine(root.Path, actualName);
         var row = Assert.Single(WriteManifest(root.Path, ["a"], actualName));
+        if (missing) File.Delete(actualPath);
         using var lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore work = new(profile.Path, lease);
         work.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
-        Assert.True(work.CommitMedia(row with { Status = MediaWorkStatus.Ready, TargetVolume = root.Volume }));
+        Assert.True(work.CommitMedia(legacy
+            ? row with { CommittedAssetId = null, LegacyTarget = new(null, sha, null) }
+            : row with { Status = MediaWorkStatus.Ready, TargetVolume = root.Volume }));
 
         System.Collections.Concurrent.ConcurrentQueue<string> hashes = new();
         using StubImageBoard board = new();
         await using DownloadQueue queue = new(1, 1L << 30,
             new MediaStore(File.Move, onFileHashStarting: hashes.Enqueue)) { DeferLegacyTargetChecks = true };
+        if (legacy) await queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
         await using Registry registry = new([board], queue, root.Path, TimeSpan.FromHours(1), 60,
             persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
         await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
         Assert.Empty(hashes);
-        Assert.Null(Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt);
+        var before = Assert.Single(work.LoadMedia(Url, 1));
+        Assert.Null(before.VerificationReceipt);
+        if (legacy)
+        {
+            Assert.Null(before.CommittedAssetId);
+            Assert.Null(before.TargetVolume);
+            Assert.Equal(sha, before.LegacyTarget?.Sha256);
+        }
         Assert.False(File.Exists(row.DestinationPath));
 
         var result = await registry.ConfirmStorageAsync(root, new Dictionary<string, long> { [Url] = 1 },
             progress: null, CancellationToken.None).WaitAsync(TestWait.Timeout);
+        var saved = Assert.Single(work.LoadMedia(Url, 1));
+        if (missing)
+        {
+            Assert.Empty(hashes);
+            Assert.Equal(1, result.Missing);
+            Assert.Equal(1, result.Scheduled);
+            Assert.Equal(MediaWorkStatus.Ready, saved.Status);
+            Assert.True(saved.ManualAttempt);
+            Assert.Equal(sha, saved.LegacyTarget?.Sha256);
+            Assert.Null(saved.VerificationReceipt);
+            return;
+        }
+
         Assert.Equal(actualPath, Assert.Single(hashes));
         Assert.Equal(0, result.Missing);
         Assert.Equal(0, result.Scheduled);
         Assert.Equal(0, result.Unresolved);
-        var saved = Assert.Single(work.LoadMedia(Url, 1));
         Assert.Equal(MediaWorkStatus.Succeeded, saved.Status);
         var receipt = Assert.IsType<VerifiedMediaReceipt>(saved.VerificationReceipt);
         Assert.Equal(actualPath, receipt.Stamp.OriginalPath);
+        Assert.Equal(root.Volume, receipt.Volume);
+        Assert.Equal(row.CommittedAssetId, saved.CommittedAssetId);
+        Assert.Equal(saved.CommittedAssetId, receipt.Stamp.AssetId);
         Assert.Null(receipt.ProvisionalUntil);
     }
 

@@ -146,9 +146,11 @@ public partial class DownloadQueue
         {
             var next = check.Next;
             if (check.Missing) bulk.TrackMissing(row);
+            // Missing invalidates the file evidence, not the digest of the original.
             if (check.Missing && thread != null)
                 next = row with { TargetVolume = root.Volume, Status = MediaWorkStatus.Ready, ManualAttempt = true,
-                    DueAt = null, LegacyTarget = null, VerificationReceipt = null,
+                    DueAt = null, LegacyTarget = row.LegacyTarget?.Sha256 is { } sha ? new(null, sha, null) : null,
+                    VerificationReceipt = null,
                     LocalOriginal = null, ResumeReceipt = row.TargetVolume == root.Volume ? row.ResumeReceipt : null };
             else if (next.Status != MediaWorkStatus.Succeeded)
             {
@@ -849,7 +851,8 @@ public partial class DownloadQueue
             string? directory = Path.GetDirectoryName(path);
             if (root != null && directory != null && IsUnderRoot(path, root.Path) && (mode is StorageCheckMode.Bootstrap or StorageCheckMode.Renew || classifyMissing
                 || row.VerificationReceipt?.ProvisionalUntil != null || File.Exists(path))
-                && InspectOriginal(row, directory, root, token, manifest, out missing, out mismatch, out needsHash, out volumeAvailable, mode, hasConfirmedRoot) is { } saved)
+                && InspectOriginal(row, directory, root, token, manifest, out missing, out mismatch, out needsHash,
+                    out volumeAvailable, mode, hasConfirmedRoot, explicitCheck: classifyMissing) is { } saved)
                 return new(saved);
         }
         catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
@@ -864,7 +867,7 @@ public partial class DownloadQueue
 
     private MediaWork? InspectOriginal(MediaWork row, string directory, DownloadRootBinding root, CancellationToken token,
         MediaStore.LegacyTargetManifest? manifest, out bool missing, out RegularProfileFileIdentity? mismatch, out bool needsHash,
-        out bool volumeAvailable, StorageCheckMode mode, bool hasConfirmedRoot = false)
+        out bool volumeAvailable, StorageCheckMode mode, bool hasConfirmedRoot = false, bool explicitCheck = false)
     {
         needsHash = missing = volumeAvailable = false;
         mismatch = null;
@@ -897,7 +900,8 @@ public partial class DownloadQueue
             }
 
             bool lookup = mode is StorageCheckMode.Bootstrap or StorageCheckMode.Renew
-                || mode == StorageCheckMode.Measure && (row.CommittedAssetId != null || row.VerificationReceipt?.ProvisionalUntil != null);
+                || mode == StorageCheckMode.Measure && (row.CommittedAssetId != null || row.VerificationReceipt?.ProvisionalUntil != null
+                    || explicitCheck && row.RequiresTargetConfirmation && row.LegacyTarget?.Sha256 != null);
             if (lookup && candidate == null && (row.TargetVolume == null || row.TargetVolume == root.Volume)
                 && (row.VerificationReceipt == null || row.VerificationReceipt.Volume == root.Volume))
             {
