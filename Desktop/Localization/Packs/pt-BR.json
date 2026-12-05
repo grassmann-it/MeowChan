@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "Agrupar por destino",
     "downloads.collectLinks.submit": "Adicionar links selecionados",
     "downloads.collectLinks.checking": "Verificando links…",
+    "downloads.collectLinks.stop": "Parar verificação",
+    "downloads.collectLinks.stopping": "Interrompendo a verificação…",
     "downloads.collectLinks.count": "Links selecionados: {0} de {1}",
     "downloads.collectLinks.drop": "Arrastar e soltar",
     "downloads.collectLinks.line": "Nº {0} · {1}, linha {2}",

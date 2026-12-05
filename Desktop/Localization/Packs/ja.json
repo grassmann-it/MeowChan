@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "対象でグループ化",
     "downloads.collectLinks.submit": "選択したリンクを追加",
     "downloads.collectLinks.checking": "リンクを確認中…",
+    "downloads.collectLinks.stop": "確認を中止",
+    "downloads.collectLinks.stopping": "確認を停止中…",
     "downloads.collectLinks.count": "選択したリンク: {1} 件中 {0} 件",
     "downloads.collectLinks.drop": "ドロップ",
     "downloads.collectLinks.line": "#{0} · {1}、{2} 行目",

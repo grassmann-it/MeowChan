@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "按目标分组",
     "downloads.collectLinks.submit": "添加选中的链接",
     "downloads.collectLinks.checking": "正在检查链接…",
+    "downloads.collectLinks.stop": "停止检查",
+    "downloads.collectLinks.stopping": "正在停止检查…",
     "downloads.collectLinks.count": "已选择 {0} 个链接，共 {1} 个",
     "downloads.collectLinks.drop": "拖放",
     "downloads.collectLinks.line": "#{0} · {1}，第 {2} 行",

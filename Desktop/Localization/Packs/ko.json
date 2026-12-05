@@ -53,6 +53,8 @@
     "downloads.collectLinks.group": "대상별로 그룹화",
     "downloads.collectLinks.submit": "선택한 링크 추가",
     "downloads.collectLinks.checking": "링크 확인 중…",
+    "downloads.collectLinks.stop": "확인 중지",
+    "downloads.collectLinks.stopping": "확인을 중지하는 중…",
     "downloads.collectLinks.count": "선택한 링크: {1}개 중 {0}개",
     "downloads.collectLinks.drop": "끌어 놓기",
     "downloads.collectLinks.line": "#{0} · {1}, {2}행",

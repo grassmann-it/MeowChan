@@ -34,7 +34,8 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new();
-    private bool _busy, _closed, _disposed;
+    private CancellationTokenSource? _reviewRun;
+    private bool _closed, _disposed;
     private string? _errorKey;
     private object? _errorArgument;
     private IDataTransfer? _dragTransfer;
@@ -54,6 +55,7 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_review, "DownloadsLinkCollectionReview");
         AutomationProperties.SetAutomationId(_paste, "DownloadsLinkCollectionClipboard");
         AutomationProperties.SetAutomationId(_submit, "DownloadsLinkCollectionSubmit");
+        AutomationProperties.SetAutomationId(_cancel, "DownloadsLinkCollectionCancel");
         AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
         _list.ItemTemplate = new FuncDataTemplate<DownloadLinkReviewRow>((row, _) => row == null ? null : PresentRow(row));
         var input = new StackPanel
@@ -64,7 +66,7 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         var body = new Border { Padding = new Thickness(16, 0, 16, 8), Child = _list };
         DialogWindow.Frame(this, DialogFrame.Build(input, body,
             DialogFooter.Build(_submit, [_cancel], _summary, statusAbove: true), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
-        DialogEscape.Attach(this);
+        DialogEscape.Attach(this, tryCancelLocal: CancelReview);
         DragDrop.SetAllowDrop(_list, true);
         DragDrop.AddDragOverHandler(_list, OnDragOver);
         DragDrop.AddDropHandler(_list, OnDrop);
@@ -73,10 +75,10 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         _group.IsCheckedChanged += (_, _) => RefreshRows();
         _review.Click += async (_, _) => await CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor);
         _paste.Click += async (_, _) => await CollectAsync(_readClipboard, DownloadLinkOrigin.Clipboard);
-        _cancel.Click += (_, _) => Close();
+        _cancel.Click += (_, _) => { if (!CancelReview()) Close(); };
         _submit.Click += (_, _) =>
         {
-            if (_busy || !string.IsNullOrWhiteSpace(_draft.Text)) return;
+            if (_reviewRun != null || !string.IsNullOrWhiteSpace(_draft.Text)) return;
             string[] selected = _collection.SelectedEntries();
             if (selected.Length > 0) Close(selected);
         };
@@ -96,32 +98,44 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         Localize();
     }
 
+    private bool CancelReview()
+    {
+        if (_reviewRun is not { } run) return false;
+        if (!run.IsCancellationRequested)
+        {
+            run.Cancel();
+            if (!_closed) RefreshActions();
+        }
+        return true;
+    }
+
     private async Task CollectAsync(Func<Task<string?>> read, DownloadLinkOrigin origin)
     {
-        if (_busy || _closed) return;
-        _busy = true;
+        if (_reviewRun != null || _closed) return;
+        using var run = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationToken token = run.Token;
+        _reviewRun = run;
         SetError(null);
         RefreshActions();
         bool readingClipboard = origin == DownloadLinkOrigin.Clipboard;
         try
         {
             string? text = await read();
-            if (_closed) return;
+            token.ThrowIfCancellationRequested();
             readingClipboard = false;
             if (string.IsNullOrWhiteSpace(text))
             {
                 if (origin == DownloadLinkOrigin.Clipboard) SetError("clipboard.empty");
                 return;
             }
-            await _collection.CollectAsync(text, origin, _classify, _lifetime.Token);
+            await _collection.CollectAsync(text, origin, _classify, token);
             if (_closed) return;
             if (origin == DownloadLinkOrigin.Editor && _draft.Text == text) _draft.Text = string.Empty;
             RefreshRows();
         }
-        catch (OperationCanceledException) when (_closed) { }
         catch (Exception error)
         {
-            if (!_closed)
+            if (!_closed && !token.IsCancellationRequested)
             {
                 if (readingClipboard) SetError("clipboard.readFailed");
                 else SetError("downloads.collectLinks.failed", error.Message);
@@ -129,20 +143,20 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         }
         finally
         {
-            _busy = false;
+            _reviewRun = null;
             if (!_closed) RefreshActions();
         }
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
     {
-        if (!_busy && !ReferenceEquals(_dragTransfer, e.DataTransfer))
+        if (_reviewRun == null && !ReferenceEquals(_dragTransfer, e.DataTransfer))
         {
             _dragTransfer = e.DataTransfer;
             try { _dragContent = DroppedLinks.Read(e.DataTransfer); }
             catch (Exception) { _dragContent = null; }
         }
-        e.DragEffects = !_busy && _dragContent?.Kind == DroppedContentKind.Links
+        e.DragEffects = _reviewRun == null && _dragContent?.Kind == DroppedContentKind.Links
             ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
         e.Handled = true;
     }
@@ -218,11 +232,15 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
     {
         bool hasDraft = !string.IsNullOrWhiteSpace(_draft.Text);
         int selected = _collection.Rows.Count(row => row.Selected);
-        _draft.IsReadOnly = _busy;
-        _review.IsEnabled = !_busy && hasDraft;
-        _paste.IsEnabled = !_busy;
-        _submit.IsEnabled = !_busy && !hasDraft && selected != 0;
-        _summary.Text = _busy ? Texts.T("downloads.collectLinks.checking")
+        bool busy = _reviewRun != null;
+        bool stopping = _reviewRun?.IsCancellationRequested == true;
+        _draft.IsReadOnly = busy;
+        _review.IsEnabled = !busy && hasDraft;
+        _paste.IsEnabled = !busy;
+        _submit.IsEnabled = !busy && !hasDraft && selected != 0;
+        _cancel.Content = Texts.T(busy ? "downloads.collectLinks.stop" : "action.cancel");
+        _cancel.IsEnabled = !stopping;
+        _summary.Text = busy ? Texts.T(stopping ? "downloads.collectLinks.stopping" : "downloads.collectLinks.checking")
             : Texts.T("downloads.collectLinks.count", selected, _collection.Rows.Count);
     }
 
@@ -248,7 +266,6 @@ internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
         _paste.Content = Texts.T("downloads.collectLinks.clipboard");
         IconButtons.WithText(_paste, CommandCatalog.Get("watch.import-clipboard").Icon);
         _submit.Content = Texts.T("downloads.collectLinks.submit");
-        _cancel.Content = Texts.T("action.cancel");
         AutomationProperties.SetName(_draft, Texts.T("downloads.collectLinks.editor"));
         AutomationProperties.SetName(_list, Title);
         SetError(_errorKey, _errorArgument);
