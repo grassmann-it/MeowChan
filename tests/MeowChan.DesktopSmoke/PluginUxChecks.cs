@@ -35,7 +35,7 @@ internal static class PluginUxChecks
         string root = Path.Combine(Config.GetConfigDirectory(), "plugin-ux");
         PluginUxFixture fixture = await PluginUxFixture.CreateAsync(root);
         SourcesPage sources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         string language = Texts.Language, mode = window.SessionHost.Config.WorkspaceMode;
         ThemeVariant? theme = Application.Current!.RequestedThemeVariant;

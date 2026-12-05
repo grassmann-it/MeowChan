@@ -323,7 +323,8 @@ public sealed class ToolbarVisualIconAuditTests
         {
             Audit(media.ToolbarRow, "MediaRefresh");
             window.ShowPage(plugins);
-            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder", "PluginCategory");
+            Audit(Bar(plugins, "PluginsHeaderActions"), "PluginsAdd", "PluginsRefresh", "PluginsFolder");
+            Assert.Contains(Bar(plugins, "PluginListTools").GetVisualDescendants().OfType<Control>(), control => control.Name == "PluginCategory");
             window.ShowPage(rules);
             Audit(Bar(rules, "RulesHeaderRow"), "RulesHelpButton");
             Audit(Bar(rules, "RulesOverviewEmptyActions"), "CreateFirstRuleButton");

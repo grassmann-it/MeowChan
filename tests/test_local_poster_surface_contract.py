@@ -51,7 +51,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             ": Poster(gate)",
             "if (Kind(row) != SavedMediaKind.Image) return null;",
             "allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)",
-            "MediaTileThumbnails.KeepAsync(CacheKey(row), Decode)",
+            "ArchivePage.DecodeThumbnailAsync(row, decodeToken, MaximumWidth, MaximumHeight, MediaTileThumbnails.Verified, persistTile: true)",
             "MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch "
             ": ThumbnailDecodePriority.Image, CacheKey(row), Decode, token)")
 
@@ -63,7 +63,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         self.assertIn("UsesVideoPoster(row) ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, "
                       "posterCacheDirectory, PosterWidth, PosterHeight, "
                       "MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token) "
-                      ": ArchivePage.DecodeThumbnailAsync(row, token);", decode)
+                      ": ArchivePage.DecodeThumbnailAsync(row, token, verifiedFiles: MediaTileThumbnails.Verified, persistTile: true);", decode)
         # A poster already carries a lease. The immediate acquire/Add path is not for videos or injected decoders.
         load = section(self.archive_tile, "private async Task LoadAsync()", "private void UpdateDescription()")
         self.assertIn("string? key = ReferenceEquals(decode, DefaultThumbnailDecoder) && !UsesVideoPoster(row) "
@@ -78,7 +78,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         self.assert_ordered(load, "if (entry.Kind == SavedMediaKind.Video)", poster_call,
             "MediaAssetReference? asset = Matching(manifest, entry);", "if (asset == null) return null;",
             "if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) == SavedMediaKind.Video)",
-            poster_call, "return await KeepAsync(")
+            poster_call, "return await KeepGatedAsync(null, ThumbnailDecodePriority.Image, MediaLibraryGrouping.ByteKey(entry),")
         library = section(self.media, "private static async Task<Bitmap?> LoadLibraryPosterAsync(",
                           "internal static async Task<(byte[] Png, string AssetId)?> PosterPngAsync(")
         self.assert_ordered(library, "return await KeepVerifiedPosterAsync(Cache, key,",

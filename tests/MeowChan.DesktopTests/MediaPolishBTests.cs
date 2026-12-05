@@ -121,7 +121,7 @@ public sealed class MediaPolishBTests : IDisposable
     public void MediaPanelSourceFactsFormatPostedAtWithDisplayTimeExact()
     {
         string panelSource = Source("Desktop/Views/Media/MediaPage.Panel.cs");
-        Assert.Contains("DisplayTime.Exact(posted)", panelSource, StringComparison.Ordinal);
+        Assert.Contains("TimestampText.Detail(postedAt)", panelSource, StringComparison.Ordinal);
         Assert.DoesNotContain("entry.PostedAt?.ToString(\"g\"", panelSource, StringComparison.Ordinal);
     }
 

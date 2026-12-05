@@ -43,7 +43,7 @@ internal static partial class DialogFrameChecks
         PluginManagementServices services = new(store, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync);
         SourcesPage sources = MergedSourcesSmoke.Create(services, out PluginsPage page);
-        ContentControl host = owner.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(owner);
         object? previous = host.Content;
         host.Content = sources;
         try

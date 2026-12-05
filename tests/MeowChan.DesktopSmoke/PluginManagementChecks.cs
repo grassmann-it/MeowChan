@@ -87,7 +87,7 @@ internal static partial class PluginManagementChecks
             (artifact, token) => runtime.DescribeAsync(launch, artifact, token),
             (artifact, settings, token) => runtime.StartAsync(launch, artifact, settings, services, testWorker: true, cancellationToken: token), PluginProbe.ReadAsync);
         SourcesPage sources = MergedSourcesSmoke.Create(management, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? previous = host.Content; host.Content = sources;
         try
         {
@@ -503,7 +503,7 @@ internal static partial class PluginManagementChecks
         PluginManagementServices catalogServices = new(management.ProfileStore, management.Compiler, management.Inventory, management.PluginDirectory,
             management.DescribeTestAsync, management.StartTestWorkerAsync, management.ProbeAsync)
         { GetRuleScopes = () => store.Current.Rules.Select(rule => rule.Scope).ToArray() };
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!; object? retained = host.Content;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window); object? retained = host.Content;
         SourcesPage catalogSources = MergedSourcesSmoke.Create(catalogServices, out PluginsPage catalog); host.Content = catalogSources;
         try
         {

@@ -17,12 +17,32 @@ state and media index observations of the running 1.1.0 build.
 import argparse
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
 
 MAX_FILE = 64 * 1024 * 1024
 MAX_FILES = 8192
+
+
+def current_version():
+    props = Path(__file__).resolve().parents[3] / 'Directory.Build.props'
+    if props.is_file():
+        match = re.search(r'<Version>([^<]+)</Version>', props.read_text(encoding='utf-8'))
+        if match:
+            return match.group(1).strip()
+    return '1.2.0'
+
+
+CURRENT_VERSION = current_version()
+
+# Upgrade outcomes intentionally differing from new Config() when absent from an older profile
+# (matching check_migrated.py: Config.TryRead marks pre-work-view profiles for a one-time notice).
+UPGRADE_SETTING_OVERRIDES = {'WorkViewNoticePending': True}
+
+# New public numeric settings whose documented default is legitimately 0 (Config.cs: 0 = manual only).
+ZERO_DEFAULT_NUMERIC_SETTINGS = frozenset({'FolderSourceRescanMinutes'})
 
 # label -> (file name, JSON key holding the user-visible list)
 JSON_STORES = {
@@ -263,9 +283,11 @@ def settings_checks(before, after, states, results, report):
     defaults = cycle['Persisted']['DefaultSettings']
     wrong_old = sorted(key for key, value in old.items()
                        if key in effective and effective[key] != value)
-    report.check('1.1.0 reads every old setting unchanged', not wrong_old, short(wrong_old))
+    report.check(f'{CURRENT_VERSION} reads every old setting unchanged', not wrong_old, short(wrong_old))
     new_keys = sorted(key for key in effective if key not in old)
     report.check('new settings exist', bool(new_keys), '%d new: %s' % (len(new_keys), short(new_keys, 6)))
+    def expected_new_value(key):
+        return UPGRADE_SETTING_OVERRIDES[key] if key in UPGRADE_SETTING_OVERRIDES else defaults[key]
     # Until the user saves settings, the file keeps the old keys only. The first save must write
     # the new ones with their defaults, not with 0.
     written = next((state for state in states
@@ -275,13 +297,14 @@ def settings_checks(before, after, states, results, report):
     else:
         added = sorted(set(written['settings']) - set(old))
         wrong = sorted(key for key in added
-                       if key in defaults and written['settings'][key] != defaults[key])
+                       if key in defaults and written['settings'][key] != expected_new_value(key))
         report.check('a settings save writes the new keys with their defaults', not wrong,
                      '%d keys written, %s' % (len(added), short(wrong)))
-    off_default = sorted(key for key in new_keys if effective[key] != defaults[key])
+    off_default = sorted(key for key in new_keys if effective[key] != expected_new_value(key))
     report.check('every new setting has its documented default', not off_default, short(off_default))
     zeroed = sorted(key for key in new_keys
-                    if isinstance(effective[key], int) and not isinstance(effective[key], bool)
+                    if key not in ZERO_DEFAULT_NUMERIC_SETTINGS
+                    and isinstance(effective[key], int) and not isinstance(effective[key], bool)
                     and effective[key] == 0 and defaults[key] == 0)
     report.check('no new numeric setting is zero', not zeroed, short(zeroed))
 
@@ -389,7 +412,7 @@ def consumer_checks(results, report):
     report.check('no start attempted a network request',
                  all(not result.get('NetworkRequests') for result in results))
     versions = {result.get('CurrentVersion', '').split('+')[0] for result in results}
-    report.check('every start ran the 1.1.0 build', versions == {'1.1.0'}, ','.join(sorted(versions)))
+    report.check(f'every start ran the {CURRENT_VERSION} build', versions == {CURRENT_VERSION}, ','.join(sorted(versions)))
     pids = [result.get('ProcessId') for result in results]
     report.check('every start was its own process', len(set(pids)) == len(pids))
     fleets = [tuple(sorted((plugin['PluginId'], plugin['Enabled'], plugin['Active'])
@@ -402,14 +425,14 @@ def consumer_checks(results, report):
     searches = [result['Persisted'].get('SavedSearches') for result in results
                 if 'SavedSearches' in result.get('Persisted', {})]
     if searches:
-        report.check('1.1.0 reads the saved searches',
+        report.check(f'{CURRENT_VERSION} reads the saved searches',
                      all(entry['State'] == 'Ready' and entry['Count'] == 2 and
                          all(search['CanApply'] for search in entry['Searches']) for entry in searches),
                      '%d of %d starts, 2 applicable searches' % (len(searches), len(results)))
     groups = [result['Persisted'].get('ReaderGroups') for result in results
               if 'ReaderGroups' in result.get('Persisted', {})]
     if groups:
-        report.check('1.1.0 reads the reader groups',
+        report.check(f'{CURRENT_VERSION} reads the reader groups',
                      all(entry['State'] == 'Ready' and entry['Count'] == 2 for entry in groups),
                      '%d of %d starts' % (len(groups), len(results)))
 

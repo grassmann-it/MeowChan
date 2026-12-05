@@ -20,8 +20,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import zipfile
 
-import workflow_shell
-from workflow_shell import workflow_bash
+try:
+    from tests import workflow_shell
+except ModuleNotFoundError:
+    import workflow_shell
+workflow_bash = workflow_shell.workflow_bash
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('alpha_assembly', ROOT / 'scripts/assemble-prerelease.py')

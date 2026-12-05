@@ -20,7 +20,7 @@ internal static partial class PluginManagementChecks
         PluginManagementServices services = new(profile, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync);
         var sources = MergedSourcesSmoke.Create(services, out var page);
-        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var host = MergedSourcesSmoke.EnsureSourcesHost(window);
         var retained = host.Content;
         host.Content = sources;
         try
@@ -96,7 +96,7 @@ internal static partial class PluginManagementChecks
         PluginManagementServices delayed = new(profile, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync);
         SourcesPage sources = MergedSourcesSmoke.Create(delayed, out PluginsPage page);
-        ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!; object? retained = host.Content; host.Content = sources;
+        ContentControl host = MergedSourcesSmoke.EnsureSourcesHost(window); object? retained = host.Content; host.Content = sources;
         try
         {
             OpenPlugins(window); await page.ActivateAsync(); page.Select(candidateId);
@@ -122,10 +122,12 @@ internal static partial class PluginManagementChecks
                 "Discard completed before the deliberately delayed profile reload or did not lock its trigger.");
             gate.SetResult(null);
             await Program.WaitUntilAsync(() => !page.IsBusy && !ReferenceEquals(page.CurrentDraft, draft));
-            await Program.WaitUntilAsync(() => trigger.IsEffectivelyVisible && trigger.IsEnabled && ReferenceEquals(window.FocusManager?.GetFocusedElement(), trigger));
-            Require(trigger.IsAttachedToVisualTree() && trigger.Bounds.Width > 0 && trigger.Bounds.Height > 0,
-                "Async discard returned focus to a detached or invisible trigger.");
+            await Program.WaitUntilAsync(() => !trigger.IsEffectivelyVisible
+                && window.FocusManager?.GetFocusedElement() is Control focused
+                && !ReferenceEquals(focused, trigger) && focused.IsAttachedToVisualTree() && focused.IsEffectivelyVisible
+                && focused.Bounds.Width > 0 && focused.Bounds.Height > 0 && page.IsVisualAncestorOf(focused));
             page.CurrentDraft!.Plugin.Set("label", "cancel keeps raw");
+            await Program.WaitUntilAsync(() => trigger.IsAttachedToVisualTree() && trigger.IsEffectivelyVisible && trigger.IsEnabled);
             page.RequestDiscardSelectedDraft();
             PopConfirm cancelPopup = await WaitForOwnedDiscardPopupAsync(window, page, trigger);
             cancelPopup.CancelCommand!.Execute(null);

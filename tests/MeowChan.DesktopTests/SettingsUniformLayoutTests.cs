@@ -110,7 +110,7 @@ public sealed class SettingsUniformLayoutTests
         {
             string where = " (line " + ((System.Xml.IXmlLineInfo)row).LineNumber + ")";
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
-            Assert.Equal("*,280", (string?)row.Attribute("ColumnDefinitions"));
+            Assert.Equal(HasClass(row, "theme-actions-row") ? "*,340" : "*,280", (string?)row.Attribute("ColumnDefinitions"));
             XElement[] cells = row.Elements().ToArray();
             Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
             Assert.True(cells[0].Name.LocalName == "StackPanel" && HasClass(cells[0], "settings-label"), "The first cell is the label cell" + where);

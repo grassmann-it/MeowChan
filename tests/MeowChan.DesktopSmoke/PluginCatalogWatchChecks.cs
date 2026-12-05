@@ -12,7 +12,7 @@ internal static class PluginCatalogWatchChecks
         var second = await CreateProfileAsync("plugin-watch-second");
         var sources = MergedSourcesSmoke.Create(first.Services, out var page);
         var list = page.FindControl<PluginSelectionList>("PluginCards")!;
-        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         host.Content = sources;
         try

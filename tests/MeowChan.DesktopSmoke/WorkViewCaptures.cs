@@ -555,7 +555,9 @@ internal static class WorkViewCaptures
     // No orphaned rows: every control-backed row of the policy is registered by a control of this window.
     private static void CheckRegistrations(MainWindow window)
     {
-        _ = window.RulesPage; // builds every deferred page (Rules, Sources, Plugins), so their ids are registered before the check
+        _ = window.RulesPage;
+        _ = window.SettingsEditor;
+        _ = MergedSourcesSmoke.EnsureSourcesHost(window);
         Control[] mine = WorkViewElement.All().Where(control => BelongsToWindow(control, window)).ToArray();
         HashSet<string> registered = mine.Select(control => WorkViewElement.GetId(control)!).ToHashSet(StringComparer.Ordinal);
         string[] orphaned = WorkViewPolicy.Entries

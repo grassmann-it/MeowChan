@@ -103,7 +103,7 @@ def check_chan_family_migration(profile, cycles, *, dobrochan_enabled=False, swi
     require(switches.get('Migrated') == sorted(LEGACY_CHAN_STATES), 'chan site migration markers mismatch')
     family_owners = {site: family for family, sites in CHAN_FAMILIES.items() for site in sites}
     expected_sources = sorted([*family_owners, '2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
-                               'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
+                               'eightchanmoe', 'fchan', 'kohlchan', 'magrathea', 'sevenchan'])
     for name, cycle in cycles:
         plugins = cycle.get('Plugins')
         require(isinstance(plugins, dict), name + ': missing plugin projection')
@@ -266,7 +266,7 @@ def check_writes(profile, results, writes, revision, version, *, switch_snapshot
         f"WRITES OK settings=volume {w['Settings']['VolumeBefore']}->47,parallel {w['Settings']['ParallelBefore']}->{w['Settings']['ParallelAfter']} "
         f"pause=kept thread-tag=created,v1 conversion=store-level,v2 backup={V1_BACKUP},byte-identical,sha256={digest(v1_bytes)[:16]} {rotating_note}",
         f'READBACK OK restarts=2 tags={",".join(expected_tags)} settings=47 archive/favorites/ratings/bookmarks/watch=unchanged',
-        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in',
+        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-retired=6,backed-up sources=18,unique dobrochan=opt-in',
     ]
     return lines
 

@@ -40,6 +40,7 @@ internal static class Calls {
 }
 internal static class VideoLifecycleChecks { internal static Task RunAsync() => Calls.Record("video"); }
 internal static class WindowMinimumChecks { internal static Task RunAsync(MainWindow w) => Calls.Record("minimum"); }
+internal static class ReaderMediaSidebarChecks { internal static Task RunAsync(MainWindow w, bool headerOnly = false) => Calls.Record("sidebar:" + headerOnly); }
 internal static class ReaderUxChecks {
     internal static Task RunAsync(MainWindow w) => Calls.Record("reader");
     internal static Task RunJourneyAsync(MainWindow w, string id) => Calls.Record("journey:" + id);
@@ -59,6 +60,7 @@ foreach (string id in new[] { "reader-owned-navigation", "reader-gallery-roundtr
 }
 await SmokeScenarios.RunReaderAlternativeAsync("video-lifecycle", window); Calls.Expect("video");
 await SmokeScenarios.RunReaderAlternativeAsync("window-minimum", window); Calls.Expect("minimum");
+await SmokeScenarios.RunReaderAlternativeAsync("reader-sidebar-header", window); Calls.Expect("sidebar:True");
 await SmokeScenarios.RunReaderAlternativeAsync("reader-navigation", window); Calls.Expect("reader");
 """
 for scene, target in roots.items():
@@ -73,7 +75,7 @@ try {
     if (SmokeScenarios.Runs["gif-ownership"].Precondition!() != null) throw new Exception("authorized ownership refused");
 } finally { Environment.SetEnvironmentVariable(authorization, originalAuthorization); }
 """
-main += 'Console.WriteLine("PASS: 15 extracted dispatch routes execute exactly one expected port; no native GUI claim.");\n'
+main += 'Console.WriteLine("PASS: 16 extracted dispatch routes execute exactly one expected port; no native GUI claim.");\n'
 source = (main + ports + "internal static class SmokeScenarios {\n" + reader_dispatch
           + "internal static readonly Dictionary<string, SmokeRun> Runs = new() {\n"
           + "\n".join(bindings) + "\n};\n}\n")

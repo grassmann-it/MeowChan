@@ -134,7 +134,7 @@ public sealed class IconButtonConversionTests
     // lose the call (the call is what the icon is made of), and the icon it names must exist.
     public static TheoryData<string, string, string> ConvertedButtons() => new()
     {
-        { "Desktop/Views/Settings/FolderSourcesPanel.cs", "EnsureIconBeforeText(_add, \"folder\")", "folder" },
+        { "Desktop/Views/Settings/FolderSourcesPanel.cs", "EnsureIconBeforeText(_add, \"folder\", wrapLabel: true)", "folder" },
         { "Desktop/Views/Booru/BooruWorkbenchView.cs", "EnsureIconBeforeText(_submit, \"search\")", "search" },
         { "Desktop/Views/Booru/BooruWorkbenchView.cs", "EnsureIconBeforeText(_createWatcher, \"plus\")", "plus" },
         { "Desktop/Views/Booru/BooruWorkbenchView.cs", "IconButtons.Apply(_previous, \"chevron-left\", Texts.T(\"booru.ui.page.previous\"))", "chevron-left" },

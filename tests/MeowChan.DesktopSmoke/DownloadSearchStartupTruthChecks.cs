@@ -174,7 +174,8 @@ internal static class DownloadSearchStartupTruthChecks
         // Expander content can be detached from the visual tree; its leaf IsEnabled/visibility
         // does not describe command availability. Assert the real selection surface and target.
         Require(!C<StackPanel>(window, "InspectorSelection").IsVisible, "Cache exposed an inspector selection.");
-        Require(typeof(MainWindow).GetMethod("GetInspectorUrl", Private)!.Invoke(window, null) == null,
+        Require(typeof(MainWindow).GetField("_inspectorCopyValues", Private)!.GetValue(window) == null
+            && !C<Button>(window, "InspectorCopyUrlButton").IsEnabled,
             "Historical display acquired an inspector URL target.");
         DesktopSessionHost host = window.SessionHost;
         Require(!host.CanRequestCheck(new(DiagnosticTargetKind.Thread, -1)) && !host.CanRetryMissingMedia(-1),

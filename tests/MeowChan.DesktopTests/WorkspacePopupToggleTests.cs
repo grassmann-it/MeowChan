@@ -1105,7 +1105,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(panel.IsEffectivelyVisible && list.IsEffectivelyVisible);
             Assert.False(heading.IsEffectivelyVisible);
             Assert.InRange(list.Bounds.Width, 359, 360);
-            Assert.InRange(panel.Bounds.Width, 819, 821);
+            // f83a77f0e removed the 820 dip cap so the overview/detail pane uses the remaining window width.
+            Assert.True(panel.Bounds.Width > 820, $"Expected overview pane to use window width (> 820 dip), got {panel.Bounds.Width}.");
             Assert.Equal(Texts.Count("sources.overview.attentionActive", 4), attention.Text);
             Assert.Equal(4, activeActions.Children.Count);
             Assert.Equal(2, inactiveActions.Children.Count);
@@ -1120,6 +1121,12 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.Equal(Texts.Count("sources.overview.attentionOff", 6),
                 sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text![3..]);
             Assert.DoesNotContain(" · ", sources.FindControl<TextBlock>("SourceOverviewSummary")!.Text, StringComparison.Ordinal);
+
+            var disabledProfile = await services.ProfileStore.ReadAsync();
+            await services.ProfileStore.SetEnabledAsync(disabledId, true, disabledProfile.Revision);
+            await sources.ActivateAsync();
+            Layout(window);
+            Assert.Equal(4, activeActions.Children.Count);
 
             Assert.True(search.Focus());
             window.KeyTextInput(firstId);

@@ -21,6 +21,21 @@ internal static class MergedSourcesSmoke
         return sources;
     }
 
+    internal static ContentControl EnsureSourcesHost(MainWindow window)
+    {
+        typeof(MainWindow).GetMethod("EnsureSourcesPage",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+        return window.FindControl<ContentControl>("SourcesPageHost")
+            ?? throw new InvalidOperationException("The plugin page host is missing.");
+    }
+
+    internal static ContentControl EnsureRulesHost(MainWindow window)
+    {
+        _ = window.RulesPage;
+        return window.FindControl<ContentControl>("RulesPageHost")
+            ?? throw new InvalidOperationException("The rules page host is missing.");
+    }
+
     internal static void OpenPlugins(MainWindow window)
     {
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);

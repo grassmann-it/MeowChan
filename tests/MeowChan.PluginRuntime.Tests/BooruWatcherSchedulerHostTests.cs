@@ -84,7 +84,8 @@ public sealed class BooruWatcherSchedulerHostTests
 
         DanbooruWatcherCheckSummary cancelled = (await harness.RunNextAsync(cancel.Token))!;
         Assert.Equal(DanbooruWatcherCheckKind.Cancelled, cancelled.Kind);
-        Assert.Equal(1, cancelled.Queued);
+        // P-066 commits the page batch before releasing or counting staged admissions, so cancellation during staging reports 0 queued.
+        Assert.Equal(0, cancelled.Queued);
         BooruWatcherRecord stored = Assert.Single(harness.Catalog.Read().Watchers);
         Assert.Equal("Active", stored.State);
         Assert.Equal("100", stored.HighWaterMark);

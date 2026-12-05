@@ -604,7 +604,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
     private static MediaWork Media() => new()
     {
         ResourceUrl = WatchUrl, Generation = 7, MediaIdentifier = "media-id", DestinationPath = "/synthetic/output/media.bin",
-        DownloadUrl = UnobservedEndpoint, OriginalFileName = "media.bin", Status = MediaWorkStatus.Ready
+        TargetVolume = "fixture-volume", DownloadUrl = UnobservedEndpoint, OriginalFileName = "media.bin", Status = MediaWorkStatus.Ready
     };
 
     private static ThreadWorkSnapshot Work(params MediaWork[] media) =>

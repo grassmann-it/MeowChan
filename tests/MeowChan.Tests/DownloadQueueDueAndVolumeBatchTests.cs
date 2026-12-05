@@ -178,15 +178,18 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
         using TempDirectory directory = new();
         MemoryWorkStateStore store = new();
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        const string volume = "test-volume";
         // Insert out of order so dictionary order and due order differ.
         int[] order = Enumerable.Range(0, 100).OrderBy(i => (i * 37) % 100).ToArray();
         WorkResource owner = Owner(store, directory.Path);
         foreach (int i in order)
-            store.CommitMedia(DueRow(directory.Path, $"m{i:D3}", now.AddMinutes(-200 + i)));
+            store.CommitMedia(DueRow(directory.Path, $"m{i:D3}", now.AddMinutes(-200 + i)) with { TargetVolume = volume });
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
         await using DownloadQueue queue = new(1, long.MaxValue);
         queue.UpdateMinimumFreeSpaceBytes(0);
+        queue.TargetGate.VolumeOverride = _ => volume;
+        queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
         int passes = 0;
         ConcurrentQueue<string> admitted = new();
         queue.BeforeSchedulePass = () => Interlocked.Increment(ref passes);
@@ -257,18 +260,23 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
         Directory.CreateDirectory(free);
         MemoryWorkStateStore store = new();
         DateTimeOffset now = DateTimeOffset.UtcNow;
+        const string blockedVolume = "blocked-volume", freeVolume = "free-volume";
         WorkResource owner = Owner(store, directory.Path);
         for (int i = 0; i < 5; i++)
         {
             // The blocked target is due earlier, so it would come first in due order.
-            store.CommitMedia(DueRow(blocked, $"b{i}", now.AddMinutes(-60 + i)));
-            store.CommitMedia(DueRow(free, $"f{i}", now.AddMinutes(-30 + i)));
+            store.CommitMedia(DueRow(blocked, $"b{i}", now.AddMinutes(-60 + i)) with { TargetVolume = blockedVolume });
+            store.CommitMedia(DueRow(free, $"f{i}", now.AddMinutes(-30 + i)) with { TargetVolume = freeVolume });
         }
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
         await using DownloadQueue queue = new(1, long.MaxValue);
         queue.UpdateMinimumFreeSpaceBytes(0);
-        queue.TargetGate.Block(blocked, new DirectoryNotFoundException("unplugged"));
+        queue.TargetGate.VolumeOverride = path =>
+            string.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(blocked), StringComparison.Ordinal)
+                ? blockedVolume : freeVolume;
+        queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
+        queue.TargetGate.Block(blocked, new DirectoryNotFoundException("unplugged"), volume: blockedVolume);
         ConcurrentQueue<string> admitted = new();
         queue.BeforeScheduledAdmission = item => { admitted.Enqueue(item.MediaIdentifier); return Task.CompletedTask; };
         queue.ConfigureWorkState(store);

@@ -17,7 +17,7 @@ internal static class PluginPageScaleChecks
 {
     internal static async Task RunAsync(MainWindow window)
     {
-        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var host = MergedSourcesSmoke.EnsureSourcesHost(window);
         object? retained = host.Content;
         window.WindowState = WindowState.Normal;
         window.Width = 1440;

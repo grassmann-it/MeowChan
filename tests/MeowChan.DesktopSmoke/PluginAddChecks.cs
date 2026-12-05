@@ -32,7 +32,7 @@ internal static class PluginAddChecks
         for (int index = 0; index < chips.Length; index++)
         {
             string stateClass = states[index] switch { PluginStepState.Done => "chip-step-done", PluginStepState.Next => "chip-step-next",
-                PluginStepState.Problem => "chip-warning", _ => "chip-neutral" };
+                PluginStepState.Problem => "chip-attention", _ => "chip-neutral" };
             string stateKey = states[index] switch { PluginStepState.Done => "done", PluginStepState.Next => "next",
                 PluginStepState.Problem => "problem", _ => "later" };
             TextBlock label = chips[index].GetLogicalDescendants().OfType<TextBlock>().Single();
