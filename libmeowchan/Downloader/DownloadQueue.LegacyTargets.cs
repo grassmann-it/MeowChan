@@ -397,13 +397,19 @@ public partial class DownloadQueue
         lock (_legacyPublication)
         lock (_stateLock)
         {
+            running = _legacyTargetInFlight;
+            if (cancel) _provisionalRenewals.Clear();
+            else if (running?.Target is { RenewReceipt: true, Row.VerificationReceipt.ProvisionalUntil: not null } renewal
+                && renewal.Epoch == _legacyEpoch)
+            {
+                // This receipt still needs its first hash. The current attempt was already removed from the due queue.
+                _provisionalRenewals.Enqueue((renewal.Thread, renewal.Row), _timeProvider.GetUtcNow());
+            }
             _legacyEpoch++;
             _legacyChecksCanceled = cancel;
-            if (cancel) _provisionalRenewals.Clear();
             _legacyTotal = 0;
             _deferredLegacyTargets.Clear();
             _deferredLegacyTargetKeys.Clear();
-            running = _legacyTargetInFlight;
             _wakeStorageLane.TrySetResult();
             if (_scheduleTask != null) SignalScheduleLocked();
         }

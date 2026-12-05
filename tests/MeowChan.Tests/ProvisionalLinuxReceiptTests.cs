@@ -145,6 +145,54 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
+    public async Task ReconfirmingTheSameRootDuringTheFirstHashKeepsTheReceiptScheduled()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(downloads.Path, "a"));
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
+            .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
+        var now = DateTimeOffset.UtcNow;
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume,
+                VerificationReceipt = new(stamp, root.Volume, now.AddMinutes(-1), now) }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        TaskCompletionSource hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30, new MediaStore(File.Move, onFileHashStarting: _ =>
+        {
+            if (Interlocked.Increment(ref hashes) != 1) return;
+            hashing.TrySetResult();
+            if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("The root confirmation did not release the first hash.");
+        }), timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        queue.DeferLegacyTargetChecks = false;
+        try
+        {
+            await hashing.Task.WaitAsync(TestWait.Timeout);
+            using var admission = lease.Admission.EnterStoreWriter();
+            await registry.ApplyOptionsAdmittedAsync(new() { DownloadPath = root.Path, ConfirmedDownloadRoot = root },
+                persistSession: false, commitSettings: null, admission: admission, reconfirmedRoot: true).WaitAsync(TestWait.Timeout);
+            Assert.Equal(now, Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt!.ProvisionalUntil);
+        }
+        finally { release.Set(); }
+
+        await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt is { ProvisionalUntil: null });
+        Assert.Equal(2, hashes);
+    }
+
+    [UnixMediaReceiptFact]
     public void EveryAvailableOldStampMustAgreeAndSizeAloneNeverQualifies()
     {
         using TempDirectory directory = new();
