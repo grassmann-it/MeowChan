@@ -44,3 +44,7 @@ used by a command.
 
 `flip-horizontal` uses MeowChan’s own Feather-style drawing of two triangles
 around a vertical mirror axis. The 48 × 48 mask uses the same renderer.
+
+`folder-check` (Downloads: confirm the storage location and adopt existing files) is MeowChan's own drawing, not a Feather original:
+the unchanged outline of `folder.svg` with a check mark inside, in the same stroke style. Rendered like the others
+(`rsvg-convert -w 48 -h 48`, rsvg-convert 2.62.4 / Cairo 1.18.6; the same call reproduces `folder.png` byte for byte).

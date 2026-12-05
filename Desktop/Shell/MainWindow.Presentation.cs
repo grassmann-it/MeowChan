@@ -437,7 +437,9 @@ public partial class MainWindow
             DesktopSessionState.Stopping or DesktopSessionState.Stopped => "shell.stopping",
             _ => "shell.starting"
         };
-        WorkspaceStatus.Text = Texts.T(stateKey);
+        // A running storage check is background work of a ready session: it takes the state text until it ends.
+        WorkspaceStatus.Text = (stateKey is "shell.ready" or "shell.paused") && StorageCheckStatus is { } checking
+            ? checking : Texts.T(stateKey);
         ToolTip.SetTip(WorkspaceStatus, _session.StartupError);
         RefreshStoreLimitWarning();
     }

@@ -19,13 +19,17 @@ public sealed partial class Registry
                 ? watch.Thread : null;
     }
 
+    // A user cancel is honored while the command waits for its turn and between two threads, never inside
+    // one thread's commit: a canceled run returns what it finished (Canceled) instead of throwing it away.
     internal async Task<StorageConfirmationResult> ConfirmStorageAsync(DownloadRootBinding root,
-        IReadOnlyDictionary<string, long> generations, Action persistRoot, ProfileAdmissionToken admission)
+        IReadOnlyDictionary<string, long> generations, Action persistRoot, ProfileAdmissionToken admission,
+        CancellationToken cancel = default, IProgress<int>? progress = null)
     {
         ValidateRegistryAdmission(admission);
         CancellationToken token = _queue.StoppingToken;
-        using var routing = await _chanMediaAdmission.EnterAsync(token).ConfigureAwait(false);
-        await _gate.WaitAsync(token).ConfigureAwait(false);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, cancel);
+        using var routing = await _chanMediaAdmission.EnterAsync(waiting.Token).ConfigureAwait(false);
+        await _gate.WaitAsync(waiting.Token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
@@ -40,6 +44,9 @@ public sealed partial class Registry
             foreach (var (url, generation) in generations)
             {
                 token.ThrowIfCancellationRequested();
+                if (cancel.IsCancellationRequested) { result.Canceled = true; break; }
+                // Counted when its turn starts: the status line names the thread being checked, and a skipped one is done too.
+                progress?.Report(++result.CheckedThreads);
                 if (access.FindResource(url) is not { IsThread: true } owner || owner.Generation != generation
                     || owner.Intent == WorkIntent.Suppressed) continue;
                 Resolve(url, out Resource? resource);
