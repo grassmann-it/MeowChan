@@ -101,7 +101,7 @@ public sealed class DetailsPanelAccessibilityTests : IDisposable
         XElement styles = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!;
         XElement style = Assert.Single(styles.Elements(A + "Style").Where(element =>
             element.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "FocusAdorner")
-            && ((string?)element.Attribute("Selector"))!.Contains("ListBoxItem", StringComparison.Ordinal)));
+            && ((string?)element.Attribute("Selector"))!.Contains("SelectableTextBlock", StringComparison.Ordinal)));
         string[] selectors = ((string)style.Attribute("Selector")!).Split(", ");
         Assert.Contains("GridSplitter", selectors);
         Assert.Equal("{StaticResource Workspace.FocusAdorner}",
