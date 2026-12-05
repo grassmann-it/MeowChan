@@ -1994,14 +1994,17 @@ source admission, server cooldowns, disk work or media verification.
 at most this many transfer slots at once, so a single busy source cannot fill
 the whole queue. Under **Settings → Downloads**, **Parallel downloads per
 source** (German: **Parallele Downloads je Quelle**) sets the cap (default
-**8**, range **1–256**). The total limit and the media transfer resource limit
-still apply; watched threads and queued files are not limited by it.
+**256**, range **1–256**; the default adds no cap beyond the total limit, so lower
+it to stop one busy source from filling the queue). The total limit and the media
+transfer resource limit still apply; watched threads and queued files are not limited by it.
 
 **Parallele Downloads je Quelle.** Innerhalb der Gesamtgrenze kann jede Quelle
 höchstens so viele Übertragungsplätze gleichzeitig nutzen, sodass eine einzige
 beschäftigte Quelle nicht die ganze Warteschlange füllt. Unter
 **Einstellungen → Downloads** legt **Parallele Downloads je Quelle** die
-Grenze fest (Standard **8**, Bereich **1–256**). Gesamtgrenze und
+Grenze fest (Standard **256**, Bereich **1–256**; der Standard begrenzt keine Quelle
+über die Gesamtgrenze hinaus, senke ihn also, damit eine Quelle nicht die Warteschlange
+füllt). Gesamtgrenze und
 Ressourcenobergrenze für Mediendownloads gelten weiterhin; beobachtete Threads
 und wartende Dateien begrenzt sie nicht.
 
@@ -2037,7 +2040,7 @@ saved files reads per minute, in addition to the files-per-minute rate. After
 each file the recheck waits until its size fits this budget, so large videos no
 longer drive up disk reads. Downloads, repairs and retries are not limited;
 lower values spread the rechecks over a longer time (default **64 MiB**, range
-**1–4096 MiB**).
+**1–256 MiB**).
 
 **Prüfung gespeicherter Dateien.** Für ein geprüftes Original speichert die
 Download-Warteschlange eine Prüfquittung im Arbeitsjournal. Sie kann nach einem
@@ -2074,7 +2077,42 @@ Rate in Dateien pro Minute. Nach jeder Datei wartet die Nachprüfung, bis deren
 Größe in dieses Budget passt; große Videos treiben die Leselast so nicht mehr
 hoch. Downloads, Reparaturen und Wiederholungen werden nicht begrenzt; kleinere
 Werte verteilen die Nachprüfung auf längere Zeit (Standard **64 MiB**, Bereich
-**1–4096 MiB**).
+**1–256 MiB**).
+
+**Confirm storage location.** A thread whose saved files MeowChan cannot yet
+match to the confirmed download folder shows **Confirm storage location**. In
+**Downloads**, choose **Confirm storage location (n)** (German: **Speicherort
+bestätigen (n)**) in the **⋯** menu next to **Add**, or in the thread context
+menu, to confirm the folder once for all affected threads or the selected ones.
+The same action is available under **Status → Diagnostics**. MeowChan checks the
+folder locally, counts files that are already there as saved, and queues only
+missing files for download; existing files are never downloaded again. The
+result line reports what was adopted, missing, scheduled and newly downloaded.
+The status line shows progress, and **Cancel storage check** stops the check
+between two threads; threads already checked stay confirmed. The check reads
+within the background recheck read budget, and adding threads, saving settings,
+the Tagging queue, retry and pause keep working while it runs. On Linux, files
+that MeowChan had already verified receive a provisional receipt on the first
+start after an upgrade, without being read; the real check follows over the
+receipt lifetime.
+
+**Speicherort bestätigen.** Ein Thread, dessen gespeicherte Dateien MeowChan noch
+nicht dem bestätigten Download-Ordner zuordnen kann, zeigt **Speicherort
+bestätigen**. Wähle unter **Downloads** im Menü **⋯** neben **Hinzufügen** den
+Eintrag **Speicherort bestätigen (n)** oder den Eintrag im Kontextmenü des
+Threads, um den Ordner einmal für alle betroffenen oder die ausgewählten Threads
+zu bestätigen. Dieselbe Aktion gibt es unter **Status → Diagnose**. MeowChan
+prüft den Ordner lokal, zählt vorhandene Dateien als gespeichert und plant nur
+fehlende Dateien zum Download ein; vorhandene Dateien werden nie erneut geladen.
+Die Ergebniszeile nennt, was übernommen, fehlend, eingeplant und neu geladen
+wurde. Die Statuszeile zeigt den Fortschritt, und **Speicherort-Prüfung
+abbrechen** stoppt die Prüfung zwischen zwei Threads; bereits geprüfte Threads
+bleiben bestätigt. Die Prüfung liest innerhalb des Lesebudgets der
+Hintergrund-Nachprüfung, und Hinzufügen, Einstellungen speichern, die
+Tagging-Queue, Wiederholen und Pausieren funktionieren währenddessen weiter.
+Unter Linux erhalten bereits geprüfte Dateien beim ersten Start nach einem
+Upgrade eine vorläufige Quittung, ohne gelesen zu werden; die echte Prüfung
+folgt über die Quittungsgültigkeit verteilt.
 
 Settings → **Media transfer resource limit** configures the safety cap
 (**1–256**, default **32**). Save to apply it immediately. Effective parallelism
@@ -2143,7 +2181,7 @@ minimum confidence and the suggestion store limit.
 | Folder sources: catalog size (MiB) | 256 | 16 to 4096 |
 | Folder sources: gallery hash window | 16 | 0 to 200 |
 | Folder sources: background read budget (MiB per minute) | 64 | 1 to 4096 |
-| Background recheck read budget (MiB per minute) | 64 | 1 to 4096 |
+| Background recheck read budget (MiB per minute) | 64 | 1 to 256 |
 | Local image tagger: manifest size (KiB) | 1024 | 64 to 8192 |
 | Local image tagger: model weights (MiB) | 1024 | 64 to 2048 |
 | Local image tagger: input tensor (MiB) | 64 | 1 to 256 |

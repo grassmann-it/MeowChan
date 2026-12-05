@@ -31,6 +31,24 @@ MeowChan is a desktop app that watches imageboard threads and boards and saves o
 
 [**Get MeowChan 1.2.0 →**](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [Quick start](#quick-start) · [User guide](docs/Help.md) · [Release notes](docs/releases/v1.2.0.md)
 
+## Downloads
+
+| Platform | Download 1.2.0 |
+| --- | --- |
+| Windows x64 | [ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
+| macOS — Apple Silicon | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
+| macOS — Intel | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
+| Linux x64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
+| Linux ARM64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
+
+[All 1.2.0 packages, including Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256 checksums](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS)
+
+### Platform requirements and upgrades
+
+All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
+
+Before upgrading, close MeowChan and any other writers, then back up the complete profile and media folders. Keep that copy separate so you can restore it if you need to go back. A profile used by 1.2.0 cannot be downgraded to 1.1.3; only a backup made before the upgrade runs with 1.1.3 again. [Backup guide](docs/Help.md#upgrading-and-backups) · [1.1.1 upgrade notes](docs/releases/v1.1.1.md#upgrading-from-110) · [1.1.0 upgrade notes](docs/releases/v1.1.0.md#upgrading-from-102)
+
 ## What you can do with MeowChan
 
 - **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board to discover new threads automatically. Preview the board’s threads and filter by title or opening post to choose which ones to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
@@ -41,7 +59,7 @@ MeowChan is a desktop app that watches imageboard threads and boards and saves o
 - **Search Booru sources.** Browse tag searches as a list, grid or gallery and restore saved search tabs at startup. Choose **Download original** to save an available original. Gelbooru.com requires an API key and numeric user ID for searches and single posts. Watchers for Gelbooru.com are unavailable in 1.2.0; account approval does not enable them. The **Booru Watchers** tab in Downloads counts and filters your watchers and offers actions for supported watchers. [Booru setup](docs/Help.md#set-up-booru) · [Booru accounts](docs/Help.md#booru-accounts) · [Booru Watchers](docs/Help.md#saved-watchers)
 - **Manage plugins and sources.** Choose the bundled sites for a new profile during setup or change them later under **Plugins → Sources**. The Plugins page groups sources by type and shows notices by saved on/off state, with next steps where available. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
 - **Make the interface yours.** New profiles start in Simple view. Choose Barebones for a compact layout or Advanced for more controls. Pick a light or dark theme, choose one of six colour presets (each with its own heart and star colours), and customise keyboard shortcuts. The interface offers 12 languages, including ten preview translations that are stored compressed in the app and load when you choose them. Toolbars move actions that can change places into **More** when space runs out. Some actions always stay in that menu. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
-- **Run quietly in the tray.** Staggered watch startup, verification receipts and read budgets for background rechecks cut idle background load — up to 90 % less CPU, roughly one-third less memory at idle and about 55 % fewer disk reads compared with early 1.2.0 builds on a large Linux profile (Alpha2 measurement; values vary by setup and memory rises under heavy download load). The network history graph keeps recording while the window is hidden. [Performance details](docs/releases/v1.2.0.md#performance)
+- **Run quietly in the tray.** Staggered watch startup, verification receipts and read budgets for background rechecks cut idle background load. In an Alpha2 measurement on a large Linux profile, MeowChan in the tray averaged 14 % CPU (about 90 % less than an early 1.2.0 build), memory settled at 1.2–1.5 GiB after a download wave, and one shared plugin worker used about 50 MiB instead of four at about 55 MiB each. Values vary by setup, and memory rises under heavy download load. The network history graph keeps recording while the window is hidden. [Performance details](docs/releases/v1.2.0.md#performance)
 
 ## New in 1.2.0
 
@@ -49,13 +67,16 @@ MeowChan is a desktop app that watches imageboard threads and boards and saves o
 - Use the **Booru Watchers** tab in Downloads, with a count in its title, a status filter and a **Remove** action for supported watchers.
 - With the new bundled Endchan build, watch and download from `magrathea.endchan.net` as a separate experimental source. Endchan and Magrathea keep separate watches and files but share the plugin switch. [Magrathea setup and upgrade notes](docs/plugins/using-plugins.md#endchan-magrathea)
 - The download queue can skip rereading unchanged originals using verification receipts kept across restarts. Under **Settings → Downloads**, set their lifetime (default 72 hours, range 1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600). **Check local files…** works independently of receipts.
+- Threads that wait for **Confirm storage location** can be confirmed together from the **⋯** menu in Downloads or from **Status → Diagnostics**. MeowChan adopts files that are already there, queues only the missing ones, shows progress and can be cancelled. [Details](docs/Help.md#download-scheduling)
+- Add 2ch archive thread pages such as `https://2ch.life/media/arch/2022-09-23/res/471209.html`. If 2ch no longer serves the originals, MeowChan can save preview images instead and marks the thread accordingly.
+- Technical settings are grouped into collapsible **Advanced** sections with a **Reset group…** button for each.
 - Follow plain-text replies such as `>>123` to captured posts in the Reader, even if the original post did not include a link.
 - In **Settings → Reading & media**, automatic hardware video decoding uses the GPU when possible. Turn it off to use the CPU.
 - Find movable toolbar actions under **More** when they no longer fit on the bar. The Downloads details bar and the Booru gallery toolbar show labels beside their action icons while there is room, and **Check** on the details row names the next watch check.
 - Open the interface in one of ten preview languages that ship compressed and load on demand.
 - Bundled source plugins can share worker processes to save memory, each in its own isolated slot. Set how many may share one worker under **Settings → Storage and limits** (default 8, range 1–32); own builds, marketplace packages, filters and taggers always run in their own process.
-- Cap how many parallel transfers a single source may use within the total limit (**Settings → Downloads**, default 8, range 1–256).
-- Read budgets cap how many MiB per minute background rechecks of saved files and background folder hashing may read (64 MiB/min each by default, adjustable).
+- Cap how many parallel transfers a single source may use within the total limit (**Settings → Downloads**, range 1–256; the default of 256 adds no cap beyond the total limit).
+- Read budgets cap how many MiB per minute background rechecks of saved files and background folder hashing may read (64 MiB/min each by default, adjustable). Receipts also work on Linux; after an upgrade, files MeowChan has already verified get a provisional receipt without being read.
 - Restored watches start spread over a configurable start window (default 120 seconds; 0 starts all first checks at once), and saved media of ended threads is checked only when something changed (on by default).
 - On macOS, clicking the Dock icon restores a window hidden in the tray or minimized.
 
@@ -85,29 +106,11 @@ In the **Gallery**, the heart and five stars mark this cat portrait as a favouri
 
 ## Quick start
 
-1. Choose your package below. On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
+1. Choose your package under [Downloads](#downloads). On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
 2. Open **Settings**, choose a download folder and save. In **Downloads**, paste a supported thread or board URL and choose **Add**. For a board, review the threads you want to watch.
 3. Open **Archive** after posts and media have been saved. Double-click a thread to read it, or right-click and choose **Open in gallery** or **Export as HTML**.
 
 Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
-
-## Downloads
-
-| Platform | Download 1.2.0 |
-| --- | --- |
-| Windows x64 | [ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
-| macOS — Apple Silicon | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
-| macOS — Intel | [DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
-| Linux x64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
-| Linux ARM64 | [AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
-
-[All 1.2.0 packages, including Linux archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256 checksums](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS)
-
-### Platform requirements and upgrades
-
-All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
-
-Before upgrading, close MeowChan and any other writers, then back up the complete profile and media folders. Keep that copy separate so you can restore it if you need to go back. A profile used by 1.2.0 cannot be downgraded to 1.1.3; only a backup made before the upgrade runs with 1.1.3 again. [Backup guide](docs/Help.md#upgrading-and-backups) · [1.1.1 upgrade notes](docs/releases/v1.1.1.md#upgrading-from-110) · [1.1.0 upgrade notes](docs/releases/v1.1.0.md#upgrading-from-102)
 
 ## Build and run
 
