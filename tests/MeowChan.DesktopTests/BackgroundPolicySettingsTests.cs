@@ -267,6 +267,10 @@ public sealed class BackgroundPolicySettingsTests
     {
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
             Config.TrayHostProbeMinutesDefault, Config.TrayHostProbeMinutesMinimum, Config.TrayHostProbeMinutesMaximum),
+        [nameof(Config.CompletionScanVisibleMilliseconds)] = new(config => config.CompletionScanVisibleMilliseconds, (config, value) => config.CompletionScanVisibleMilliseconds = value,
+            Registry.CompletionScanVisibleMillisecondsDefault, Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum),
+        [nameof(Config.CompletionScanTrayMilliseconds)] = new(config => config.CompletionScanTrayMilliseconds, (config, value) => config.CompletionScanTrayMilliseconds = value,
+            Registry.CompletionScanTrayMillisecondsDefault, Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum),
         [nameof(Config.DirtyResourceBudget)] = new(config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value,
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum),
         [nameof(Config.HostRecoverySeconds)] = new(config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value,
@@ -278,6 +282,8 @@ public sealed class BackgroundPolicySettingsTests
     public static TheoryData<string, int, int, int> PlannedRanges => new()
     {
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
+        { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
+        { nameof(Config.CompletionScanTrayMilliseconds), 5_000, 100, 10_000 },
         { nameof(Config.DirtyResourceBudget), 256, 32, 4_096 },
         { nameof(Config.HostRecoverySeconds), 60, 5, 900 },
         { nameof(Config.FollowUpJitterSeconds), 0, 0, 60 },
@@ -375,6 +381,11 @@ public sealed class BackgroundPolicySettingsTests
     [Theory]
     [InlineData("budgets.trayHostProbeMinutes")]
     [InlineData("budgets.trayHostProbeMinutesHint")]
+    [InlineData("budgets.completionScanVisibleMilliseconds")]
+    [InlineData("budgets.completionScanVisibleMillisecondsHint")]
+    [InlineData("budgets.completionScanTrayMilliseconds")]
+    [InlineData("budgets.completionScanTrayMillisecondsHint")]
+    [InlineData("settings.unitMilliseconds")]
     [InlineData("budgets.dirtyResourceBudget")]
     [InlineData("budgets.dirtyResourceBudgetHint")]
     [InlineData("budgets.hostRecoverySeconds")]

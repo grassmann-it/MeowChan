@@ -215,6 +215,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
                 RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
             };
+            _registry.SetCompletionScanSpacing(Config.CompletionScanVisibleMilliseconds, Config.CompletionScanTrayMilliseconds);
             _registry.PrepareProfileProducers(_profileLease);
             ApplyBooruCatalogLimit();
             _booruProducers = new MeowChan.Booru.BooruProducerLifecycle(_profileLease.Admission);
@@ -774,6 +775,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
                     PublishConfig(candidate);
                 }, admission).ConfigureAwait(false);
+            _registry.SetCompletionScanSpacing(candidate.CompletionScanVisibleMilliseconds, candidate.CompletionScanTrayMilliseconds);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
             _downloadQueue.CheckInactiveMediaOnlyOnChange = candidate.CheckInactiveMediaOnlyOnChange;
             _downloadQueue.CompletedMediaVerificationHours = candidate.CompletedMediaVerificationHours;

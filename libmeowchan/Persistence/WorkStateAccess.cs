@@ -27,6 +27,8 @@ internal readonly record struct MediaWorkKey(string Url, long Generation, string
         media.MediaIdentifier, media.Variant, media.DestinationPath);
 }
 
+internal readonly record struct WorkCacheChange(string Url, MediaWorkKey[]? MediaKeys);
+
 internal static class WorkStateComparison
 {
     // MediaAttachmentReferences supplies immutable value equality, including JSON roundtrips.
@@ -52,7 +54,9 @@ internal sealed class WorkStateAccess
     /// <summary>Distinct dirty resources tracked between two projections before one full, consistent reread (P-072).</summary>
     internal const int DirtyResourceBudgetDefault = 256, DirtyResourceBudgetMinimum = 32, DirtyResourceBudgetMaximum = 4_096;
     private int _dirtyBudget = DirtyResourceBudgetDefault;
-    private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+    // null is an unknown change: only a full read of this watch can resolve it.
+    private const int MediaKeysPerResourceBudget = 64;
+    private readonly Dictionary<string, HashSet<MediaWorkKey>?> _dirty = new(StringComparer.Ordinal);
     private bool _rebuild = true;
     private long _dirtyOverflows;
     private long _resourcePoints, _mediaPoints, _conditionalWrites, _fallbackReads, _fallbackWrites;
@@ -147,16 +151,30 @@ internal sealed class WorkStateAccess
             PerformanceDiagnostics.Record("work.conditional", "confirmed-after-error", watch: next.ResourceUrl, asset: next.MediaIdentifier, epoch: next.Generation);
             committed = true;
         }
-        if (committed) MarkDirty(next.ResourceUrl);
+        if (committed)
+        {
+            if (_store is WorkStateStore) MarkMediaDirty(MediaWorkKey.Of(next));
+            else MarkDirty(next.ResourceUrl);
+        }
         return committed;
     }
 
-    internal void MarkDirty(string url)
+    internal void MarkDirty(string url) => MarkDirty(url, null);
+    internal void MarkMediaDirty(MediaWorkKey key) => MarkDirty(key.Url, key);
+
+    private void MarkDirty(string url, MediaWorkKey? key)
     {
         lock (_sync)
         {
             if (_rebuild) return;
-            if (_dirty.Count >= _dirtyBudget && !_dirty.Contains(url))
+            if (_dirty.TryGetValue(url, out HashSet<MediaWorkKey>? keys))
+            {
+                if (keys == null) return;
+                if (key == null || keys.Add(key.Value) && keys.Count > MediaKeysPerResourceBudget)
+                    _dirty[url] = null;
+                return;
+            }
+            if (_dirty.Count >= _dirtyBudget)
             {
                 int tracked = _dirty.Count;
                 _dirty.Clear();
@@ -164,20 +182,41 @@ internal sealed class WorkStateAccess
                 Interlocked.Increment(ref _dirtyOverflows);
                 PerformanceDiagnostics.Record("work.dirty", "overflow", value: tracked + 1);
             }
-            else _dirty.Add(url);
+            else _dirty.Add(url, key == null ? null : new() { key.Value });
         }
     }
 
-    internal bool IsDirty(string url) { lock (_sync) return _rebuild || _dirty.Contains(url); }
+    // Called under the URL fence: include writes committed since the batch was detached.
+    // A global rebuild still belongs to the next batch and must not be consumed here.
+    internal MediaWorkKey[]? MergeLatestMediaKeys(WorkCacheChange change)
+    {
+        lock (_sync)
+        {
+            if (_rebuild) return null;
+            if (!_dirty.Remove(change.Url, out HashSet<MediaWorkKey>? newer)) return change.MediaKeys;
+            if (newer == null || change.MediaKeys == null) return null;
+            newer.UnionWith(change.MediaKeys);
+            return newer.Count <= MediaKeysPerResourceBudget ? newer.ToArray() : null;
+        }
+    }
+
+    internal bool IsDirty(string url) { lock (_sync) return _rebuild || _dirty.ContainsKey(url); }
     internal void ClearDirty(string url) { lock (_sync) if (!_rebuild) _dirty.Remove(url); }
     internal void InvalidateAll() { lock (_sync) { _rebuild = true; _dirty.Clear(); } }
     internal (bool Full, string[] Urls) TakeDirty()
     {
+        var (full, changes) = TakeDirtyChanges();
+        return (full, changes.Select(change => change.Url).ToArray());
+    }
+
+    internal (bool Full, WorkCacheChange[] Changes) TakeDirtyChanges()
+    {
         lock (_sync)
         {
-            (bool, string[]) batch = (_rebuild, _dirty.ToArray());
+            WorkCacheChange[] changes = _dirty.Select(entry => new WorkCacheChange(entry.Key, entry.Value?.ToArray())).ToArray();
+            bool full = _rebuild;
             _rebuild = false; _dirty.Clear();
-            return batch;
+            return (full, changes);
         }
     }
     internal (bool Full, int Count) DirtyCount { get { lock (_sync) return (_rebuild, _dirty.Count); } }
@@ -207,18 +246,20 @@ internal sealed class WorkStateAccess
         MarkDirty(resource.Url);
         return result;
     }
-    internal WorkResource? CommitStateUnderFence(WorkResource resource, ProfileAdmissionToken? admission = null)
+    internal WorkResource? CommitStateUnderFence(WorkResource resource, ProfileAdmissionToken? admission = null,
+        WorkResource? expected = null, (long Connection, long Version)? projectionVersion = null)
     {
-        if (_store is not WorkStateStore sqlite) return CommitStateUnderFenceCore(resource, admission);
-        if (admission != null) return sqlite.RunAdmitted(admission, () => CommitStateUnderFenceCore(resource, admission));
+        if (_store is not WorkStateStore sqlite) return CommitStateUnderFenceCore(resource, expected, projectionVersion);
+        if (admission != null) return sqlite.RunAdmitted(admission, () => CommitStateUnderFenceCore(resource, expected, projectionVersion));
         using ProfileAdmissionToken local = sqlite.ProfileLease.Admission.EnterStoreWriter();
-        return sqlite.RunAdmitted(local, () => CommitStateUnderFenceCore(resource, local));
+        return sqlite.RunAdmitted(local, () => CommitStateUnderFenceCore(resource, expected, projectionVersion));
     }
 
-    private WorkResource? CommitStateUnderFenceCore(WorkResource resource, ProfileAdmissionToken? admission)
+    private WorkResource? CommitStateUnderFenceCore(WorkResource resource, WorkResource? expected,
+        (long Connection, long Version)? projectionVersion)
     {
         WorkResource? result;
-        try { result = _store is WorkStateStore sqlite ? sqlite.CommitStateCore(resource)
+        try { result = _store is WorkStateStore sqlite ? sqlite.CommitStateCore(resource, expected, projectionVersion)
             : _store is IConditionalWorkStateStore fast ? fast.CommitStateUnderFence(resource) : _store.CommitState(resource); }
         catch (Exception error) when (_store is not WorkStateStore || error is not InvalidOperationException)
         {

@@ -144,6 +144,8 @@ public static class SettingsTransfer
             HostRecoverySeconds = source.HostRecoverySeconds,
             DirtyResourceBudget = source.DirtyResourceBudget,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
+            CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
+            CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,
             SlashTagSuggestionCount = source.SlashTagSuggestionCount,
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,

@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -84,6 +83,16 @@ public sealed partial class Registry : IAsyncDisposable
     private readonly HashSet<Task> _backgroundTasks = new HashSet<Task>();
     private readonly object _shutdownLock = new object();
     private bool _stopping;
+    internal const int CompletionScanVisibleMillisecondsDefault = 200;
+    internal const int CompletionScanVisibleMillisecondsMinimum = 50;
+    internal const int CompletionScanVisibleMillisecondsMaximum = 2_000;
+    internal const int CompletionScanTrayMillisecondsDefault = 5_000;
+    internal const int CompletionScanTrayMillisecondsMinimum = 100;
+    internal const int CompletionScanTrayMillisecondsMaximum = 10_000;
+    // Keep debounce time independent of the queue's retry and expiry clock.
+    internal TimeProvider CompletionScanClock { get; init; } = TimeProvider.System;
+    private volatile int _completionScanVisibleMilliseconds = CompletionScanVisibleMillisecondsDefault;
+    private volatile int _completionScanTrayMilliseconds = CompletionScanTrayMillisecondsDefault;
     private int _completionScanQueued;
     private int _completionScanVersion;
     private long? _lastCompletionScanEnd;
@@ -1209,6 +1218,16 @@ public sealed partial class Registry : IAsyncDisposable
 
     internal void SetCompletionWindowVisible(bool visible) => _completionWindowVisible = visible;
 
+    internal void SetCompletionScanSpacing(int visibleMilliseconds, int trayMilliseconds)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(visibleMilliseconds, CompletionScanVisibleMillisecondsMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(visibleMilliseconds, CompletionScanVisibleMillisecondsMaximum);
+        ArgumentOutOfRangeException.ThrowIfLessThan(trayMilliseconds, CompletionScanTrayMillisecondsMinimum);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trayMilliseconds, CompletionScanTrayMillisecondsMaximum);
+        _completionScanVisibleMilliseconds = visibleMilliseconds;
+        _completionScanTrayMilliseconds = trayMilliseconds;
+    }
+
     private void SignalChanged()
     {
         if (_workStore == null || _stopping)
@@ -1227,17 +1246,17 @@ public sealed partial class Registry : IAsyncDisposable
                     {
                         if (_lastCompletionScanEnd is long last)
                         {
-                            // A hidden window has no visible completion to catch: slow the durable completion sweep
-                            // from five per second to one every five seconds. The next visible capture reads the
-                            // newest state; a completion that arrives meanwhile keeps its wakeup below.
-                            TimeSpan spacing = _completionWindowVisible ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(5);
-                            TimeSpan remaining = spacing - Stopwatch.GetElapsedTime(last);
+                            // Sample the current policy for this wait. Changes do not cancel or postpone an
+                            // already scheduled wakeup, and signals during the wait coalesce into that scan.
+                            int spacing = _completionWindowVisible ? _completionScanVisibleMilliseconds : _completionScanTrayMilliseconds;
+                            TimeSpan remaining = TimeSpan.FromMilliseconds(spacing) - CompletionScanClock.GetElapsedTime(last);
                             if (remaining > TimeSpan.Zero)
-                                await Task.Delay(remaining, _queue.StoppingToken).ConfigureAwait(false);
+                                await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                                    CompletionScanClock, _queue.StoppingToken).ConfigureAwait(false);
                         }
                         scanned = Volatile.Read(ref _completionScanVersion);
                         await TryCompleteAsync(admission).ConfigureAwait(false);
-                        _lastCompletionScanEnd = Stopwatch.GetTimestamp();
+                        _lastCompletionScanEnd = CompletionScanClock.GetTimestamp();
                     } while (!_stopping && scanned != Volatile.Read(ref _completionScanVersion));
                 }
                 catch (OperationCanceledException) when (_queue.StoppingToken.IsCancellationRequested)
@@ -1317,24 +1336,20 @@ public sealed partial class Registry : IAsyncDisposable
         if (_queue.HasOutstandingDownloads(thread) || work.IsDirty(state.Url)
             || !_workCacheEntries.TryGetValue(state.Url, out WorkCacheEntry? cached)
             || cached.Generation != state.Generation) return false;
-        IReadOnlyList<MediaWork> media = cached.Snapshot.Media;
-        DateTimeOffset now = _queue.UtcNow;
-        if (state.Intent == WorkIntent.Repairing)
+        if (!cached.Counts.CanComplete(state.Intent, state.EndObservedAt, _queue.UtcNow)) return false;
+        WorkResource? committed = work.CommitStateUnderFence(state with { Intent = WorkIntent.Completed }, admission,
+            expected: state, projectionVersion: _workProjectionVersion);
+        if (committed == null)
         {
-            if (media.Any(item => item.ManualAttempt && !item.RequiresTargetConfirmation)) return false;
+            if (_workStore is WorkStateStore sqlite && sqlite.ReadProjectionVersion() != _workProjectionVersion)
+            {
+                work.InvalidateAll();
+                SignalChanged();
+            }
+            return false;
         }
-        else
-        {
-            if (media.Any(item => item.Status == MediaWorkStatus.NeedsIntervention ||
-                item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) && item.HttpStatus != 404)) return false;
-            if (media.Any(item => item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded or MediaWorkStatus.Expired))) return false;
-            if (media.Any(item => item.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) &&
-                (state.EndObservedAt == null || now < state.EndObservedAt.Value.AddHours(12)))) return false;
-        }
-        WorkResource? committed = work.CommitStateUnderFence(state with { Intent = WorkIntent.Completed }, admission);
-        if (committed == null) return false;
         _workResources[key] = committed.RuntimeCopy();
-        _workCacheEntries[state.Url] = CreateWorkCacheEntry(committed, media);
+        _workCacheEntries[state.Url] = CreateWorkCacheEntry(committed, cached.Snapshot.Media, cached.Counts);
         work.ClearDirty(state.Url);
         return true;
     }

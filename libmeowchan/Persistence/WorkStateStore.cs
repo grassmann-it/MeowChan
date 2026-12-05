@@ -284,10 +284,12 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     }
 
     internal bool TryCommitMediaAdmitted(MediaWork next, MediaWork? expected, ProfileAdmissionToken admission) =>
-        _lease.RunStoreWrite(admission, () =>
+        RunAdmitted(admission, () =>
         {
+            WorkStateAccess access = WorkStateAccess.For(this);
+            using IDisposable fence = access.Enter(next.ResourceUrl);
             bool result = TryCommitMediaCore(next, expected);
-            if (result) WorkStateAccess.For(this).MarkDirty(next.ResourceUrl);
+            if (result) access.MarkMediaDirty(MediaWorkKey.Of(next));
             return result;
         });
 
@@ -297,7 +299,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     // would reject an already accepted operation after Dispose requests release.
     internal bool TryCommitMediaCore(MediaWork next, MediaWork? expected) => _lease.RunExclusive(() =>
     {
-        Validate(next);
+        ValidateMedia(next);
         using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? owner = FindResource(db, transaction, next.ResourceUrl);
@@ -390,7 +392,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         {
             using IDisposable fence = WorkStateAccess.For(this).Enter(media.ResourceUrl);
             bool result = CommitMediaCore(media);
-            if (result) WorkStateAccess.For(this).MarkDirty(media.ResourceUrl);
+            if (result) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(media));
             return result;
         });
 
@@ -435,13 +437,15 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     // Internal continuation only; caller must already hold an accepted
     // Startup/Ordinary use-pin and the resource fence.
-    internal WorkResource? CommitStateCore(WorkResource resource) => _lease.RunExclusive(() =>
+    internal WorkResource? CommitStateCore(WorkResource resource, WorkResource? expected = null,
+        (long Connection, long Version)? projectionVersion = null) => _lease.RunExclusive(() =>
     {
         Validate(resource);
         using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? previous = FindResource(db, transaction, resource.Url);
-        if (previous == null || previous.Generation != resource.Generation) return null;
+        if (projectionVersion is { } version && GetProjectionVersion(db, transaction) != version) return null;
+        if (previous == null || previous.Generation != resource.Generation || expected != null && previous.RuntimeCopy() != expected.RuntimeCopy()) return null;
         if (previous.Intent == WorkIntent.Suppressed && resource.Intent != WorkIntent.Suppressed) return null;
         if (previous.EndObservedAt != null && resource.EndObservedAt != previous.EndObservedAt)
             throw new InvalidOperationException("The first observed source end is immutable within a generation.");
@@ -456,7 +460,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     private bool CommitMediaCore(MediaWork media) => _lease.RunExclusive(() =>
     {
-        Validate(media);
+        ValidateMedia(media);
         using ProfileSqliteSession.SessionConnection db = Open();
         using SqliteTransaction transaction = db.BeginTransaction();
         WorkResource? owner = FindResource(db, transaction, media.ResourceUrl);
@@ -822,6 +826,21 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return command.ExecuteScalar() != null;
     }
 
+    internal (long Connection, long Version) ReadProjectionVersion() => RunRead(() =>
+    {
+        using ProfileSqliteSession.SessionConnection db = Session.ObserveExternalChanges();
+        return GetProjectionVersion(db);
+    });
+
+    private static (long Connection, long Version) GetProjectionVersion(ProfileSqliteSession.SessionConnection db,
+        SqliteTransaction? transaction = null)
+    {
+        using SqliteCommand command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "PRAGMA data_version";
+        return (db.Generation, (long)command.ExecuteScalar()!);
+    }
+
     private ProfileSqliteSession.SessionConnection OpenReadOnly() => Session.Read();
 
     // Only admitted runtime cores use the writer.
@@ -936,11 +955,16 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         command.ExecuteNonQuery();
     }
 
-    private static T Read<T>(string payload)
+    private readonly WorkMediaDerivationCache _mediaDerivations = new();
+    internal long MediaKeyDerivations => _mediaDerivations.SuccessfulDerivations;
+
+    private void ValidateMedia(MediaWork media) => Validate(media, _mediaDerivations);
+
+    private static T Read<T>(string payload, WorkMediaDerivationCache? mediaDerivations = null)
     {
         T value = JsonSerializer.Deserialize<T>(payload, Json) ?? throw new InvalidDataException("A work state row contains null.");
         if (value is WorkResource resource) Validate(resource);
-        if (value is MediaWork media) Validate(media);
+        if (value is MediaWork media) Validate(media, mediaDerivations);
         return value;
     }
     internal static void Validate(WorkResource resource)
@@ -949,7 +973,9 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             || !Enum.IsDefined(resource.Intent) || !Enum.IsDefined(resource.Source))
             throw new InvalidDataException("Invalid durable watch intent.");
     }
-    internal static void Validate(MediaWork media)
+    internal static void Validate(MediaWork media) => Validate(media, null);
+
+    private static void Validate(MediaWork media, WorkMediaDerivationCache? mediaDerivations)
     {
         if (!Uri.TryCreate(media.ResourceUrl, UriKind.Absolute, out _) || !Uri.TryCreate(media.DownloadUrl, UriKind.Absolute, out _)
             || !Path.IsPathFullyQualified(media.DestinationPath) || string.IsNullOrEmpty(media.MediaIdentifier)
@@ -968,10 +994,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         // New optional evidence is strict without making historical payloads unreadable.
         MediaIntegrityValidation.ValidateSha1(media.ExpectedSha1);
         MediaIntegrityValidation.ValidateSizeHint(media.ProviderSizeHint);
-        foreach (AttachmentRevisionReference reference in media.AttachmentReferences)
-            if (reference == null || reference.RevisionKey != MediaRevisionKeys.CreateAttachmentKey(reference.Resource, reference.PostId, reference.Position, provider)
-                || media.AcquisitionRevisionKey != MediaRevisionKeys.CreateAcquisitionKey(reference.Resource, provider))
-                throw new InvalidDataException("Invalid durable attachment reference.");
+        WorkMediaDerivationCache.Validate(provider, media.AcquisitionRevisionKey, media.AttachmentReferences, mediaDerivations);
     }
 }
 
