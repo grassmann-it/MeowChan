@@ -233,6 +233,63 @@ public sealed class SharedWorkerHostTests
     }
 
     [Fact]
+    public async Task DisposingSlotQueuedAtFrameWriterUnloadsItAndKeepsSiblingOnSameProcess()
+    {
+        using TempWorkspace workspace = new();
+        TimeSpan grace = TimeSpan.FromSeconds(1);
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumProductionWorkers = 1,
+            MaximumSharedPluginsPerWorker = 2,
+            CancellationGrace = grace,
+            OperationTimeout = Deadline
+        });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        PluginArtifact artifact = ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "fixture-queued-unload");
+        PluginConfiguration configuration = ConfigFor("cfg-fixture", "fixture", "danbooru");
+        RecordingServices services = new(_ => "sibling alive");
+
+        await using IPluginWorkerClient first = await manager.StartAsync(launch, artifact, configuration, services, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient sibling = await manager.StartAsync(launch, artifact, configuration, services, sharingGroup: "bundled-sources");
+        PluginWorkerIdentity releasedIdentity = first.Identity;
+        int pid = Assert.IsType<int>(first.Snapshot.ProcessId);
+        Assert.Equal(pid, sibling.Snapshot.ProcessId);
+        WorkerConnection connection = Assert.IsType<WorkerConnection>(Assert.IsType<PluginWorkerClient>(first).CurrentConnection);
+        SemaphoreSlim writer = GetFrameWriter(connection);
+
+        Assert.True(await writer.WaitAsync(Deadline));
+        Task disposal;
+        int slotsWhileBlocked;
+        try
+        {
+            disposal = first.DisposeAsync().AsTask();
+            // Keep the frame queued past the old unload deadline, not just briefly contended.
+            await Task.WhenAny(disposal, Task.Delay(grace * 2));
+            slotsWhileBlocked = manager.SampleDetailedResources().ActiveSlots;
+        }
+        finally { writer.Release(); }
+        await disposal.WaitAsync(Deadline);
+        Assert.Equal(1, manager.SampleDetailedResources().ActiveSlots);
+
+        // A fresh describe with the old ID must succeed in this exact worker. Seeing one
+        // slot in the host alone would also pass if the worker had leaked the original slot.
+        using CancellationTokenSource timeout = new(Deadline);
+        _ = await connection.AttachSlotAsync(releasedIdentity, artifact, new Dictionary<string, string>(),
+            configuration, services, timeout.Token);
+        await connection.DetachSlotAsync(releasedIdentity).WaitAsync(Deadline);
+        Assert.Equal(2, slotsWhileBlocked);
+
+        await using IPluginWorkerClient replacement = await manager.StartAsync(launch, artifact, configuration, services,
+            cancellationToken: timeout.Token, sharingGroup: "bundled-sources");
+        Assert.Equal(pid, replacement.Snapshot.ProcessId);
+        Assert.Equal(2, manager.SampleDetailedResources().ActiveSlots);
+        SdkThreadSnapshot thread = Assert.IsType<SdkThreadSnapshot>(await sibling.ReadThreadAsync(
+            new(new("fixture", "b", "http")), new("fixture/b/http", 1), timeout.Token));
+        Assert.Equal("sibling alive", Assert.Single(thread.Snapshot.Posts).Text);
+        Assert.Equal(pid, sibling.Snapshot.ProcessId);
+    }
+
+    [Fact]
     public async Task CancellingRequestQueuedAtFrameWriterKeepsSiblingOnSameProcess()
     {
         using TempWorkspace workspace = new();
@@ -255,8 +312,7 @@ public sealed class SharedWorkerHostTests
         Assert.Equal(pid, sibling.Snapshot.ProcessId);
         WorkerConnection connection = Assert.IsType<WorkerConnection>(Assert.IsType<PluginWorkerClient>(first).CurrentConnection);
         Assert.Same(connection, Assert.IsType<PluginWorkerClient>(sibling).CurrentConnection);
-        FrameCodec codec = Assert.IsType<FrameCodec>(typeof(WorkerConnection).GetField("_codec", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection));
-        SemaphoreSlim writer = Assert.IsType<SemaphoreSlim>(typeof(FrameCodec).GetField("_writer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(codec));
+        SemaphoreSlim writer = GetFrameWriter(connection);
         using CancellationTokenSource cancellation = new();
 
         Assert.True(await writer.WaitAsync(Deadline));
@@ -404,6 +460,12 @@ public sealed class SharedWorkerHostTests
         {
             await using PluginWorkerManager manager = new(new() { MaximumSharedPluginsPerWorker = sharedLimit });
         });
+    }
+
+    private static SemaphoreSlim GetFrameWriter(WorkerConnection connection)
+    {
+        FrameCodec codec = Assert.IsType<FrameCodec>(typeof(WorkerConnection).GetField("_codec", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(connection));
+        return Assert.IsType<SemaphoreSlim>(typeof(FrameCodec).GetField("_writer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(codec));
     }
 
     private static async Task WaitExitedAsync(int pid)

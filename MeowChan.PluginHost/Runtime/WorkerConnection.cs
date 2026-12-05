@@ -257,18 +257,28 @@ internal sealed class WorkerConnection : IAsyncDisposable
 
     internal async Task DetachSlotAsync(PluginWorkerIdentity slotIdentity)
     {
-        if (!_slots.ContainsKey(slotIdentity.InstanceId)) return;
-        try
+        if (!SupportsMultiplexing || !_slots.ContainsKey(slotIdentity.InstanceId)) return;
+        if (IsAlive)
         {
-            if (IsAlive && SupportsMultiplexing)
+            try
             {
-                using CancellationTokenSource grace = new(_options.CancellationGrace);
-                _ = await InvokeSlotAsync<UnloadSlotRequest, UnloadSlotResponse>(slotIdentity, ProtocolVersion.UnloadOperation,
-                    new(), null, _options.CancellationGrace, grace.Token).ConfigureAwait(false);
+                UnloadSlotResponse response = await InvokeSlotAsync<UnloadSlotRequest, UnloadSlotResponse>(slotIdentity,
+                    ProtocolVersion.UnloadOperation, new(), null, _options.CancellationGrace, CancellationToken.None).ConfigureAwait(false);
+                if (!response.Unloaded)
+                    throw new PluginWorkerException("protocol", "Invalid or closed worker protocol.");
+            }
+            catch (Exception exception)
+            {
+                // An unload may not be safe to repeat once published. If it cannot be
+                // confirmed, retire the connection rather than reusing uncertain capacity.
+                if (IsAlive)
+                {
+                    Fail(exception);
+                    _processTree.Kill();
+                }
             }
         }
-        catch (Exception) { }
-        finally { _slots.TryRemove(slotIdentity.InstanceId, out _); }
+        _slots.TryRemove(slotIdentity.InstanceId, out _);
     }
 
     public Task<TResponse> InvokeAsync<TRequest, TResponse>(string operation, TRequest request,
@@ -289,7 +299,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
             slot.Identity.ExecutionRevision, slot.Identity.ConfigurationRevision, context?.ResourceId, context?.Generation,
             context?.RuleRevision, context?.GrantRevision, null, WireJson.NullElement);
         WireEnvelope<TRequest> outbound = correlation.WithPayload("request", request);
-        using CancellationTokenSource deadline = new(timeout);
+        bool unloading = operation == ProtocolVersion.UnloadOperation;
+        // Cleanup is required even if the writer is busy for longer than the reply
+        // grace. Bound that wait separately in case the transport is genuinely stuck.
+        using CancellationTokenSource deadline = new(unloading ? _options.OperationTimeout : timeout);
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token, _lifetime.Token);
         Pending pending = new(slot, correlation, context, lifetime.Token, request);
         // A typed booru operation owns exactly one booru job for all of its host HTTP
@@ -306,6 +319,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         {
             await _codec.TryWritePayloadAsync(outbound, publish =>
             {
+                if (unloading) deadline.CancelAfter(timeout);
                 publicationStarted = true;
                 publish();
                 return true;
@@ -325,9 +339,10 @@ internal sealed class WorkerConnection : IAsyncDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || deadline.IsCancellationRequested)
         {
-            // Before publication there is nothing for the worker to acknowledge. Once it
-            // starts, the codec finishes the frame and keeps cancel ordered behind it.
-            if (publicationStarted)
+            // Before publication there is nothing for the worker to acknowledge. Once a
+            // call starts publishing, the codec keeps cancel ordered behind its frame.
+            // Unload is a control request; its owner retires the connection on timeout.
+            if (publicationStarted && !unloading)
             {
                 try
                 {
