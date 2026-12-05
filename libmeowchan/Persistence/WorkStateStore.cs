@@ -44,6 +44,16 @@ public sealed record WorkResource
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public FailureInfo? ArchiveOnceFailure { get; init; }
     public string? FinalSnapshotJson { get; init; }
+
+    /// <summary>
+    /// The long-lived in-memory form of this row. The durable final snapshot text stays only while an unfinished
+    /// one-time archive still needs it (<see cref="CapturePending"/>); otherwise the parsed snapshot on the watch is
+    /// the runtime owner and the text must not be kept as a second UTF-16 copy in every cache.
+    /// </summary>
+    internal WorkResource RuntimeCopy() => CapturePending || FinalSnapshotJson == null ? this : WithoutFinalSnapshot();
+
+    /// <summary>The row without the final snapshot text; for holders that never read it (queue owners, the work cache).</summary>
+    internal WorkResource WithoutFinalSnapshot() => FinalSnapshotJson == null ? this : this with { FinalSnapshotJson = null };
 }
 
 public sealed record MediaWork
@@ -406,7 +416,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         if (previous.Intent == WorkIntent.Suppressed && resource.Intent != WorkIntent.Suppressed) return null;
         if (previous.EndObservedAt != null && resource.EndObservedAt != previous.EndObservedAt)
             throw new InvalidOperationException("The first observed source end is immutable within a generation.");
-        WriteResource(db, transaction, resource);
+        // Runtime copies omit the final snapshot text once it is no longer needed. A state write must keep the
+        // durable text instead of erasing it with such a copy; the caller still receives its runtime form.
+        WorkResource stored = resource.FinalSnapshotJson == null && previous.FinalSnapshotJson != null
+            ? resource with { FinalSnapshotJson = previous.FinalSnapshotJson } : resource;
+        WriteResource(db, transaction, stored);
         transaction.Commit();
         return resource;
     });
@@ -773,6 +787,12 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     // and a damaged row is never cached: it keeps failing locally exactly as before. Outside a scope (and after
     // the last scope ends) every read parses again and nothing is retained.
     internal const int SharedPayloadLimit = 65_536;
+    /// <summary>
+    /// Rows above this text size (typically a finished thread's final snapshot) are parsed per read instead of being
+    /// kept in the startup sharing cache: the cache would retain the payload text as key and the parsed copy together,
+    /// which is exactly the GiB-sized duplication the tray footprint must avoid. Small rows still share as before.
+    /// </summary>
+    internal const int SharedPayloadTextLimit = 64 * 1024;
     private readonly object _sharedGate = new();
     private int _sharingScopes;
     private Dictionary<string, WorkResource>? _sharedResources;
@@ -830,13 +850,14 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         }
         T value = Read<T>(payload);
         Interlocked.Increment(ref _payloadParses);
-        lock (_sharedGate)
-        {
-            if (value is WorkResource parsedResource && _sharedResources is { Count: < SharedPayloadLimit } resources)
-                resources.TryAdd(payload, parsedResource);
-            else if (value is MediaWork parsedMedia && _sharedMedia is { Count: < SharedPayloadLimit } media)
-                media.TryAdd(payload, parsedMedia);
-        }
+        if (payload.Length <= SharedPayloadTextLimit)
+            lock (_sharedGate)
+            {
+                if (value is WorkResource parsedResource && _sharedResources is { Count: < SharedPayloadLimit } resources)
+                    resources.TryAdd(payload, parsedResource);
+                else if (value is MediaWork parsedMedia && _sharedMedia is { Count: < SharedPayloadLimit } media)
+                    media.TryAdd(payload, parsedMedia);
+            }
         return value;
     }
 

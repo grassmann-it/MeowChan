@@ -512,6 +512,10 @@ public sealed partial class Registry : IAsyncDisposable
                 try { added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url), admission: admission).ConfigureAwait(false)); }
                 catch (Exception exception) { warnings.Add($"Could not start restored watch '{resource.Url}': {exception.Message}. Its saved entry was retained."); }
             }
+            // No settled final snapshot text may survive restore in the long-lived resource map, even when a watch
+            // could not be re-admitted. Unfinished one-time archives keep it for their retry.
+            foreach (ResourceKey key in _workResources.Keys.ToArray())
+                _workResources[key] = _workResources[key].RuntimeCopy();
         }
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
@@ -652,6 +656,9 @@ public sealed partial class Registry : IAsyncDisposable
                         contentThread, outputRoot, restored: !persist).ConfigureAwait(false);
                 // Bind captured decisions before restoring media work; resumed transfers use the same rule path.
                 if (durable != null) _queue.BindWork(resource.Thread, durable);
+                // The watch owns the parsed final snapshot now. Keeping the durable text here as well multiplied it
+                // by every thread. An unfinished one-time archive keeps it until its capture is settled.
+                if (durable != null) _workResources[resource.Key] = durable.RuntimeCopy();
                 if (resource.Thread is BaseThread thread)
                     SeedThreadEndgame(thread);
                 // Thread notifications are coalesced and carry no property name. Request progress and routine
@@ -765,7 +772,7 @@ public sealed partial class Registry : IAsyncDisposable
                 state == ThreadSourceState.Archived ? ThreadSourceStateValue.Archived : ThreadSourceStateValue.NotFound,
                 observed, finalSnapshot == null ? null : JsonSerializer.Serialize(finalSnapshot), admission);
             if (committed == null) return;
-            _workResources[key] = committed;
+            _workResources[key] = committed.RuntimeCopy();
             _queue.UpdateWorkOwner(thread, committed);
         }
         finally { _gate.Release(); }
@@ -781,7 +788,7 @@ public sealed partial class Registry : IAsyncDisposable
             if (!_watches.TryGetValue(key, out Watch? watch) || !ReferenceEquals(watch.Thread, thread) || watch.Stopping
                 || !_workResources.TryGetValue(key, out WorkResource? current) || !current.CapturePending) return;
             WorkResource? committed = CommitWorkState(current with { CapturePending = false }, admission);
-            if (committed != null) { _workResources[key] = committed; _queue.UpdateWorkOwner(thread, committed); }
+            if (committed != null) { _workResources[key] = committed.RuntimeCopy(); _queue.UpdateWorkOwner(thread, committed); }
         }
         finally { _gate.Release(); }
         SignalChanged();
@@ -834,6 +841,7 @@ public sealed partial class Registry : IAsyncDisposable
             {
                 state = WorkStateAccess.For(_workStore).FindResource(resource.Url);
                 if (state == null) return 0;
+                state = state.RuntimeCopy();
                 _workResources[resource.Key] = state;
             }
             if (state.Intent != WorkIntent.Completed || ArchiveCleanupWait(resource, state.OutputRoot) != null) return 0;
@@ -1291,7 +1299,7 @@ public sealed partial class Registry : IAsyncDisposable
         }
         WorkResource? committed = work.CommitStateUnderFence(state with { Intent = WorkIntent.Completed }, admission);
         if (committed == null) return false;
-        _workResources[key] = committed;
+        _workResources[key] = committed.RuntimeCopy();
         _workCacheEntries[state.Url] = CreateWorkCacheEntry(committed, media);
         work.ClearDirty(state.Url);
         return true;

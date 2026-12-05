@@ -39,7 +39,8 @@ public sealed partial class Registry
     }
 
     private static WorkCacheEntry CreateWorkCacheEntry(WorkResource resource, IReadOnlyList<MediaWork> media)
-        => new(resource, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
+        // The cache exists for counts and the completion scan; the final snapshot text is never read here.
+        => new(resource.WithoutFinalSnapshot(), new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, Array.AsReadOnly(media.ToArray())) { ArchiveOnce = resource.ArchiveOnce });
 
     private void RefreshWorkCache(List<string>? warnings = null)

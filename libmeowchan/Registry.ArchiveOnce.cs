@@ -37,7 +37,7 @@ public sealed partial class Registry
             };
             WorkResource committed = CommitWorkState(updated, admission)
                 ?? throw new InvalidOperationException("The one-time archive generation changed.");
-            _workResources[key] = committed;
+            _workResources[key] = committed.RuntimeCopy();
             _queue.UpdateWorkOwner(thread, committed);
         }
         finally { _gate.Release(); }
