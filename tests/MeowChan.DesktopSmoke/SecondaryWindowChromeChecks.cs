@@ -70,13 +70,10 @@ internal static class SecondaryWindowChromeChecks
         Require(Win32Properties.GetWindowCornerPreference(owner) == WindowChrome.CornerPreference(OperatingSystem.IsWindows()),
             "Main window has the wrong corner request for this platform in the system fallback.");
         var key = new MeowChan.Favorites.FavoriteAssetKey(new ResourceId("4chan", "g", "123"), "chrome", "original", new string('a', 64));
-        foreach ((string name, Func<Window> create) in new (string, Func<Window>)[]
+        foreach (string name in new[] { "about", "ratings-manager" })
         {
-            ("about", () => new AboutWindow()),
-            ("ratings-manager", () => new MediaRatingsManagerDialog(owner.SessionHost))
-        })
-        {
-            Window window = create();
+            using MediaRatingsManagerDialog? manager = name == "ratings-manager" ? new(owner.SessionHost) : null;
+            Window window = manager is not null ? manager : new AboutWindow();
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             try

@@ -51,7 +51,7 @@ public sealed class BooruAddUrlTests : IDisposable
     public async Task BlockedPostIsReportedAsContentBlockedAndNeverReachesTheQueue()
     {
         _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
-            BooruUiFixtures.Post(id, BooruOriginalAccess.Available, MeowChan.Booru.BooruRating.Explicit)));
+            BooruUiFixtures.Post(id, BooruOriginalAccess.Available, BooruRating.Explicit)));
         BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
             BooruPostClaimRating.General);
 
