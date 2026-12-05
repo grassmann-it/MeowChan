@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.FolderSources;
@@ -71,26 +72,47 @@ public sealed class FolderSourceReviewDesktopTests : IDisposable
 
         var catalog = host.FolderSourceCatalogForTests;
         var root = catalog.AddRoot(source, "Source", includeSubfolders: true, DateTimeOffset.UtcNow);
-        int caller = Environment.CurrentManagedThreadId;
-        var catalogThread = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        TaskCompletionSource catalogEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Task<FolderSourceScanResult?>> returned = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using ManualResetEventSlim release = new();
         catalog.BeforeFileAccessForTests = () =>
         {
-            if (catalogThread.TrySetResult(Environment.CurrentManagedThreadId) && Environment.CurrentManagedThreadId != caller)
-                Assert.True(release.Wait(TimeSpan.FromSeconds(10)));
+            if (catalogEntered.TrySetResult()) release.Wait();
         };
-        try
+        Thread dispatcher = new(() =>
         {
-            Task<FolderSourceScanResult?> scan = host.RescanFolderSourceAsync(root.Id);
             try
             {
-                Assert.NotEqual(caller, await catalogThread.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-                Assert.False(scan.IsCompleted);
+                Dispatcher.CurrentDispatcher.Invoke(() =>
+                {
+                    returned.SetResult(host.RescanFolderSourceAsync(root.Id));
+                });
             }
-            finally { release.Set(); }
-            Assert.NotNull(await scan.WaitAsync(TimeSpan.FromSeconds(10)));
+            catch (Exception exception) { returned.TrySetException(exception); }
+        }) { IsBackground = true, Name = "Folder rescan test dispatcher" };
+        dispatcher.Start();
+
+        FolderSourceScanResult? result;
+        try
+        {
+            await catalogEntered.Task.WaitAsync(timeout);
+            // The dispatcher must get the task back while the very first catalog access is still held.
+            Task<FolderSourceScanResult?> scan = await returned.Task.WaitAsync(timeout);
+            Assert.False(scan.IsCompleted);
         }
-        finally { catalog.BeforeFileAccessForTests = null; }
+        finally
+        {
+            release.Set();
+            try
+            {
+                // Drain the scan even when the assertion timed out on a blocked dispatcher.
+                Task<FolderSourceScanResult?> scan = await returned.Task.WaitAsync(timeout);
+                result = await scan.WaitAsync(timeout);
+            }
+            finally { catalog.BeforeFileAccessForTests = null; }
+        }
+        Assert.NotNull(result);
     }
 
     [Fact]
