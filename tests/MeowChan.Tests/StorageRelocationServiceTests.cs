@@ -869,7 +869,7 @@ public sealed class StorageRelocationServiceTests
     [InlineData(false)]
     public async Task SwitchingAfterDeviceRenumberingRequiresTheRecordedVolume(bool sameVolume)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using TempDirectory temp = new();
         string source;
         string target;
@@ -910,7 +910,7 @@ public sealed class StorageRelocationServiceTests
     [Fact]
     public async Task LegacyJournalMigratesVolumesBeforeRemountAndStillRefusesUnverifiedLegacyRemount()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using TempDirectory temp = new();
         string source;
         await using (Fixture f = await Fixture.OpenAsync(temp.Path))
@@ -984,7 +984,7 @@ public sealed class StorageRelocationServiceTests
     [Fact]
     public async Task SwitchingLegacyJournalWithRenumberedProfileExplainsRecoveryWithoutChangingTheCheckpoint()
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using TempDirectory temp = new();
         string checkpoint;
         string source;
@@ -1013,7 +1013,7 @@ public sealed class StorageRelocationServiceTests
         byte[] before = File.ReadAllBytes(checkpoint);
 
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => Fixture.OpenAsync(temp.Path, configuredTarget: true));
-        Assert.Contains("Linux remount", error.Message, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsMacOS() ? "macOS remount" : "Linux remount", error.Message, StringComparison.Ordinal);
         Assert.Contains("verified pre-transfer backup", error.Message, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllBytes(checkpoint));
         Assert.Equal(Bytes, File.ReadAllBytes(source));

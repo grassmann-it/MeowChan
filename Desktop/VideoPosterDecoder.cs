@@ -87,7 +87,7 @@ internal static class VideoPosterDecoder
 
     /// <summary>The engine options of every software poster/scrub decode.</summary>
     internal static LibVLC CreateEngine() =>
-        new("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
+        new(VideoDecodingSession.PosterEngineOptions(OperatingSystem.IsMacOS()));
 
     // The delegates and native buffers remain strongly rooted until MediaPlayer.Dispose has
     // returned. Callbacks never throw across the ABI; native stop/disposal never runs in a callback.

@@ -321,6 +321,25 @@ public sealed class MediaStoreManifestTests(ITestOutputHelper output)
         Assert.Null(snapshot.FindAttachmentBinding(key)!.Actual.Sha1);
     }
 
+    [Fact]
+    public void StrictRestoreConflictCheckTreatsCaseVariantNamesAsConflictingOnWindowsAndMacOS()
+    {
+        (string FileName, long Length, string Sha256, string? Md5)[] claims =
+        [
+            ("Image.jpg", 10, new string('a', 64), "md5a"),
+            ("image.jpg", 10, new string('b', 64), "md5b")
+        ];
+        Assert.True(MediaStore.HasConflictingFileClaims(claims, caseInsensitiveFileNames: true));
+        Assert.False(MediaStore.HasConflictingFileClaims(claims, caseInsensitiveFileNames: false));
+
+        (string FileName, long Length, string Sha256, string? Md5)[] matching =
+        [
+            ("Image.jpg", 10, new string('a', 64), "md5a"),
+            ("image.jpg", 10, new string('A', 64), "md5a")
+        ];
+        Assert.False(MediaStore.HasConflictingFileClaims(matching, caseInsensitiveFileNames: true));
+    }
+
     private static DownloadItem Item(StubImageBoard board, string directory, int ordinal, bool bound)
     {
         string id = $"m{ordinal}";

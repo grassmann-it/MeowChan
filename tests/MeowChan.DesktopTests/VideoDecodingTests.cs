@@ -281,4 +281,30 @@ public sealed class VideoDecodingTests
         Assert.Null(dark.Observe(6, false, Seconds(2)));
         Assert.Equal(VideoDecodeFailure.BlackFrames, dark.Observe(9, false, Seconds(4)));
     }
+
+    [Fact]
+    public void SoftwareDecoderOptionsDisableVideoToolboxOnlyOnMacOS()
+    {
+        string[] macSoftware = VideoDecodingSession.PlaybackEngineOptions(automatic: false, isMacOS: true);
+        Assert.Contains(VideoDecodingSession.SoftwareOption, macSoftware);
+        Assert.Contains(VideoDecodingSession.MacDisableHardwareOption, macSoftware);
+        Assert.DoesNotContain(VideoDecodingSession.AutomaticOption, macSoftware);
+
+        string[] macPoster = VideoDecodingSession.PosterEngineOptions(isMacOS: true);
+        Assert.Contains(VideoDecodingSession.SoftwareOption, macPoster);
+        Assert.Contains(VideoDecodingSession.MacDisableHardwareOption, macPoster);
+
+        string[] macAutomatic = VideoDecodingSession.PlaybackEngineOptions(automatic: true, isMacOS: true);
+        Assert.Contains(VideoDecodingSession.AutomaticOption, macAutomatic);
+        Assert.DoesNotContain(VideoDecodingSession.MacDisableHardwareOption, macAutomatic);
+        Assert.DoesNotContain(VideoDecodingSession.SoftwareOption, macAutomatic);
+
+        string[] otherSoftware = VideoDecodingSession.PlaybackEngineOptions(automatic: false, isMacOS: false);
+        Assert.Contains(VideoDecodingSession.SoftwareOption, otherSoftware);
+        Assert.DoesNotContain(VideoDecodingSession.MacDisableHardwareOption, otherSoftware);
+
+        string[] otherPoster = VideoDecodingSession.PosterEngineOptions(isMacOS: false);
+        Assert.Contains(VideoDecodingSession.SoftwareOption, otherPoster);
+        Assert.DoesNotContain(VideoDecodingSession.MacDisableHardwareOption, otherPoster);
+    }
 }

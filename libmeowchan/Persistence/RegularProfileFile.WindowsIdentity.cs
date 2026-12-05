@@ -1,7 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -98,24 +100,109 @@ internal static partial class RegularProfileFile
         }
     }
 
+    // READ_FILE_USN_DATA { MinMajorVersion = 2, MaxMajorVersion = 3 }: omitting the input buffer
+    // defaults MaxMajorVersion to 2, which rejects ReFS volumes whose 128-bit file IDs require V3.
+    internal static readonly byte[] ReadFileUsnDataQuery = [2, 0, 3, 0];
+
     /// <summary>The update sequence number of the file's last change-journal record (FSCTL_READ_FILE_USN_DATA), or null.</summary>
     [SupportedOSPlatform("windows")]
     internal static long? TryReadWindowsChangeSequence(SafeFileHandle file)
     {
         const uint readFileUsnData = 0x000900EB;
-        byte[] record = new byte[1024]; // USN_RECORD header and one NTFS filename
-        if (!WindowsDeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out int size, IntPtr.Zero)
-            || size < 8) return null;
-        int offset = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(4)) switch { 2 => 24, 3 => 40, _ => -1 };
-        if (offset < 0 || size < offset + sizeof(long)) return null;
-        long sequence = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(offset));
+        byte[] record = new byte[1024]; // USN_RECORD header and one NTFS/ReFS filename
+        if (!TryWindowsDeviceIoControl(file, readFileUsnData, ReadFileUsnDataQuery, record, out int size)
+            && !TryWindowsDeviceIoControl(file, readFileUsnData, null, record, out size))
+            return null;
+        return ParseWindowsUsnRecordSequence(record.AsSpan(0, size));
+    }
+
+    internal static long? ParseWindowsUsnRecordSequence(ReadOnlySpan<byte> record)
+    {
+        if (record.Length < 8) return null;
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(record.Slice(4, 2)) switch { 2 => 24, 3 => 40, _ => -1 };
+        if (offset < 0 || record.Length < offset + sizeof(long)) return null;
+        long sequence = BinaryPrimitives.ReadInt64LittleEndian(record.Slice(offset, sizeof(long)));
         return sequence > 0 ? sequence : null;
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static bool TryWindowsDeviceIoControl(SafeFileHandle handle, uint code, byte[]? input, byte[] output,
+        out int bytesReturned)
+    {
+        bytesReturned = 0;
+        if (!handle.IsAsync)
+        {
+            return WindowsDeviceIoControl(handle, code, input, input?.Length ?? 0, output, output.Length,
+                out bytesReturned, IntPtr.Zero) && bytesReturned >= 0 && bytesReturned <= output.Length;
+        }
+
+        // Handles opened with FILE_FLAG_OVERLAPPED (such as FileStream with FileOptions.Asynchronous)
+        // require an OVERLAPPED structure. Setting bit 0 of hEvent suppresses IOCP completion packets
+        // so the ThreadPool completion port never dequeues this temporary NativeOverlapped.
+        using ManualResetEvent completed = new(initialState: false);
+        SafeWaitHandle waitHandle = completed.SafeWaitHandle;
+        bool addedRef = false;
+        GCHandle inputPin = default;
+        GCHandle outputPin = default;
+        GCHandle overlappedPin = default;
+        bool pending = false;
+        try
+        {
+            waitHandle.DangerousAddRef(ref addedRef);
+            NativeOverlapped[] overlapped = new NativeOverlapped[1];
+            overlapped[0].EventHandle = unchecked((IntPtr)((nuint)waitHandle.DangerousGetHandle() | 1u));
+            if (input != null) inputPin = GCHandle.Alloc(input, GCHandleType.Pinned);
+            outputPin = GCHandle.Alloc(output, GCHandleType.Pinned);
+            overlappedPin = GCHandle.Alloc(overlapped, GCHandleType.Pinned);
+            IntPtr inputPtr = input != null ? inputPin.AddrOfPinnedObject() : IntPtr.Zero;
+            IntPtr outputPtr = outputPin.AddrOfPinnedObject();
+            IntPtr overlappedPtr = overlappedPin.AddrOfPinnedObject();
+
+            if (!WindowsDeviceIoControlOverlapped(handle, code, inputPtr, input?.Length ?? 0, outputPtr, output.Length,
+                IntPtr.Zero, overlappedPtr))
+            {
+                const int errorIoPending = 997;
+                if (Marshal.GetLastPInvokeError() != errorIoPending) return false;
+                pending = true;
+                completed.WaitOne();
+            }
+            bool ok = WindowsGetOverlappedResult(handle, overlappedPtr, out bytesReturned, wait: true);
+            pending = false;
+            return ok && bytesReturned >= 0 && bytesReturned <= output.Length;
+        }
+        finally
+        {
+            if (pending && overlappedPin.IsAllocated)
+            {
+                IntPtr overlappedPtr = overlappedPin.AddrOfPinnedObject();
+                _ = WindowsCancelIoEx(handle, overlappedPtr);
+                _ = WindowsGetOverlappedResult(handle, overlappedPtr, out _, wait: true);
+            }
+            if (overlappedPin.IsAllocated) overlappedPin.Free();
+            if (outputPin.IsAllocated) outputPin.Free();
+            if (inputPin.IsAllocated) inputPin.Free();
+            if (addedRef) waitHandle.DangerousRelease();
+        }
     }
 
     [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsDeviceIoControl(SafeFileHandle handle, uint code, IntPtr input, int inputSize,
+    private static extern bool WindowsDeviceIoControl(SafeFileHandle handle, uint code, [In] byte[]? input, int inputSize,
         [Out] byte[] output, int outputSize, out int bytesReturned, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "DeviceIoControl", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsDeviceIoControlOverlapped(SafeFileHandle handle, uint code, IntPtr input, int inputSize,
+        IntPtr output, int outputSize, IntPtr bytesReturned, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetOverlappedResult", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsGetOverlappedResult(SafeFileHandle handle, IntPtr overlapped,
+        out int bytesTransferred, [MarshalAs(UnmanagedType.Bool)] bool wait);
+
+    [DllImport("kernel32.dll", EntryPoint = "CancelIoEx", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WindowsCancelIoEx(SafeFileHandle handle, IntPtr overlapped);
 
     /// <summary>Whether an identity came from a handle with a usable file id (not the path fallback, not an unknown id).</summary>
     internal static bool IsStableWindowsHandleIdentity(RegularProfileFileIdentity identity) =>

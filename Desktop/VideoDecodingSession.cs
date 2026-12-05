@@ -10,6 +10,19 @@ internal sealed class VideoDecodingSession
 {
     internal const string MarkerName = ".video-hardware-active";
     internal const string AutomaticOption = "--avcodec-hw=any", SoftwareOption = "--avcodec-hw=none";
+    internal const string MacDisableHardwareOption = "--no-videotoolbox";
+
+    // On macOS, VLC's VideoToolbox decoder module outranks avcodec and ignores --avcodec-hw=none;
+    // software playback, crash recovery and poster decoding must disable videotoolbox explicitly.
+    internal static string[] DecoderOptions(bool automatic, bool isMacOS) =>
+        automatic ? [AutomaticOption]
+            : isMacOS ? [SoftwareOption, MacDisableHardwareOption] : [SoftwareOption];
+
+    internal static string[] PlaybackEngineOptions(bool automatic, bool isMacOS) =>
+        ["--ignore-config", "--no-video-title-show", "--no-media-library", "--stats", .. DecoderOptions(automatic, isMacOS)];
+
+    internal static string[] PosterEngineOptions(bool isMacOS) =>
+        ["--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", .. DecoderOptions(automatic: false, isMacOS)];
 
     private readonly object _sync = new();
     private readonly string? _marker;
