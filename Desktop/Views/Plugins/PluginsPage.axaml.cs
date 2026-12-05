@@ -495,6 +495,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (!C<Button>("PluginBack").IsEffectivelyVisible || IsDiscardConfirmationOpen) return false;
         if (ShowingSourcePluginDetails) return ReturnToSourceOverview();
         _showDetails = false;
+        _olderBuildsGroup = null;
         ApplyPaneVisibility();
         PluginList.SelectId(CardKey(Selected?.Key), reveal: true);
         FocusListOrFilter();
@@ -503,7 +504,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private void OnCategoryChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshing) return;
-        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false;
+        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false; _olderBuildsGroup = null;
         _bulkMarks.Clear();
         _pluginRows = null;
         RenderList();

@@ -102,10 +102,7 @@ public partial class PluginsPage
         PluginCatalogEntry[] members = GroupMembers(entry).Where(Included).ToArray();
         StackPanel panel = C<StackPanel>("PluginFilesPanel");
         panel.IsVisible = members.Length > 1;
-        if (members.Length <= 1) { _filesSignature = null; return; }
-        // "Older builds" opens collapsed for each plugin group; expanding it is a choice inside one detail, not a page default.
-        Expander olderExpander = C<Expander>("PluginOlderBuildsExpander");
-        if (_olderBuildsGroup != GroupId(entry)) { _olderBuildsGroup = GroupId(entry); olderExpander.IsExpanded = false; }
+        if (members.Length <= 1) { _filesSignature = null; _olderBuildsGroup = null; return; }
 
         PluginEntryPresentation view = ListPresentation(entry);
         PluginReleaseSnapshot? active = view.Active;
@@ -113,26 +110,37 @@ public partial class PluginsPage
         PluginCatalogEntry startupMember = Representative(members);
         PluginCatalogEntry topMember = currentMember ?? startupMember;
         bool topIsCurrent = currentMember != null;
-        string topLabel = BuildRowText(topIsCurrent ? active : view.Pending, topMember, topIsCurrent,
-            topMember.CandidateId != null && topMember.CandidateId == topMember.Activation?.StartupCandidateId);
+        bool topIsPending = !topIsCurrent && view.Pending != null && topMember.CandidateId == view.Pending.CandidateId;
+        bool topIsSelected = !topIsCurrent && !topIsPending && topMember.CandidateId != null
+            && topMember.CandidateId == topMember.Activation?.StartupCandidateId;
+        string topLabel = BuildRowText(topIsCurrent ? active : topIsPending ? view.Pending : null, topMember, topIsCurrent, topIsPending, topIsSelected);
         BuildChoice top = new(topMember.Key, topLabel, topMember.LoaderPath, topMember, topIsCurrent);
+        bool startupIsPending = view.Pending != null && startupMember.CandidateId == view.Pending.CandidateId;
         BuildChoice? startup = currentMember != null && !ReferenceEquals(startupMember, currentMember)
-            ? new(startupMember.Key, BuildRowText(view.Pending, startupMember, false, true), startupMember.LoaderPath, startupMember, false)
+            ? new(startupMember.Key, BuildRowText(startupIsPending ? view.Pending : null, startupMember, false, startupIsPending, !startupIsPending), startupMember.LoaderPath, startupMember, false)
             : null;
         // The startup choice is labelled above; an older build is never the selected file just because it is the page's
         // current detail key, otherwise a clicked older build and the startup row both say "selected".
         BuildChoice[] older = members.Where(member => !ReferenceEquals(member, topMember) && member.Key != startup?.Key)
-            .Select(member => new BuildChoice(member.Key, BuildRowText(null, member, false, false), member.LoaderPath, member, false))
+            .Select(member => new BuildChoice(member.Key, BuildRowText(null, member, false, false, false), member.LoaderPath, member, false))
             .OrderByDescending(choice => BuildTimestamp(choice.Entry))
             .ThenBy(choice => choice.Label, StringComparer.CurrentCulture)
             .ToArray();
+
+        // "Older builds" opens collapsed for each plugin group unless the opened entry itself sits inside the older group.
+        Expander olderExpander = C<Expander>("PluginOlderBuildsExpander");
+        if (_olderBuildsGroup != GroupId(entry))
+        {
+            _olderBuildsGroup = GroupId(entry);
+            olderExpander.IsExpanded = older.Any(choice => choice.Key == entry.Key);
+        }
 
         string signature = Texts.Language + "|" + entry.Key + "|" + top.Key + "|" + topLabel + "|"
             + startup?.Key + "=" + startup?.Label + "|"
             + string.Join("|", older.Select(choice => choice.Key + "=" + choice.Label));
         C<TextBlock>("PluginFilesHeading").Text = Texts.T("plugins.files", members.Length);
         C<TextBlock>("PluginFilesHint").Text = Texts.T("plugins.filesHint");
-        C<Expander>("PluginOlderBuildsExpander").IsVisible = older.Length > 0;
+        olderExpander.IsVisible = older.Length > 0;
         C<TextBlock>("PluginOlderBuildsHeading").Text = Texts.T("plugins.build.older", older.Length);
         if (signature == _filesSignature) return;
         _filesSignature = signature;
@@ -157,22 +165,28 @@ public partial class PluginsPage
 
     private Button BuildButton(BuildChoice choice)
     {
-        var content = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+        bool shown = choice.Entry.Key == _selectedKey;
+        var content = new Grid { ColumnDefinitions = new("16,*"), ColumnSpacing = 8, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
         if (choice.IsCurrent) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("check"));
-        else if (choice.Entry.Key == _selectedKey) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("arrow-right"));
-        var label = new TextBlock { Text = choice.Label, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        else if (shown) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("arrow-right"));
+        var label = new TextBlock
+        {
+            Text = choice.Label,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            FontWeight = shown ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal
+        };
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
         var button = new Button { Content = content, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left, Tag = choice.Key };
         ToolTip.SetTip(button, choice.Path ?? choice.Key);
-        AutomationProperties.SetName(button, choice.Label);
+        AutomationProperties.SetName(button, shown ? choice.Label + " · " + Texts.T("plugins.fileShown") : choice.Label);
         string key = choice.Key;
         button.Click += (_, _) => { if (!_busy && key != _selectedKey) { _focusFileChoice = true; Select(key); } };
         return button;
     }
 
-    private string BuildRowText(PluginReleaseSnapshot? release, PluginCatalogEntry? member, bool current, bool selected)
+    private string BuildRowText(PluginReleaseSnapshot? release, PluginCatalogEntry? member, bool current, bool pending, bool selected)
     {
         if (release?.CandidateId != member?.CandidateId) release = null;
         var artifact = release?.Artifact ?? member?.Candidate?.Artifact ?? member?.EditableRelease?.Artifact;
@@ -180,10 +194,27 @@ public partial class PluginsPage
             ?? member?.EditableRelease?.Description.PluginVersion;
         string? execution = artifact?.ExecutionRevision;
         string? path = member?.LoaderPath ?? artifact?.AssemblyPath;
-        string facts = execution is null ? Texts.T("plugins.build.none")
-            : Texts.T("plugins.build.facts", ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"),
-                BuildDateText(path), BuildOriginText(path));
-        string? state = current ? Texts.T("plugins.candidate.current") : selected ? Texts.T("plugins.candidate.selected") : null;
+        string origin = BuildOriginText(path, artifact, member?.SourcePath);
+        string facts;
+        if (execution is not null)
+        {
+            facts = Texts.T("plugins.build.facts", ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"),
+                BuildDateText(path), origin);
+        }
+        else if (member is not null)
+        {
+            string file = Path.GetFileName(path) ?? member.Key;
+            string issue = member.Candidate?.IsPresent == false ? Texts.T("plugins.repair.status.missing") : Texts.T("plugins.problem");
+            facts = string.Join(" · ", new[] { file, issue, origin }.Where(part => !string.IsNullOrEmpty(part)));
+        }
+        else
+        {
+            facts = Texts.T("plugins.build.none");
+        }
+        string? state = current ? Texts.T("plugins.candidate.current")
+            : pending ? Texts.T("plugins.pending")
+            : selected ? Texts.T("plugins.candidate.selected")
+            : null;
         return state is null ? facts : state + " · " + facts;
     }
 

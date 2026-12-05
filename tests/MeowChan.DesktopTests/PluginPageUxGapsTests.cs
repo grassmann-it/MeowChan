@@ -1,11 +1,17 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
+using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Installation;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.DesktopTests;
@@ -115,14 +121,153 @@ public sealed class PluginPageUxGapsTests
         finally { Texts.SetLanguage(previous); }
     });
 
+    [Fact]
+    public void OlderBuildsStartCollapsedResetOnReopenAndLabelPendingAndShownBuildsAccurately() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        PluginCandidateObservation current = Observation("cand-current", "111111111111", "1.2.0", Path.Combine(temp.Path, "current.cs"));
+        PluginCandidateObservation pending = Observation("cand-pending", "222222222222", "1.3.0", Path.Combine(temp.Path, "pending.cs"));
+        PluginCandidateObservation older = Observation("cand-older", "333333333333", "1.0.0", Path.Combine(temp.Path, "older.cs"));
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([current], 0);
+        state = await store.ObserveCandidateAsync(pending, state.Revision);
+        state = await store.ObserveCandidateAsync(older, state.Revision);
+        await store.SelectCandidateAsync(PluginId, pending.CandidateId, state.Revision);
+
+        PluginInstallationCandidate[] files =
+        [
+            new(current.CandidateId, current.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new(pending.CandidateId, pending.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new(older.CandidateId, older.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>())
+        ];
+        PluginManagementServices services = CreatePassiveServices(store, temp.Path, files);
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1414);
+        try
+        {
+            page.Attach(services);
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            await page.ActivateAsync();
+            page.Select(current.CandidateId);
+            window.UpdateLayout();
+
+            Assert.True(page.FindControl<StackPanel>("PluginFilesPanel")!.IsVisible);
+            Assert.Equal(Texts.T("plugins.files", 3), page.FindControl<TextBlock>("PluginFilesHeading")!.Text);
+            Expander olderExpander = page.FindControl<Expander>("PluginOlderBuildsExpander")!;
+            Assert.True(olderExpander.IsVisible);
+            Assert.False(olderExpander.IsExpanded);
+            Assert.Equal(Texts.T("plugins.build.older", 1), page.FindControl<TextBlock>("PluginOlderBuildsHeading")!.Text);
+
+            Button[] topButtons = page.FindControl<StackPanel>("PluginFileChoices")!.Children.OfType<Button>().ToArray();
+            Button[] olderButtons = page.FindControl<StackPanel>("PluginOlderBuilds")!.Children.OfType<Button>().ToArray();
+            Assert.Equal(2, topButtons.Length);
+            Assert.Single(olderButtons);
+
+            // Current build is marked as shown; the pending build says "Saved for next start" rather than "Selected file".
+            string currentName = AutomationProperties.GetName(topButtons[0])!;
+            string pendingName = AutomationProperties.GetName(topButtons[1])!;
+            string olderName = AutomationProperties.GetName(olderButtons[0])!;
+            Assert.Contains(Texts.T("plugins.candidate.current"), currentName, StringComparison.Ordinal);
+            Assert.EndsWith(" · " + Texts.T("plugins.fileShown"), currentName, StringComparison.Ordinal);
+            Assert.Contains(Texts.T("plugins.pending"), pendingName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.candidate.selected"), pendingName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.candidate.selected"), olderName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.fileShown"), olderName, StringComparison.Ordinal);
+
+            // Fixed 16-dip icon column aligns every build row cleanly.
+            foreach (Button choice in topButtons.Concat(olderButtons))
+            {
+                Grid row = Assert.IsType<Grid>(choice.Content);
+                Assert.Equal(16, row.ColumnDefinitions[0].Width.Value);
+            }
+
+            // Re-opening after closing detail starts collapsed again.
+            olderExpander.IsExpanded = true;
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            page.Select(current.CandidateId);
+            Assert.False(olderExpander.IsExpanded);
+
+            // Opening directly onto an older build reveals the older builds expander and displays that build's facts.
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            page.Select(older.CandidateId);
+            Assert.True(olderExpander.IsExpanded);
+            Assert.Contains("3333333333", page.FindControl<TextBlock>("PluginStatusBuild")!.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("1111111111", page.FindControl<TextBlock>("PluginStatusBuild")!.Text, StringComparison.Ordinal);
+            Button shownOlder = Assert.Single(page.FindControl<StackPanel>("PluginOlderBuilds")!.Children.OfType<Button>());
+            Assert.EndsWith(" · " + Texts.T("plugins.fileShown"), AutomationProperties.GetName(shownOlder), StringComparison.Ordinal);
+            TextBlock shownOlderLabel = Assert.IsType<Grid>(shownOlder.Content).Children.OfType<TextBlock>().Single();
+            Assert.Equal(FontWeight.SemiBold, shownOlderLabel.FontWeight);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
     private static void OnUi(Action test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         test();
     });
 
-    private static PluginDescription Description(string version = "1.0.0") =>
-        new(PluginId, "UX gaps fixture", version, SdkContract.Version, "Reads a fixture source.", [], [], new("1", []), []);
+    private static void OnUiAsync(Func<Task> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(test());
+    });
+
+    private static Window Show(Control content, double width = 1414, double height = 850)
+    {
+        Window window = new() { Width = width, Height = height, Content = content, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        window.UpdateLayout();
+        return window;
+    }
+
+    private static PluginCandidateObservation Observation(string candidateId, string execution, string version, string path, string? pluginId = null) =>
+        new(candidateId, pluginId ?? PluginId, Artifact(execution), Description(version, pluginId), CandidatePath: path);
+
+    private static PluginManagementServices CreatePassiveServices(PluginProfileStore store, string directory,
+        params PluginInstallationCandidate[] files) =>
+        new(store, new PassiveCompiler(), new PassiveInventory(files), directory,
+            (_, _) => throw new InvalidOperationException("Passive UX test described a worker."),
+            (_, _, _) => throw new InvalidOperationException("Passive UX test started a worker."),
+            (_, _, _, _, _) => throw new InvalidOperationException("Passive UX test probed a source."));
+
+    private static SourceDescription Source(string id = "ux-fixture-source", string name = "UX Fixture Source")
+    {
+        string host = id + ".example.test";
+        return new(id, name, new Uri("https://" + host + "/"),
+            SourceCapabilities.ThreadRead | SourceCapabilities.OriginalMedia,
+            [new UrlRoute(SourceResourceKind.Thread, host, "/{board}/thread/{thread}", IsCanonical: true)],
+            [new HttpHostDeclaration(host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+            new("1", []));
+    }
+
+    private static PluginDescription Description(string version = "1.0.0", string? pluginId = null) =>
+        new(pluginId ?? PluginId, "UX gaps fixture", version, SdkContract.Version, "Reads a fixture source.",
+            [Source((pluginId ?? PluginId).Replace('.', '-') + "-site", "UX Fixture Source")], [], new("1", []), []);
+
+    private sealed class PassiveInventory(params PluginInstallationCandidate[] candidates) : IPluginInstallationInventory
+    {
+        public Task<PluginInventory> ScanAsync(string directory, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PluginInventory(candidates, false, Array.Empty<PluginBuildDiagnostic>()));
+    }
+
+    private sealed class PassiveCompiler : IPluginCompilationService
+    {
+        private static InvalidOperationException Fail() => new("Passive UX test invoked compilation.");
+        public Task<PluginBuildResult> BuildAsync(string sourcePath, IReadOnlyList<PluginResourceInput>? resources = null,
+            CancellationToken cancellationToken = default) => throw Fail();
+        public Task<PluginArtifact?> FindArtifactAsync(string executionRevision, CancellationToken cancellationToken = default) => throw Fail();
+        public Task<PluginCacheCleanupResult> CleanupAsync(IReadOnlySet<string> retainedExecutionRevisions,
+            IReadOnlySet<string> retainedCompilationFingerprints, TimeSpan minimumAge,
+            CancellationToken cancellationToken = default) => throw Fail();
+    }
 
     private static PluginArtifact Artifact(string execution) =>
         new("compile-" + execution, execution, "/fixture/" + execution + ".dll", "assembly-hash", "sdk-hash", "compiler-hash", []);

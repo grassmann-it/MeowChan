@@ -53,7 +53,7 @@ public partial class PluginsPage
         C<WrapPanel>("PluginAccounts").Children.Clear();
         _accountSignature = null;
         _pluginExpansionStates.Clear(); _pluginToolStates.Clear(); _pluginToolKey = null; _tested = null; _editorOptionsLoaded = false;
-        _selectedKey = _renderedKey = _settingsEntryKey = _renderedGrantsKey = _savedNoticeKey = null;
+        _selectedKey = _renderedKey = _settingsEntryKey = _renderedGrantsKey = _savedNoticeKey = _filesSignature = _olderBuildsGroup = null;
         _bulkMarks.Clear(); _bulkMode = false; _listSelection.Clear(); _selectionGroup = null;
         _pluginRows = null;
         _listPresentations.Clear(); _workerStates.Clear(); _sdkProblems.Clear();
