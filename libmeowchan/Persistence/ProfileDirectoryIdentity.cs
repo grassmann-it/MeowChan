@@ -127,7 +127,7 @@ internal sealed class ProfileDirectoryIdentity
     {
         if (OperatingSystem.IsWindows())
         {
-            return CreateFile(path, 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
+            return CreateFile(RegularProfileFile.WindowsReadPath(path), 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
                 7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
         }
@@ -198,7 +198,7 @@ internal sealed class ProfileDirectoryIdentity
     {
         if (OperatingSystem.IsWindows())
         {
-            using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+            using SafeFileHandle handle = CreateFile(RegularProfileFile.WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
                 7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
             ProfileDirectoryIdentity identity = Capture(handle);
@@ -241,7 +241,7 @@ internal sealed class ProfileDirectoryIdentity
 
     private static ProfileDirectoryIdentity CaptureWindows(string path, bool allowLinks)
     {
-        using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+        using SafeFileHandle handle = CreateFile(RegularProfileFile.WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
             7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
         return CaptureWindows(handle, allowLinks);

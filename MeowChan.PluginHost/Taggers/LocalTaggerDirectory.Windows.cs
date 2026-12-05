@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.PluginHost.Taggers;
@@ -20,7 +21,7 @@ internal sealed partial class LocalTaggerDirectory
 
     private static SafeFileHandle WindowsOpenProfile(string path)
     {
-        SafeFileHandle handle = WindowsCreateFile(path, DirectoryAccess, ShareAll, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+        SafeFileHandle handle = WindowsCreateFile(RegularProfileFile.WindowsReadPath(path), DirectoryAccess, ShareAll, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02000000 /* BACKUP_SEMANTICS */ | OpenReparsePoint, IntPtr.Zero);
         if (!handle.IsInvalid) return handle;
         int error = Marshal.GetLastPInvokeError();
