@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using MeowChan.Boards.FourChan;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -74,6 +75,93 @@ public sealed partial class DownloadRoutingTests
         Assert.Equal(2, Volatile.Read(ref hashes));
         Assert.Equal(0, queue.DeferredLegacyTargetCount);
         Assert.Empty(transport.Requests);
+    }
+
+    // A missing original needs no read: it is decided at the restore, so the work status shows it before its thread can
+    // end, and the observation of its watch is not held for the lane. The opt-in tray profile does not hold the lane.
+    [Fact]
+    public async Task DeferredLegacyTargetsDecideMissingFilesAtOnceAndKeepRunningInTheTray()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        DownloadRootBinding root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        string missing = SeedCompletedLegacyRows(profile.Path, downloads.Path, badSecond: false)[1];
+        File.Delete(missing);
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        using RoutingTransport transport = new([], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using HttpClient client = new(transport, disposeHandler: false);
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)));
+        queue.DeferCompletedMediaVerification = true; // hidden in the tray with the opt-in background profile
+        queue.DeferLegacyTargetChecks = true;
+        await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease);
+
+        Assert.Equal(0, Volatile.Read(ref hashes));
+        Assert.Equal(1, queue.DeferredLegacyTargetCount);
+        MediaWork gone = Assert.Single(work.LoadMedia(Url, 1), row => row.MediaIdentifier == "2");
+        Assert.Equal(MediaWorkStatus.NeedsIntervention, gone.Status);
+        Assert.True(gone.RequiresTargetConfirmation);
+
+        queue.DeferLegacyTargetChecks = false;
+        await TestWait.UntilAsync(() => queue.DeferredLegacyTargetCount == 0
+            && work.LoadMedia(Url, 1).Any(row => row.MediaIdentifier == "1" && row.TargetVolume == root.Volume));
+        Assert.Equal(1, Volatile.Read(ref hashes));
+        Assert.Empty(transport.Requests);
+    }
+
+    // An explicit confirmation of a row the lane is measuring cancels that measurement and waits for it, so the
+    // lane's result with the root of the restore cannot overtake the confirmation and make its commit fail.
+    [Fact]
+    public async Task AnExplicitConfirmationTakesOverTheRowTheLaneIsMeasuring()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        DownloadRootBinding root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        SeedCompletedLegacyRows(profile.Path, downloads.Path, badSecond: false);
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        using ManualResetEventSlim laneHashing = new(), release = new();
+        using RoutingTransport transport = new([], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using HttpClient client = new(transport, disposeHandler: false);
+        await using DownloadQueue queue = new(1, 1L << 30, new MediaStore(File.Move, onFileHashStarting: _ =>
+        {
+            if (Interlocked.Increment(ref hashes) != 1) return;
+            laneHashing.Set();
+            release.Wait(TestWait.Timeout); // the lane's first read is in flight
+        }));
+        queue.DeferLegacyTargetChecks = true;
+        await using Registry registry = new([new FourChanImageBoard(client)], queue, downloads.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease);
+        Assert.Equal(2, queue.DeferredLegacyTargetCount);
+
+        queue.DeferLegacyTargetChecks = false;
+        Assert.True(laneHashing.Wait(TestWait.Timeout));
+        WorkResource owner = Assert.IsType<WorkResource>(WorkStateAccess.For(work).FindResource(Url));
+        IReadOnlyList<MediaWork> snapshot = work.LoadMedia(Url, 1);
+        Task confirmation = Task.Run(() => queue.RestoreLegacyTargets(owner, null, snapshot, root, null, CancellationToken.None));
+        object sync = typeof(DownloadQueue).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(queue)!;
+        FieldInfo inFlight = typeof(DownloadQueue).GetField("_legacyTargetInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await TestWait.UntilAsync(() =>
+        {
+            lock (sync)
+                return inFlight.GetValue(queue) is { } check && ((CancellationTokenSource)check.GetType()
+                    .GetProperty("Cancel")!.GetValue(check)!).IsCancellationRequested;
+        });
+        Assert.False(confirmation.IsCompleted); // it waits for the cancelled measurement
+        release.Set();
+        await confirmation.WaitAsync(TestWait.Timeout);
+
+        // The cancelled lane read committed nothing; the confirmation measured and confirmed both rows.
+        Assert.Equal(3, Volatile.Read(ref hashes));
+        Assert.Equal(0, queue.DeferredLegacyTargetCount);
+        Assert.All(work.LoadMedia(Url, 1), row =>
+            Assert.Equal((MediaWorkStatus.Succeeded, root.Volume), (row.Status, row.TargetVolume)));
     }
 
     private static string[] SeedCompletedLegacyRows(string profile, string downloads, bool badSecond)

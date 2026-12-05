@@ -1250,9 +1250,9 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             // Recover only the saved acquisition. A changed observation cannot confirm its target.
             if (newRevision || previous.Status != MediaWorkStatus.Succeeded) return false;
-            // The startup pass left this row to the background lane: the check does not hash it in between.
-            lock (_stateLock)
-                if (IsLegacyTargetDeferredLocked(previous)) return false;
+            // The startup pass left this row to the background lane: the check does not hash it in between. A row
+            // whose original has gone since needs no read and is decided here at once.
+            if (!ReleaseDeferredLegacyTargetForCheck(previous)) return false;
             MediaWork recovered = CheckLegacyTarget(previous, owner, item.Thread, item.ConfirmedChanRoot, StoppingToken, out _);
             if (WorkStateAccess.For(store).TryCommitMedia(recovered, previous, admission))
             {

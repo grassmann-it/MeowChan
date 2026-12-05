@@ -17,13 +17,21 @@ public partial class DownloadQueue
     /// Confirms the saved targets of migrated completions (restore and an explicit confirmation from the settings). A
     /// file already measured as not matching its row is not hashed again while it is unchanged: the same bytes cannot
     /// match the same row, so it stays for intervention; a retry of the row clears the measurement. While
-    /// <see cref="DeferLegacyTargetChecks"/> is set the rows wait for the background lane instead.
+    /// <see cref="DeferLegacyTargetChecks"/> is set the rows that need a read wait for the background lane instead.
     /// </summary>
     internal void RestoreLegacyTargets(WorkResource owner, IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root,
         ProfileAdmissionToken? admission, CancellationToken token)
     {
-        if (DeferLegacyTargets(thread, media, root)) return;
-        WithdrawDeferredLegacyTargets(media);
+        if (DeferLegacyTargets(thread, media, root, out IReadOnlyList<MediaWork> decideNow)) media = decideNow;
+        else if (WithdrawDeferredLegacyTargets(media) is { } raced && _workStore is { } store)
+        {
+            // The lane may have committed its measurement of this row before it saw the withdrawal: decide the
+            // current journal row, so this pass neither loses its compare-and-swap nor repeats an old-root result.
+            WorkStateAccess access = WorkStateAccess.For(store);
+            media = media.Select(row => MediaWorkKey.Of(row) == raced ? access.FindMedia(raced) : row)
+                .OfType<MediaWork>().ToArray();
+        }
+        if (media.Count == 0) return;
         List<(MediaWork Old, MediaWork Next)>? changes = null;
         var manifest = new MediaStore.LegacyTargetManifest();
         foreach (MediaWork row in media)
@@ -52,11 +60,15 @@ public partial class DownloadQueue
 
     private sealed record DeferredLegacyTarget(IThread? Thread, MediaWork Row, DownloadRootBinding? Root);
 
+    // The row the lane is measuring. An explicit pass over it cancels the measurement and waits for Done.
+    private sealed record LegacyTargetCheck(DeferredLegacyTarget Target, CancellationTokenSource Cancel, TaskCompletionSource Done);
+
     // Rows of the startup pass that wait for the background lane, in restore order. Guarded by _stateLock.
     private readonly LinkedList<DeferredLegacyTarget> _deferredLegacyTargets = new();
     private readonly HashSet<MediaWorkKey> _deferredLegacyTargetKeys = new();
     private Task? _legacyTargetLane;
     private bool _legacyTargetCheckActive;
+    private LegacyTargetCheck? _legacyTargetInFlight;
     private bool _deferLegacyTargetChecks;
 
     /// <summary>
@@ -82,21 +94,32 @@ public partial class DownloadQueue
     internal int DeferredLegacyTargetCount { get { lock (_stateLock) return _deferredLegacyTargets.Count; } }
 
     /// <summary>
-    /// The deferred restore pass: the rows wait for the background recheck lane and are measured one at a time while
-    /// downloads are idle, after the start delay and within the file rate and read budget the lane shares with
-    /// rechecks. A row changed in the meantime (an observation of its watch, a retry, an explicit confirmation) is
-    /// left as it is; a settings change of the root is applied by that explicit confirmation. False when not deferring.
+    /// The deferred restore pass: the rows that need a read wait for the background recheck lane and are measured one at
+    /// a time while downloads are idle (also in the opt-in tray profile), after the start delay and within the file rate
+    /// and read budget the lane shares with rechecks. Rows that need no read (<see cref="LegacyTargetNeedsNoRead"/>) are
+    /// returned in <paramref name="decideNow"/>: the caller decides them at once, so a missing original shows in the
+    /// work status before its thread can end. A row changed in the meantime (an observation of its watch, a retry, an
+    /// explicit confirmation) is left as it is; a settings change of the root is applied by that explicit
+    /// confirmation. False when not deferring.
     /// </summary>
-    private bool DeferLegacyTargets(IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root)
+    private bool DeferLegacyTargets(IThread? thread, IReadOnlyList<MediaWork> media, DownloadRootBinding? root,
+        out IReadOnlyList<MediaWork> decideNow)
     {
+        decideNow = [];
         lock (_stateLock)
             if (!_deferLegacyTargetChecks) return false;
-        DeferredLegacyTarget[] rows = media
-            .Where(row => row.CanRecoverLegacyTarget && row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) != true)
-            .Select(row => new DeferredLegacyTarget(thread, row, root)).ToArray();
+        List<MediaWork> now = [];
+        List<DeferredLegacyTarget> rows = [];
+        foreach (MediaWork row in media)
+        {
+            if (!row.CanRecoverLegacyTarget || row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
+            if (LegacyTargetNeedsNoRead(row)) now.Add(row);
+            else rows.Add(new DeferredLegacyTarget(thread, row, root));
+        }
+        decideNow = now;
         lock (_stateLock)
         {
-            if (_stopping) return true;
+            if (_stopping) { decideNow = []; return true; }
             foreach (DeferredLegacyTarget row in rows)
                 if (_deferredLegacyTargetKeys.Add(MediaWorkKey.Of(row.Row))) _deferredLegacyTargets.AddLast(row);
             if (!_deferLegacyTargetChecks && _deferredLegacyTargets.Count != 0) _legacyTargetLane ??= Task.Run(RunLegacyTargetLaneAsync);
@@ -104,14 +127,33 @@ public partial class DownloadQueue
         return true;
     }
 
-    // This pass decides these rows now, with the current root; the lane must not repeat them with the root of the restore.
-    private void WithdrawDeferredLegacyTargets(IReadOnlyList<MediaWork> media)
+    /// <summary>
+    /// No read decides this row: no file at its saved path, or, without a committed asset, a file of the wrong size.
+    /// <c>MediaStore.IdentifyLegacyOriginal</c> refuses both without hashing, so they are decided at once instead of
+    /// waiting for the background lane.
+    /// </summary>
+    private static bool LegacyTargetNeedsNoRead(MediaWork row)
+        => string.IsNullOrWhiteSpace(row.DestinationPath) || RegularProfileFile.TryGetIdentity(row.DestinationPath) is not { } file
+            || row.CommittedAssetId == null && row.VerificationReceipt?.Stamp?.AssetId == null
+                && row.ExpectedSize is long size && file.Size != size;
+
+    // How long an explicit pass waits for a cancelled lane measurement to end (it stops at its next read).
+    private static readonly TimeSpan LegacyTargetWithdrawWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// This pass decides these rows now, with the current root; the lane must not repeat them with the root of the
+    /// restore. A row the lane is measuring right now is cancelled and awaited, so its old-root result cannot overtake
+    /// this pass; its key is returned, and the caller decides that row from its current journal state.
+    /// </summary>
+    private MediaWorkKey? WithdrawDeferredLegacyTargets(IReadOnlyList<MediaWork> media)
     {
+        LegacyTargetCheck? running = null;
         lock (_stateLock)
         {
-            if (_deferredLegacyTargets.Count == 0) return;
+            // The key of the row in flight stays reserved until the lane has decided it.
+            if (_deferredLegacyTargetKeys.Count == 0) return null;
             HashSet<MediaWorkKey> decided = media.Select(MediaWorkKey.Of).Where(_deferredLegacyTargetKeys.Contains).ToHashSet();
-            if (decided.Count == 0) return;
+            if (decided.Count == 0) return null;
             for (LinkedListNode<DeferredLegacyTarget>? node = _deferredLegacyTargets.First; node != null;)
             {
                 LinkedListNode<DeferredLegacyTarget>? following = node.Next;
@@ -123,19 +165,52 @@ public partial class DownloadQueue
                 }
                 node = following;
             }
+            if (_legacyTargetInFlight is { } inFlight && decided.Contains(MediaWorkKey.Of(inFlight.Target.Row))) running = inFlight;
         }
+        if (running == null) return null;
+        // Outside the state lock: cancellation callbacks must not run under it.
+        try { running.Cancel.Cancel(); }
+        catch (ObjectDisposedException) { } // the measurement has just ended
+        running.Done.Task.Wait(LegacyTargetWithdrawWait);
+        return MediaWorkKey.Of(running.Target.Row);
     }
 
     // A deferred row of an observed watch is left to the lane, so the first checks after a start do not hash it.
     private bool IsLegacyTargetDeferredLocked(MediaWork row)
         => _deferredLegacyTargetKeys.Count != 0 && _deferredLegacyTargetKeys.Contains(MediaWorkKey.Of(row));
 
+    /// <summary>
+    /// For an observation of a deferred row: false while the lane holds the row for a read. A held row that needs no read
+    /// (its original disappeared after the restore) leaves the lane, and the caller decides it at once.
+    /// </summary>
+    private bool ReleaseDeferredLegacyTargetForCheck(MediaWork row)
+    {
+        MediaWorkKey key = MediaWorkKey.Of(row);
+        lock (_stateLock)
+        {
+            if (!IsLegacyTargetDeferredLocked(row)) return true;
+            if (_legacyTargetInFlight is { } running && MediaWorkKey.Of(running.Target.Row) == key) return false;
+        }
+        if (!LegacyTargetNeedsNoRead(row)) return false;
+        lock (_stateLock)
+        {
+            if (_legacyTargetInFlight is { } running && MediaWorkKey.Of(running.Target.Row) == key) return false;
+            if (!_deferredLegacyTargetKeys.Remove(key)) return true;
+            for (LinkedListNode<DeferredLegacyTarget>? node = _deferredLegacyTargets.First; node != null; node = node.Next)
+            {
+                if (MediaWorkKey.Of(node.Value.Row) != key) continue;
+                _deferredLegacyTargets.Remove(node);
+                break;
+            }
+            return true;
+        }
+    }
+
     private async Task RunLegacyTargetLaneAsync()
     {
         while (true)
         {
-            DeferredLegacyTarget? next = null;
-            Task wait;
+            LegacyTargetCheck? check = null;
             TimeSpan delay;
             lock (_stateLock)
             {
@@ -145,31 +220,35 @@ public partial class DownloadQueue
                     _legacyTargetLane = null;
                     return;
                 }
-                wait = Task.WhenAny(_scheduleChanged.Task, _capacityChanged.Task);
-                delay = _producerSuspended || !CanStartCompletedMediaVerificationLocked
+                // A migration: the opt-in tray profile does not hold it (it only holds receipt renewals).
+                delay = _producerSuspended || !CanStartBackgroundLaneLocked(migration: true)
                     ? LegacyTargetLanePoll : CompletedMediaVerificationDelayLocked();
                 if (delay <= TimeSpan.Zero)
                 {
-                    next = first.Value;
                     _deferredLegacyTargets.RemoveFirst();
                     _legacyTargetCheckActive = true;
                     // The key stays reserved until the row is decided, so an observation does not hash it meanwhile.
+                    check = _legacyTargetInFlight = new LegacyTargetCheck(first.Value,
+                        CancellationTokenSource.CreateLinkedTokenSource(StoppingToken), CreateCompletionSource());
                 }
             }
-            if (next == null)
+            if (check == null)
             {
-                // Rechecks wake the schedule on every change that matters; a bounded poll covers the rest.
-                try { await wait.WaitAsync(delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll, _timeProvider, StoppingToken).ConfigureAwait(false); }
-                catch (TimeoutException) { }
+                // A bounded timer, no wait on the schedule signals: each wait on them that timed out would leave its
+                // continuations on signals that may not fire for hours (idle queue, pause, tray). Changes that matter
+                // (release, rate, budget, idle downloads) are seen at the next poll.
+                try { await Task.Delay(delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll, _timeProvider, StoppingToken).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested) { }
                 continue;
             }
 
+            DeferredLegacyTarget next = check.Target;
             long measured = 0;
             bool retry = false;
-            try { measured = CheckDeferredLegacyTarget(next); }
+            try { measured = CheckDeferredLegacyTarget(next, check.Cancel.Token); }
             catch (ProducerSuspendedException) { retry = true; }
-            catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested) { }
+            // Stop, or an explicit confirmation took the row over (WithdrawDeferredLegacyTargets).
+            catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested) { }
             catch (Exception error)
             {
                 _logger.Warning(error, "Could not confirm the saved target of {MediaId}", next.Row.MediaIdentifier);
@@ -179,7 +258,8 @@ public partial class DownloadQueue
                 lock (_stateLock)
                 {
                     _legacyTargetCheckActive = false;
-                    if (retry && !_stopping) _deferredLegacyTargets.AddFirst(next);
+                    _legacyTargetInFlight = null;
+                    if (retry && !_stopping && !check.Cancel.IsCancellationRequested) _deferredLegacyTargets.AddFirst(next);
                     else _deferredLegacyTargetKeys.Remove(MediaWorkKey.Of(next.Row));
                     // Only a measured file takes a slot of the shared rate and budget.
                     if (measured > 0)
@@ -189,14 +269,17 @@ public partial class DownloadQueue
                     }
                     if (_scheduleTask != null) SignalScheduleLocked();
                 }
+                check.Done.TrySetResult();
+                check.Cancel.Dispose();
             }
         }
     }
 
-    private static readonly TimeSpan LegacyTargetLanePoll = TimeSpan.FromSeconds(5);
+    // Short enough that a release, a rate change or idle downloads are picked up promptly; one lock per poll.
+    private static readonly TimeSpan LegacyTargetLanePoll = TimeSpan.FromSeconds(2);
 
     // Returns the bytes measured (zero when the row was decided without reading its file).
-    private long CheckDeferredLegacyTarget(DeferredLegacyTarget deferred)
+    private long CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
     {
         if (_workStore is not { } store) return 0;
         WorkStateAccess access = WorkStateAccess.For(store);
@@ -204,8 +287,10 @@ public partial class DownloadQueue
         if (!WorkStateComparison.Equal(access.FindMedia(MediaWorkKey.Of(row)), row)) return 0;
         if (access.FindResource(row.ResourceUrl) is not { } owner || owner.Generation != row.Generation
             || owner.Intent == WorkIntent.Suppressed) return 0;
-        MediaWork next = CheckLegacyTarget(row, owner, deferred.Thread, deferred.Root, StoppingToken, out long measured);
+        MediaWork next = CheckLegacyTarget(row, owner, deferred.Thread, deferred.Root, token, out long measured);
         if (next == row) return measured;
+        // A withdrawal during the read wins; one after this point is resolved by the explicit pass from the journal.
+        token.ThrowIfCancellationRequested();
         using (Transition transition = BeginTransition(executing: true))
             CommitLegacyTargets([(row, next)], transition.Admission);
         _changes.Signal();
