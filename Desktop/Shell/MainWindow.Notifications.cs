@@ -57,7 +57,7 @@ public partial class MainWindow
         Dispatcher.UIThread.VerifyAccess();
         if (_allowClose || _isClosing || !_hasOpened || duration <= TimeSpan.Zero
             || !SessionFeedbackStore.AllowsPopup(_config, FeedbackCategory.Information)) return null;
-        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
+        TrackFeedbackReturnFocus();
         FeedbackToastContent content = new(title, message, null, toast =>
         {
             onClose();
@@ -141,9 +141,7 @@ public partial class MainWindow
         if (_feedbackDismissWired) return;
         _feedbackDismissWired = true;
         InitializeNotificationMenu();
-        // Remember where the user was working so closing feedback by keyboard can hand focus back.
-        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
-        AddHandler(GotFocusEvent, (_, e) => RememberFeedbackReturnTarget(e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
+        TrackFeedbackReturnFocus();
         // Button resolves Command on release. Freeze it on press as well, so publishing B
         // between pointer/Space down and up cannot turn the user's close of A into a close of B.
         dismiss.AddHandler(PointerPressedEvent, (_, e) =>
@@ -214,6 +212,15 @@ public partial class MainWindow
     }
 
     private WeakReference<Control>? _feedbackReturnTarget;
+    private bool _feedbackReturnFocusTracked;
+
+    private void TrackFeedbackReturnFocus()
+    {
+        if (_feedbackReturnFocusTracked) return;
+        _feedbackReturnFocusTracked = true;
+        RememberFeedbackReturnTarget(FocusManager?.GetFocusedElement());
+        AddHandler(GotFocusEvent, (_, e) => RememberFeedbackReturnTarget(e.Source), RoutingStrategies.Bubble, handledEventsToo: true);
+    }
 
     private const string PluginStartupRepairOperation = "plugins.startup.repair";
 
@@ -257,6 +264,7 @@ public partial class MainWindow
         // Pending startup items retain their captured identity even after diagnostics are cleared.
         if (feedback.Entry != null && _feedback.IsDismissed(feedback.Entry)) return;
         if (_allowClose || !SessionFeedbackStore.ShowsPopup(_config, feedback.Category, feedback.Essential)) return;
+        TrackFeedbackReturnFocus();
         FeedbackToastContent content = new(feedback.Title, feedback.Message, feedback.Entry, toast =>
         {
             if (_allowClose) return;
@@ -265,9 +273,13 @@ public partial class MainWindow
             _notificationManager.Close(toast);
         }, feedback.Actions, CopyNotificationTextAsync, CloseAllNotifications);
         // Semi 12.1.0.1 has no template close button. Only the explicit content action acknowledges
-        // a fault. Do not use onClose: expiry, max-item eviction and CloseAll also call it.
+        // a fault. Expiry, max-item eviction and CloseAll only return focus, never acknowledge it.
         _notificationManager.Show(content, feedback.Type,
-            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 }));
+            ToastDuration.For(feedback.Type, feedback.Title.Length + feedback.Message.Length, feedback.Actions is { Count: > 0 }),
+            onClose: () =>
+            {
+                if (!_isClosing && !ShellHidden && content.IsKeyboardFocusWithin) RestoreFeedbackDismissFocus();
+            });
     }
 }
 

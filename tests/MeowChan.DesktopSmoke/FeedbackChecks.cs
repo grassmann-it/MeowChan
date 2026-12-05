@@ -269,9 +269,11 @@ internal static class FeedbackChecks
             Publish("toast-expiry");
             await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);
             NotificationCard expiring = Cards()[0];
-            DateTime deadline = DateTime.UtcNow.AddSeconds(15);
-            while (!expiring.IsClosed && !expiring.IsClosing && DateTime.UtcNow < deadline) await Task.Delay(50);
-            Require(expiring.IsClosed || expiring.IsClosing, "The normal toast expiry did not occur within its bounded check.");
+            DataGrid workGrid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            Require(workGrid.Focus(), "The diagnostics grid cannot receive focus before toast expiry.");
+            Require(((FeedbackToastContent)expiring.Content!).DismissButton.Focus(), "The expiring toast cannot receive focus.");
+            await Program.WaitUntilAsync(() => expiring.IsClosed, TimeSpan.FromSeconds(15), () => "The normal toast expiry did not close the card.");
+            Require(workGrid.IsKeyboardFocusWithin, "Passive toast expiry did not return focus to the previous work control.");
             Require(!store.IsDismissed(Entry("toast-expiry")), "Passive toast expiry acknowledged the underlying occurrence.");
             Publish("toast-expiry");
             await Program.WaitUntilAsync(() => Cards().Length == 1 && Cards()[0].IsEffectivelyVisible);

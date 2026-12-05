@@ -112,6 +112,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private PerformanceMonitorMode _mode = PerformanceMonitorMode.None;
     private int _sampleIntervalMs;
     private int _sampleGeneration;
+    private int _recordingGeneration;
     private bool _disposed;
 
     private PerformanceProbeReading? _previousReading;
@@ -166,14 +167,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
     internal PerformanceMonitorSubscription Subscribe(PerformanceMonitorMode mode)
     {
         PerformanceMonitorSubscription subscription = new(this, mode);
-        bool captureBaseline = false;
+        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed) return subscription;
             _subscriptions.Add(subscription);
-            captureBaseline = ApplyStateLocked();
+            baselineGeneration = ApplyStateLocked();
         }
-        if (captureBaseline) CaptureBaselineOutsideLock();
+        if (baselineGeneration is int generation) CaptureBaselineOutsideLock(generation);
         return subscription;
     }
 
@@ -184,14 +185,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     internal void SetMode(PerformanceMonitorSubscription subscription, PerformanceMonitorMode mode)
     {
-        bool captureBaseline = false;
+        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed || subscription.Disposed || subscription.Current == mode) return;
             subscription.Current = mode;
-            captureBaseline = ApplyStateLocked();
+            baselineGeneration = ApplyStateLocked();
         }
-        if (captureBaseline) CaptureBaselineOutsideLock();
+        if (baselineGeneration is int generation) CaptureBaselineOutsideLock(generation);
     }
 
     internal void Unsubscribe(PerformanceMonitorSubscription subscription)
@@ -227,11 +228,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
     /// <summary>Clears recorded live and minute history and resets peak markers.</summary>
     internal void Clear()
     {
-        bool notifyVisible;
-        bool recaptureBaseline;
+        int? baselineGeneration;
         lock (_gate)
         {
             if (_disposed) return;
+            // A timer or baseline probe may already be reading outside the lock.
+            int generation = ++_recordingGeneration;
             _ring?.Clear();
             _minuteHistory?.Clear();
             _phaseObserver?.TakeDelta();
@@ -246,15 +248,9 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _peakRssBytes = 0L;
             _peakDiskReadPerMin = 0.0;
             _peakRecheckPerMin = 0.0;
-            recaptureBaseline = _mode != PerformanceMonitorMode.None;
-            notifyVisible = _mode == PerformanceMonitorMode.Visible;
+            baselineGeneration = _mode != PerformanceMonitorMode.None ? generation : null;
         }
-        if (recaptureBaseline) CaptureBaselineOutsideLock();
-        else if (notifyVisible)
-        {
-            Interlocked.Increment(ref _visibleNotifications);
-            Sampled?.Invoke();
-        }
+        if (baselineGeneration is int activeGeneration) CaptureBaselineOutsideLock(activeGeneration);
     }
 
     internal PerformanceMonitorSnapshot Snapshot()
@@ -345,15 +341,15 @@ internal sealed class PerformanceMonitorHub : IDisposable
         return strongest;
     }
 
-    // Returns true when transitioning from None -> active and an immediate baseline reading should be captured outside the lock.
-    private bool ApplyStateLocked()
+    // Returns the generation for an immediate baseline capture when transitioning from None to active.
+    private int? ApplyStateLocked()
     {
         PerformanceMonitorMode wanted = WantedModeLocked();
         if (wanted == PerformanceMonitorMode.None)
         {
             StopActiveLocked();
             _mode = PerformanceMonitorMode.None;
-            return false;
+            return null;
         }
 
         bool wasInactive = _mode == PerformanceMonitorMode.None;
@@ -371,12 +367,12 @@ internal sealed class PerformanceMonitorHub : IDisposable
             _previousReading = null;
             _minuteStartReading = null;
             RestartTimerLocked(_options.SampleIntervalMs);
-            return true;
+            return _recordingGeneration;
         }
 
         if (_sampleTimer == null || _sampleIntervalMs != _options.SampleIntervalMs)
             RestartTimerLocked(_options.SampleIntervalMs);
-        return false;
+        return null;
     }
 
     private void RestartTimerLocked(int intervalMs)
@@ -393,13 +389,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
         _sampleTimer?.Dispose();
         _sampleTimer = null;
         _sampleGeneration++;
+        _recordingGeneration++;
         _workCountersActivation?.Dispose();
         _workCountersActivation = null;
         _phaseObserver?.Dispose();
         _phaseObserver = null;
     }
 
-    private void CaptureBaselineOutsideLock()
+    private void CaptureBaselineOutsideLock(int recordingGeneration)
     {
         PerformanceProbeReading reading;
         try { reading = _probe.Capture(); }
@@ -408,7 +405,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
         bool notifyVisible;
         lock (_gate)
         {
-            if (_disposed || _mode == PerformanceMonitorMode.None) return;
+            if (_disposed || recordingGeneration != _recordingGeneration || _mode == PerformanceMonitorMode.None) return;
             if (_previousReading != null) return;
             _previousReading = reading;
             _minuteStartReading = reading;
@@ -430,9 +427,11 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private void OnSampleTick(int generation)
     {
         // Probe outside the lock so DownloadQueue / PluginWorkerManager / procfs locks never nest under _gate.
+        int recordingGeneration;
         lock (_gate)
         {
             if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None) return;
+            recordingGeneration = _recordingGeneration;
         }
 
         PerformanceProbeReading current;
@@ -442,7 +441,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
         bool notifyVisible = false;
         lock (_gate)
         {
-            if (_disposed || generation != _sampleGeneration || _mode == PerformanceMonitorMode.None) return;
+            if (_disposed || generation != _sampleGeneration || recordingGeneration != _recordingGeneration
+                || _mode == PerformanceMonitorMode.None) return;
             _ring ??= new PerformanceRing(_options.HistorySamples);
             _minuteHistory ??= new Queue<PerformanceMinuteDelta>(Math.Min(_options.ExportMinutes, 64));
 
