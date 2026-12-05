@@ -46,6 +46,7 @@ public static class SettingsTransfer
         nameof(Config.WindowPositionX),
         nameof(Config.WindowPositionY),
         nameof(Config.WindowMaximized),
+        nameof(Config.BooruViewerPlacement),
         nameof(Config.FirstRunSetupPending),
         nameof(Config.FirstRunSetupVersion),
         nameof(Config.WorkViewNoticePending),
