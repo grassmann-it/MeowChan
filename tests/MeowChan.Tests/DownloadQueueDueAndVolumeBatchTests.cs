@@ -208,6 +208,46 @@ public sealed class DownloadQueueDueAndVolumeBatchTests(ITestOutputHelper output
     }
 
     [Fact]
+    public async Task OverfullDueBatchKeepsLateManualRetriesAndOrdersTheRemainder()
+    {
+        using TempDirectory directory = new();
+        MemoryWorkStateStore store = new();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        const string volume = "test-volume";
+        WorkResource owner = Owner(store, directory.Path);
+        // More than one batch of due automatic work, in reverse order of deadline groups.
+        // One group straddles a batch boundary; ties retain scan order.
+        for (int i = 139; i >= 0; i--)
+            Assert.True(store.CommitMedia(DueRow(directory.Path, $"auto-{i:D3}", now.AddMinutes(i / 10 - 200))
+                with { TargetVolume = volume }));
+        // Late in the scan and less overdue than the automatic work; still due first.
+        Assert.True(store.CommitMedia(DueRow(directory.Path, "manual-dated", now.AddMinutes(-1))
+            with { TargetVolume = volume, ManualAttempt = true }));
+        Assert.True(store.CommitMedia(DueRow(directory.Path, "manual-undated", now)
+            with { TargetVolume = volume, ManualAttempt = true, DueAt = null, Status = MediaWorkStatus.Ready }));
+
+        using StubImageBoard board = new();
+        ProbeThread thread = new(board.Board, new Uri(ScheduleUrl));
+        DownloadQueue queue = new(1, long.MaxValue);
+        queue.TargetGate.VolumeOverride = _ => volume;
+        queue.TargetGate.MeasureOverride = (_, _) => Task.FromResult<long?>(long.MaxValue);
+        ConcurrentQueue<string> admitted = new();
+        queue.BeforeScheduledAdmission = item => { admitted.Enqueue(item.MediaIdentifier); return Task.CompletedTask; };
+        queue.ConfigureWorkState(store);
+        try
+        {
+            // Pause transfers, not the retry admission loop, so no network request can race the assertion.
+            await queue.SetPausedAsync(true);
+            queue.BindWork(thread, owner);
+            await TestWait.UntilAsync(() => admitted.Count >= 142, "The retry batches did not drain.");
+            Assert.Equal(new[] { "manual-undated", "manual-dated" }
+                .Concat(Enumerable.Range(0, 14).SelectMany(group => Enumerable.Range(group * 10, 10).Reverse())
+                    .Select(i => $"auto-{i:D3}")), admitted.ToArray());
+        }
+        finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+    }
+
+    [Fact]
     public async Task BlockedVolumeDoesNotHoldBackDueRetriesOfOtherTargets()
     {
         using TempDirectory directory = new();
