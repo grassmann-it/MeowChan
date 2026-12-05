@@ -1,3 +1,4 @@
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
 
@@ -10,6 +11,29 @@ namespace MeowChan.Tests;
 public sealed class WorkStateSqliteSessionTests
 {
     private const string Url = "https://stub.test/g/thread/123";
+
+    [Fact]
+    public async Task StorageRestoreReleasesTheWriterBetweenBatchesOfSixteen()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory media = new();
+        using var lease = ProfileLease.Acquire(profile.Path);
+        var store = new WorkStateStore(profile.Path, lease);
+        store.CommitIntent(new() { Url = Url, OutputRoot = media.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+        for (int i = 0; i < 35; i++)
+            Assert.True(store.CommitMedia(new() { ResourceUrl = Url, Generation = 1, MediaIdentifier = i.ToString(),
+                DestinationPath = Path.Combine(media.Path, $"{i}.bin"), DownloadUrl = $"https://stub.test/{i}.bin", Status = MediaWorkStatus.Succeeded }));
+
+        await using DownloadQueue queue = new(1, 1L << 30);
+        queue.ConfigureWorkState(store);
+        var access = WorkStateAccess.For(store);
+        long before = access.CommittedWrites;
+        using (var admission = lease.Admission.EnterStoreWriter())
+            queue.RestoreLegacyTargets(null, store.LoadMedia(Url, 1), DownloadRootBinding.Capture(media.Path), media.Path,
+                admission, CancellationToken.None);
+        Assert.Equal(3L, access.CommittedWrites - before);
+        Assert.All(store.LoadMedia(Url, 1), r => Assert.Equal(MediaWorkStatus.NeedsIntervention, r.Status));
+    }
 
     [Fact]
     public void ReleasedWorkRowsSurviveUpgradeBackupAndTwoWalSessionsWithoutInventingVerification()

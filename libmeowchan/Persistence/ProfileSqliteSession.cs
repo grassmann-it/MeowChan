@@ -437,6 +437,10 @@ internal sealed class ProfileSqliteSession
         try
         {
             connection.Open();
+            // Also cover native lock acquisition (including BEGIN IMMEDIATE) on the default journal connections.
+            using var timeout = connection.CreateCommand();
+            timeout.CommandText = FormattableString.Invariant($"PRAGMA busy_timeout={connection.DefaultTimeout * 1000}");
+            timeout.ExecuteNonQuery();
             return connection;
         }
         catch

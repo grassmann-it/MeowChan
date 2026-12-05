@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -14,40 +15,116 @@ public sealed partial class MediaStore
     {
         private string? _path;
         private ManifestRead? _read;
+        private HashSet<string>? _conflictingNames;
 
-        internal bool TryGetChecksum(MediaWork row, CancellationToken token, out string? sha256)
+        private ManifestRead? Read(MediaWork row, CancellationToken token)
         {
-            sha256 = null;
             string directory = Path.GetDirectoryName(row.DestinationPath)!;
             foreach (string manifestName in new[] { ManifestFileName, ClaimedManifest, LegacyManifestFileName })
             {
                 string path = Path.Combine(directory, manifestName);
                 if (!RegularProfileFile.TryGetEntryAttributes(path, out _)) continue;
-                if (RegularProfileFile.TryGetIdentity(path) is not { } identity) return false;
+                if (RegularProfileFile.TryGetIdentity(path) is not { } identity) return null;
                 if (_path != path || _read?.Identity != identity)
                 {
                     using var handle = ProfileDirectoryIdentity.OpenDirectory(directory);
-                    _read = ReadManifestAsync(directory, manifestName, token, handle, allowRecall: false, storageCheck: true).GetAwaiter().GetResult();
+                    _read = ReadManifestAsync(directory, manifestName, token, handle, allowRecall: false,
+                        durable: OperatingSystem.IsLinux(), storageCheck: true).GetAwaiter().GetResult();
                     _path = path;
+                    _conflictingNames = null;
                     if (_read.Manifest.Assets.Values.Any(asset => asset?.Entry == null))
                         _read = _read with { Corrupt = true };
                 }
-                if (_read == null || _read.Corrupt || _read.Identity != identity) return false;
-                var manifest = _read.Manifest;
-                string name = Path.GetFileName(row.DestinationPath);
-                manifest.AssetsByRequestedName ??= manifest.Assets.Values.ToLookup(asset => asset.RequestedFileName, StringComparer.Ordinal);
-                foreach (var asset in manifest.AssetsByRequestedName[name])
-                {
-                    var entry = asset.Entry;
-                    if (!IsValidAssetEntry(directory, name, entry) || entry.FileName != name || entry.Variant != row.Variant
-                        || entry.MediaIdentifier != row.MediaIdentifier || entry.SourceUrl != row.DownloadUrl
-                        || sha256 != null && sha256 != entry.Sha256) return false;
-                    sha256 = entry.Sha256;
-                }
-                break;
+                return _read is { Corrupt: false } && _read.Identity == identity ? _read : null;
+            }
+            return NewManifestRead(corrupt: false, missing: true);
+        }
+
+        internal bool TryGetChecksum(MediaWork row, CancellationToken token, out string? sha256)
+        {
+            sha256 = null;
+            if (Read(row, token) is not { } read) return false;
+            var manifest = read.Manifest;
+            string directory = Path.GetDirectoryName(row.DestinationPath)!;
+            string name = Path.GetFileName(row.DestinationPath);
+            manifest.AssetsByRequestedName ??= manifest.Assets.Values.ToLookup(asset => asset.RequestedFileName, StringComparer.Ordinal);
+            foreach (var asset in manifest.AssetsByRequestedName[name])
+            {
+                var entry = asset.Entry;
+                if (!IsValidAssetEntry(directory, name, entry) || entry.FileName != name || entry.Variant != row.Variant
+                    || entry.MediaIdentifier != row.MediaIdentifier || entry.SourceUrl != row.DownloadUrl
+                    || sha256 != null && sha256 != entry.Sha256) return false;
+                sha256 = entry.Sha256;
             }
             return true;
         }
+
+        // Bind the statx version of the manifest actually parsed to the exact published asset and length.
+        // An older journal without an asset id needs one unambiguous original in this manifest.
+        internal VerifiedOriginalStamp? CaptureLinuxStamp(MediaWork row, CancellationToken token, bool upgrade)
+        {
+            ManifestRead? read;
+            try { read = OperatingSystem.IsLinux() ? Read(row, token) : null; }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+            if (read?.ReceiptIdentity is not { } revision
+                || Path.GetFileName(_path) == ClaimedManifest) return null;
+            string directory = Path.GetDirectoryName(row.DestinationPath)!;
+            string name = Path.GetFileName(row.DestinationPath);
+            string? knownId = row.CommittedAssetId ?? row.VerificationReceipt?.Stamp?.AssetId;
+            MediaManifestAsset? asset;
+            if (knownId != null)
+            {
+                if (!read.Manifest.Assets.TryGetValue(knownId, out asset)) return null;
+            }
+            else
+            {
+                read.Manifest.AssetsByRequestedName ??= read.Manifest.Assets.Values.ToLookup(a => a.RequestedFileName, StringComparer.Ordinal);
+                string? journalSha = row.LegacyTarget?.Sha256 ?? row.LocalOriginal?.Sha256 ?? row.ExpectedSha256;
+                var candidates = read.Manifest.AssetsByRequestedName[name].Where(a => a.Entry.MediaIdentifier == row.MediaIdentifier
+                    && a.Entry.Variant == row.Variant && a.Entry.SourceUrl == row.DownloadUrl
+                    && (journalSha == null || string.Equals(a.Entry.Sha256, journalSha, StringComparison.OrdinalIgnoreCase))).Take(2).ToArray();
+                if (candidates.Length != 1) return null;
+                asset = candidates[0];
+            }
+            if (asset == null || asset.RequestedFileName != name || !IsValidAssetEntry(directory, name, asset.Entry)) return null;
+            var entry = asset.Entry;
+            _conflictingNames ??= read.Manifest.Assets.Values.GroupBy(a => a.Entry.FileName, StringComparer.Ordinal)
+                .Where(group => group.Any(a => a.Entry.Length != group.First().Entry.Length
+                    || !string.Equals(a.Entry.Sha256, group.First().Entry.Sha256, StringComparison.OrdinalIgnoreCase)))
+                .Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+            if (_conflictingNames.Contains(entry.FileName)) return null;
+            string id = GetAssetId(name, entry);
+            if (knownId != null && knownId != id || entry.MediaIdentifier != row.MediaIdentifier || entry.Variant != row.Variant
+                || knownId == null && entry.SourceUrl != row.DownloadUrl || !Agrees(row.ExpectedSha256) || !Agrees(row.LegacyTarget?.Sha256)
+                || !Agrees(row.LocalOriginal?.Sha256)
+                || row.ExpectedSha1 != null && (entry.Sha1 == null || !SameBase64Digest(row.ExpectedSha1, entry.Sha1))
+                || knownId == null && (row.ExpectedSize is long size && size != entry.Length
+                    || row.ExpectedMd5 != null && (string.IsNullOrEmpty(entry.Md5) || !SameBase64Digest(row.ExpectedMd5, entry.Md5)))
+                || row.AttachmentReferences.Any(reference => !read.Manifest.AttachmentBindings.TryGetValue(reference.RevisionKey, out var binding)
+                    || binding.AssetId != id || binding.Reference != reference || binding.AcquisitionRevisionKey != row.AcquisitionRevisionKey))
+                return null;
+
+            string path = Path.Combine(directory, entry.FileName);
+            if (MediaReceiptFile.Read(path) is not { } file || file.Size != entry.Length
+                || ProfileDirectoryIdentity.TryCapture(directory)?.Key.Device != unchecked((ulong)file.Device)) return null;
+            if (upgrade && (row.LegacyTarget?.Mismatch != null
+                || row.LegacyTarget?.File is { } legacy && (path != row.DestinationPath || !MatchesOldStamp(legacy, file))
+                || row.LocalOriginal is { } local && (local.Name != entry.FileName || !MatchesOldStamp(local.FileIdentity, file))
+                || row.VerificationReceipt is { } old && (old.Stamp is not { } stamp || stamp.OriginalPath != path
+                    || stamp.AssetId != null && stamp.AssetId != id || !MatchesOldStamp(stamp.File, file)
+                    || !MatchesOldStamp(stamp.Manifest, revision)))) return null;
+
+            var result = new VerifiedOriginalStamp(path, file, revision, id, LegacyManifest: Path.GetFileName(_path) == LegacyManifestFileName);
+            return result.Matches() ? result : null;
+
+            bool Agrees(string? sha) => sha == null || string.Equals(sha, entry.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool MatchesOldStamp(RegularProfileFileIdentity old, RegularProfileFileIdentity current) =>
+            old.Device == current.Device && old.Inode == current.Inode && old.InodeHigh == current.InodeHigh
+            && old.Size == current.Size && old.ModifiedSeconds == current.ModifiedSeconds && old.ModifiedNanoseconds == current.ModifiedNanoseconds
+            && (old.ChangedSeconds == 0 && old.ChangedNanoseconds == 0 || old.ChangedSeconds == current.ChangedSeconds
+                && old.ChangedNanoseconds == current.ChangedNanoseconds);
     }
 
     // A conflict filename ends in ".<sha256>[.<number>]<extension>". The requested stem
@@ -76,11 +153,12 @@ public sealed partial class MediaStore
     /// read) leaves it null, so only a measured mismatch is remembered.
     /// </summary>
     internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
-        LegacyTargetManifest? manifest, CancellationToken token, out RegularProfileFileIdentity? mismatch)
+        LegacyTargetManifest? manifest, CancellationToken token, out RegularProfileFileIdentity? mismatch, VerifiedOriginalStamp? candidate = null)
     {
         mismatch = null;
-        string path = row.DestinationPath;
-        string name = Path.GetFileName(path);
+        string path = candidate?.OriginalPath ?? row.DestinationPath;
+        string name = Path.GetFileName(row.DestinationPath);
+        string actualName = Path.GetFileName(path);
         string stem = Path.GetFileNameWithoutExtension(name);
         string extension = Path.GetExtension(name);
         string? publishedAsset = row.CommittedAssetId ?? row.VerificationReceipt?.Stamp?.AssetId;
@@ -88,7 +166,7 @@ public sealed partial class MediaStore
         // provider size/MD5 mismatch. Provider-only rows have no such independent evidence.
         bool checkMd5 = publishedAsset == null && row.ExpectedMd5 != null;
         if (!IsStorageTargetName(name)
-            || row.LocalOriginal is { } local && !PathsEqual(local.Name, name)
+            || row.LocalOriginal is { } local && !PathsEqual(local.Name, actualName)
             || row.VerificationReceipt is { } receipt && !PathsEqual(receipt.Stamp?.OriginalPath ?? string.Empty, path)
             || RegularProfileFile.TryGetIdentity(path) is not { } identity
             || publishedAsset == null && row.ExpectedSize is long size && identity.Size != size) return null;
@@ -104,7 +182,7 @@ public sealed partial class MediaStore
                 .Any(other => ConflictDigest(Path.GetFileName(other), stem + ".", extension, matchJournalName: true) != null))) return null;
         }
         using var parent = ProfileDirectoryIdentity.OpenDirectory(directory);
-        using FileStream file = RegularProfileFile.OpenReadRelative(parent, name, allowRecall: false);
+        using FileStream file = RegularProfileFile.OpenReadRelative(parent, actualName, allowRecall: false);
         if (RegularProfileFile.TryGetIdentity(file) != identity) return null;
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
@@ -117,7 +195,7 @@ public sealed partial class MediaStore
             || row.ExpectedSha1 != null && !SameBase64Digest(row.ExpectedSha1, Convert.ToBase64String(digest.Sha1))
             || row.ExpectedSha256 != null && !string.Equals(row.ExpectedSha256, digest.Sha256, StringComparison.OrdinalIgnoreCase)
             || publishedAsset != null && !string.Equals(publishedAsset, GetAssetId(name, new MediaManifestEntry
-                { MediaIdentifier = row.MediaIdentifier, Variant = row.Variant, FileName = name, Sha256 = digest.Sha256 }),
+                { MediaIdentifier = row.MediaIdentifier, Variant = row.Variant, FileName = actualName, Sha256 = digest.Sha256 }),
                 StringComparison.OrdinalIgnoreCase))
         {
             if (unchanged && digest.Length == identity.Size) mismatch = identity;

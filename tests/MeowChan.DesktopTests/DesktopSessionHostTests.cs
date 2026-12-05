@@ -668,7 +668,7 @@ public sealed class DesktopSessionHostTests
         }
     }
 
-    private sealed class FixtureTransport : HttpMessageHandler
+    internal sealed class FixtureTransport : HttpMessageHandler
     {
         private int _mediaRequests;
         private int _requests;

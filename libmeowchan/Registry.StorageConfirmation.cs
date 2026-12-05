@@ -71,7 +71,7 @@ public sealed partial class Registry
             foreach (MediaWork[] rows in selected)
             {
                 var manifest = new Storage.MediaStore.LegacyTargetManifest();
-                foreach (MediaWork[] batch in rows.Chunk(16))
+                foreach (MediaWork[] batch in rows.Chunk(DownloadQueue.StorageCommitBatchSize))
                 {
                     token.ThrowIfCancellationRequested();
                     var inspected = new List<(MediaWork Old, DownloadQueue.StorageInspection Check)>(batch.Length);

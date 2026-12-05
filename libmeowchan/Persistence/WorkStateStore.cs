@@ -374,7 +374,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return committed;
     });
 
-    // One FULL-sync transaction per restored thread, including all local-original locator updates.
+    // One FULL-sync transaction per storage batch, including its local-original locator updates.
     // The caller holds its resource fence and supplies only rows from that generation.
     internal List<MediaWork> CommitLegacyTargets(List<(MediaWork Old, MediaWork Next)> changes, ProfileAdmissionToken admission)
     {
@@ -408,7 +408,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 id.Value = old.MediaIdentifier;
                 variant.Value = old.Variant;
                 target.Value = old.DestinationPath;
-                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.DueAt,
+                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.CommittedAssetId, next.DueAt,
                     next.ManualAttempt, next.Attempts, next.ConsecutiveNotFound, next.HttpStatus, next.Failure, next.FailureReason,
                     next.ResumeReceipt, next.VerificationReceipt, next.LocalOriginal }, Json);
                 update.ExecuteNonQuery();

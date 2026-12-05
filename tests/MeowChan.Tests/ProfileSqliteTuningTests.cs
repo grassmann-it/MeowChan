@@ -120,6 +120,7 @@ public sealed class ProfileSqliteTuningTests
         {
             Assert.Equal("wal", PragmaString(writer.Connection, "journal_mode"));
             Assert.Equal(2L, PragmaLong(writer.Connection, "synchronous"));
+            Assert.Equal(5000L, PragmaLong(writer.Connection, "busy_timeout"));
             Assert.Equal(-2048L, PragmaLong(writer.Connection, "cache_size"));
             Assert.Equal(2L, PragmaLong(writer.Connection, "temp_store")); // MEMORY
             Assert.Equal(0L, PragmaLong(writer.Connection, "mmap_size"));
@@ -128,6 +129,7 @@ public sealed class ProfileSqliteTuningTests
         }
         using (var reader = work.DatabaseSession.Read())
         {
+            Assert.Equal(5000L, PragmaLong(reader.Connection, "busy_timeout"));
             Assert.Equal(-2048L, PragmaLong(reader.Connection, "cache_size"));
             Assert.Equal(2L, PragmaLong(reader.Connection, "temp_store")); // MEMORY
             Assert.Equal(0L, PragmaLong(reader.Connection, "mmap_size"));

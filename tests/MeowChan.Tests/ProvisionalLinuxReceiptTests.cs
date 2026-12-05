@@ -1,0 +1,141 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.Tests;
+
+public sealed class ProvisionalLinuxReceiptTests
+{
+    private const string Url = "https://stub.test/g/thread/123";
+    private static readonly byte[] Bytes = [1, 2, 3];
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task RestoreIssuesAndPersistsStaggeredReceiptsThenHashesEvenWithoutALiveWatch()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var rows = WriteManifest(downloads.Path, "a", "b");
+        // Corruption predates the first statx capture and leaves the manifest length intact.
+        // Choose the later slot so the first renewal independently exercises successful promotion.
+        var damaged = rows.OrderBy(r => r.CommittedAssetId, StringComparer.Ordinal).Last();
+        File.WriteAllBytes(damaged.DestinationPath, [1, 2, 4]);
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            // An unbound journal with only the old manifest hash, and a bound completion with its original asset id.
+            Assert.True(store.CommitMedia(rows[0] with { CommittedAssetId = null }));
+            Assert.True(store.CommitMedia(rows[1] with { TargetVolume = root.Volume }));
+        }
+
+        int hashes = 0;
+        var start = DateTimeOffset.UtcNow;
+        var first = await RestoreAt(start);
+        Assert.Equal(0, hashes);
+        Assert.All(first, row =>
+        {
+            Assert.Equal(root.Volume, row.TargetVolume);
+            Assert.Equal(rows.Single(r => r.MediaIdentifier == row.MediaIdentifier).CommittedAssetId, row.CommittedAssetId);
+            var receipt = Assert.IsType<VerifiedMediaReceipt>(row.VerificationReceipt);
+            Assert.True(receipt.Stamp.Matches());
+            Assert.Equal(start, receipt.VerifiedAt);
+            Assert.InRange(receipt.ProvisionalUntil!.Value, start.AddTicks(1), start.AddHours(72));
+        });
+        var ordered = first.OrderBy(r => r.VerificationReceipt!.ProvisionalUntil).ToArray();
+        DateTimeOffset due = ordered[0].VerificationReceipt!.ProvisionalUntil!.Value;
+        Assert.True(due < ordered[1].VerificationReceipt!.ProvisionalUntil!.Value);
+
+        var beforeDue = await RestoreAt(due.AddTicks(-1));
+        Assert.Equal(first, beforeDue);
+        Assert.Equal(0, hashes);
+        var renewed = await RestoreAt(due, waitFor: r => r.Any(m => m.VerificationReceipt?.ProvisionalUntil == null));
+        var full = Assert.Single(renewed, r => r.MediaIdentifier == ordered[0].MediaIdentifier);
+        Assert.Equal(MediaWorkStatus.Succeeded, full.Status);
+        Assert.True(full.VerificationReceipt!.Stamp.Matches());
+        Assert.Null(full.VerificationReceipt.ProvisionalUntil);
+        Assert.Equal(due, full.VerificationReceipt.VerifiedAt);
+        Assert.Contains(ordered[1], renewed);
+        Assert.Equal(1, hashes);
+
+        var checkedBoth = await RestoreAt(ordered[1].VerificationReceipt!.ProvisionalUntil!.Value,
+            waitFor: r => r.Any(m => m.Status == MediaWorkStatus.NeedsIntervention));
+        var failed = Assert.Single(checkedBoth, r => r.MediaIdentifier == damaged.MediaIdentifier);
+        Assert.True(failed.RequiresTargetConfirmation);
+        Assert.True(failed.LegacyTarget!.IsKnownMismatch(failed.DestinationPath));
+        Assert.Equal(2, hashes);
+
+        async Task<MediaWork[]> RestoreAt(DateTimeOffset now, Func<MediaWork[], bool>? waitFor = null)
+        {
+            using var lease = ProfileLease.Acquire(profile.Path);
+            WorkStateStore store = new(profile.Path, lease);
+            MediaStore media = new(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes));
+            await using DownloadQueue queue = new(1, 1L << 30, media, timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+            await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+                persistSession: false, workStore: store) { ConfirmedDownloadRoot = root };
+            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+            MediaWork[] Read() => store.LoadMedia(Url, 1).OrderBy(r => r.MediaIdentifier).ToArray();
+            if (waitFor != null)
+            {
+                queue.DeferLegacyTargetChecks = false;
+                await TestWait.UntilAsync(() => waitFor(Read()));
+            }
+            return Read();
+        }
+    }
+
+    [UnixMediaReceiptFact]
+    public void EveryAvailableOldStampMustAgreeAndSizeAloneNeverQualifies()
+    {
+        using TempDirectory directory = new();
+        var row = Assert.Single(WriteManifest(directory.Path, "a"));
+        var cache = new MediaStore.LegacyTargetManifest();
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(Capture(row));
+        var weak = stamp with { File = stamp.File.WithoutReceiptVersion, Manifest = stamp.Manifest.WithoutReceiptVersion };
+        var old = new VerifiedMediaReceipt(weak, "volume", DateTimeOffset.UnixEpoch);
+        Assert.Equal(stamp, Capture(row with { VerificationReceipt = old }));
+        foreach (var changed in new[] { weak.File with { Device = -1 }, weak.File with { Inode = -1 },
+            weak.File with { Size = 0 }, weak.File with { ModifiedNanoseconds = -1 } })
+        {
+            Assert.Null(Capture(row with { VerificationReceipt = old with { Stamp = weak with { File = changed } } }));
+            Assert.Null(Capture(row with { LegacyTarget = new(changed, Convert.ToHexStringLower(SHA256.HashData(Bytes)), null) }));
+        }
+        Assert.Null(Capture(row with { VerificationReceipt = old with { Stamp = weak with { Manifest = weak.Manifest with { Inode = -1 } } } }));
+        Assert.Null(Capture(row with { CommittedAssetId = new string('0', 64) }));
+        Assert.Null(Capture(row with { ExpectedSha256 = new string('0', 64) }));
+        using (var writer = File.Open(row.DestinationPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+            Assert.Null(Capture(row));
+        File.WriteAllBytes(row.DestinationPath, [1]);
+        Assert.Null(Capture(row));
+        File.Delete(Path.Combine(directory.Path, MediaStore.ManifestFileName));
+        File.WriteAllBytes(row.DestinationPath, Bytes);
+        Assert.Null(Capture(row with { ExpectedSize = Bytes.Length, CommittedAssetId = null }));
+
+        VerifiedOriginalStamp? Capture(MediaWork saved) => cache.CaptureLinuxStamp(saved, CancellationToken.None, upgrade: true);
+    }
+
+    private static MediaWork[] WriteManifest(string directory, params string[] ids)
+    {
+        Dictionary<string, object> entries = new();
+        List<MediaWork> rows = new();
+        string sha = Convert.ToHexStringLower(SHA256.HashData(Bytes));
+        foreach (string id in ids)
+        {
+            string name = id + ".bin", url = "https://stub.test/" + name;
+            string path = Path.Combine(directory, name);
+            File.WriteAllBytes(path, Bytes);
+            entries[name] = new { MediaIdentifier = id, Variant = "original", SourceUrl = url, FileName = name, Length = Bytes.Length, Sha256 = sha };
+            string asset = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { name, id, name, sha })));
+            rows.Add(new() { ResourceUrl = Url, Generation = 1, MediaIdentifier = id, DestinationPath = path,
+                DownloadUrl = url, Status = MediaWorkStatus.Succeeded, CommittedAssetId = asset });
+        }
+        File.WriteAllText(Path.Combine(directory, MediaStore.ManifestFileName), JsonSerializer.Serialize(new { Version = 1, Entries = entries }));
+        return rows.ToArray();
+    }
+}

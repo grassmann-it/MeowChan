@@ -214,7 +214,7 @@ public sealed partial class MediaStore
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
         ManifestWire? wire;
-        string generation;
+        string? generation;
         RegularProfileFileIdentity? identity;
         RegularProfileFileIdentity? receipt;
         bool indented;
@@ -228,7 +228,9 @@ public sealed partial class MediaStore
             if (expectedLength > MaximumManifestBytes)
                 throw new InvalidDataException("The media manifest exceeds the supported size limit.");
 
-            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            // Storage checks bind this parsed metadata to its unchanged handle identity.
+            // Only a writer needs the content generation for manifest publication.
+            using IncrementalHash? hash = storageCheck ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using ManifestReadStream reader = new(stream, hash, expectedLength,
                 storageCheck ? IntegrityReadMeter.ReadLimit : null, cancellationToken);
             JsonException? jsonError = null;
@@ -243,7 +245,7 @@ public sealed partial class MediaStore
             }
 
             await reader.DrainAndVerifyLengthAsync(cancellationToken).ConfigureAwait(false);
-            generation = Convert.ToHexStringLower(hash.GetHashAndReset());
+            generation = hash == null ? null : Convert.ToHexStringLower(hash.GetHashAndReset());
             indented = reader.HasNewLine;
             identity = opened is { } before && before.Size == expectedLength
                 && readHandleIdentity(stream) == before && RegularProfileFile.TryGetIdentity(path) == before
@@ -366,7 +368,7 @@ public sealed partial class MediaStore
     // Streams a manifest file directly into System.Text.Json in small SOH chunks so large manifests
     // (85 KiB – 32 MiB) never allocate temporary LOH byte arrays while still computing the exact SHA-256
     // generation, newline indentation flag and length-stability checks in one pass.
-    private sealed class ManifestReadStream(FileStream source, IncrementalHash hash, long expectedLength,
+    private sealed class ManifestReadStream(FileStream source, IncrementalHash? hash, long expectedLength,
         BandwidthLimiter? limit, CancellationToken token) : Stream
     {
         private long _read;
@@ -411,7 +413,7 @@ public sealed partial class MediaStore
             if (slice.Length > MaximumManifestBytes - _read)
                 throw new InvalidDataException("The media manifest exceeds the supported size limit.");
             _read += slice.Length;
-            hash.AppendData(slice);
+            hash?.AppendData(slice);
             if (!HasNewLine && slice.Contains((byte)'\n')) HasNewLine = true;
         }
 
