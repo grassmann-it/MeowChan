@@ -1048,13 +1048,17 @@ public partial class DownloadQueue : IAsyncDisposable
                 else
                 {
                     using CancellationTokenSource timer = new();
-                    Task elapsed = Task.Delay(delay.Value, _timeProvider, timer.Token);
+                    TimeSpan wait = delay.Value > MaxTimerWait ? MaxTimerWait : delay.Value;
+                    Task elapsed = Task.Delay(wait, _timeProvider, timer.Token);
                     if (await Task.WhenAny(changed, elapsed).ConfigureAwait(false) == changed) timer.Cancel();
                 }
             }
             finally { pass?.Dispose(); }
         }
     }
+
+    // Well under .NET's uint.MaxValue - 1 ms (~49.7 day) timer ceiling so backward clock jumps cannot fault wait loops.
+    private static readonly TimeSpan MaxTimerWait = TimeSpan.FromDays(7);
 
     // Upper bound per scan so new manual retries and changed schedule state are seen promptly.
     private const int MaxScheduledBatch = 64;

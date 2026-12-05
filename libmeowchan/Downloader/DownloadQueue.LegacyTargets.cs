@@ -433,17 +433,30 @@ public partial class DownloadQueue
                 _provisionalRenewals.Clear();
                 _provisionalRenewalRoundDone = 0;
             }
-            else if (running?.Target is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null } renewal
-                && renewal.Epoch == _legacyEpoch)
+            else
             {
-                // This receipt still needs its first hash. The current attempt was already removed from the due queue.
-                _provisionalRenewals.Enqueue((renewal.Thread, renewal.Row), _timeProvider.GetUtcNow());
+                DateTimeOffset dueNow = _timeProvider.GetUtcNow();
+                if (running?.Target is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null } renewal
+                    && renewal.Epoch == _legacyEpoch)
+                {
+                    // This receipt still needs its first hash. The current attempt was already removed from the due queue.
+                    _provisionalRenewals.Enqueue((renewal.Thread, renewal.Row), dueNow);
+                }
+                foreach (DeferredLegacyTarget deferred in _deferredLegacyTargets)
+                {
+                    // A paused or suspended provisional renewal was moved back to _deferredLegacyTargets; preserve it too.
+                    if (deferred is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null }
+                        && deferred.Epoch == _legacyEpoch)
+                        _provisionalRenewals.Enqueue((deferred.Thread, deferred.Row), dueNow);
+                }
             }
             _legacyEpoch++;
             _legacyChecksCanceled = cancel;
             _legacyTotal = 0;
             _deferredLegacyTargets.Clear();
             _deferredLegacyTargetKeys.Clear();
+            if (!cancel && !_stopping && !_deferLegacyTargetChecks && _provisionalRenewals.Count != 0)
+                _legacyTargetLane ??= Task.Run(RunLegacyTargetLaneAsync);
             _wakeStorageLane.TrySetResult();
             if (_scheduleTask != null) SignalScheduleLocked();
         }
@@ -647,14 +660,28 @@ public partial class DownloadQueue
                 }
                 if (requested != null)
                 {
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(requested.Token, StoppingToken);
                     try
                     {
-                        linked.Token.ThrowIfCancellationRequested();
-                        requested.Completion.TrySetResult(MeasureStorageTarget(requested.Row, requested.Root, requested.Path,
-                            linked.Token, requested.Manifest, requested.Explicit));
+                        if (requested.Token.IsCancellationRequested)
+                            requested.Completion.TrySetCanceled(requested.Token);
+                        else if (StoppingToken.IsCancellationRequested)
+                            requested.Completion.TrySetCanceled(StoppingToken);
+                        else
+                        {
+                            using var linked = CancellationTokenSource.CreateLinkedTokenSource(requested.Token, StoppingToken);
+                            linked.Token.ThrowIfCancellationRequested();
+                            requested.Completion.TrySetResult(MeasureStorageTarget(requested.Row, requested.Root, requested.Path,
+                                linked.Token, requested.Manifest, requested.Explicit));
+                        }
                     }
-                    catch (OperationCanceledException) when (linked.IsCancellationRequested) { requested.Completion.TrySetCanceled(linked.Token); }
+                    catch (OperationCanceledException) when (requested.Token.IsCancellationRequested)
+                    {
+                        requested.Completion.TrySetCanceled(requested.Token);
+                    }
+                    catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested)
+                    {
+                        requested.Completion.TrySetCanceled(StoppingToken);
+                    }
                     catch (Exception error) { requested.Completion.TrySetException(error); }
                     finally
                     {
@@ -668,7 +695,10 @@ public partial class DownloadQueue
                 }
                 if (check == null)
                 {
-                    try { await wake.WaitAsync(waitingForRenewal || delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll, _timeProvider, StoppingToken).ConfigureAwait(false); }
+                    TimeSpan wait = waitingForRenewal
+                        ? (delay > MaxTimerWait ? MaxTimerWait : delay)
+                        : (delay < LegacyTargetLanePoll ? delay : LegacyTargetLanePoll);
+                    try { await wake.WaitAsync(wait, _timeProvider, StoppingToken).ConfigureAwait(false); }
                     catch (TimeoutException) { }
                     catch (OperationCanceledException) when (StoppingToken.IsCancellationRequested) { }
                     continue;

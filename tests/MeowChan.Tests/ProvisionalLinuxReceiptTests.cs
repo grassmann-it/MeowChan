@@ -12,7 +12,19 @@ public sealed class ProvisionalLinuxReceiptTests
     private static readonly byte[] Bytes = [1, 2, 3];
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private long _ticks = now.UtcTicks;
+
+        internal Action<TimeSpan>? OnCreateTimer { get; set; }
+
+        internal void SetUtcNow(DateTimeOffset value) => Interlocked.Exchange(ref _ticks, value.UtcTicks);
+
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            OnCreateTimer?.Invoke(dueTime);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 
     [UnixMediaReceiptFact]
@@ -344,6 +356,101 @@ public sealed class ProvisionalLinuxReceiptTests
             Assert.Null(demoted.TargetVolume);
             Assert.Null(demoted.VerificationReceipt);
         }
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task ReconfirmingRootWhileProvisionalRenewalIsPausedPreservesItsFirstHash()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(downloads.Path, "a"));
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
+            .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
+        var now = DateTimeOffset.UtcNow;
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume,
+                VerificationReceipt = new(stamp, root.Volume, now.AddMinutes(-1), now) }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        TaskCompletionSource hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30, new MediaStore(File.Move, onFileHashStarting: _ =>
+        {
+            if (Interlocked.Increment(ref hashes) != 1) return;
+            hashing.TrySetResult();
+            if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("The pause transition did not release the first hash.");
+        }), timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        queue.DeferLegacyTargetChecks = false;
+        try
+        {
+            await hashing.Task.WaitAsync(TestWait.Timeout);
+            await queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
+            release.Set();
+            await TestWait.UntilAsync(() => queue.DeferredLegacyTargetCount == 1);
+
+            using (var admission = lease.Admission.EnterStoreWriter())
+                await registry.ApplyOptionsAdmittedAsync(new() { DownloadPath = root.Path, ConfirmedDownloadRoot = root },
+                    persistSession: false, commitSettings: null, admission: admission, reconfirmedRoot: true).WaitAsync(TestWait.Timeout);
+
+            await queue.SetPausedAsync(false).WaitAsync(TestWait.Timeout);
+        }
+        finally { release.Set(); }
+
+        await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt is { ProvisionalUntil: null });
+        Assert.Equal(2, Volatile.Read(ref hashes));
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task BackwardClockSkewBeyondTimerLimitDoesNotFaultTheStorageLane()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(downloads.Path, "a"));
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
+            .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
+        var now = DateTimeOffset.UtcNow;
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume,
+                VerificationReceipt = new(stamp, root.Volume, now, now.AddHours(24)) }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        Clock clock = new(now);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        // Step the clock back > 49.7 days so the queued provisional renewal's delay exceeds .NET's timer ceiling.
+        TaskCompletionSource<TimeSpan> scheduledWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clock.OnCreateTimer = due => scheduledWait.TrySetResult(due);
+        clock.SetUtcNow(now.AddDays(-60));
+        queue.DeferLegacyTargetChecks = false;
+
+        TimeSpan waited = await scheduledWait.Task.WaitAsync(TestWait.Timeout);
+        Assert.Equal(TimeSpan.FromDays(7), waited);
+
+        MediaWork saved = Assert.Single(work.LoadMedia(Url, 1));
+        var measured = await queue.MeasureStorageTargetAsync(saved, root, root.Path, CancellationToken.None)
+            .WaitAsync(TestWait.Timeout);
+        Assert.Equal(MediaWorkStatus.Succeeded, measured.Next.Status);
+        await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
     }
 
     [UnixMediaReceiptFact]
