@@ -68,8 +68,11 @@ public partial class DownloadQueue
         TimeSpan age = now - receipt.VerifiedAt;
         if (repairNeeded || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
         repairNeeded = item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath);
-        // After a restart the journal's revision alone decides; during a live watch, own later publications count too.
-        return !repairNeeded && stamp.ManifestMatches(_mediaStore.FindVerifiedManifest(item));
+        if (repairNeeded) return false;
+        // Exact revisions need no writer-history lookup. During a live watch, the writer
+        // can also prove that a later manifest revision did not change this asset.
+        RegularProfileFileIdentity? manifest = stamp.ReadCurrentManifestIdentity();
+        return manifest == stamp.Manifest || stamp.ManifestMatches(manifest, _mediaStore.FindVerifiedManifest(item));
     }
 
     private void ScheduleCompletedMediaVerification(DownloadItem item, WorkResource owner, MediaWork row, JobIdentity key)

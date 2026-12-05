@@ -3660,6 +3660,8 @@
     "media.cache.nearLimit": "Zapisany indeks mediów zajmuje {0} z limitu {1} („{2}” w {3}).",
     "media.cache.overLimit": "Indeks mediów jest większy niż limit {0} i nie został zapisany, więc otwieranie Mediów po ponownym uruchomieniu trwa dłużej. Zwiększ „{1}” w {2}.",
     "media.cache.tooMany": "Indeks mediów przekracza swoje limity (wpisy: {0}, wątki: {1}) i nie został zapisany, więc otwieranie Mediów po ponownym uruchomieniu trwa dłużej. Zwiększ „{2}” lub „{3}” w {4}.",
+    "budgets.journalStartupCache": "Pamięć podręczna dziennika zadań przy uruchamianiu (MiB)",
+    "budgets.journalStartupCacheHint": "Limit ponownego użycia sprawdzonych wpisów dziennika zadań podczas uruchamiania. Uwzględnia szacowane zużycie pamięci przez te wpisy, a nie całkowite użycie pamięci RAM. Mniejsza pamięć podręczna może wymagać ponownego odczytania większej liczby wpisów. Zmiany obowiązują od następnego uruchomienia. Domyślnie 32 MiB, zakres od 1 do 256 MiB.",
     "budgets.writerManifestCache": "Pamięć podręczna manifestów przy zapisie mediów (MiB)",
     "budgets.writerManifestCacheHint": "Każdy moduł zapisu przechowuje odczytane manifesty do podanej łącznej wielkości ich plików JSON. Obiekty mogą zajmować więcej pamięci. Mniejsze wartości oznaczają więcej odczytów podczas pobierania lub importu. Wartość domyślna to 8 MiB, a zakres wynosi od 0 do 32 MiB. Wartość 0 wyłącza ponowne użycie.",
     "budgets.mediaIndexCache": "Limit pamięci podręcznej indeksu mediów (MiB)",

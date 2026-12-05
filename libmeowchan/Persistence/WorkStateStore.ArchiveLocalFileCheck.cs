@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Microsoft.Data.Sqlite;
 
@@ -16,10 +17,10 @@ public sealed partial class WorkStateStore
             _lease.EnsureDirectoryIdentity();
             ProfileSnapshot.CheckProfileEntry(_databasePath);
             using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-            return ReadCompletedArchiveReceipts(db, null, url, null, token);
+            return EnumerateCompletedArchiveReceipts(db, null, url, null, token).ToList().AsReadOnly();
         });
 
-    private static IReadOnlyList<MediaWork> ReadCompletedArchiveReceipts(SqliteConnection db, SqliteTransaction? transaction,
+    private static IEnumerable<MediaWork> EnumerateCompletedArchiveReceipts(SqliteConnection db, SqliteTransaction? transaction,
         string url, long? beforeGeneration, CancellationToken token)
     {
         using SqliteCommand command = db.CreateCommand();
@@ -38,7 +39,6 @@ public sealed partial class WorkStateStore
         command.Parameters.AddWithValue("$before", (object?)beforeGeneration ?? System.DBNull.Value);
         command.Parameters.AddWithValue("$succeeded", (int)MediaWorkStatus.Succeeded);
         using SqliteDataReader reader = command.ExecuteReader();
-        List<MediaWork> result = new();
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
@@ -47,8 +47,7 @@ public sealed partial class WorkStateStore
                 || media.MediaIdentifier != reader.GetString(1) || media.Variant != reader.GetString(2)
                 || media.DestinationPath != reader.GetString(3))
                 throw new InvalidDataException("Media work key differs from its payload.");
-            result.Add(media);
+            yield return media;
         }
-        return result.AsReadOnly();
     }
 }

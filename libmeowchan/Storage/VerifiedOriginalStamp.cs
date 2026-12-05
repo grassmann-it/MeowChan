@@ -36,10 +36,13 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
     /// the one supplied by the writer for a stamp read back from the journal) proves that only this writer's own
     /// publications followed and none of them changed the verified asset.
     /// </summary>
-    internal bool ManifestMatches(VerifiedManifestStamp? publications = null)
+    internal RegularProfileFileIdentity? ReadCurrentManifestIdentity() =>
+        RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName));
+
+    internal bool ManifestMatches() => ManifestMatches(ReadCurrentManifestIdentity());
+
+    internal bool ManifestMatches(RegularProfileFileIdentity? current, VerifiedManifestStamp? publications = null)
     {
-        RegularProfileFileIdentity? current =
-            RegularProfileFile.TryGetIdentity(Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName));
         if (current == Manifest) return true;
         publications ??= Publications;
         return publications != null && AssetId != null && publications.Vouches(Manifest, current, AssetId);

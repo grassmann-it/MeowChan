@@ -380,21 +380,24 @@ public sealed partial class MediaStore
         return await HashManifestAsync(stream, token).ConfigureAwait(false);
     }
 
-    private static async Task<string> HashManifestAsync(FileStream stream, CancellationToken token)
+    internal static async Task<string> HashManifestAsync(Stream stream, CancellationToken token, ArrayPool<byte>? pool = null)
     {
+        token.ThrowIfCancellationRequested();
         long length = stream.Length;
         if (length > MaximumManifestBytes)
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(length, MediaBufferSize));
+        int chunkSize = (int)Math.Min(length, MediaBufferSize);
+        pool ??= ArrayPool<byte>.Shared;
+        byte[]? buffer = chunkSize == 0 ? null : pool.Rent(chunkSize);
         try
         {
             long remaining = length;
             while (remaining > 0)
             {
-                int count = (int)Math.Min(remaining, buffer.Length);
-                await stream.ReadExactlyAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                hash.AppendData(buffer, 0, count);
+                int count = (int)Math.Min(remaining, chunkSize);
+                await stream.ReadExactlyAsync(buffer!.AsMemory(0, count), token).ConfigureAwait(false);
+                hash.AppendData(buffer.AsSpan(0, count));
                 remaining -= count;
             }
             if (stream.Length != length)
@@ -402,7 +405,7 @@ public sealed partial class MediaStore
             token.ThrowIfCancellationRequested();
             return Convert.ToHexStringLower(hash.GetHashAndReset());
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer); }
+        finally { if (buffer != null) pool.Return(buffer, clearArray: true); }
     }
 
     private async Task SaveManifestEditAsync(string directory, ManifestRead read, Func<MediaManifest, bool> apply,

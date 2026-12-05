@@ -1876,6 +1876,7 @@ minimum confidence and the suggestion store limit.
 | Media index cache limit (MiB) | 256 | 16 to 1024 |
 | Media index cache: entries | 1000000 | 100000 to 5000000 |
 | Media index cache: threads | 200000 | 20000 to 1000000 |
+| Work journal startup cache (MiB) | 32 | 1 to 256 |
 | Clipboard: URLs checked per read | 32 | 1 to 500 |
 | Clipboard: text searched (KiB) | 64 | 4 to 4096 |
 | Import: files per batch | 2000 | 1 to 20000 |
@@ -1947,6 +1948,19 @@ in-memory thumbnail cache drops least-recently-used previews. If a media index i
 too large to save, Media rebuilds it after a restart. The **Export all matches**
 thresholds ask before a large copy; confirming does not silently truncate its
 selection, but missing files, errors or cancellation can still prevent copies.
+
+The **Work journal startup cache (MiB)** reuses validated journal records while
+restoring and starting the session. The budget estimates the memory used by
+retained records; it does not cap the app’s total RAM usage. A smaller cache may
+mean more repeated parsing, but it does not limit the journal file or discard
+saved work. Changes apply at the next startup.
+
+Der **Startcache des Arbeitsjournals (MiB)** hält geprüfte Journaleinträge zur
+Wiederverwendung beim Start bereit. Das Budget beruht auf dem geschätzten
+Speicherbedarf dieser Einträge und begrenzt nicht den gesamten RAM-Verbrauch.
+Bei einem kleineren Cache müssen Einträge unter Umständen öfter eingelesen
+werden. Die Journaldatei und gespeicherte Aufträge bleiben unverändert.
+Änderungen gelten ab dem nächsten Start.
 
 The sound-check cache remembers whether a video has sound for the Media filter.
 Both its byte and entry limits apply. When it cannot keep every derived answer,

@@ -351,6 +351,11 @@ public sealed class DownloadQueueRangeRetryTests
     [InlineData(true)]
     public async Task ActiveRangeKeepsItsConfirmedPrefixAcrossPauseOrShutdown(bool restart)
     {
+        // Retransmit more unconfirmed bytes than the 64 KiB comparison buffer
+        // in one 81920-byte network read after pause/restart.
+        const int unconfirmedLength = 77 * 1024;
+        byte[] payload = new byte[Offset + unconfirmedLength + 8192];
+        new Random(42).NextBytes(payload);
         ConcurrentQueue<string?> ranges = new();
         var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using Rig rig = new((request, _) =>
@@ -358,9 +363,10 @@ public sealed class DownloadQueueRangeRetryTests
             ranges.Enqueue(request.Headers.Range?.ToString());
             return Task.FromResult(ranges.Count switch
             {
-                1 => Response(new StreamContent(new InterruptedBody(Payload[..Offset])), 0),
-                2 => Response(new StreamContent(new BlockingTail(Payload[Offset..(Offset + 128)], blocked)), Offset),
-                _ => Response(new ByteArrayContent(Payload[Offset..]), Offset)
+                1 => Response(new StreamContent(new InterruptedBody(payload[..Offset])), 0, length: payload.Length),
+                2 => Response(new StreamContent(new BlockingTail(payload[Offset..(Offset + unconfirmedLength)], blocked)),
+                    Offset, length: payload.Length),
+                _ => Response(new ByteArrayContent(payload[Offset..]), Offset, length: payload.Length)
             });
         }, persistent: true);
         Assert.True(rig.Queue.TryEnqueue(rig.Item));
@@ -374,19 +380,19 @@ public sealed class DownloadQueueRangeRetryTests
             await rig.RestartAsync((_, row) =>
             {
                 Assert.Equal(receipt, row.ResumeReceipt);
-                Assert.Equal(Payload[..Offset], File.ReadAllBytes(part)[..Offset]);
+                Assert.Equal(payload[..(Offset + unconfirmedLength)], File.ReadAllBytes(part));
             });
         else
         {
             await rig.Queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
             Assert.Equal(receipt, rig.Row.ResumeReceipt);
-            Assert.Equal(Payload[..Offset], File.ReadAllBytes(part)[..Offset]);
+            Assert.Equal(payload[..(Offset + unconfirmedLength)], File.ReadAllBytes(part));
             await rig.Queue.SetPausedAsync(false);
         }
 
         await TestWait.UntilAsync(() => rig.Row.Status == MediaWorkStatus.Succeeded);
         Assert.Equal<string?>([null, $"bytes={Offset}-", $"bytes={Offset}-"], ranges);
-        Assert.Equal(Payload, File.ReadAllBytes(rig.Item.DestinationPath));
+        Assert.Equal(payload, File.ReadAllBytes(rig.Item.DestinationPath));
         Assert.Empty(rig.Partials());
     }
 

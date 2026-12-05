@@ -2720,6 +2720,8 @@
     "budgets.privateTagsHint": "你可以创建的标签数量。标签过多会使标签对话框变慢。允许范围：256 到 20000。",
     "budgets.privateTagFile": "我的标签文件限制（MiB）",
     "budgets.privateTagFileHint": "保存我的标签及其在串和媒体上的分配的本地文件。达到此大小时，无法保存新的标签和分配；移除标签或分配仍然可行。允许范围：8 到 128 MiB。",
+    "budgets.journalStartupCache": "工作日志启动缓存（MiB）",
+    "budgets.journalStartupCacheHint": "用于在启动时复用已验证的工作日志记录。预算依据这些记录的估算内存占用，并非总内存占用上限。较小的缓存可能需要重新解析更多记录。更改将在下次启动时生效。默认值为 32 MiB，范围为 1 至 256 MiB。",
     "budgets.writerManifestCache": "媒体写入清单缓存（MiB）",
     "budgets.writerManifestCacheHint": "每个写入组件都会保留已解析的清单，其 JSON 文件的总大小受此值限制。对象实际占用的内存可能更多。值越小，下载或导入期间的读取次数越多。默认值为 8 MiB，范围为 0 至 32 MiB。设为 0 可停用复用。",
     "budgets.mediaIndexCache": "媒体索引缓存限制（MiB）",

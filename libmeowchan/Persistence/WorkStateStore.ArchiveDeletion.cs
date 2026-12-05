@@ -53,7 +53,9 @@ public sealed partial class WorkStateStore
     private static void RememberArchiveMediaStorage(SqliteConnection db, SqliteTransaction transaction,
         string url, long generation)
     {
-        foreach (MediaWork media in ReadCompletedArchiveReceipts(db, transaction, url, generation, CancellationToken.None))
+        // Materialize first: the inserts below use the same connection, which cannot
+        // run a second command while the receipt reader is still open.
+        foreach (MediaWork media in EnumerateCompletedArchiveReceipts(db, transaction, url, generation, CancellationToken.None).ToList())
         {
             ResourceId[] threads = media.AttachmentReferences.Select(reference => reference.Resource).Distinct().Take(2).ToArray();
             if (threads.Length > 1) continue;

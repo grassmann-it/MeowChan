@@ -195,6 +195,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore)
             {
                 ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot,
+                JournalStartupCacheMiB = Config.JournalStartupCacheMiB,
                 // Restored watches start staggered on the real clock; a supplied test clock keeps the immediate start.
                 RestoreStartWindow = downloadClock == null ? Registry.DefaultRestoreStartWindow : TimeSpan.Zero
             };
@@ -361,6 +362,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 await PluginRegistryAdapter.RegisterBeforeRestoreAsync(_registry, Plugins.Sources, _startupCancellation.Token).ConfigureAwait(false);
             }
             Plugins?.AttachContent(_content);
+            using IDisposable? sharedJournal = _booruWatcherVisits?.ShareValidatedPayloads(_registry.JournalStartupCacheMiB);
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.registry", epoch: _epoch))
                 await _registry.RestoreAdmittedAsync(_profileStartupAdmission).ConfigureAwait(false);
             InitializePassiveMetadata();
@@ -386,6 +388,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 await _registry.ActivatePreparedProfileProducersAsync(
                     sealBeforeFailureDrain: _profileLease.Admission.BeginShutdown,
                     notifyBeforeFailureDrain: _hostFinalWriteParticipant.FailTransition).ConfigureAwait(false);
+            sharedJournal?.Dispose();
             // Open outside _lifecycle: family observers may inspect/cancel the host. Shutdown marks the family
             // stopped before taking that monitor, so no late generation can survive a concurrent stop.
             if (State == DesktopSessionState.Starting) OpenBooruProducers();

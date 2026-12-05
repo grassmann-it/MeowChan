@@ -149,6 +149,7 @@ public static class SettingsTransfer
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB,
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB,
             WriterManifestCacheMiB = source.WriterManifestCacheMiB,
+            JournalStartupCacheMiB = source.JournalStartupCacheMiB,
             FavoriteEntryLimit = source.FavoriteEntryLimit,
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB,
             PostBookmarkLimit = source.PostBookmarkLimit,

@@ -14,6 +14,19 @@ public sealed partial class Registry
     private CancellationTokenSource? _standaloneStartupCancellation;
     private bool _standaloneStartupSucceeded;
 
+    /// <summary>Shared journal payload budget in MiB. Set before restoring or starting the registry.</summary>
+    internal int JournalStartupCacheMiB
+    {
+        get => _journalStartupCacheMiB;
+        init
+        {
+            if (value is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
+                throw new ArgumentOutOfRangeException(nameof(JournalStartupCacheMiB));
+            _journalStartupCacheMiB = value;
+        }
+    }
+    private int _journalStartupCacheMiB = WorkStateStore.JournalStartupCacheDefaultMiB;
+
     // Observe real work outside monitors; these hooks cannot supply authority.
     internal Func<Task>? BeforeStandaloneStartupReadyForTests { get; set; }
     internal Func<Task>? BeforeStandaloneStartupActivationForTests { get; set; }
@@ -96,10 +109,11 @@ public sealed partial class Registry
         using CancellationTokenRegistration registration = cancellation.Token.Register(SealStandaloneStartup);
         // P-029: restore, the first work-cache build and activation read the same journal rows; share validated
         // records for identical payloads until activation has returned. Nothing is retained afterwards.
-        IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads();
+        IDisposable? sharedJournal = null;
         try
         {
             if (preparationError != null) throw preparationError;
+            sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
             CancellationToken token = cancellation.Token;
             token.ThrowIfCancellationRequested();
             if (_contentRuntime != null)

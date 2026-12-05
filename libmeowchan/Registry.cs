@@ -357,8 +357,8 @@ public sealed partial class Registry : IAsyncDisposable
     internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission)
     {
         ValidateRegistryAdmission(admission);
-        // P-029: prune, restore and BindWork share one parse/validation per identical journal payload.
-        using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads();
+        // Prune, restore and BindWork reuse identical payloads that fit the startup budget.
+        using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
         await _gate.WaitAsync().ConfigureAwait(false);
@@ -531,8 +531,11 @@ public sealed partial class Registry : IAsyncDisposable
         // Recheck this generation under its normal writer fence before binding the queue.
         var access = WorkStateAccess.For(_workStore);
         using var fence = access.Enter(saved.Url);
-        if (access.FindResource(saved.Url) != saved || !_workStore.LoadMedia(saved.Url, saved.Generation).Any(IsPendingRepair))
-            return saved;
+        if (access.FindResource(saved.Url) != saved) return saved;
+        bool pending = _workStore is WorkStateStore journal
+            ? journal.ScanMedia(saved.Url, saved.Generation, IsPendingRepair)
+            : _workStore.LoadMedia(saved.Url, saved.Generation).Any(IsPendingRepair);
+        if (!pending) return saved;
         return access.CommitStateUnderFence(saved with { Intent = WorkIntent.Repairing }, admission) ?? saved;
 
         static bool IsPendingRepair(MediaWork row) => row.ManualAttempt && !row.RequiresTargetConfirmation

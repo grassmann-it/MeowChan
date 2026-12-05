@@ -415,6 +415,7 @@ namespace MeowChan
         internal const int MediaIndexCacheMaximumLimitMiB = (int)(Gallery.MediaLibraryIndexCache.MaximumBytes / (1024 * 1024));
         /// <summary>Combined JSON file sizes of parsed manifests kept by each media writer.</summary>
         public int WriterManifestCacheMiB { get; set; } = Storage.MediaStore.WriterManifestCacheDefaultMiB;
+        public int JournalStartupCacheMiB { get; set; } = WorkStateStore.JournalStartupCacheDefaultMiB;
         /// <summary>Most entries each favorite and rating list (favorite media, favorite threads, ratings) may hold. Lowering it below the current number keeps every entry readable; only new entries are refused until the count is below the limit again.</summary>
         public int FavoriteEntryLimit { get; set; } = FavoriteEntryLimitDefault;
         internal const int FavoriteEntryLimitDefault = Persistence.ProfileStoreLimits.DefaultFavoriteEntries;
@@ -2075,6 +2076,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(PrivateTagFileLimitMiB), "The own tag file limit must be between 8 and 128 MiB.");
             if (WriterManifestCacheMiB is < Storage.MediaStore.WriterManifestCacheMinMiB or > Storage.MediaStore.WriterManifestCacheMaxMiB)
                 throw new ArgumentOutOfRangeException(nameof(WriterManifestCacheMiB));
+            if (JournalStartupCacheMiB is < WorkStateStore.JournalStartupCacheMinMiB or > WorkStateStore.JournalStartupCacheMaxMiB)
+                throw new ArgumentOutOfRangeException(nameof(JournalStartupCacheMiB));
             if (MediaIndexCacheLimitMiB is < MediaIndexCacheMinimumLimitMiB or > MediaIndexCacheMaximumLimitMiB)
                 throw new ArgumentOutOfRangeException(nameof(MediaIndexCacheLimitMiB), "The media index cache limit must be between 16 and 1024 MiB.");
             if (FavoriteEntryLimit is < FavoriteEntryLimitMinimum or > FavoriteEntryLimitMaximum)
@@ -2418,6 +2421,7 @@ namespace MeowChan
                 PrivateTagFileLimitMiB = PrivateTagFileLimitMiB,
                 MediaIndexCacheLimitMiB = MediaIndexCacheLimitMiB,
                 WriterManifestCacheMiB = WriterManifestCacheMiB,
+                JournalStartupCacheMiB = JournalStartupCacheMiB,
                 FavoriteEntryLimit = FavoriteEntryLimit,
                 FavoriteFileLimitMiB = FavoriteFileLimitMiB,
                 PostBookmarkLimit = PostBookmarkLimit,
@@ -2771,6 +2775,7 @@ namespace MeowChan
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
+            JournalStartupCacheMiB = source.JournalStartupCacheMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;
@@ -3070,6 +3075,7 @@ namespace MeowChan
             PrivateTagFileLimitMiB = source.PrivateTagFileLimitMiB;
             MediaIndexCacheLimitMiB = source.MediaIndexCacheLimitMiB;
             WriterManifestCacheMiB = source.WriterManifestCacheMiB;
+            JournalStartupCacheMiB = source.JournalStartupCacheMiB;
             FavoriteEntryLimit = source.FavoriteEntryLimit;
             FavoriteFileLimitMiB = source.FavoriteFileLimitMiB;
             PostBookmarkLimit = source.PostBookmarkLimit;

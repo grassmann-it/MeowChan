@@ -108,6 +108,7 @@ public sealed class HelpDocumentationTests
             { "Media index cache limit (MiB)", c.MediaIndexCacheLimitMiB, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB },
             { "Media index cache: entries", c.MediaIndexMaxEntries, Config.MediaIndexMaxEntriesMinimum, Config.MediaIndexMaxEntriesMaximum },
             { "Media index cache: threads", c.MediaIndexMaxThreads, Config.MediaIndexMaxThreadsMinimum, Config.MediaIndexMaxThreadsMaximum },
+            { MediaLibraryCatalog.Entries.Single(entry => entry.Key == "budgets.journalStartupCache").English, c.JournalStartupCacheMiB, WorkStateStore.JournalStartupCacheMinMiB, WorkStateStore.JournalStartupCacheMaxMiB },
             { "Clipboard: URLs checked per read", c.ClipboardUrlLimit, Config.ClipboardUrlLimitMinimum, Config.ClipboardUrlLimitMaximum },
             { "Clipboard: text searched (KiB)", c.ClipboardTextLimitKiB, Config.ClipboardTextLimitKiBMinimum, Config.ClipboardTextLimitKiBMaximum },
             { "Import: files per batch", c.ImportMaxFilesPerBatch, Config.ImportMaxFilesPerBatchMinimum, Config.ImportMaxFilesPerBatchMaximum },

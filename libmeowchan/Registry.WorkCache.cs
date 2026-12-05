@@ -55,7 +55,8 @@ public sealed partial class Registry
         {
             Dictionary<string, WorkCacheEntry> next = full ? new(StringComparer.Ordinal) : new(_workCacheEntries, StringComparer.Ordinal);
             // Full reconstruction is explicit: startup/recovery, unknown invalidation or bounded-set overflow.
-            if (full) urls = access.LoadReadableResources().Resources.Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray();
+            if (full) urls = _workStore is WorkStateStore journal ? journal.LoadReadableThreadUrls()
+                : access.LoadReadableResources().Resources.Where(resource => resource.IsThread).Select(resource => resource.Url).ToArray();
             foreach (string url in urls)
             {
                 using IDisposable fence = access.Enter(url);

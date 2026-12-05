@@ -78,6 +78,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             await gap.Entered.Task.WaitAsync(Deadline);
             Assert.Equal(activationGap ? ProfileAdmissionPhase.Ready : ProfileAdmissionPhase.Starting, lease.Admission.Phase);
             Assert.Same(thread, Assert.Single(registry.Threads)); // Restore really ran, still suspended.
+            Assert.True(work.SharedPayloadBytes > 0);
             Assert.Equal(0, thread.Starts);
             Assert.Equal(0, thread.Checks);
             Assert.False(start.IsCompleted);
@@ -107,6 +108,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
         await stop!.WaitAsync(Deadline);
         if (kernelDrain != null) await kernelDrain.WaitAsync(Deadline);
         Assert.Equal(sealedPhase, lease.Admission.Phase);
+        Assert.Equal(0, work.SharedPayloadBytes);
         Assert.Equal(1, Volatile.Read(ref hookCalls));
         Assert.Equal(0, thread.Starts);
         Assert.Equal(0, thread.Checks);
