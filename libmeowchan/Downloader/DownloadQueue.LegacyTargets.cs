@@ -506,6 +506,7 @@ public partial class DownloadQueue
                 MediaWorkKey key = MediaWorkKey.Of(node.Value.Row);
                 if (keys.Contains(key))
                 {
+                    if (IsProvisionalRenewal(node.Value)) DelayProvisionalRenewalLocked(node.Value.Thread, node.Value.Row);
                     _deferredLegacyTargets.Remove(node);
                     _deferredLegacyTargetKeys.Remove(key);
                 }
@@ -646,7 +647,12 @@ public partial class DownloadQueue
                             {
                                 var (thread, row) = _provisionalRenewals.Dequeue();
                                 var key = MediaWorkKey.Of(row);
-                                if (_explicitStorageKeys.Contains(key) || !_deferredLegacyTargetKeys.Add(key)) continue;
+                                if (_explicitStorageKeys.Contains(key))
+                                {
+                                    DelayProvisionalRenewalLocked(thread, row);
+                                    continue;
+                                }
+                                if (!_deferredLegacyTargetKeys.Add(key)) continue;
                                 _legacyTotal = 1;
                                 string directory = Path.GetDirectoryName(row.DestinationPath)!;
                                 target = new(thread, row, new(directory, row.TargetVolume!), directory, null, _legacyEpoch, StorageCheckMode.Renew);
@@ -705,10 +711,14 @@ public partial class DownloadQueue
                 }
 
                 DeferredLegacyTarget next = check.Target;
-                bool retry = false;
-                try { CheckDeferredLegacyTarget(next, check.Cancel.Token); }
+                bool retry = false, retryLater = false;
+                try { retryLater = CheckDeferredLegacyTarget(next, check.Cancel.Token); }
                 catch (ProducerSuspendedException) { retry = true; }
-                catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested) { retry = pause.IsCancellationRequested; }
+                catch (OperationCanceledException) when (check.Cancel.IsCancellationRequested)
+                {
+                    retry = pause.IsCancellationRequested;
+                    retryLater = !retry;
+                }
                 catch (Exception error)
                 {
                     _logger.Warning(error, "Could not confirm the saved target of {MediaId}", next.Row.MediaIdentifier);
@@ -722,15 +732,21 @@ public partial class DownloadQueue
                         if (next.Epoch == _legacyEpoch)
                         {
                             var key = MediaWorkKey.Of(next.Row);
-                            if (retry && !_stopping && !_explicitStorageKeys.Contains(key)) _deferredLegacyTargets.AddFirst(next);
+                            bool explicitCheck = _explicitStorageKeys.Contains(key);
+                            if (retry && !_stopping && !explicitCheck) _deferredLegacyTargets.AddFirst(next);
                             else
                             {
                                 _deferredLegacyTargetKeys.Remove(key);
                                 if (next.Mode == StorageCheckMode.Renew)
                                 {
-                                    _provisionalRenewalRoundDone++;
-                                    if (_provisionalRenewals.Count == 0)
-                                        _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, _provisionalRenewalRoundDone);
+                                    if (!_stopping && IsProvisionalRenewal(next) && (retryLater || explicitCheck))
+                                        DelayProvisionalRenewalLocked(next.Thread, next.Row);
+                                    else
+                                    {
+                                        _provisionalRenewalRoundDone++;
+                                        if (_provisionalRenewals.Count == 0)
+                                            _lastVerificationRoundTotal = Math.Max(_lastVerificationRoundTotal, _provisionalRenewalRoundDone);
+                                    }
                                 }
                             }
                         }
@@ -747,9 +763,17 @@ public partial class DownloadQueue
     // Short enough that a release, a rate change or idle downloads are picked up promptly; one lock per poll.
     private static readonly TimeSpan LegacyTargetLanePoll = TimeSpan.FromSeconds(2);
 
-    private void CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
+    private static bool IsProvisionalRenewal(DeferredLegacyTarget target) =>
+        target is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null };
+
+    // Drop the active key and keep the first hash in the due queue, without monopolizing the lane
+    // when the volume is offline or an explicit check has reserved the row.
+    private void DelayProvisionalRenewalLocked(IThread? thread, MediaWork row) =>
+        _provisionalRenewals.Enqueue((thread, row), _timeProvider.GetUtcNow() + DownloadTargetGate.RecheckInterval);
+
+    private bool CheckDeferredLegacyTarget(DeferredLegacyTarget deferred, CancellationToken token)
     {
-        if (_workStore is not { } store) return;
+        if (_workStore is not { } store) return false;
         WorkStateAccess access = WorkStateAccess.For(store);
         MediaWork row = deferred.Row;
         MediaWork? current = access.FindMedia(MediaWorkKey.Of(row));
@@ -760,22 +784,24 @@ public partial class DownloadQueue
             if (deferred.Mode != StorageCheckMode.Renew || row.VerificationReceipt?.ProvisionalUntil == null
                 || current is not { Status: MediaWorkStatus.Succeeded, ManualAttempt: false }
                 || current.VerificationReceipt != row.VerificationReceipt || current.TargetVolume != row.TargetVolume
-                || current.CommittedAssetId != row.CommittedAssetId) return;
+                || current.CommittedAssetId != row.CommittedAssetId) return false;
             row = current;
         }
         if (access.FindOwnerSummary(row.ResourceUrl) is not { } owner || owner.Generation != row.Generation
-            || owner.Intent == WorkIntent.Suppressed) return;
+            || owner.Intent == WorkIntent.Suppressed) return false;
         MediaWork next = MeasureStorageTarget(row, deferred.Root, deferred.ConfiguredPath, token, deferred.Manifest, mode: deferred.Mode).Next;
-        if (next == row) return;
+        if (next == row) return IsProvisionalRenewal(deferred);
         // A withdrawal during the read wins. The explicit pass revalidates the journal before publishing.
         token.ThrowIfCancellationRequested();
         lock (_legacyPublication)
         {
-            if (deferred.Epoch != _legacyEpoch) return;
+            if (deferred.Epoch != _legacyEpoch) return false;
             using Transition transition = BeginTransition(executing: true);
             CommitStorageChecks(deferred.Thread, deferred.Root, deferred.ConfiguredPath,
                 [(row, next)], transition.Admission, token);
         }
+        // Publication can also refuse a now-stale measurement; don't drop the outstanding receipt.
+        return IsProvisionalRenewal(deferred) && access.FindMedia(MediaWorkKey.Of(row))?.VerificationReceipt == row.VerificationReceipt;
     }
 
     private void RecheckBoundLegacyTarget(DownloadItem item, MediaWork row, ProfileAdmissionToken? admission, CancellationToken token)
@@ -908,9 +934,9 @@ public partial class DownloadQueue
             }
             // The measured digest must satisfy the selected manifest asset even for a pre-asset-id journal row.
             var expected = candidate != null ? row with { CommittedAssetId = candidate.AssetId } : row;
-            if (_mediaStore.IdentifyLegacyOriginal(expected, manifest, token, out mismatch, candidate) is not { } proof)
+            if (_mediaStore.IdentifyLegacyOriginal(expected, manifest, token, out mismatch, out bool changedDuringRead, candidate) is not { } proof)
             {
-                if (_targets.ReadVolume(directory) != root.Volume) volumeAvailable = false;
+                if (changedDuringRead || _targets.ReadVolume(directory) != root.Volume) volumeAvailable = false;
                 return null;
             }
             if (ProfileSnapshot.FindLinkedEntry(path) != null || _targets.ReadVolume(directory) != root.Volume

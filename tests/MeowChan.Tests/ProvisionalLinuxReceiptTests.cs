@@ -332,7 +332,15 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
-    public async Task OfflineVolumePreservesBoundProvisionalReceiptWhileMissingFileOnMountedVolumeClearsIt()
+    public Task FirstHashRetriesAfterRemountWithoutRestart() => CheckFirstHashRetryAsync(changeDuringRead: false, missingOnRemount: false);
+
+    [UnixMediaReceiptFact]
+    public Task MissingFileAfterRemountClearsReceiptWithoutRestart() => CheckFirstHashRetryAsync(changeDuringRead: false, missingOnRemount: true);
+
+    [UnixMediaReceiptFact]
+    public Task FileReplacedDuringFirstHashKeepsReceiptUntilStableRead() => CheckFirstHashRetryAsync(changeDuringRead: true, missingOnRemount: false);
+
+    private static async Task CheckFirstHashRetryAsync(bool changeDuringRead, bool missingOnRemount)
     {
         using TempDirectory profile = new();
         using TempDirectory downloads = new();
@@ -340,7 +348,8 @@ public sealed class ProvisionalLinuxReceiptTests
         var row = Assert.Single(WriteManifest(downloads.Path, "a"));
         var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
             .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
-        var now = DateTimeOffset.UtcNow;
+        BudgetTime clock = new();
+        var now = clock.GetUtcNow();
         var provisional = new VerifiedMediaReceipt(stamp, root.Volume, now.AddMinutes(-1), now);
         using (var seed = ProfileLease.Acquire(profile.Path))
         {
@@ -349,50 +358,56 @@ public sealed class ProvisionalLinuxReceiptTests
             Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume, VerificationReceipt = provisional }));
         }
 
-        // Unmounted/offline external volume: renewal must leave the bound completion and its receipt intact.
-        using (var lease = ProfileLease.Acquire(profile.Path))
-        {
-            WorkStateStore work = new(profile.Path, lease);
-            int hashes = 0, volumeProbes = 0;
-            await using DownloadQueue queue = new(1, 1L << 30,
-                new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)),
-                timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
-            queue.TargetGate.VolumeOverride = path =>
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0, volumeProbes = 0, mounted = changeDuringRead ? 1 : 0;
+        string replacement = row.DestinationPath + ".replacement";
+        if (changeDuringRead) File.WriteAllBytes(replacement, Bytes);
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ =>
             {
-                if (path == downloads.Path) Interlocked.Increment(ref volumeProbes);
-                return "fixture:offline-volume";
-            };
-            await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
-                persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
-            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
-
-            queue.DeferLegacyTargetChecks = false;
-            await TestWait.UntilAsync(() => Volatile.Read(ref volumeProbes) > 0
-                && queue.AutomaticStorageProgress == null && queue.GetVerificationDiagnostics().PendingTotal == 0);
-
-            MediaWork preserved = Assert.Single(work.LoadMedia(Url, 1));
-            Assert.Equal(0, Volatile.Read(ref hashes));
-            Assert.Equal(MediaWorkStatus.Succeeded, preserved.Status);
-            Assert.Equal(root.Volume, preserved.TargetVolume);
-            Assert.Equal(provisional, preserved.VerificationReceipt);
-        }
-
-        // Mounted volume with genuinely deleted file: renewal demotes to NeedsIntervention and clears the provisional receipt.
-        File.Delete(row.DestinationPath);
-        using (var lease = ProfileLease.Acquire(profile.Path))
+                if (Interlocked.Increment(ref hashes) == 1 && changeDuringRead)
+                    File.Move(replacement, row.DestinationPath, overwrite: true);
+            }), timeProvider: clock) { DeferLegacyTargetChecks = true };
+        queue.TargetGate.VolumeOverride = _ =>
         {
-            WorkStateStore work = new(profile.Path, lease);
-            await using DownloadQueue queue = new(1, 1L << 30, timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
-            await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
-                persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
-            await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+            Interlocked.Increment(ref volumeProbes);
+            return Volatile.Read(ref mounted) != 0 ? root.Volume : "fixture:offline-volume";
+        };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+        Assert.Empty(registry.Threads);
 
-            queue.DeferLegacyTargetChecks = false;
-            await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).Status == MediaWorkStatus.NeedsIntervention);
+        queue.DeferLegacyTargetChecks = false;
+        await TestWait.UntilAsync(() => Volatile.Read(ref volumeProbes) > 0 && queue.AutomaticStorageProgress == null);
+        MediaWork Read() => Assert.Single(work.LoadMedia(Url, 1));
+        MediaWork preserved = Read();
+        Assert.Equal(changeDuringRead ? 1 : 0, Volatile.Read(ref hashes));
+        Assert.Equal(MediaWorkStatus.Succeeded, preserved.Status);
+        Assert.Equal(root.Volume, preserved.TargetVolume);
+        Assert.Equal(provisional, preserved.VerificationReceipt);
+        Assert.Equal(1, queue.GetVerificationDiagnostics().PendingProvisionalRenewals);
 
-            MediaWork demoted = Assert.Single(work.LoadMedia(Url, 1));
+        if (missingOnRemount) File.Delete(row.DestinationPath);
+        Volatile.Write(ref mounted, 1);
+        await clock.WaitForTimerAtAsync(DownloadTargetGate.RecheckInterval);
+        clock.Advance(DownloadTargetGate.RecheckInterval);
+
+        if (missingOnRemount)
+        {
+            await TestWait.UntilAsync(() => Read().Status == MediaWorkStatus.NeedsIntervention);
+            MediaWork demoted = Read();
             Assert.Null(demoted.TargetVolume);
             Assert.Null(demoted.VerificationReceipt);
+            Assert.Equal(0, Volatile.Read(ref hashes));
+        }
+        else
+        {
+            await TestWait.UntilAsync(() => Read().VerificationReceipt is { ProvisionalUntil: null });
+            Assert.Equal(MediaWorkStatus.Succeeded, Read().Status);
+            Assert.Equal(root.Volume, Read().TargetVolume);
+            Assert.Equal(changeDuringRead ? 2 : 1, Volatile.Read(ref hashes));
         }
     }
 
