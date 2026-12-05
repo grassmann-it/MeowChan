@@ -211,7 +211,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
                 _queuePort, _watcherPort, new BooruHostPreviewPort(_previewHttp, binding.Source.SourceId, _availability,
-                    () => _previewHttp, content), clock)
+                    () => _previewHttp, content, _queuePort.ResolveContent, catalog), clock)
             {
                 Source = binding.Source,
                 PluginId = binding.PluginId,

@@ -19,6 +19,7 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private TagSuggestionAvailability? _suggestionAvailability;
+    private Window? _suggestionsDialog;
 
     private async Task AttachSuggestionAvailabilityAsync()
     {
@@ -47,8 +48,13 @@ public sealed partial class TaggingPage
         _selSuggestions.IsVisible = visible;
     }
 
+    // Model suggestions (including a predicted rating) describe the medium: none for a row outside the content boundary.
     private bool HasSuggestions(TagQueueItem item) =>
-        _suggestionAvailability?.Contains(item.Sha256, item.Length, _host.Config.TagSuggestionConfidencePercent) == true;
+        _suggestionAvailability?.Contains(item.Sha256, item.Length, _host.Config.TagSuggestionConfidencePercent) == true
+        && SuggestionRowAllowed(item);
+
+    private bool SuggestionRowAllowed(TagQueueItem item) =>
+        RowForPanel(item.Key) is { } row ? RowsAllowed([row]) : _host.ReadLocalMediaBoundary().Allows(item.ToLibraryEntry());
 
     private async Task ShowTagSuggestionsAsync(TagQueueItem item)
     {
@@ -64,9 +70,12 @@ public sealed partial class TaggingPage
         }
         if (!IsSuggestionTargetCurrent(item) || _suggestionAvailability?.Revision != review.Revision
             || _host.Config.TagSuggestionConfidencePercent != review.ThresholdPercent
+            || !SuggestionRowAllowed(item)
             || CreateSuggestionsDialog(item.Name, review.Rows) is not { } dialog) return;
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
-        await dialog.ShowDialog(owner);
+        _suggestionsDialog = dialog;
+        try { await dialog.ShowDialog(owner); }
+        finally { if (ReferenceEquals(_suggestionsDialog, dialog)) _suggestionsDialog = null; }
         if (IsSuggestionTargetCurrent(item) && (origin is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
             || !origin.Focus())) ActiveList.Focus();
     }

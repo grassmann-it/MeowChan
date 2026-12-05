@@ -41,9 +41,10 @@ public sealed partial class TaggingPage
     internal Func<BooruCatalogSnapshot?>? ReadBooruCatalog { get; set; }
     /// <summary>
     /// The rating row of R's popover ("Rate and tag…") over the selected entries' media (the shell's decision session, the media page's); null: R opens the
-    /// popover without the stars.
+    /// popover without the stars. The token ends with the popover or a content boundary change; a cancellable token also makes the
+    /// shell check the content boundary at each rating write.
     /// </summary>
-    internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
+    internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, CancellationToken, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
 
     /// <summary>The quick tag popover while it is open (smokes).</summary>
     internal QuickTagPopover? TagPopover => _tagPopover;
@@ -97,6 +98,8 @@ public sealed partial class TaggingPage
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         QuickTagPopover? shown = null;
         QuickTagPopoverDecision? decision = null;
+        // Rating writes of this popover end with it, with the page and with a change of the content boundary.
+        using CancellationTokenSource decisionLifetime = CancellationTokenSource.CreateLinkedTokenSource(token, BoundaryToken());
         bool released = false;
         // The busy flag ends with the popover (R or Ctrl+Shift+T right after Esc opens it again), not with this method's continuation.
         void Release()
@@ -111,12 +114,13 @@ public sealed partial class TaggingPage
         {
             // R offers rating on top of the focused tag field.
             if (includeRating)
-                decision = DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput);
+                decision = DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput,
+                    decisionLifetime.Token);
             QuickTagPopoverOptions openOptions = options with
             {
                 ReadSourceTags = ReadBooruCatalog,
                 PerformersAvailable = TagServices?.Persons != null,
-                IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !token.IsCancellationRequested,
+                IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !decisionLifetime.IsCancellationRequested,
                 RestoreFocus = true,
                 FocusFallback = () => FocusListNow(focusAfterClose ?? lead.Key),
                 Name = "TaggingTagPopover",
@@ -134,6 +138,7 @@ public sealed partial class TaggingPage
             Release();
             // The rating write can finish after the popover closes and the user has selected another row.
             if (shown != null) await shown.DecisionWrite;
+            decisionLifetime.Cancel();
             if (!_queueWork.Ended && (session.Changed || decision?.HasChanged?.Invoke() == true))
             {
                 if (QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_queueWork.Ended) Show(keepScroll: true); });
@@ -199,7 +204,7 @@ public sealed partial class TaggingPage
         IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(rows);
         if (NewTagSession(taggable, out IReadOnlyList<MediaLibraryTile> tiles) is not { } session) return;
         DesktopSessionHost? host = TagServices?.Persons;
-        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope, _lifetime.Token);
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope, BoundaryToken());
         Func<bool> current = personCurrent ?? CaptureTaggingPersonScope(scope);
         Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
             MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), current, lifetime.Token);

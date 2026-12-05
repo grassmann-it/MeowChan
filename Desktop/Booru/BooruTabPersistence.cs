@@ -23,6 +23,7 @@ internal sealed class BooruTabPersistence : IDisposable
     private BooruSearchTabState? _lastSavedDocument;
     private Task<bool> _lastSave = Task.FromResult(true);
     private readonly ConcurrentQueue<BooruContentFilter> _pendingContentFilters = new();
+    private int _catalogChanged;
     private bool _restoring;
     private bool _loadFailed;
     private bool _disposed;
@@ -38,6 +39,7 @@ internal sealed class BooruTabPersistence : IDisposable
         view.SearchTabs.Changed += Schedule;
         view.Model.Search.Changed += OnSearchChanged;
         view.Model.Search.ContentChanged += OnContentChanged;
+        store.CatalogContentChanged += OnCatalogContentChanged;
     }
 
     private BooruSearchTabState Capture(int tabLimit) =>
@@ -88,6 +90,14 @@ internal sealed class BooruTabPersistence : IDisposable
         });
     }
 
+    // A stored rating upgrade or an unconfirmed observation also concerns inactive and deferred tabs and tabs of a
+    // disabled source. The store checks every saved row against the catalog; this rewrites the file with that check.
+    private void OnCatalogContentChanged()
+    {
+        Interlocked.Exchange(ref _catalogChanged, 1);
+        Schedule();
+    }
+
     private void OnSearchChanged()
     {
         BooruSearchView current = _view.Model.Search.View;
@@ -101,6 +111,7 @@ internal sealed class BooruTabPersistence : IDisposable
     {
         if (_restoring) return;
         bool contentChanged = false;
+        bool catalogChanged = Interlocked.Exchange(ref _catalogChanged, 0) != 0;
         BooruSearchTabState? previous = _lastSavedDocument;
         while (_pendingContentFilters.TryDequeue(out BooruContentFilter? filter))
         {
@@ -134,7 +145,7 @@ internal sealed class BooruTabPersistence : IDisposable
                 if (contentChanged) previous = ApplyAIBooruRestrictions(previous, snapshot);
                 snapshot = _view.Model.Search.RedactCachedRows(previous);
             }
-            if ((previous is null || ReferenceEquals(snapshot, _lastSavedDocument))
+            if (!catalogChanged && (previous is null || ReferenceEquals(snapshot, _lastSavedDocument))
                 && (!_lastSave.IsCompleted || _lastSave.IsCompletedSuccessfully && _lastSave.Result)) return;
         }
         else _lastSnapshot = snapshot;
@@ -165,6 +176,7 @@ internal sealed class BooruTabPersistence : IDisposable
         _view.SearchTabs.Changed -= Schedule;
         _view.Model.Search.Changed -= OnSearchChanged;
         _view.Model.Search.ContentChanged -= OnContentChanged;
+        _store.CatalogContentChanged -= OnCatalogContentChanged;
         _debounce.Dispose();
         Save();
     }
