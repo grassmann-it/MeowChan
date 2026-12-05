@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 using System.Threading.Tasks;
 
 namespace MeowChan.Archive;
@@ -41,47 +42,50 @@ public sealed partial class ArchiveReader
     }
 
     internal Task<ArchiveLocalFileCheckThread?> ReadLocalFileCheckThreadAsync(ResourceId thread, CancellationToken token) =>
-        ReadAsync<ArchiveLocalFileCheckThread?>((connection, transaction) =>
+        ReadAsync((connection, transaction) => ReadLocalFileCheckThread(connection, transaction, thread, token), token);
+
+    internal static ArchiveLocalFileCheckThread? ReadLocalFileCheckThread(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId thread, CancellationToken token)
+    {
+        ArchiveThreadSummary? summary = ArchiveSql.ReadSummary(connection, transaction, thread);
+        if (summary == null) return null;
+        var directories = ArchiveSql.ReadMediaDirectories(connection, transaction, thread);
+        var registrations = ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction)
+            ? ArchiveSql.ReadExportMediaRegistrations(connection, transaction, thread, token)
+            : new Dictionary<string, ArchiveExportMediaRegistration>();
+
+        Dictionary<AttachmentRevisionReference, string?> revisions = new();
+        List<CapturedAttachment> legacyAttachments = new();
+        // The archive claim is independent of the manifest. Request only attachment metadata
+        // from this thread, without loading captured text or neighboring resources.
+        using var command = ArchiveSql.Command(connection, transaction, """
+            SELECT post,position,media_id,variant,url,expected_size,expected_md5
+            """ + ArchiveSql.AttachmentIntegrityColumns(connection, transaction) + """
+             FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread AND media_id IS NOT NULL
+            """);
+        ArchiveSql.AddId(command, thread);
+        using var rows = command.ExecuteReader();
+        while (rows.Read())
         {
-            ArchiveThreadSummary? summary = ArchiveSql.ReadSummary(connection, transaction, thread);
-            if (summary == null) return null;
-            var directories = ArchiveSql.ReadMediaDirectories(connection, transaction, thread);
-            var registrations = ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction)
-                ? ArchiveSql.ReadExportMediaRegistrations(connection, transaction, thread, token)
-                : new Dictionary<string, ArchiveExportMediaRegistration>();
-
-            Dictionary<AttachmentRevisionReference, string?> revisions = new();
-            List<CapturedAttachment> legacyAttachments = new();
-            // The archive claim is independent of the manifest. Request only attachment metadata
-            // from this thread, without loading captured text or neighboring resources.
-            using var command = ArchiveSql.Command(connection, transaction, """
-                SELECT post,position,media_id,variant,url,expected_size,expected_md5
-                """ + ArchiveSql.AttachmentIntegrityColumns(connection, transaction) + """
-                 FROM archive_attachments WHERE source=$source AND board=$board AND thread=$thread AND media_id IS NOT NULL
-                """);
-            ArchiveSql.AddId(command, thread);
-            using var rows = command.ExecuteReader();
-            while (rows.Read())
+            token.ThrowIfCancellationRequested();
+            int position = rows.GetInt32(1);
+            string? sha256 = rows.IsDBNull(7) ? null : rows.GetString(7);
+            if (!rows.IsDBNull(8))
             {
-                token.ThrowIfCancellationRequested();
-                int position = rows.GetInt32(1);
-                string? sha256 = rows.IsDBNull(7) ? null : rows.GetString(7);
-                if (!rows.IsDBNull(8))
-                {
-                    if (!revisions.TryAdd(new(thread, rows.GetString(0), position, rows.GetString(8)), sha256))
-                        throw new System.IO.InvalidDataException("Duplicate archive attachment revision.");
-                    continue;
-                }
-
-                if (registrations.Count > 0)
-                    legacyAttachments.Add(new CapturedAttachment(position, rows.GetString(2), rows.GetString(3),
-                        Url: rows.IsDBNull(4) ? null : rows.GetString(4), ExpectedSize: rows.IsDBNull(5) ? null : rows.GetInt64(5),
-                        ExpectedMd5: rows.IsDBNull(6) ? null : rows.GetString(6))
-                    {
-                        ExpectedSha256 = sha256,
-                        ExpectedSha1 = rows.IsDBNull(9) ? null : rows.GetString(9)
-                    });
+                if (!revisions.TryAdd(new(thread, rows.GetString(0), position, rows.GetString(8)), sha256))
+                    throw new System.IO.InvalidDataException("Duplicate archive attachment revision.");
+                continue;
             }
-            return new(summary, directories, registrations, revisions, legacyAttachments);
-        }, token);
+
+            if (registrations.Count > 0)
+                legacyAttachments.Add(new CapturedAttachment(position, rows.GetString(2), rows.GetString(3),
+                    Url: rows.IsDBNull(4) ? null : rows.GetString(4), ExpectedSize: rows.IsDBNull(5) ? null : rows.GetInt64(5),
+                    ExpectedMd5: rows.IsDBNull(6) ? null : rows.GetString(6))
+                {
+                    ExpectedSha256 = sha256,
+                    ExpectedSha1 = rows.IsDBNull(9) ? null : rows.GetString(9)
+                });
+        }
+        return new(summary, directories, registrations, revisions, legacyAttachments);
+    }
 }

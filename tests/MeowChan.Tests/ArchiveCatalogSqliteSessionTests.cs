@@ -14,6 +14,30 @@ public sealed class ArchiveCatalogSqliteSessionTests
     private static readonly ResourceId Thread = new("4chan", "g", "123");
 
     [Fact]
+    public async Task InventoryQueriesUseOneValidatedReaderAndSeeLaterCommits()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease);
+        string directory = Path.Combine(temp.Path, "media");
+        var ct = CancellationToken.None;
+        Assert.Empty((await catalog.ReadInventoryPageAsync(null, ct)).Items);
+        await catalog.RegisterThreadAsync(new(Thread, "https://boards.4chan.org/g/thread/123", "First", directory, true));
+        long validated = catalog.SchemaValidations;
+        Assert.Equal(directory, Assert.Single(await catalog.ReadInventoryDirectoriesAsync(Thread, ct)));
+        Assert.Equal("First", Assert.Single((await catalog.ReadInventoryPageAsync(null, ct)).Items).Title);
+        await catalog.UpdateObservedTitleAsync(Thread, "Second");
+        var claims = await catalog.ReadInventoryClaimsAsync(Thread, ct);
+        Assert.Equal("Second", claims!.Summary.Title);
+        Assert.Equal(validated, catalog.SchemaValidations);
+        Assert.Equal(1L, catalog.DatabaseSession.Counters.ReaderOpens);
+
+        lease.RunExclusive(() => { using var drain = lease.DrainDatabaseSessions(); return true; });
+        Assert.Equal(Thread, Assert.Single((await catalog.ReadInventoryPageAsync(null, ct)).Items).Id);
+        Assert.Equal(validated + 1, catalog.SchemaValidations);
+    }
+
+    [Fact]
     public async Task ReopeningAnExistingArchiveOnUnknownLocalStorageEnablesWalWithFullSync()
     {
         using TempDirectory temp = new();

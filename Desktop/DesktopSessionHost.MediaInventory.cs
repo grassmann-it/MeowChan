@@ -80,6 +80,7 @@ internal sealed partial class DesktopSessionHost
         TimeSpan period = TimeSpan.FromHours(_downloadQueue.CompletedMediaVerificationHours);
         if (lane == 0)
         {
+            var paths = new MediaInventorySweep.ManifestPaths();
             for (int i = 0; i < scanBudget && CanRunMediaInventory(); i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -101,7 +102,7 @@ internal sealed partial class DesktopSessionHost
                 var files = cursor.RetainedWork!;
                 if (cursor.WorkMedia >= files.Count) { cursor.WorkThread++; ResetWork(); continue; }
                 var media = files[cursor.WorkMedia++];
-                if (await ObserveWorkOriginalAsync(sweep, media, Allowed, slot, period, now, token).ConfigureAwait(false)) return true;
+                if (await ObserveWorkOriginalAsync(sweep, media, Allowed, slot, period, now, token, paths).ConfigureAwait(false)) return true;
             }
         }
         else if (lane == 1 && _registry.BooruCatalog is { } catalog)
@@ -120,10 +121,10 @@ internal sealed partial class DesktopSessionHost
         {
             // Journal pruning retains only location receipts. Page the archived directories separately
             // so a thread remains visible to the inventory after its executable generation is gone.
-            await using var reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false);
+            var archive = _content.Catalog;
             if (cursor.Page == null)
             {
-                cursor.Page = await reader.ReadMediaIndexPageAsync(cursor.After, null, token).ConfigureAwait(false);
+                cursor.Page = await archive.ReadInventoryPageAsync(cursor.After, token).ConfigureAwait(false);
                 cursor.ArchiveThread = cursor.ArchiveDirectory = cursor.ArchiveAsset = 0;
             }
             MediaIndexPage page = cursor.Page;
@@ -137,7 +138,7 @@ internal sealed partial class DesktopSessionHost
             bool Allowed() => CanRunMediaInventory() && _registry.IsChanInventoryInactive(summary.Url);
             if (!Allowed()) { AdvanceThread(); return false; }
             var dirs = page.Directories?[cursor.ArchiveThread]
-                ?? await reader.GetMediaDirectoriesAsync(summary.Id, token).ConfigureAwait(false);
+                ?? await archive.ReadInventoryDirectoriesAsync(summary.Id, token).ConfigureAwait(false);
             if (cursor.ArchiveDirectory >= dirs.Count) { AdvanceThread(); return false; }
             string directory = dirs[cursor.ArchiveDirectory];
             try
@@ -176,7 +177,7 @@ internal sealed partial class DesktopSessionHost
                         if (claims.Any()) continue;
                         if (!readLegacyClaims)
                         {
-                            archived = await reader.ReadLocalFileCheckThreadAsync(summary.Id, token).ConfigureAwait(false);
+                            archived = await archive.ReadInventoryClaimsAsync(summary.Id, token).ConfigureAwait(false);
                             readLegacyClaims = true;
                         }
                         if (archived == null || !archived.Registrations.TryGetValue(directory, out var registration)
@@ -203,7 +204,7 @@ internal sealed partial class DesktopSessionHost
     }
 
     private Task<bool> ObserveWorkOriginalAsync(MediaInventorySweep sweep, MediaWork media, Func<bool> allowed,
-        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token)
+        bool slot, TimeSpan period, DateTimeOffset now, CancellationToken token, MediaInventorySweep.ManifestPaths? paths = null)
     {
         if (media is not { Status: MediaWorkStatus.Succeeded, CommittedAssetId: { } asset }
             || Path.GetDirectoryName(media.DestinationPath) is not { } directory
@@ -215,7 +216,7 @@ internal sealed partial class DesktopSessionHost
             ? receipt.Stamp : null;
         var original = new MediaInventorySweep.Original(directory, Path.GetFileName(media.DestinationPath),
             asset, null, media.MediaIdentifier, media.Variant, verified, media.LocalOriginal);
-        return sweep.ObserveAsync(original, allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange, slot, period, now, token);
+        return sweep.ObserveAsync(original, allowed, () => !_downloadQueue.CheckInactiveMediaOnlyOnChange, slot, period, now, token, paths);
     }
 
     private static bool CanReadInventoryDirectory(string directory, string? volume) =>

@@ -50,6 +50,9 @@ public sealed record CandidateMetadata
         init => _attachmentReferences = MediaAttachmentReferences.CopyOf(value);
     }
 
+    internal MediaProviderMetadata ProviderMetadata() => new(Key.MediaId, Key.Variant, DownloadUri.AbsoluteUri,
+        OriginalFileName, ExpectedSize, ExpectedMd5, ExpectedSha256) { ExpectedSha1 = ExpectedSha1, ProviderSizeHint = ProviderSizeHint };
+
     public CandidateMetadata(CandidateKey key, Uri downloadUri, string destinationPath,
         long? expectedSize = null, string? expectedMd5 = null, string? originalFileName = null,
         string? legacyPath = null, string? extension = null)

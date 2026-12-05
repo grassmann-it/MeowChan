@@ -14,6 +14,29 @@ public sealed class MediaInventorySweepTests
     private static readonly TimeSpan Period = TimeSpan.FromHours(72);
 
     [Fact]
+    public async Task WorkSliceSharesCurrentManifestPathsAndReloadsAfterReplacement()
+    {
+        using TempDirectory temp = new();
+        var ct = CancellationToken.None;
+        var item = await SeedAsync(temp.Path);
+        var paths = new MediaInventorySweep.ManifestPaths();
+        var first = await paths.ReadAsync(temp.Path, ct);
+        Assert.NotNull(first.FindById(item.AssetId));
+        Assert.Same(first, await paths.ReadAsync(temp.Path, ct));
+
+        string current = Path.Combine(temp.Path, MediaStore.ManifestFileName);
+        File.Move(current, Path.Combine(temp.Path, MediaStore.LegacyManifestFileName));
+        var legacy = await paths.ReadAsync(temp.Path, ct);
+        Assert.NotSame(first, legacy);
+        Assert.NotSame(legacy, await paths.ReadAsync(temp.Path, ct));
+        Assert.NotNull(legacy.FindById(item.AssetId));
+        var replaced = await SeedAsync(temp.Path, "replacement");
+        var next = await paths.ReadAsync(temp.Path, ct);
+        Assert.Null(next.FindById(item.AssetId));
+        Assert.NotNull(next.FindById(replaced.AssetId));
+    }
+
+    [Fact]
     public async Task ReceiptlessLinkedOriginalBaselinesBeforeAnyByteCheckAndDetectsChangeWhileOffline()
     {
         using TempDirectory temp = new();

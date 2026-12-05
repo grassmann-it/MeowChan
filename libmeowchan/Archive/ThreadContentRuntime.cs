@@ -490,8 +490,9 @@ internal sealed class ThreadContentContext
                 CandidateMetadata metadata;
                 try
                 {
-                    // P-030: derive the acquisition key once per candidate and reuse it for lookup and metadata.
-                    string acquisition = MediaIntegrityValidation.Acquisition(item);
+                    var knownMetadata = FindDecision(item.MediaIdentifier, item.Variant)?.Metadata;
+                    string acquisition = SelectionAcquisitionKey(MediaIntegrityValidation.Resource(item),
+                        MediaIntegrityValidation.Provider(item), knownMetadata);
                     metadata = new CandidateMetadata(new CandidateKey(_id, item.MediaIdentifier, item.Variant), item.DownloadUri,
                         item.DestinationPath, item.ExpectedSize, item.ExpectedMd5, item.OriginalFileName, item.LegacyPath,
                         Path.GetExtension(item.OriginalFileName ?? item.DestinationPath))
@@ -734,11 +735,26 @@ internal sealed class ThreadContentContext
         return reusable ? primary : Array.AsReadOnly(primary.Concat(extra).Distinct().ToArray());
     }
 
+    // Catalog reads and writes have already checked this key against the raw provider fields.
+    // The descriptor's supplied key never attests to those fields.
+    internal static string SelectionAcquisitionKey(ResourceId resource, MediaProviderMetadata provider, CandidateMetadata? known)
+        => known?.AcquisitionRevisionKey is { } key && known.Key.Resource == resource && known.ProviderMetadata() == provider
+            ? key : MediaRevisionKeys.CreateAcquisitionKey(resource, provider);
+
+    private static bool SameRevisionKeys(IReadOnlyList<AttachmentRevisionReference> first, IReadOnlyList<AttachmentRevisionReference> second)
+    {
+        // Both candidate accessors freeze the references in ordinal revision-key order.
+        if (ReferenceEquals(first, second)) return true;
+        if (first.Count != second.Count) return false;
+        for (int i = 0; i < first.Count; i++)
+            if (first[i].RevisionKey != second[i].RevisionKey) return false;
+        return true;
+    }
+
     private static bool SameMetadata(CandidateMetadata first, CandidateMetadata second) => first.DownloadUri == second.DownloadUri
         && first.ExpectedSize == second.ExpectedSize && first.ExpectedMd5 == second.ExpectedMd5
         && first.ExpectedSha256 == second.ExpectedSha256 && first.ExpectedSha1 == second.ExpectedSha1 && first.ProviderSizeHint == second.ProviderSizeHint && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
-        && first.AttachmentReferences.Select(reference => reference.RevisionKey).OrderBy(key => key, StringComparer.Ordinal)
-            .SequenceEqual(second.AttachmentReferences.Select(reference => reference.RevisionKey).OrderBy(key => key, StringComparer.Ordinal))
+        && SameRevisionKeys(first.AttachmentReferences, second.AttachmentReferences)
         && first.OriginalFileName == second.OriginalFileName;
 }
 
