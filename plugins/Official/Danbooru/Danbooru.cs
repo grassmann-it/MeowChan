@@ -437,8 +437,6 @@ internal static class DanbooruParser
         // A null property is not evidence that the post has no tags.
         if (element.TryGetProperty("tag_string", out JsonElement all) && StringOrNull(all) is string full)
             sources.Add((full, BooruTagCategory.Unknown));
-        if (sources.Count == 0) return null;
-        fields |= BooruFieldPresence.Tags;
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach ((string text, BooruTagCategory category) in sources)
@@ -449,6 +447,13 @@ internal static class DanbooruParser
                 if (tags.Count >= MaximumTags) throw Malformed();
                 tags.Add(new BooruTag(name, category));
             }
+        // A demonstrably partial list cannot replace stored tags or authorize a new claim.
+        // Reject the observation rather than silently dropping any restrictive tags it did report.
+        if (element.TryGetProperty("tag_count", out JsonElement count)
+            && IntOrNull(count) is int reported && (reported < 0 || reported > tags.Count))
+            throw Malformed();
+        if (sources.Count == 0) return null;
+        fields |= BooruFieldPresence.Tags;
         return tags;
     }
 

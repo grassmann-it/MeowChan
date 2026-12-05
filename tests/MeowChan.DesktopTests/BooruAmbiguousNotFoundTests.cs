@@ -20,6 +20,42 @@ public sealed class BooruAmbiguousNotFoundTests
     private static readonly byte[] Image = [0xff, 0xd8, 0xff, 1, 2, 3, 4];
 
     [Theory]
+    [InlineData("""{"id":42,"rating":"g","tag_count":1,"tag_string_meta":""}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count":2,"tag_string_general":"ordinary","tag_string":"ordinary"}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count":1}""")]
+    public async Task IncompleteDanbooruTagsCannotClearAStoredBlacklistBlock(string partialJson)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(root.Path, lease);
+        BooruPostClaim old = new("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General, RawRating: "g", Tags: [new("excluded_tag", BooruPostClaimTagCategory.General)]);
+        catalog.UpsertPost(old, DateTimeOffset.UnixEpoch);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "excluded_tag", []));
+        BooruCatalogSnapshot View() => catalog.Read() with { PresentationFilter = filter };
+        Assert.Null(View().VisiblePost(old.Identity));
+
+        BlockingObservationPort queue = new(catalog);
+        queue.Resume.TrySetResult();
+        StubSearchPort search = new("danbooru");
+        async Task<BooruCallResult<BooruPostView>> Observe(string json)
+        {
+            search.Next = BooruSdkMapper.Map(await DanbooruTestPlugin.Plugin.ReadPostAsync(
+                new(new("danbooru", "42")), new StubPluginHttp(json).Context));
+            return await ((IBooruSearchPort)search).ReadObservedPostAsync("42", queue, default);
+        }
+
+        var partial = await Observe(partialJson);
+        Assert.Null(View().VisiblePost(old.Identity));
+        Assert.Equal("excluded_tag", Assert.Single(catalog.TryGetPost(old.Identity)!.Post.Tags).Name);
+        Assert.Equal(BooruCallStatus.Failed, partial.Status);
+
+        Assert.Equal(BooruCallStatus.Ok, (await Observe("""{"id":42,"rating":"g","tag_count":0,"tag_string":""}""")).Status);
+        Assert.Empty(Assert.IsType<BooruPostRecord>(View().VisiblePost(old.Identity)).Post.Tags);
+    }
+
+    [Theory]
     [InlineData(BooruRating.Explicit, "e", "ordinary")]
     [InlineData(BooruRating.General, "g", "excluded_tag")]
     public async Task SinglePostReadHidesOldClaimWhileStricterEvidenceWaitsToBeSaved(BooruRating rating, string raw,
