@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -16,6 +17,7 @@ namespace MeowChan.Desktop;
 internal sealed class RollingBatchLogFile : ILogBatchSink
 {
     private const string DateFormat = "yyyyMMdd";
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly string Prefix = Path.GetFileNameWithoutExtension(DesktopLog.FileName);
     private static readonly string Extension = Path.GetExtension(DesktopLog.FileName);
     private readonly string _directory;
@@ -46,40 +48,48 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
 
     public void WriteBatch(IReadOnlyList<LogEvent> events)
     {
-        if (events.Count == 0) return;
+        int count = events.Count;
+        if (count == 0) return;
 
-        using MemoryStream bytes = new();
-        int[] ends = new int[events.Count];
-        using (StreamWriter writer = new(bytes, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true))
-        {
-            for (int i = 0; i < events.Count; i++)
-            {
-                _formatter.Format(events[i], writer);
-                writer.Flush(); // Only the in-memory UTF-8 encoder; no file is open yet.
-                ends[i] = (int)bytes.Length;
-            }
-        }
-
-        Mutex mutex = _mutex.Value;
+        int[] ends = ArrayPool<int>.Shared.Rent(count);
+        using PooledBatchBuffer bytes = new();
         try
         {
-            if (!mutex.WaitOne(TimeSpan.FromSeconds(10)))
-                throw new IOException("Timed out waiting for the shared log directory.");
-        }
-        catch (AbandonedMutexException) { _current = null; }
+            using (StreamWriter writer = new(bytes, Utf8NoBom, bufferSize: 1024, leaveOpen: true))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    _formatter.Format(events[i], writer);
+                    writer.Flush(); // Only the in-memory UTF-8 encoder; no file is open yet.
+                    ends[i] = (int)bytes.Length;
+                }
+            }
 
-        try { Append(bytes.GetBuffer(), ends); }
-        finally { mutex.ReleaseMutex(); }
+            Mutex mutex = _mutex.Value;
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(10)))
+                    throw new IOException("Timed out waiting for the shared log directory.");
+            }
+            catch (AbandonedMutexException) { _current = null; }
+
+            try { Append(bytes.WrittenSpan, ends, count); }
+            finally { mutex.ReleaseMutex(); }
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(ends);
+        }
     }
 
-    private void Append(byte[] bytes, int[] ends)
+    private void Append(ReadOnlySpan<byte> bytes, int[] ends, int count)
     {
         DateTime now = DateTime.Now;
         if (!Directory.Exists(_directory)) Directory.CreateDirectory(_directory);
         LogFile target = _current is { } current && current.Day == now.Date && File.Exists(current.Path)
             ? current : SelectFile(now.Date, minimumSequence: 0);
         int next = 0;
-        while (next < ends.Length)
+        while (next < count)
         {
             bool appended = false;
             using (Stream file = _openFile(target.Path))
@@ -90,9 +100,9 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
                     int start = next == 0 ? 0 : ends[next - 1];
                     // Roll once the limit is reached, allowing the last event to cross it in full.
                     do { next++; }
-                    while (next < ends.Length && ends[next - 1] - start < _sizeLimit - length);
+                    while (next < count && ends[next - 1] - start < _sizeLimit - length);
 
-                    file.Write(bytes.AsSpan(start, ends[next - 1] - start));
+                    file.Write(bytes.Slice(start, ends[next - 1] - start));
                     file.Flush();
                     appended = true;
                 }
@@ -102,7 +112,7 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
                 ApplyRetention(target, now);
                 _current = target;
             }
-            if (next < ends.Length) target = SelectFile(now.Date, checked(target.Sequence + 1));
+            if (next < count) target = SelectFile(now.Date, checked(target.Sequence + 1));
         }
     }
 
@@ -151,4 +161,63 @@ internal sealed class RollingBatchLogFile : ILogBatchSink
     }
 
     private readonly record struct LogFile(DateTime Day, int Sequence, string Path);
+
+    // Pooled contiguous buffer for one batch flush: keeps the single-Write-per-file contract
+    // while avoiding per-flush MemoryStream/byte[] allocations and returning large buffers on dispose.
+    private sealed class PooledBatchBuffer : Stream
+    {
+        private const int InitialCapacity = 4096;
+        private byte[] _buffer = ArrayPool<byte>.Shared.Rent(InitialCapacity);
+        private int _length;
+
+        internal ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _length);
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _length;
+        public override long Position { get => _length; set => throw new NotSupportedException(); }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (buffer.IsEmpty) return;
+            EnsureCapacity(checked(_length + buffer.Length));
+            buffer.CopyTo(_buffer.AsSpan(_length));
+            _length += buffer.Length;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void WriteByte(byte value)
+        {
+            EnsureCapacity(checked(_length + 1));
+            _buffer[_length++] = value;
+        }
+
+        private void EnsureCapacity(int required)
+        {
+            if (required <= _buffer.Length) return;
+            int doubled = _buffer.Length <= int.MaxValue / 2 ? _buffer.Length * 2 : int.MaxValue;
+            int nextSize = Math.Max(required, doubled);
+            byte[] next = ArrayPool<byte>.Shared.Rent(nextSize);
+            _buffer.AsSpan(0, _length).CopyTo(next);
+            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+            _buffer = next;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _buffer.Length > 0)
+            {
+                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+                _buffer = Array.Empty<byte>();
+                _length = 0;
+            }
+            base.Dispose(disposing);
+        }
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
 }

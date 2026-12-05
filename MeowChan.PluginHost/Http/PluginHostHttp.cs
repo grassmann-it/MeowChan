@@ -160,23 +160,20 @@ public sealed class PluginHostHttp : IHostHttp, IDisposable
                     long? contentLength = response.Content.Headers.ContentLength;
                     if (contentLength > SdkLimits.MaximumMetadataBytes)
                         return Failure("metadata-too-large", "Metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                    int initialCapacity = response.Content.Headers.ContentEncoding.Count == 0 && contentLength is > 0
-                        ? (int)Math.Min(contentLength.Value, 1024 * 1024) : 0;
                     await using Stream body = await ReadDecodedBodyAsync(response.Content, bodyDeadline.Token).ConfigureAwait(false);
-                    using MemoryStream buffer = new(initialCapacity);
-                    byte[] chunk = ArrayPool<byte>.Shared.Rent(65536);
+                    using PooledMetadataBuffer buffer = new(SdkLimits.MaximumMetadataBytes);
+                    byte[] chunk = ArrayPool<byte>.Shared.Rent(PooledMetadataBuffer.ChunkSize);
                     try
                     {
                         int count;
-                        while ((count = await body.ReadAsync(chunk.AsMemory(0, 65536), bodyDeadline.Token).ConfigureAwait(false)) != 0)
+                        while ((count = await body.ReadAsync(chunk.AsMemory(0, PooledMetadataBuffer.ChunkSize), bodyDeadline.Token).ConfigureAwait(false)) != 0)
                         {
-                            if (buffer.Length + count > SdkLimits.MaximumMetadataBytes) return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
-                            buffer.Write(chunk, 0, count);
+                            if (!buffer.TryAppend(chunk.AsSpan(0, count)))
+                                return Failure("metadata-too-large", "Decompressed metadata body exceeds 8 MiB.", responseStatus: responseFailureStatus);
                         }
                     }
                     finally { ArrayPool<byte>.Shared.Return(chunk); }
-                    bytes = buffer.TryGetBuffer(out ArraySegment<byte> segment) && segment.Offset == 0 && segment.Count == segment.Array!.Length
-                        ? segment.Array : buffer.ToArray();
+                    bytes = buffer.ToArray();
                 }
                 SourceValidators validators = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified);
                 SourceValidators? effective = validators;
