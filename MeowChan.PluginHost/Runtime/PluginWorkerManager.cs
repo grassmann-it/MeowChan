@@ -130,6 +130,26 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         return (rss, cpu);
     }
 
+    internal PluginWorkerResourceSample SampleDetailedResources()
+    {
+        PluginWorkerClient[] clients;
+        lock (_sync) clients = _clients.ToArray();
+        HashSet<WorkerConnection> seen = new(ReferenceEqualityComparer.Instance);
+        int liveProcesses = 0, activeSlots = 0;
+        long rss = 0, cpu = 0;
+        foreach (PluginWorkerClient client in clients)
+        {
+            if (client.CurrentConnection is not { } connection || !seen.Add(connection)) continue;
+            var sample = connection.SampleResources();
+            if (!connection.IsAlive) continue;
+            liveProcesses++;
+            activeSlots += connection.ActiveSlotCount;
+            rss += sample.RssBytes;
+            cpu += sample.CpuMs;
+        }
+        return new(liveProcesses, activeSlots, rss, cpu, GetTemporaryBytes());
+    }
+
     internal async Task<WorkerSlotLease> StartSlotAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
         PluginWorkerOptions options, bool testWorker, string? sharingGroup, Action? onProcessStartAttempt, CancellationToken token)
@@ -384,6 +404,10 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             throw new InvalidOperationException("Describe does not access host services.");
     }
 }
+
+/// <summary>Snapshot of live plugin worker processes, active slots and resource consumption for minute diagnostics.</summary>
+internal readonly record struct PluginWorkerResourceSample(int LiveProcesses, int ActiveSlots,
+    long RssBytes, long CpuMs, long TemporaryBytes);
 
 /// <summary>Convenience entrypoints share one process/call budget. Session owners may instead own a manager.</summary>
 public static class PluginWorkerFactory

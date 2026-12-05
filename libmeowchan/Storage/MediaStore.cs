@@ -997,6 +997,7 @@ public sealed partial class MediaStore
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        long hashedBytes = 0;
         try
         {
             while (true)
@@ -1007,13 +1008,18 @@ public sealed partial class MediaStore
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
+                hashedBytes += read;
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
             token.ThrowIfCancellationRequested();
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            MeowChan.Diagnostics.PerformanceReadScope.Add(hashedBytes);
+        }
     }
 
     private static async Task<FileDigest> HashFileAsync(FileStream stream, CancellationToken token, SourceCounters? counters,
@@ -1022,6 +1028,7 @@ public sealed partial class MediaStore
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        long hashedBytes = 0;
         try
         {
             int read;
@@ -1030,13 +1037,18 @@ public sealed partial class MediaStore
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
+                hashedBytes += read;
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
             token.ThrowIfCancellationRequested();
             return hasher.Complete();
         }
-        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            MeowChan.Diagnostics.PerformanceReadScope.Add(hashedBytes);
+        }
     }
 
     private async Task<FileDigest?> TryHashFileAsync(string path, CancellationToken cancellationToken,

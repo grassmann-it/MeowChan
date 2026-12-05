@@ -66,7 +66,15 @@ public partial class DownloadQueue
                     ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
                 && (ProfileSnapshot.PathComparer.Equals(ProfileLease.NormalizeDirectory(owner.OutputRoot), root.Path)
                     || thread != null && ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, thread), root.Path)))
-                return CheckOriginalOnVolume(row, directory, root, token, manifest);
+            {
+                using MeowChan.Diagnostics.PerformanceReadScope legacyRead = MeowChan.Diagnostics.PerformanceReadScope.BeginIfActive();
+                try { return CheckOriginalOnVolume(row, directory, root, token, manifest); }
+                finally
+                {
+                    if (legacyRead.Bytes > 0)
+                        MeowChan.Diagnostics.PerformanceWorkCounters.Shared.AddLegacyTarget(legacyRead.Bytes);
+                }
+            }
         }
         catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { }
         return UnconfirmedLegacyTarget(row);

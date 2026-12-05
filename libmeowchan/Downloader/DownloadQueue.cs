@@ -2095,7 +2095,11 @@ public partial class DownloadQueue : IAsyncDisposable
                 watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier + ":" + job.Item.Variant,
                 epoch: job.Item.WorkGeneration ?? 0)
             : PerformanceDiagnostics.Measure("queue.worker");
+        using PerformanceReadScope verificationRead = job.Verification != null
+            ? PerformanceReadScope.BeginIfActive()
+            : default;
         bool succeeded = false;
+        bool downloadFailed = false;
         MediaCommitResult? committed = null;
         bool interrupted = false;
         bool targetBlocked = false;
@@ -2116,6 +2120,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 GetQueueProfileError(job.Item, producerAdmission, out expectedLease, requireToken: true)) is { } failure)
             {
                 externalReported = true;
+                downloadFailed = true;
                 InvalidOperationException error = new(failure);
                 ReportDownloadFailure(job.Item, error);
                 _logger.Error(error, "Error downloading {DownloadUri}", job.Item.DownloadUri);
@@ -2209,6 +2214,7 @@ public partial class DownloadQueue : IAsyncDisposable
         catch (MediaFilterOmissionException omission)
         {
             externalReported = true;
+            if (!omission.IsNoMatch) downloadFailed = true;
             try
             {
                 if (await RecordFilterOmissionAsync(job.Item, omission, producerAdmission).ConfigureAwait(false))
@@ -2239,7 +2245,11 @@ public partial class DownloadQueue : IAsyncDisposable
                 Quarantine(job.Item, persistenceFailure);
             }
             externalReported |= standalone || result != null;
-            if (externalReported) ReportDownloadFailure(job.Item, exception);
+            if (externalReported)
+            {
+                downloadFailed = true;
+                ReportDownloadFailure(job.Item, exception);
+            }
             if (standalone || result?.Status == MediaWorkStatus.NeedsIntervention)
                 _logger.Error(exception, "Error downloading {DownloadUri}", job.Item.DownloadUri);
         }
@@ -2273,6 +2283,14 @@ public partial class DownloadQueue : IAsyncDisposable
                     Quarantine(job.Item, persistenceFailure);
                 }
                 await CarryMediaTagsAsync(job.Item, committed, producerAdmission).ConfigureAwait(false);
+            }
+            if (PerformanceWorkCounters.IsSharedActive)
+            {
+                if (job.Verification != null)
+                    PerformanceWorkCounters.Shared.AddRecheck(verificationRead.Bytes);
+                else
+                    PerformanceWorkCounters.Shared.AddDownload(succeeded, downloadFailed,
+                        reused: committed?.Reused == true, bytes: committed is { Reused: false } ? committed.Length : 0);
             }
             Cleanup cleanup = new Cleanup();
             List<QueuedDownload> ready;
