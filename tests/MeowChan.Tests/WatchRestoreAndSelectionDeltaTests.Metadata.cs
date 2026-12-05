@@ -103,6 +103,31 @@ public sealed partial class WatchRestoreAndSelectionDeltaTests
         await Assert.ThrowsAsync<InvalidDataException>(() => runtime.Catalog.GetDecisionsAsync(BindThread));
     }
 
+    [Fact]
+    public void SelectionReusesOnlyTheKeyOfTheSameResourceAndExactProviderFields()
+    {
+        var hint = new MediaProviderSizeHint("1.0", "MiB");
+        var raw = new MediaProviderMetadata("m", "original", "https://stub.test/m#one", null, 4, null, null)
+            { ProviderSizeHint = hint };
+        string key = MediaRevisionKeys.CreateAcquisitionKey(BindThread, raw);
+        var known = new CandidateMetadata(new(BindThread, "m"), new(raw.Url), Path.GetFullPath("m.png"), raw.ExpectedSize)
+            { AcquisitionRevisionKey = key, ProviderSizeHint = hint };
+
+        Assert.Same(key, ThreadContentContext.SelectionAcquisitionKey(BindThread, raw, known));
+        foreach (var changed in new[] { raw with { Url = "https://stub.test/m#two" }, raw with { MediaId = "n" },
+            raw with { Variant = "thumb" }, raw with { OriginalFileName = "" }, raw with { ExpectedSize = null },
+            raw with { ExpectedMd5 = "M" }, raw with { ExpectedSha256 = "S" }, raw with { ExpectedSha1 = "H" },
+            raw with { ProviderSizeHint = hint with { RawValue = "1" } } })
+        {
+            string derived = ThreadContentContext.SelectionAcquisitionKey(BindThread, changed, known);
+            Assert.NotEqual(key, derived);
+            Assert.Equal(MediaRevisionKeys.CreateAcquisitionKey(BindThread, changed), derived);
+        }
+        var other = BindThread with { Thread = "456" };
+        Assert.Equal(MediaRevisionKeys.CreateAcquisitionKey(other, raw), ThreadContentContext.SelectionAcquisitionKey(other, raw, known));
+        Assert.Equal(key, ThreadContentContext.SelectionAcquisitionKey(BindThread, raw, known with { AcquisitionRevisionKey = null }));
+    }
+
     private sealed class MetadataThread(IBoard board) : BaseThread
     {
         public override IBoard Board => board;

@@ -15,8 +15,7 @@ public sealed partial class ArchiveCatalog
     {
         if (metadata.ExpectedSha256 != null && !MediaIntegrityValidation.IsSha256(metadata.ExpectedSha256))
             throw new InvalidDataException("Invalid candidate provider SHA256.");
-        MediaProviderMetadata provider = new(metadata.Key.MediaId, metadata.Key.Variant, metadata.DownloadUri.AbsoluteUri,
-            metadata.OriginalFileName, metadata.ExpectedSize, metadata.ExpectedMd5, metadata.ExpectedSha256) { ExpectedSha1 = metadata.ExpectedSha1, ProviderSizeHint = metadata.ProviderSizeHint };
+        MediaProviderMetadata provider = metadata.ProviderMetadata();
         // Durable first-intent metadata historically preserves raw MD5 text,
         // including excluded candidates that never enter the download pipeline.
         // Validate the additive fields here; SDK/capture/store keep strict hashes.
