@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -78,35 +79,57 @@ internal static class CompilerWire
 
     internal static async Task<byte[]> ReadBoundedAsync(string path, int maximum, CancellationToken cancellationToken)
     {
+        (byte[] bytes, _) = await ReadBoundedWithStampAsync(path, maximum, cancellationToken).ConfigureAwait(false);
+        return bytes;
+    }
+
+    /// <summary>Same bounds and open rules as <see cref="ReadBoundedAsync"/>, plus a native file identity when the
+    /// handle's stamp was unchanged across the read.</summary>
+    internal static async Task<(byte[] Bytes, FileStamp Stamp)> ReadBoundedWithStampAsync(string path, int maximum, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         using SafeFileHandle handle = OpenRead(path);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
-            if (RandomAccess.GetLength(handle) > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
-            using MemoryStream output = new();
-            byte[] buffer = new byte[65536];
+            long expectedLength = RandomAccess.GetLength(handle);
+            if (expectedLength > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
+            FileStamp before = FileStamp.Of(handle, path);
+            using MemoryStream output = new((int)Math.Clamp(expectedLength, 0, maximum));
             int count;
             while ((count = await RandomAccess.ReadAsync(handle, buffer, output.Length, cancellationToken).ConfigureAwait(false)) != 0)
             {
                 if (output.Length + count > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 output.Write(buffer, 0, count);
             }
-            return output.ToArray();
+            FileStamp after = FileStamp.Of(handle, path);
+            FileStamp stable = before.Native && before == after && before.Length == output.Length ? before : default;
+            return (output.ToArray(), stable);
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     /// <summary>Same bounds, open rules and failures as <see cref="ReadBoundedAsync"/>, but hashes while reading
     /// instead of buffering the whole file. The hash covers exactly the bytes a bounded read would return.</summary>
     internal static async Task<(long Length, string Sha256)> HashBoundedAsync(string path, int maximum, CancellationToken cancellationToken)
     {
+        (long length, string sha256, _) = await HashBoundedWithStampAsync(path, maximum, cancellationToken).ConfigureAwait(false);
+        return (length, sha256);
+    }
+
+    /// <summary>Streams and hashes a bounded regular file while capturing a stable native <see cref="FileStamp"/>
+    /// from the exact open handle that was hashed.</summary>
+    internal static async Task<(long Length, string Sha256, FileStamp Stamp)> HashBoundedWithStampAsync(string path, int maximum, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         using SafeFileHandle handle = OpenRead(path);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(65536);
         try
         {
             if (RandomAccess.GetLength(handle) > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
+            FileStamp before = FileStamp.Of(handle, path);
             using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] buffer = new byte[262144];
             long length = 0;
             int count;
             while ((count = await RandomAccess.ReadAsync(handle, buffer, length, cancellationToken).ConfigureAwait(false)) != 0)
@@ -115,9 +138,12 @@ internal static class CompilerWire
                 if (length > maximum) throw new InvalidDataException($"File exceeds {maximum} bytes: {path}");
                 hash.AppendData(buffer, 0, count);
             }
-            return (length, Convert.ToHexStringLower(hash.GetHashAndReset()));
+            FileStamp after = FileStamp.Of(handle, path);
+            FileStamp stable = before.Native && before == after && before.Length == length ? before : default;
+            return (length, Convert.ToHexStringLower(hash.GetHashAndReset()), stable);
         }
         catch (NotSupportedException exception) { throw new IOException($"Only regular seekable files can be read: {path}", exception); }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
     internal static async Task<ToolchainManifest> ReadToolchainAsync(string directory, CancellationToken cancellationToken)

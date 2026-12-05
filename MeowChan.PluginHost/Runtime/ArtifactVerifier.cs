@@ -7,7 +7,7 @@ namespace MeowChan.PluginHost.Runtime;
 
 internal static class ArtifactVerifier
 {
-    private const int MaximumCachedStamps = 128;
+    private const int MaximumCachedStamps = 256;
     private static readonly object StampCacheGate = new();
     private static readonly Dictionary<string, (string ExpectedLower, FileStamp Stamp)> VerifiedStampCache = new(StringComparer.Ordinal);
     private static long s_fullHashes;
@@ -17,7 +17,27 @@ internal static class ArtifactVerifier
 
     internal static bool HasCachedStampForTest(string path, string expected) =>
         expected.Length == 64 && expected.All(Uri.IsHexDigit)
-        && TryMatchCachedStamp(Path.GetFullPath(path), expected.ToLowerInvariant());
+        && TryMatchCachedStamp(Path.GetFullPath(path), expected.ToLowerInvariant(), out _);
+
+    internal static void RecordVerifiedStamp(string path, string expectedSha256, FileStamp stamp)
+    {
+        if (!stamp.Native || expectedSha256.Length != 64 || !expectedSha256.All(Uri.IsHexDigit)) return;
+        string fullPath = Path.GetFullPath(path);
+        string normalizedExpected = expectedSha256.ToLowerInvariant();
+        lock (StampCacheGate)
+        {
+            if (VerifiedStampCache.Count >= MaximumCachedStamps && !VerifiedStampCache.ContainsKey(fullPath))
+                VerifiedStampCache.Clear();
+            VerifiedStampCache[fullPath] = (normalizedExpected, stamp);
+        }
+    }
+
+    internal static bool TryMatchVerifiedStamp(string path, string expectedSha256, out long length)
+    {
+        length = 0;
+        if (expectedSha256.Length != 64 || !expectedSha256.All(Uri.IsHexDigit)) return false;
+        return TryMatchCachedStamp(Path.GetFullPath(path), expectedSha256.ToLowerInvariant(), out length);
+    }
 
     public static async Task<Dictionary<string, string>> VerifyAsync(PluginArtifact artifact, CancellationToken token)
     {
@@ -65,27 +85,22 @@ internal static class ArtifactVerifier
         if (expected.Length != 64 || !expected.All(Uri.IsHexDigit)) throw new PluginWorkerException("artifact", "Missing or malformed SHA-256.");
         token.ThrowIfCancellationRequested();
         string normalizedExpected = expected.ToLowerInvariant();
-        if (TryMatchCachedStamp(path, normalizedExpected)) return;
+        if (TryMatchCachedStamp(path, normalizedExpected, out _)) return;
 
         await using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        FileStamp stamp = FileStamp.Of(file.SafeFileHandle, path);
+        FileStamp before = FileStamp.Of(file.SafeFileHandle, path);
         Interlocked.Increment(ref s_fullHashes);
         string actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
         if (!string.Equals(normalizedExpected, actual, StringComparison.Ordinal))
             throw new PluginWorkerException("artifact", "The plugin artifact or resource hash does not match its immutable manifest.");
-        if (stamp.Native)
-        {
-            lock (StampCacheGate)
-            {
-                if (VerifiedStampCache.Count >= MaximumCachedStamps && !VerifiedStampCache.ContainsKey(path))
-                    VerifiedStampCache.Clear();
-                VerifiedStampCache[path] = (normalizedExpected, stamp);
-            }
-        }
+        FileStamp after = FileStamp.Of(file.SafeFileHandle, path);
+        if (before.Native && before == after)
+            RecordVerifiedStamp(path, normalizedExpected, before);
     }
 
-    private static bool TryMatchCachedStamp(string path, string normalizedExpected)
+    private static bool TryMatchCachedStamp(string path, string normalizedExpected, out long length)
     {
+        length = 0;
         FileStamp expectedStamp;
         lock (StampCacheGate)
         {
@@ -96,8 +111,10 @@ internal static class ArtifactVerifier
         }
         try
         {
-            using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return FileStamp.Of(path) == expectedStamp && FileStamp.Of(handle, path) == expectedStamp;
+            using SafeFileHandle handle = CompilerWire.OpenRead(path);
+            if (FileStamp.Of(path) != expectedStamp || FileStamp.Of(handle, path) != expectedStamp) return false;
+            length = expectedStamp.Length;
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
