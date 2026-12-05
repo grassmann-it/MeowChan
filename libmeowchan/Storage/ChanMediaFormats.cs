@@ -18,7 +18,8 @@ internal static class ChanMediaFormats
         ([".webp"], b => IsRiff(b, "WEBP"u8)),
         ([".avif", ".heif", ".heic", ".mp4", ".m4v", ".m4a", ".mov"], IsIsoMedia),
         ([".bmp"], b => b.Length >= 14 && b.StartsWith("BM"u8) && b[6..10].SequenceEqual("\0\0\0\0"u8)),
-        ([".tif", ".tiff"], b => b.StartsWith("II*\0"u8) || b.StartsWith("MM\0*"u8)),
+        ([".tif", ".tiff"], b => b.StartsWith("II*\0"u8) || b.StartsWith("MM\0*"u8)
+            || b.StartsWith("II+\0"u8) || b.StartsWith("MM\0+"u8)),
         ([".webm", ".mkv", ".mka"], b => b is [0x1a, 0x45, 0xdf, 0xa3, ..]),
         ([".avi"], b => IsRiff(b, "AVI "u8)),
         ([".mp3"], IsMp3),

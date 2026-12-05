@@ -325,6 +325,16 @@ public sealed class DownloadWorkerTests
         yield return [".mov", null, Convert.FromHexString("0000000877696465")];
         yield return [".mkv", null, WebMHeader];
         yield return [".bmp", null, Convert.FromHexString("424D3A000000000000003600000028000000")];
+        // Complete 1x1 grayscale BigTIFFs written by libtiff (w8l/w8b).
+        byte[] littleEndianBigTiff = Convert.FromBase64String(
+            "SUkrAAgAAAASAAAAAAAAAH8ACgAAAAAAAAAAAQMAAQAAAAAAAAABAAAAAAAAAAEBAwABAAAAAAAAAAEAAAAAAAAAAgEDAAEAAAAAAAAACAAAAAAAAAADAQMAAQAAAAAAAAABAAAAAAAAAAYBAwABAAAAAAAAAAEAAAAAAAAAEQEQAAEAAAAAAAAAEAAAAAAAAAAVAQMAAQAAAAAAAAABAAAAAAAAABYBAwABAAAAAAAAAAEAAAAAAAAAFwEQAAEAAAAAAAAAAQAAAAAAAAAcAQMAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAAA");
+        byte[] bigEndianBigTiff = Convert.FromBase64String(
+            "TU0AKwAIAAAAAAAAAAAAEn8AAAAAAAAAAAoBAAADAAAAAAAAAAEAAQAAAAAAAAEBAAMAAAAAAAAAAQABAAAAAAAAAQIAAwAAAAAAAAABAAgAAAAAAAABAwADAAAAAAAAAAEAAQAAAAAAAAEGAAMAAAAAAAAAAQABAAAAAAAAAREAEAAAAAAAAAABAAAAAAAAABABFQADAAAAAAAAAAEAAQAAAAAAAAEWAAMAAAAAAAAAAQABAAAAAAAAARcAEAAAAAAAAAABAAAAAAAAAAEBHAADAAAAAAAAAAEAAQAAAAAAAAAAAAAAAAAA");
+        foreach (string extension in new[] { ".tif", ".tiff" })
+        {
+            yield return [extension, "application/octet-stream", littleEndianBigTiff];
+            yield return [extension, "text/html", bigEndianBigTiff];
+        }
         yield return [".mp3", null, Convert.FromHexString("49443304000000000000")];
         yield return [".ogg", null, "OggS\0"u8.ToArray()];
         yield return [".opus", null, "OggS\0"u8.ToArray()];
@@ -366,7 +376,7 @@ public sealed class DownloadWorkerTests
         // 2ch/Dvach does not supply size or hash; the test item likewise has neither.
         yield return [".mp4", "application/octet-stream", "<div>Media unavailable</div>"u8.ToArray()];
         yield return [".mp4", "application/octet-stream", System.Text.Encoding.Unicode.GetBytes("\uFEFF<div>Media unavailable</div>")];
-        foreach (string extension in new[] { ".JPG", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp",
+        foreach (string extension in new[] { ".JPG", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff",
                      ".webm", ".mp4", ".m4v", ".mov", ".mkv", ".mp3", ".ogg", ".opus", ".flac", ".wav", ".pdf", ".swf", ".zip" })
             yield return [extension, "application/octet-stream", "Media unavailable"u8.ToArray()];
     }
