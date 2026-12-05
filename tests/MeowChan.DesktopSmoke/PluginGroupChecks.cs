@@ -44,22 +44,28 @@ internal static class PluginGroupChecks
             // The detail lists both files; choosing the other one shows its entry while the card stays the same.
             StackPanel files = page.FindControl<StackPanel>("PluginFilesPanel")!;
             Require(files.IsVisible && page.FindControl<TextBlock>("PluginFilesHeading")!.Text == Texts.T("plugins.files", 2), "The detail does not list the plugin's files.");
-            Button[] choices = page.FindControl<StackPanel>("PluginFileChoices")!.Children.OfType<Button>().ToArray();
+            Button[] choices = page.FindControl<StackPanel>("PluginFileChoices")!.Children.OfType<Button>()
+                .Concat(page.FindControl<StackPanel>("PluginOlderBuilds")!.Children.OfType<Button>()).ToArray();
             Button? secondFile = choices.FirstOrDefault(button => (string?)button.Tag == PluginUxFixture.SecondSourceKey);
             Require(choices.Length == 2 && secondFile != null && choices.Any(button => (string?)button.Tag == PluginUxFixture.SourceKey),
-                "The file list must contain exactly the two source candidates.");
+                "The build list must contain the current build and exactly the other source candidate.");
             secondFile!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Settle();
             Require(page.Selected is { Key: PluginUxFixture.SecondSourceKey, PluginId: PluginUxFixture.SourcePluginId }
                 && list.Current?.Id == sourceRow && list.Matches.Count == expectedRowCount,
                 "Choosing the second file did not show it under the same card.");
-            // A problem is shown on the card, wherever the ordering puts it.
+            // A problem is shown on the card, wherever the ordering puts it. A switched-off source stays quiet, so turn it on
+            // before the failing observation.
+            long revision = (await fixture.Store.ReadAsync()).Revision;
+            await fixture.Store.SetEnabledAsync(PluginUxFixture.SourcePluginId, true, revision);
             await fixture.FailSourceAsync(missing: false);
             await page.RefreshAsync();
-            page.Select(PluginUxFixture.SecondSourceKey);
+            // The failed build is the selected one, so the representative row asks for a step; the valid older candidate
+            // alone stays quiet.
+            page.Select(PluginUxFixture.SourceKey);
             await Settle();
             Require(list.Current?.Problem == true && list.Current.Warning,
-                "A plugin that needs attention did not show a warning on its row.");
+                "The selected failed build did not show a warning on its row.");
 
             Texts.SetLanguage("de");
             await page.RefreshAsync();

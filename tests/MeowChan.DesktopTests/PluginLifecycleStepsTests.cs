@@ -161,11 +161,13 @@ public sealed class PluginLifecycleStepsTests
         var presentation = PluginEntryPresentation.Create(entry);
         page.RenderLifecycle(entry, presentation);
         page.RefreshPluginAttention(entry, presentation);
-        WorkspaceBanner banner = page.FindControl<WorkspaceBanner>("PluginAttentionBanner")!;
-        Assert.True(banner.IsVisible);
-        Assert.Equal(NotificationType.Information, banner.Type);
-        Assert.Contains(WorkspaceBanner.InfoClass, banner.Classes);
-        Assert.DoesNotContain(WorkspaceBanner.WarningClass, banner.Classes);
+        Border card = page.FindControl<Border>("PluginStatusCard")!;
+        TextBlock title = page.FindControl<TextBlock>("PluginStatusTitle")!;
+        Assert.True(card.IsVisible);
+        Assert.Contains("workspace-status", card.Classes);
+        Assert.DoesNotContain(WorkspaceBanner.WarningClass, card.Classes);
+        Assert.Equal(MeowChan.Desktop.Localization.Texts.T("plugins.status.restartNeeded"), title.Text);
+        Assert.DoesNotContain("workspace-status-warning", title.Classes);
     }
 
     private static PluginDescription Description() =>

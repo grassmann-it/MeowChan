@@ -1,12 +1,13 @@
 using System;
+using System.IO;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Notifications;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Activation;
 
 namespace MeowChan;
 
@@ -50,18 +51,111 @@ public partial class PluginsPage
             _ => null
         };
 
+    /// <summary>
+    /// One calm status card replaces the warning banner and the competing step chips: the state first, then the current build with
+    /// its short hash, version, date and origin. The next action appears only when the lifecycle names one; a pending update is
+    /// information, not an error.
+    /// </summary>
     internal void RefreshPluginAttention(PluginCatalogEntry entry, PluginEntryPresentation presentation)
     {
         string? reason = PluginAttentionReason(presentation);
-        bool warning = reason != null || ExceptionalStatus(presentation, entry.Diagnostics.Count > 0) != null;
-        TextBlock next = C<TextBlock>("PluginLifecycleNext");
+        PluginLifecycleView lifecycle = PluginLifecycleSteps.Create(entry, presentation);
+        PluginNextAction next = lifecycle.Next;
+        bool problem = reason != null || next is PluginNextAction.FileMissing or PluginNextAction.FixProblem;
+        bool review = next is PluginNextAction.ReviewRepair or PluginNextAction.ApproveSdkTransition;
+        bool update = next is PluginNextAction.SelectBuild or PluginNextAction.RestartToUse or PluginNextAction.RestartToRegister
+            or PluginNextAction.SavedChangesApplyAtRestart;
+
+        string title;
+        if (presentation.HasSdkMismatch) title = Texts.T("plugins.state.sdkMismatch");
+        else if (presentation.IsConfirmedForNextStart) title = Texts.T("plugins.state.confirmedNextStart");
+        else if (problem) title = Texts.T("plugins.problem");
+        else if (review || presentation.NeedsRepairReview) title = Texts.T("plugins.status.reviewNeeded");
+        else if (next == PluginNextAction.SelectBuild) title = Texts.T("plugins.list.chooseBuild");
+        else if (update) title = presentation.Active != null ? Texts.T("plugins.status.updateReady") : Texts.T("plugins.status.restartNeeded");
+        else title = PluginContentPresentation.DescribeAvailability(presentation.Availability);
+
+        TextBlock titleBlock = C<TextBlock>("PluginStatusTitle");
+        titleBlock.Text = title;
+        titleBlock.Classes.Set("workspace-status-warning", problem || review || presentation.NeedsRepairReview);
+        titleBlock.Classes.Set("workspace-status-success", !problem && !review && lifecycle.ActiveNow);
         TextBlock attention = C<TextBlock>("PluginAttention");
-        attention.Text = reason ?? (warning && !next.IsVisible ? Texts.T("plugins.step.next.fix") : null);
-        attention.IsVisible = attention.Text != null && attention.Text != next.Text;
-        var banner = C<WorkspaceBanner>("PluginAttentionBanner");
-        banner.Type = warning ? NotificationType.Warning : NotificationType.Information;
-        banner.ShowSeverityIcon = warning;
-        banner.IsVisible = warning || next.IsVisible;
+        attention.Text = reason ?? string.Empty;
+        attention.IsVisible = !string.IsNullOrEmpty(attention.Text);
+        AutomationProperties.SetName(attention, attention.Text);
+
+        TextBlock nextLine = C<TextBlock>("PluginLifecycleNext");
+        string? nextText = LifecycleNextText(entry, presentation);
+        nextLine.Text = nextText ?? string.Empty;
+        nextLine.IsVisible = !string.IsNullOrEmpty(nextText) && nextText != attention.Text;
+        AutomationProperties.SetName(nextLine, nextLine.Text);
+
+        Border card = C<Border>("PluginStatusCard");
+        card.Classes.Set("workspace-status-warning", problem || review || presentation.NeedsRepairReview);
+        card.Classes.Set("workspace-status-active", !problem && !review && lifecycle.ActiveNow);
+
+        StackPanel iconHost = C<StackPanel>("PluginStatusIconHost");
+        iconHost.Children.Clear();
+        Control icon = problem || review || presentation.NeedsRepairReview
+            ? WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning)
+            : lifecycle.ActiveNow ? CommandBindings.NamedIcon("check")
+            : update ? CommandBindings.NamedIcon("download")
+            : CommandBindings.NamedIcon("info");
+        icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        iconHost.Children.Add(icon);
+
+        C<TextBlock>("PluginStatusBuild").Text = BuildFactsText(entry, presentation);
+        AutomationProperties.SetName(card, title + " · " + C<TextBlock>("PluginStatusBuild").Text + (nextText is null ? string.Empty : " · " + nextText));
+    }
+
+    private string BuildFactsText(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    {
+        PluginReleaseSnapshot? release = presentation.Active ?? presentation.Pending;
+        string? artifactPath = release?.Artifact.AssemblyPath ?? entry.Candidate?.Artifact?.AssemblyPath;
+        string? candidateId = release?.CandidateId ?? entry.CandidateId;
+        string? version = release?.Description.PluginVersion ?? entry.Candidate?.Description?.PluginVersion;
+        string? execution = release?.ExecutionRevision ?? entry.Candidate?.Artifact?.ExecutionRevision;
+        if (execution == null) return Texts.T("plugins.build.none");
+        string? path = BuildEntryPath(entry, candidateId, artifactPath);
+        string date = BuildDateText(path);
+        return Texts.T("plugins.build.currentFacts", ShortBuild(execution), version ?? Texts.T("plugins.detail.unavailable"), date, BuildOriginText(path));
+    }
+
+    private string? BuildEntryPath(PluginCatalogEntry entry, string? candidateId, string? artifactPath)
+    {
+        PluginCatalogEntry? member = GroupMembers(entry).FirstOrDefault(item => candidateId != null && item.CandidateId == candidateId)
+            ?? (entry.CandidateId == candidateId ? entry : null);
+        return member?.LoaderPath ?? artifactPath;
+    }
+
+    private static string ShortBuild(string execution) => execution[..Math.Min(10, execution.Length)];
+
+    private static string BuildDateText(string? path)
+    {
+        try
+        {
+            if (path != null && File.Exists(path))
+                return File.GetLastWriteTime(path).ToString("d", Texts.Culture);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        return Texts.T("plugins.build.dateUnknown");
+    }
+
+    private string BuildOriginText(string? path)
+    {
+        string? directory = _services?.PluginDirectory;
+        if (path == null || directory == null) return Texts.T("plugins.build.origin.bundled");
+        try
+        {
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(path);
+            return full.StartsWith(root, comparison) ? Texts.T("plugins.build.origin.local") : Texts.T("plugins.build.origin.bundled");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return Texts.T("plugins.build.origin.bundled");
+        }
     }
 
     private static string? PluginAttentionReason(PluginEntryPresentation presentation)
