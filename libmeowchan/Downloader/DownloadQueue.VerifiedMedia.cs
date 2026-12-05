@@ -135,8 +135,7 @@ public partial class DownloadQueue
         bool matches = stamp.Matches(_mediaStore.FindVerifiedManifest(item), out repairNeeded);
         if (repairNeeded && RegularProfileFile.TryGetIdentity(path) is { } current && current.Size == stamp.File.Size)
             repairNeeded = false;
-        TimeSpan age = now - receipt.VerifiedAt;
-        if (!matches || age < TimeSpan.Zero || age >= TimeSpan.FromHours(CompletedMediaVerificationHours)) return false;
+        if (!matches || !receipt.IsFresh(now, CompletedMediaVerificationHours)) return false;
         if (item.Thread is BaseThread thread && !thread.IsMediaDownloaded(item.MediaIdentifier, item.Variant, item.DestinationPath))
             thread.MarkMediaAsDownloaded(item.MediaIdentifier, item.DestinationPath, item.Variant);
         return true;

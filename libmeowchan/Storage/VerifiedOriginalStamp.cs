@@ -6,7 +6,12 @@ using System.IO;
 using System.Text.Json.Serialization;
 using MeowChan.Persistence;
 
-internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string Volume, DateTimeOffset VerifiedAt);
+internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string Volume, DateTimeOffset VerifiedAt,
+    DateTimeOffset? ProvisionalUntil = null)
+{
+    internal bool IsFresh(DateTimeOffset now, int hours) => now >= VerifiedAt
+        && now - VerifiedAt < TimeSpan.FromHours(hours) && (ProvisionalUntil == null || now < ProvisionalUntil);
+}
 
 /// <summary>
 /// Evidence for the exact original and manifest file verified by the media writer. The file versions come from
@@ -17,7 +22,8 @@ internal sealed record VerifiedMediaReceipt(VerifiedOriginalStamp Stamp, string 
 /// additionally vouches for later manifest revisions this writer published without changing the verified asset.
 /// </summary>
 internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfileFileIdentity File, RegularProfileFileIdentity Manifest,
-    string? AssetId = null)
+    string? AssetId = null,
+    bool LegacyManifest = false)
 {
     /// <summary>In-memory only; never serialized and not part of the stamp's value.</summary>
     [JsonIgnore]
@@ -43,7 +49,10 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
         using FileStream? original = MediaReceiptFile.TryOpen(OriginalPath);
         originalMismatch = original == null || !MediaReceiptFile.StillNames(OriginalPath, original, File);
         if (originalMismatch) return false;
-        string manifestPath = Path.Combine(Path.GetDirectoryName(OriginalPath)!, MediaStore.ManifestFileName);
+        string directory = Path.GetDirectoryName(OriginalPath)!;
+        if (LegacyManifest && RegularProfileFile.TryGetEntryAttributes(Path.Combine(directory, MediaStore.ManifestFileName), out _))
+            return false;
+        string manifestPath = Path.Combine(directory, LegacyManifest ? MediaStore.LegacyManifestFileName : MediaStore.ManifestFileName);
         using FileStream? manifest = MediaReceiptFile.TryOpen(manifestPath);
         if (manifest == null) return false;
         RegularProfileFileIdentity? current = MediaReceiptFile.Capture(manifest);
@@ -68,9 +77,9 @@ internal sealed record VerifiedOriginalStamp(string OriginalPath, RegularProfile
 
     public bool Equals(VerifiedOriginalStamp? other) =>
         other is not null && string.Equals(OriginalPath, other.OriginalPath, StringComparison.Ordinal)
-        && File == other.File && Manifest == other.Manifest && string.Equals(AssetId, other.AssetId, StringComparison.Ordinal);
+        && LegacyManifest == other.LegacyManifest && File == other.File && Manifest == other.Manifest && string.Equals(AssetId, other.AssetId, StringComparison.Ordinal);
 
-    public override int GetHashCode() => HashCode.Combine(StringComparer.Ordinal.GetHashCode(OriginalPath), File, Manifest,
+    public override int GetHashCode() => HashCode.Combine(StringComparer.Ordinal.GetHashCode(OriginalPath), File, Manifest, LegacyManifest,
         AssetId is null ? 0 : StringComparer.Ordinal.GetHashCode(AssetId));
 }
 

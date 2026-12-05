@@ -1394,6 +1394,10 @@ public partial class DownloadQueue : IAsyncDisposable
         // A completed row keeps its journal payload until a worker has bound the new references (see below).
         bool completedEvidenceUpgrade = legacyEvidenceUpgrade && previous!.Status == MediaWorkStatus.Succeeded;
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
+        if (!newRevision && previous is { Status: MediaWorkStatus.Succeeded, NeedsStorageCheck: false })
+        {
+            lock (_stateLock) if (IsLegacyTargetDeferredLocked(previous)) return false;
+        }
         if (previous is { NeedsStorageCheck: true } && !newRevision)
         {
             // A startup measurement already owns this row unless the original can be decided without a read.
@@ -1444,13 +1448,22 @@ public partial class DownloadQueue : IAsyncDisposable
         // dropped or lost at exit leaves nothing half-upgraded and the next observation proposes it again. Migration
         // jobs also run for watches that no longer poll and in the opt-in tray profile, at the lane's rate and budget.
         // A missing or differently sized original, and observations that take no receipts, use the repair path.
-        if (completedEvidenceUpgrade && allowVerifiedReceipt && previous is { LegacyTarget: null, ManualAttempt: false, DueAt: null }
-            && RegularProfileFile.TryGetIdentity(item.DestinationPath) is { } original
-            && (previous.ExpectedSize is not long expectedSize || original.Size == expectedSize))
+        if (completedEvidenceUpgrade && allowVerifiedReceipt && previous is { LegacyTarget: null, ManualAttempt: false, DueAt: null })
         {
-            route?.RememberJournalDestination(item);
-            ScheduleCompletedMediaVerification(item, owner, previous, prepared.Job, migration: true);
-            return false;
+            // A historical conflict publication may live at another filename or have an accepted provider size mismatch.
+            // Keep its historical references until the due hash can publish the new binding atomically.
+            if (previous.VerificationReceipt?.ProvisionalUntil != null && HasVerifiedMediaReceipt(item, owner, previous, now, out _))
+            {
+                route?.RememberJournalDestination(item);
+                return false;
+            }
+            if (RegularProfileFile.TryGetIdentity(item.DestinationPath) is { } original
+                && (previous.ExpectedSize is not long expectedSize || original.Size == expectedSize))
+            {
+                route?.RememberJournalDestination(item);
+                ScheduleCompletedMediaVerification(item, owner, previous, prepared.Job, migration: true);
+                return false;
+            }
         }
         MediaWork next = previous == null || newRevision ? new MediaWork
         {

@@ -408,7 +408,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 id.Value = old.MediaIdentifier;
                 variant.Value = old.Variant;
                 target.Value = old.DestinationPath;
-                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.DueAt,
+                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.CommittedAssetId, next.DueAt,
                     next.ManualAttempt, next.Attempts, next.ConsecutiveNotFound, next.HttpStatus, next.Failure, next.FailureReason,
                     next.ResumeReceipt, next.VerificationReceipt, next.LocalOriginal }, Json);
                 update.ExecuteNonQuery();

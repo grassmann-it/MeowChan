@@ -586,7 +586,7 @@ public sealed partial class Registry : IAsyncDisposable
         // Completed resources may never have a live watch or another provider observation.
         if (owner.IsThread && owner.Intent != WorkIntent.Suppressed
             && _workCacheEntries.TryGetValue(owner.Url, out var cached) && cached.Generation == owner.Generation
-            && cached.Snapshot.NeedsStorageCheck)
+            && (OperatingSystem.IsLinux() || cached.Snapshot.NeedsStorageCheck))
             _queue.RestoreLegacyTargets(thread, cached.Snapshot.Media, ConfirmedDownloadRoot, _outputDirectory, admission, token);
     }
 
