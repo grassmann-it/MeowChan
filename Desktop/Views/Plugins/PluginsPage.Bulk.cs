@@ -144,20 +144,43 @@ public partial class PluginsPage
         catch (Exception error) { notices.Add(Texts.T("plugins.error.change") + " " + error.Message); }
         finally
         {
-            if (!_ended && ReferenceEquals(services, _services))
+            bool restoreFocus = false;
+            try
             {
-                await RefreshAsync();
-                RowStatusChanged?.Invoke(this, EventArgs.Empty);
-                _bulkMarks.Clear();
-                ProjectActiveList();
-                FinishOperation(generation);
-                if (confirm || notices.Count > 0 || saved != runnable.Length)
+                if (!_ended && ReferenceEquals(services, _services))
                 {
-                    SetTestStatus("plugins.list.result", saved, blocked.Length, attempted - saved, runnable.Length - attempted);
-                    if (notices.Count > 0) Error(string.Join("\n", notices));
+                    if (generation == _operationGeneration)
+                    {
+                        await RefreshAsync();
+                        if (!_ended && generation == _operationGeneration && ReferenceEquals(services, _services))
+                        {
+                            RowStatusChanged?.Invoke(this, EventArgs.Empty);
+                            _bulkMarks.Clear();
+                            ProjectActiveList();
+                            if (confirm || notices.Count > 0 || saved != runnable.Length)
+                            {
+                                SetTestStatus("plugins.list.result", saved, blocked.Length, attempted - saved, runnable.Length - attempted);
+                                if (notices.Count > 0) Error(string.Join("\n", notices));
+                            }
+                            restoreFocus = originId != null && ReferenceEquals(list, ActiveList);
+                        }
+                        else if (saved > 0)
+                        {
+                            InvalidateCatalog();
+                        }
+                    }
+                    else if (saved > 0)
+                    {
+                        InvalidateCatalog();
+                    }
                 }
-                if (originId != null) list.FocusId(originId, "PluginRowSwitch");
             }
+            finally
+            {
+                FinishOperation(generation);
+            }
+            if (restoreFocus && !_ended && ReferenceEquals(services, _services) && ReferenceEquals(list, ActiveList))
+                list.FocusId(originId!, "PluginRowSwitch");
         }
     }
 }
