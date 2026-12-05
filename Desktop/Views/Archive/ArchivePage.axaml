@@ -782,7 +782,8 @@
                                                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                             <SelectableTextBlock x:Name="ReaderReferenceSubject" TextWrapping="Wrap" />
                                                             <desktop:ReaderBodyTextBlock x:Name="ReaderReferenceBody" Classes="reader-body" TextWrapping="Wrap" Expanded="True"
-                                                                                         FontSize="{Binding #ArchivePosts.FontSize}" LinkInvoked="OnInlineLinkInvoked" />
+                                                                                         FontSize="{Binding #ArchivePosts.FontSize}" LinkInvoked="OnInlineLinkInvoked"
+                                                                                         QuoteInvoked="OnInlineQuoteInvoked" QuoteHover="OnInlineQuoteHover" />
                                                             <TextBlock x:Name="ReaderReferenceEmpty" Classes="workspace-meta localized"
                                                                        Tag="reader.reference.noText" TextWrapping="Wrap" IsVisible="False" />
                                                         </StackPanel>

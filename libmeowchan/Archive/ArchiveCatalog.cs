@@ -118,6 +118,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 // An additive index also applies to catalogs already at the current schema version.
                 ArchiveSql.EnsureBoardTitleHistoryIndex(connection, transaction, cancellationToken);
                 ArchiveSql.EnsureThreadCaptureOrderIndex(connection, transaction, cancellationToken);
+                ArchiveSql.EnsureCurrentQuoteIndex(connection, transaction, rebuild: version > 1, cancellationToken);
                 EnsureStorageRelocationSchema(connection, transaction);
                 EnsureWatchValidatorSchema(connection, transaction);
                 ArchiveSql.EnsureExportMediaRegistrationSchema(connection, transaction);
