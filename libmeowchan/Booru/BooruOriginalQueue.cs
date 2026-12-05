@@ -707,6 +707,7 @@ internal sealed class BooruOriginalQueue
             BooruOriginalAdmission? immediate = null;
             BooruOriginalDownloadOutcome? publishAfterGate = null;
             await _admissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            bool holdsGate = true;
             try
             {
                 if (!IsEnabled) return mode == AdmissionMode.Recover ? null : SourceUnavailable(identity);
@@ -722,6 +723,18 @@ internal sealed class BooruOriginalQueue
                         existing = null;
                     refusalPending = _outcomes.TryGetValue(identity, out BooruOriginalDownloadOutcome? last)
                         && last.State == BooruOriginalDownloadState.RefusalPending;
+                }
+                // A staged owner reserves the identity, but is not yet evidence of a request. Wait outside
+                // the gate, then re-read the catalog: a failed page leaves nothing for a manual call to join.
+                if (existing is { StagedPage: { } stagedPage } && !stagedPage.Publication.IsCompleted
+                    && !ReferenceEquals(stagedPage, observation?.PageBatch))
+                {
+                    // Another batch must replay, rather than potentially waiting on one of its own competitors.
+                    if (observation?.PageBatch is not null) throw new BooruCatalogStore.PagePublicationCancelledException();
+                    holdsGate = false;
+                    _admissionGate.Release();
+                    await Task.WhenAny(stagedPage.Publication, existing.Completion).WaitAsync(cancellationToken).ConfigureAwait(false);
+                    continue;
                 }
                 // Never let an old observation write a claim or intent over a provider withdrawal.
                 if (observation is { } incoming && IsStaleUnavailable(identity, incoming.ObservationStamp))
@@ -885,8 +898,9 @@ internal sealed class BooruOriginalQueue
                             default:
                                 owner = new PostOwner(this, record.Post, plan!, wasRequested,
                                     record.OriginalOutputRoot, record.OriginalOutputVolume,
-                                    canChooseTarget: !wasRequested || record.OriginalAwaitingAdmission);
-                                if (observation?.PageBatch is { } page)
+                                    canChooseTarget: !wasRequested || record.OriginalAwaitingAdmission)
+                                { StagedPage = observation?.PageBatch };
+                                if (owner.StagedPage is { } page)
                                 {
                                     PostOwner staged = owner;
                                     // Do not acquire queue/owner locks under the catalog lease.
@@ -896,7 +910,8 @@ internal sealed class BooruOriginalQueue
                                 lock (_sync)
                                 {
                                     _active.Add(identity, owner);
-                                    _outcomes[identity] = new(BooruOriginalDownloadState.Queued, identity);
+                                    if (owner.StagedPage is null)
+                                        _outcomes[identity] = new(BooruOriginalDownloadState.Queued, identity);
                                 }
                                 break;
                         }
@@ -905,7 +920,7 @@ internal sealed class BooruOriginalQueue
                     }
                 }
             }
-            finally { _admissionGate.Release(); }
+            finally { if (holdsGate) _admissionGate.Release(); }
 
             if (cancelAfterGate is not null) _queue.CancelDownloadsForThread(cancelAfterGate);
             if (retiring is not null)
@@ -926,11 +941,14 @@ internal sealed class BooruOriginalQueue
                 {
                     DeferredEnqueue = token =>
                     {
-                        RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
+                        var queued = new BooruOriginalDownloadOutcome(BooruOriginalDownloadState.Queued, identity);
+                        lock (_sync)
+                            if (IsActiveLocked(staged)) _outcomes[identity] = queued;
+                        RaiseOutcome(queued);
                         return EnqueueAsync(staged, token, replayOnCallerCancellation: true);
                     },
                     AbandonDeferred = () => Settle(staged, new(BooruOriginalDownloadState.Interrupted, identity,
-                        Failure: "The watcher page was not committed."), durable: null)
+                        Failure: "The watcher page did not hand off the original."), durable: null)
                 };
             }
             RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
@@ -1496,6 +1514,7 @@ internal sealed class BooruOriginalQueue
 
         internal BooruPostClaim Post { get; }
         internal BooruOriginalDownloadPlan Plan { get; }
+        internal BooruCatalogPageBatch? StagedPage { get; init; }
         internal string OutputRoot { get; private set; } = null!;
         internal string? BoundVolume { get; }
         internal bool CanChooseTarget { get; }

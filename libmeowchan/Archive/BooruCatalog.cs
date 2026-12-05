@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Booru;
 using MeowChan.Persistence;
 
@@ -363,6 +364,10 @@ internal sealed class BooruCatalogPageBatch(BooruCatalogStore store)
     internal Dictionary<BooruPostKey, (BooruPostRecord? Before, BooruPostRecord After)> Posts { get; } = new();
     internal List<Func<bool>> OwnerChecks { get; } = new();
     internal bool IsClosed { get; private set; }
+
+    private readonly TaskCompletionSource _publication = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Publication => _publication.Task;
+    internal void ConfirmPublication() => _publication.SetResult();
 
     internal void Close()
     {
@@ -1389,6 +1394,7 @@ internal sealed class BooruCatalogStore
                     published = batch.Posts.Values.ToArray();
                     WriteLocked(cache, cache.Snapshot with { SchemaVersion = schema, Posts = Array.AsReadOnly(posts) },
                         null, null, writer, cancellationToken, rebuildIndexes: added > 0, checkPublication: CheckPublication);
+                    batch.ConfirmPublication();
                     return true;
                 }
                 finally { batch.Close(); }
