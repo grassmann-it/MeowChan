@@ -527,18 +527,26 @@
                                                 Classes="primary" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnRetryMissingMediaClick" />
                                     </StackPanel>
                                 </Border>
-                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                <!-- Details actions (Tom 05.12.2026): icon and label while the row has room. ActionLabelRow gives up room in a
+                                     fixed order: first the optional actions return to "More" (Export, then Retry), then labels
+                                     go from right to left (Browser, Folder, Check, Gallery, Read). The five standing icons and "More" fit the
+                                     narrowest inspector (288 dip), so no standing action ever leaves the row. -->
+                                <controls:ActionLabelRow x:Name="InspectorActionRow" AutomationProperties.AutomationId="InspectorActionRow">
                                     <StackPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions"
-                                                Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
-                                        <Button x:Name="InspectorReadPosts" Classes="ghost inspector-labeled" Click="OnInspectorReadPosts" />
-                                        <Button x:Name="InspectorGallery" Classes="ghost inspector-labeled" Click="OnInspectorGallery" />
+                                                Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.BarGap}">
+                                        <Button x:Name="InspectorReadPosts" Classes="ghost detail-action" Click="OnInspectorReadPosts" />
+                                        <Button x:Name="InspectorGallery" Classes="ghost detail-action" Click="OnInspectorGallery" />
                                     </StackPanel>
                                     <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
-                                            Classes="subtle icon-square" Click="OnCheckSelectionClick" />
+                                            Classes="subtle detail-action" Click="OnCheckSelectionClick" />
                                     <Button x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder"
-                                            Classes="ghost icon-square" Click="OnInspectorOpenFolderClick" />
+                                            Classes="ghost detail-action" Click="OnInspectorOpenFolderClick" />
                                     <Button x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser"
-                                            Classes="ghost icon-square" Click="OnInspectorOpenBrowserClick" />
+                                            Classes="ghost detail-action" Click="OnInspectorOpenBrowserClick" />
+                                    <Button x:Name="InspectorRetryAction" Classes="ghost detail-action" controls:ActionLabelRow.Optional="True"
+                                            controls:ActionLabelRow.Offered="False" Click="OnInspectorRetryActionClick" />
+                                    <Button x:Name="InspectorExportAction" Classes="ghost detail-action" controls:ActionLabelRow.Optional="True"
+                                            controls:ActionLabelRow.Offered="False" Click="OnInspectorHtmlExport" />
                                     <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
                                         <Button.Flyout>
                                             <MenuFlyout Opening="OnInspectorMoreActionsOpening">
@@ -550,7 +558,7 @@
                                             </MenuFlyout>
                                         </Button.Flyout>
                                     </Button>
-                                </StackPanel>
+                                </controls:ActionLabelRow>
                                 <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
                                         <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" />

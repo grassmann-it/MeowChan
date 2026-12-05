@@ -54,6 +54,19 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// Restores the main window when the platform asks the running application to reopen (for example a macOS Dock
+    /// click after the window was hidden to the tray or minimized). Never revives a window that has not opened yet
+    /// or is already closing or shutting down.
+    /// </summary>
+    internal bool RestoreFromReopen()
+    {
+        if (!_hasOpened || _isClosing || _shutdownRunning || _allowClose) return false;
+        if (IsVisible && WindowState != WindowState.Minimized) return false;
+        RestoreWindow();
+        return true;
+    }
+
+    /// <summary>
     /// Called by <see cref="RefreshSession"/> after the tray and the warnings are current. Returns true when the
     /// hidden shell defers the rest of the frame. A frame that is already being applied finishes (it is bounded and
     /// row commands must not stay blocked), but no further frame is queued behind it.

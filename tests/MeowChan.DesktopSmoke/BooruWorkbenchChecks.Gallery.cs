@@ -7,6 +7,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Interfaces;
 using MeowChan.PluginSdk;
 using MeowChan.Testing;
@@ -207,15 +208,24 @@ internal static partial class BooruWorkbenchChecks
         Button fullscreen = Find<Button>(gallery, "BooruGalleryFullscreen");
         Rect window = SearchLayoutBounds(openWindow, owner), bar = SearchLayoutBounds(Find<Border>(gallery, "BooruGalleryBar"), owner);
         Rect full = SearchLayoutBounds(fullscreen, owner);
-        Require(previous.Size == new Size(32, 32) && next.Size == previous.Size && post.Size == previous.Size && window.Size == previous.Size
-            && Math.Abs(download.Height - previous.Height) <= 1 && Math.Abs(selection.Center.Y - previous.Center.Y) <= 1
+        Require(previous.Size == new Size(32, 32) && next.Size == previous.Size
+            && Math.Abs(download.Height - previous.Height) <= 1
+            && Math.Abs(post.Height - previous.Height) <= 1 && Math.Abs(window.Height - previous.Height) <= 1
+            && post.Width >= previous.Width && window.Width >= previous.Width
+            && Math.Abs(selection.Center.Y - previous.Center.Y) <= 1
             && Math.Abs(count.Left - previous.Right - 4) <= 1 && Math.Abs(next.Left - count.Right - 4) <= 1
             && Math.Abs((previous.Left + next.Right) / 2 - bar.Center.X) <= 1
             && selection.Right < previous.Left && next.Right < download.Left
-            && Math.Abs(post.Left - download.Right - 4) <= 1 && Math.Abs(full.Right - bar.Right) <= 1,
+            && Math.Abs(post.Left - download.Right - 4) <= 1 && Math.Abs(window.Left - post.Right - 4) <= 1
+            && Math.Abs(full.Right - bar.Right) <= 1,
             $"Gallery toolbar groups are misaligned: previous={previous}, count={count}, next={next}, selection={selection}, download={download}, post={post}, window={window}, bar={bar}");
-        Require(gallery.DownloadButton.Classes.Contains("primary") && openPost.Classes.Contains("icon-only") && openWindow.Classes.Contains("icon-only")
+        Require(gallery.DownloadButton.Classes.Contains("primary")
+            && openPost.Classes.Contains("subtle") && openPost.Classes.Contains("gallery-toolbar-action")
+            && !openPost.Classes.Contains("icon-only") && openPost.Content is GalleryToolbarActionContent
+            && openWindow.Classes.Contains("subtle") && openWindow.Classes.Contains("gallery-toolbar-action")
+            && !openWindow.Classes.Contains("icon-only") && openWindow.Content is GalleryToolbarActionContent
             && AutomationProperties.GetName(openWindow) == "Open in new window" && ToolTip.GetTip(openWindow) as string == "Open in new window"
+            && AutomationProperties.GetName(openPost) == "Open post 102 in the browser"
             && (ToolTip.GetTip(openPost) as string)?.Contains("/posts/102", StringComparison.Ordinal) == true,
             "The gallery toolbar actions lack their visual hierarchy or tooltips.");
         Capture(owner, shots, "gallery-toolbar-light");
