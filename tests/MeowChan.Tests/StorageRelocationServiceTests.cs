@@ -842,9 +842,11 @@ public sealed class StorageRelocationServiceTests
             if (!atCurrentName) Assert.Equal(json, File.ReadAllText(old));
             if (wrongDevice)
             {
+                Assert.Null(checkpoint.ProfileVolume);
                 Assert.Null(checkpoint.TargetVolume);
                 Assert.Equal(atCurrentName, File.Exists(current));
                 if (atCurrentName) Assert.Equal(json, File.ReadAllText(current));
+                Assert.Empty(Directory.GetFiles(profile, StorageRelocationJournal.FileName + ".pre-volume-*"));
             }
             else
             {
@@ -860,6 +862,64 @@ public sealed class StorageRelocationServiceTests
                 }
                 migrated ??= File.ReadAllBytes(current);
                 Assert.Equal(migrated, File.ReadAllBytes(current));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PreVolumeCopyingStageMigratesVolumesOnceAndRefusesMismatchedStageDirectory(bool mismatchedStage)
+    {
+        using TempDirectory temp = new();
+        string journalPath;
+        byte[] before;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            string source = await f.SeedAsync(First);
+            f.PutWork(First, source, MediaWorkStatus.Succeeded);
+            f.CurrentRoot = f.Target;
+            f.Service.BeforePublishForTests = _ => throw new IOException("Interrupted before target publish");
+            Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+            var store = new StorageRelocationJournal(f.Lease);
+            var journal = Assert.IsType<RelocationJournal>(store.Read());
+            var stage = Assert.IsType<RelocationStage>(journal.Current);
+            string stageIdentity = mismatchedStage
+                ? (stage.TargetIdentity[0] == '0' ? "1" : "0") + stage.TargetIdentity[1..]
+                : stage.TargetIdentity;
+            using var writer = f.Lease.Admission.EnterStoreWriter();
+            store.Write(journal with
+            {
+                ProfileVolume = null,
+                TargetVolume = null,
+                State = mismatchedStage ? StorageRelocationState.Paused : StorageRelocationState.Copying,
+                Current = stage with { TargetIdentity = stageIdentity }
+            }, writer);
+            journalPath = Path.Combine(f.Profile, StorageRelocationJournal.FileName);
+            before = File.ReadAllBytes(journalPath);
+        }
+
+        byte[]? migrated = null;
+        for (int start = 0; start < 2; start++)
+        {
+            await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+            var checkpoint = Assert.IsType<RelocationJournal>(new StorageRelocationJournal(reopened.Lease).Read());
+            Assert.Equal(StorageRelocationState.Paused, checkpoint.State);
+            if (mismatchedStage)
+            {
+                Assert.Null(checkpoint.ProfileVolume);
+                Assert.Null(checkpoint.TargetVolume);
+                Assert.Equal(before, File.ReadAllBytes(journalPath));
+                Assert.Empty(Directory.GetFiles(reopened.Profile, StorageRelocationJournal.FileName + ".pre-volume-*"));
+            }
+            else
+            {
+                Assert.Equal(DownloadVolumeIdentity.Read(reopened.Profile, true), checkpoint.ProfileVolume);
+                Assert.Equal(DownloadVolumeIdentity.Read(reopened.Target, true), checkpoint.TargetVolume);
+                string backup = Assert.Single(Directory.GetFiles(reopened.Profile, StorageRelocationJournal.FileName + ".pre-volume-*"));
+                Assert.Equal(before, File.ReadAllBytes(backup));
+                migrated ??= File.ReadAllBytes(journalPath);
+                Assert.Equal(migrated, File.ReadAllBytes(journalPath));
             }
         }
     }
