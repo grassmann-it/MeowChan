@@ -45,7 +45,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _originals.ContentChangedForResults += RaiseLocalStatesChanged;
     }
 
-    public IDisposable BeginContentRequest() => _catalog.BeginContentRequest();
+    public IDisposable BeginContentRequest(string? postId = null) => _catalog.BeginContentRequest(_sourceId, _instanceId, postId);
     public IDisposable HoldObservedPage(IReadOnlyList<BooruPostView> posts) => _catalog.HoldObservedPage(
         posts.Select(MapObservedPost).OfType<BooruPostClaim>().ToArray());
 
@@ -123,6 +123,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
         if (post.WithdrawsOriginal && post.ObservationStamp != 0)
         {
+            using var receipt = BeginContentRequest(post.PostId);
             string? error = await ObservePostAsync(post, cancellationToken).ConfigureAwait(false);
             return error is null ? BooruLoadResult.ForUnavailableOriginal(post) : new(BooruLoadStatus.Failed, error);
         }

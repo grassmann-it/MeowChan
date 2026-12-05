@@ -380,8 +380,6 @@ public sealed class ProfileLease : IDisposable
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(profileDirectory));
     }
 
-    internal event Action? Closing;
-
     public void Dispose()
     {
         // Seal new cooperative entries before releasing the OS lock. Existing
@@ -391,13 +389,8 @@ public sealed class ProfileLease : IDisposable
 
         lock (_sync)
         {
-            try { if (_lockStream != null) Closing?.Invoke(); }
-            finally
-            {
-                Closing = null;
-                _lockStream?.Dispose();
-                _lockStream = null;
-            }
+            _lockStream?.Dispose();
+            _lockStream = null;
         }
 
         // Keep the lock file: deleting it can let another process lock a different inode.

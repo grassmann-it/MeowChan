@@ -85,10 +85,10 @@ internal interface IBooruSearchPort
     async Task<BooruCallResult<BooruPostView>> ReadObservedPostAsync(string postId, IBooruQueuePort queue,
         CancellationToken cancellationToken)
     {
-        using var receipt = queue.BeginContentRequest();
-        var result = await ReadPostAsync(postId, cancellationToken).ConfigureAwait(false);
         BooruPostKey identity = new(ProviderId, InstanceId, postId);
-        if (!identity.IsValid) return result;
+        if (!identity.IsValid) return await ReadPostAsync(postId, cancellationToken).ConfigureAwait(false);
+        using var receipt = queue.BeginContentRequest(postId);
+        var result = await ReadPostAsync(postId, cancellationToken).ConfigureAwait(false);
         string? error = null;
         if (result.Status == BooruCallStatus.Ok && result.Value is { } post
             && post.Identity == identity)
@@ -120,7 +120,7 @@ internal sealed record BooruLoadResult(BooruLoadStatus Status, string? Code = nu
 /// </summary>
 internal interface IBooruQueuePort
 {
-    IDisposable? BeginContentRequest() => null;
+    IDisposable? BeginContentRequest(string? postId = null) => null;
     IDisposable? HoldObservedPage(IReadOnlyList<BooruPostView> posts) => null;
 
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken);

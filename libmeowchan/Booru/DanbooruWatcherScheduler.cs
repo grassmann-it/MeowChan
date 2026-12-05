@@ -866,7 +866,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 return Summary(DanbooruWatcherCheckKind.Failed, started, counters, "cursor_missing", manual);
             }
 
-            using var receipt = _catalog.BeginContentRequest();
+            if (check.IsCancellationRequested)
+                return CancelRun(watcherId, current, started, counters, manual, running);
+            using var receipt = _catalog.BeginContentRequest(_sourceId, BooruPostKey.DefaultInstance);
             DanbooruWatcherSearchOutcome outcome;
             try
             {
