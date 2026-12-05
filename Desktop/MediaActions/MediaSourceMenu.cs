@@ -26,11 +26,14 @@ internal sealed record MediaSourceMenuData(string? Url, IEnumerable<string>? Tag
 
     internal static MediaSourceMenuData ForProvider(BooruPostKey identity, BooruPostClaim? post, string? savedOriginal = null)
     {
-        bool withdrawn = post is { IsDeleted: true } or { IsBanned: true };
-        string? original = withdrawn ? null : post?.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Url;
+        // Null means the catalog refused the post (blocked, pending fence, unreadable or not loaded).
+        // Never fall back to a saved CDN/source URL or synthesize a provider post address for it.
+        if (post is null) return new(null, null);
+        bool withdrawn = post.IsDeleted || post.IsBanned;
+        string? original = withdrawn ? null : post.Media.FirstOrDefault(media => media.Role == BooruPostClaimMediaRole.Original)?.Url;
         return new(MediaSourceMenu.PublicUrl(original) ?? MediaSourceMenu.PublicUrl(withdrawn ? null : savedOriginal)
-            ?? MediaSourceMenu.PublicUrl(BooruMediaIdentity.PostUrl(identity, post?.PostUrl)?.AbsoluteUri),
-            post?.Fields.HasFlag(BooruPostClaimPresence.Tags) == true ? post.Tags.Select(tag => tag.Name) : null);
+            ?? MediaSourceMenu.PublicUrl(BooruMediaIdentity.PostUrl(identity, post.PostUrl)?.AbsoluteUri),
+            post.Fields.HasFlag(BooruPostClaimPresence.Tags) == true ? post.Tags.Select(tag => tag.Name) : null);
     }
 }
 

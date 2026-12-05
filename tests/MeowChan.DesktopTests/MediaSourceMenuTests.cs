@@ -130,6 +130,15 @@ public sealed class MediaSourceMenuTests
     }
 
     [Fact]
+    public void ARefusedProviderClaimHasNoSourceUrlOrTags()
+    {
+        MediaSourceMenuData refused = MediaSourceMenuData.ForProvider("42", null,
+            "https://cdn.donmai.us/previously-saved.jpg");
+        Assert.Null(refused.Url);
+        Assert.Null(refused.Tags);
+    }
+
+    [Fact]
     public void LabelsAndTooltipsHaveTranslationsAndTheCopyCommandHasNoMacShortcut()
     {
         string oldLanguage = Texts.Language;
