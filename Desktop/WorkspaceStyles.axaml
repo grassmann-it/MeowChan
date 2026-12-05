@@ -904,6 +904,14 @@
         <!-- Card (PT4, card mode of the tagging mode): the big decision targets under the picture, 48 high and at least 120 wide. -->
         <x:Double x:Key="Workspace.Size.Card">48</x:Double>
         <x:Double x:Key="Workspace.Size.CardWidth">120</x:Double>
+        <!-- Polish 05.12.: Semi indents an Expander's header and content by 16 dip (header margin 8 + padding 8, content padding 16). Every
+             Expander in MeowChan is a group inside a column (Settings, Diagnostics filters, first-run details), so its title and content start on
+             the column's line like the labels above and below it; the chevron sits at the column's end edge. The vertical rhythm is Semi's. -->
+        <Thickness x:Key="ExpanderHeaderMargin">0,4</Thickness>
+        <Thickness x:Key="ExpanderHeaderPadding">0,8</Thickness>
+        <Thickness x:Key="ExpanderContentPadding">0,4</Thickness>
+        <!-- The track of a ToggleSwitch (Semi's default size); a switch without on/off text is exactly this wide. -->
+        <x:Double x:Key="Workspace.Size.SwitchTrack">40</x:Double>
         <Thickness x:Key="Workspace.Inset.Section">16</Thickness>
         <Thickness x:Key="Workspace.Inset.DialogBody">16,0,16,16</Thickness>
         <Thickness x:Key="Workspace.Inset.Message">12</Thickness>
@@ -1158,9 +1166,10 @@
     <Style Selector="DataGrid:not(:empty-rows):not(:empty-columns)">
         <Setter Property="FocusAdorner" Value="{x:Null}" />
     </Style>
+    <!-- Polish 05.12.: the head's text starts on the same line as the cell text below it (DataGridCell Padding 12,0), not 2 dip left of it. -->
     <Style Selector="DataGridColumnHeader">
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
-        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="Padding" Value="10,7" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="Padding" Value="12,7" />
         <!-- UX review 2026-11-13: Raised head on Panel body is 1.24:1 in Light, so the boundary rests on the fill alone; a lower edge of the
              decorative line colour (2.32:1 on Raised in Light) closes the head. -->
         <Setter Property="BorderThickness" Value="0,0,0,1" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
@@ -1198,6 +1207,12 @@
     </Style>
     <Style Selector="DataGrid.row-focus:focus-within DataGridRow.current-cell-row /template/ Border#BackgroundBorder">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,1,1,1" />
+    </Style>
+    <!-- Polish 05.12.: lists and tile grids with the selection bar reserve its 3-dip start edge at rest (transparent), so selecting a row or tile
+         only changes the brush and its text no longer jumps 3 dip to the right (archive threads, media and tagging tiles). Before the selected
+         style below, which wins. -->
+    <Style Selector="ListBox.workspace-selection-bar > ListBoxItem /template/ ContentPresenter">
+        <Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="3,0,0,0" />
     </Style>
     <Style Selector="ListBox.workspace-selection-bar ListBoxItem:selected /template/ ContentPresenter">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="3,0,0,0" />
@@ -1455,6 +1470,9 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
     </Style>
+    <!-- Polish 05.12.: the Post/Media header draws one rule under the whole row (InspectorPreviewHeader), so Semi's own rule under the tab strip,
+         which stopped before the settings and collapse buttons, is hidden. -->
+    <Style Selector="TabControl.inspector-preview-tabs /template/ Border#PART_BorderSeparator"><Setter Property="IsVisible" Value="False" /></Style>
     <Style Selector="TabControl.inspector-preview-tabs TabItem">
         <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
         <Setter Property="Padding" Value="8,4" />
@@ -2576,6 +2594,12 @@
     <Style Selector="Expander /template/ PathIcon#PART_PathIcon">
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0" />
+    </Style>
+    <!-- Polish 05.12.: a ToggleSwitch without on/off text is as wide as its 40-dip track (as the plugin list's switch already was). Semi's
+         template keeps 16 dip for the empty on/off presenters, so every switch in a value column ended 16 dip before the drop-downs and number
+         fields above and below it. A switch that shows its on/off text (class switch-labeled) keeps its natural width. -->
+    <Style Selector="ToggleSwitch:not(.switch-labeled)">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.SwitchTrack}" />
     </Style>
     <Style Selector="Path.glyph-icon.glyph-small"><Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" /></Style>
     <Style Selector="Path.glyph-icon.glyph-thin"><Setter Property="StrokeThickness" Value="1" /></Style>
