@@ -526,7 +526,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
-        || FavoriteOriginalExporter.IsProfileStagingFile(name)
+        || FavoriteOriginalExporter.IsProfileStagingFile(Path.GetFileName(name))
+        || FavoriteExportPendingJournal.IsLocalResidue(name)
         || name.Equals(".video-hardware-active", StringComparison.OrdinalIgnoreCase)
         || BooruPendingContentStore.IsLocalMarkerResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)

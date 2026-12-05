@@ -128,6 +128,10 @@ public static class FavoriteOriginalExporter
     {
         internal Func<FavoriteExportAsset, Stream, Stream>? WrapOutput { get; init; }
         internal Action<FavoriteExportAsset, string>? AfterStagingFlushed { get; init; }
+        internal Func<string, string, int>? ExternalRenameError { get; init; }
+        internal Action<string>? BeforeDestinationCopy { get; init; }
+        internal Action<string, int>? AfterDestinationChunk { get; init; }
+        internal Action<string>? AfterDestinationFlushed { get; init; }
         internal Action<string>? BeforePairCompletion { get; init; }
         internal Action<FavoriteExportItem>? AfterItem { get; init; }
     }
@@ -176,6 +180,8 @@ public static class FavoriteOriginalExporter
         FavoriteExportAsset[] frozen = assets.DistinctBy(asset => asset.Key).ToArray();
         foreach (FavoriteExportAsset item in frozen) Validate(item);
         string root = Path.GetFullPath(destinationDirectory);
+        if (contentStagingDirectory != null)
+            FavoriteExportPendingJournal.Recover(Path.GetFullPath(contentStagingDirectory));
         if (frozen.Length == 0) return new FavoriteExportResult(Array.Empty<FavoriteExportItem>());
         List<FavoriteExportItem> results = new(frozen.Length);
         foreach (FavoriteExportAsset item in frozen)
@@ -240,8 +246,8 @@ public static class FavoriteOriginalExporter
         if (sidecar != null && !FitsSidecar(ExportFilenameTemplate.WithContentSuffix(name, item.Key.Sha256), options!.Extension))
             name = SafeFileName(item.OriginalFileName);
         bool contentGuarded = publishWithContentCheck != null && BooruMediaIdentity.IsBooruThread(item.Key.Thread);
-        // A killed process cannot run finally. Do not write plaintext into the export tree until
-        // the live authorization can publish a verified file in a single rename.
+        // Prefer staging outside the destination tree. Only a native cross-volume error permits
+        // the journaled fallback that writes temporary plaintext into the export tree.
         string staging = contentGuarded ? RequireExternalStaging(root, contentStagingDirectory) : directory;
         string temporary = Path.Combine(staging, PendingFilePrefix + Guid.NewGuid().ToString("N"));
         try
@@ -264,6 +270,26 @@ public static class FavoriteOriginalExporter
                         item.Key.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Copied bytes no longer match the original manifest.");
             }
+            try
+            {
+                return await PublishStagedAsync(temporary, foreignVolume: false).ConfigureAwait(false);
+            }
+            catch (CrossVolumeRenameException) when (contentGuarded)
+            {
+                string pending = Path.Combine(directory, PendingFilePrefix + Guid.NewGuid().ToString("N"));
+                using var entry = new FavoriteExportPendingJournal.Entry(staging, pending, token);
+                await using (FileStream source = new(temporary, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    await CopyToDestinationPendingAsync(entry, source, pending).ConfigureAwait(false);
+                if (!await SameBytesAsync(pending, item.Length, item.Key.Sha256, token).ConfigureAwait(false))
+                    throw new InvalidDataException("Copied bytes no longer match the original manifest.");
+                return await PublishStagedAsync(pending, foreignVolume: true).ConfigureAwait(false);
+            }
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+
+        async Task<FavoriteExportItem> PublishStagedAsync(string pending, bool foreignVolume)
+        {
             // Include the content identity from the start: choosing A before B must not decide
             // which of two equally named originals gets the unsuffixed name.
             string identityDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(TemplateIdentity(item))));
@@ -278,8 +304,9 @@ public static class FavoriteOriginalExporter
                     if (!FitsSidecar(candidate, options!.Extension)) break;
                     if (options?.AllowsExport?.Invoke(item) == false)
                         throw new InvalidDataException("This medium is outside the current content boundary.");
-                    FavoriteExportItem? pair = await TryPublishPairAsync(item, temporary, candidate, sidecar, options!.Extension,
-                        hooks, token, Publish, Move).ConfigureAwait(false);
+                    FavoriteExportItem? pair = await TryPublishPairAsync(item, pending, candidate, sidecar, options!.Extension,
+                        hooks, token, Publish, Move, foreignVolume ? staging : null,
+                        foreignVolume ? CopyToDestinationPendingAsync : null).ConfigureAwait(false);
                     if (pair != null) return pair;
                     if (extraLength == 64) break;
                     continue;
@@ -296,10 +323,10 @@ public static class FavoriteOriginalExporter
                 }
                 try
                 {
-                    Publish(() => Move(temporary, candidate));
+                    Publish(() => Move(pending, candidate));
                     return new(item.Key, FavoriteExportStatus.Copied, candidate, null);
                 }
-                catch (IOException) when (File.Exists(candidate))
+                catch (IOException ex) when (ex is not CrossVolumeRenameException && File.Exists(candidate))
                 {
                     if (await SameBytesAsync(candidate, item.Length, item.Key.Sha256, token).ConfigureAwait(false))
                     {
@@ -310,13 +337,48 @@ public static class FavoriteOriginalExporter
                 if (extraLength == 64) break;
             }
             throw new IOException("No collision-free destination name is available.");
-        }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
 
-        void Move(string from, string to)
+            void Move(string from, string to)
+            {
+                if (!contentGuarded) { File.Move(from, to); return; }
+                int injectedError = foreignVolume ? 0 : hooks?.ExternalRenameError?.Invoke(from, to) ?? 0;
+                if (foreignVolume && OperatingSystem.IsWindows())
+                {
+                    File.SetAttributes(from, FileAttributes.Normal);
+                    try { MoveWithoutCopy(from, to, injectedError); }
+                    catch (IOException)
+                    {
+                        File.SetAttributes(from, FileAttributes.Hidden);
+                        throw;
+                    }
+                    return;
+                }
+                MoveWithoutCopy(from, to, injectedError);
+            }
+        }
+
+        async Task CopyToDestinationPendingAsync(FavoriteExportPendingJournal.Entry entry, Stream source, string pending)
         {
-            if (contentGuarded) MoveWithoutCopy(from, to);
-            else File.Move(from, to);
+            // Do not hold the profile lock across I/O: a rule or catalog update must be able to
+            // revoke the export. Check before the first byte and between bounded writes.
+            hooks?.BeforeDestinationCopy?.Invoke(pending);
+            Publish(null);
+            await using (FileStream output = entry.OpenWrite())
+            {
+                byte[] buffer = new byte[256 * 1024];
+                int read;
+                while ((read = await source.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
+                {
+                    ValueTask write = default;
+                    Publish(() => write = output.WriteAsync(buffer.AsMemory(0, read), token));
+                    await write.ConfigureAwait(false);
+                    hooks?.AfterDestinationChunk?.Invoke(pending, read);
+                    Publish(null);
+                }
+                output.Flush(flushToDisk: true);
+                Publish(null);
+            }
+            hooks?.AfterDestinationFlushed?.Invoke(pending);
         }
 
         void Publish(Action? moveFiles)
@@ -347,19 +409,31 @@ public static class FavoriteOriginalExporter
         return staging;
     }
 
-    private static void MoveWithoutCopy(string from, string to)
+    private sealed class CrossVolumeRenameException(string message) : IOException(message) { }
+
+    private static void MoveWithoutCopy(string from, string to, int error)
     {
         // File.Move can fall back to a cross-volume copy, leaving a partially published file
-        // on interruption. Fail closed if the two directories cannot do a native rename.
+        // on interruption. Only rename here; the caller owns the journaled copy fallback.
         if (OperatingSystem.IsWindows())
         {
-            if (MoveFileEx(RegularProfileFile.WindowsReadPath(from), RegularProfileFile.WindowsReadPath(to), 0)) return;
-            throw new IOException(new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()).Message);
+            if (error == 0)
+            {
+                if (MoveFileEx(RegularProfileFile.WindowsReadPath(from), RegularProfileFile.WindowsReadPath(to), 0)) return;
+                error = Marshal.GetLastPInvokeError();
+            }
         }
-        using var source = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(from)!);
-        using var target = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(to)!);
-        int error = PosixExclusiveRename.Move(source, Path.GetFileName(from), target, Path.GetFileName(to));
-        if (error != 0) throw new IOException(new System.ComponentModel.Win32Exception(error).Message);
+        else if (error == 0)
+        {
+            using var source = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(from)!);
+            using var target = ProfileDirectoryIdentity.OpenDirectory(Path.GetDirectoryName(to)!);
+            error = PosixExclusiveRename.Move(source, Path.GetFileName(from), target, Path.GetFileName(to));
+            if (error == 0) return;
+        }
+        string message = new System.ComponentModel.Win32Exception(error).Message;
+        if (error == (OperatingSystem.IsWindows() ? 17 /* ERROR_NOT_SAME_DEVICE */ : 18 /* EXDEV */))
+            throw new CrossVolumeRenameException(message);
+        throw new IOException(message);
     }
 
     [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
@@ -371,7 +445,8 @@ public static class FavoriteOriginalExporter
 
     private static async Task<FavoriteExportItem?> TryPublishPairAsync(FavoriteExportAsset item, string temporary, string original,
         SidecarExportResult data, string extension, Hooks? hooks, CancellationToken token, Action<Action?> publish,
-        Action<string, string> move)
+        Action<string, string> move, string? journalProfile,
+        Func<FavoriteExportPendingJournal.Entry, Stream, string, Task>? copyPending)
     {
         string sidecar = original + extension;
         bool originalExists = Path.Exists(original);
@@ -388,13 +463,21 @@ public static class FavoriteOriginalExporter
             return null;
         }
 
-        string staged = temporary + extension;
+        string staged = journalProfile == null ? temporary + extension
+            : Path.Combine(Path.GetDirectoryName(temporary)!, PendingFilePrefix + Guid.NewGuid().ToString("N") + extension);
         bool published = false;
+        using var entry = journalProfile == null ? null : new FavoriteExportPendingJournal.Entry(journalProfile, staged, token);
         try
         {
-            await using (FileStream file = new(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            if (entry != null)
             {
+                using MemoryStream source = new(data.Utf8.ToArray(), writable: false);
+                await copyPending!(entry, source, staged).ConfigureAwait(false);
+            }
+            else
+            {
+                await using FileStream file = new(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 await file.WriteAsync(data.Utf8.AsMemory(), token).ConfigureAwait(false);
                 file.Flush(flushToDisk: true);
             }
@@ -408,7 +491,7 @@ public static class FavoriteOriginalExporter
             });
             return new(item.Key, originalExists ? FavoriteExportStatus.AlreadyExists : FavoriteExportStatus.Copied, original, null);
         }
-        catch (IOException) when (!published && Path.Exists(sidecar))
+        catch (IOException ex) when (ex is not CrossVolumeRenameException && !published && Path.Exists(sidecar))
         {
             return null;
         }
@@ -418,7 +501,7 @@ public static class FavoriteOriginalExporter
         }
         finally
         {
-            if (!published && File.Exists(staged)) File.Delete(staged);
+            if (entry == null && !published && File.Exists(staged)) File.Delete(staged);
         }
     }
 

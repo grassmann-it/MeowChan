@@ -8,6 +8,7 @@ using MeowChan.Admission;
 using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.Favorites;
 using MeowChan.Persistence;
 using Serilog;
 using MeowChan.Archive;
@@ -183,6 +184,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
             if (!Config.AllowsOrdinaryWrites) throw SettingsRecoveryRequiredException.For(Config, _profileLease.ProfileDirectory);
+            FavoriteExportPendingJournal.Recover(_profileLease.ProfileDirectory);
             ApplySqliteTuning(Config);
             VideoDecoding = new VideoDecodingSession(_profileLease.ProfileDirectory, Config.VideoHardwareDecoding);
             ApplyArchivePersistenceLimits();
