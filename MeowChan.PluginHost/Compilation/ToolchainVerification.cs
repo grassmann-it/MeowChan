@@ -100,7 +100,7 @@ internal sealed class ToolchainVerification
     private static (byte[] Bytes, FileStamp Stamp) ReadManifest(string path, byte[] buffer, CancellationToken cancellationToken)
     {
         using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
-        FileStamp stamp = FileStamp.Of(handle, path);
+        FileStamp stamp = FileStamp.OfExclusive(handle, path);
         try
         {
             if (RandomAccess.GetLength(handle) > CompilerWire.MaximumResponseBytes)
@@ -126,7 +126,7 @@ internal sealed class ToolchainVerification
         cancellationToken.ThrowIfCancellationRequested();
         using SafeFileHandle handle = CompilerWire.OpenRead(path, asynchronous: false);
         // Stamped before the first read: any later write or replacement moves the stamp, even one during hashing.
-        FileStamp stamp = FileStamp.Of(handle, path);
+        FileStamp stamp = FileStamp.OfExclusive(handle, path);
         try
         {
             long declared = RandomAccess.GetLength(handle);
@@ -161,10 +161,17 @@ internal sealed class ToolchainVerification
         {
             try
             {
-                // Without a native file identity the path rules are re-checked too; with one, an equal device/inode
-                // already proves it is the same hashed file, whatever path led there.
-                if (!entry.Stamp.Native && CompilerWire.ResolvePath(Directory, entry.RelativePath) != entry.FullPath) return false;
-                if (FileStamp.Of(entry.FullPath) != entry.Stamp) return false;
+                // Opening a Windows handle can follow a reparse point. Revalidate the
+                // relative path before comparing that handle with the verified one.
+                if ((OperatingSystem.IsWindows() || !entry.Stamp.Native)
+                    && CompilerWire.ResolvePath(Directory, entry.RelativePath) != entry.FullPath) return false;
+                if (OperatingSystem.IsWindows())
+                {
+                    if (!entry.Stamp.Native) return false; // No usable change journal: hash again.
+                    using SafeFileHandle handle = CompilerWire.OpenRead(entry.FullPath, asynchronous: false);
+                    if (FileStamp.OfExclusive(handle, entry.FullPath) != entry.Stamp) return false;
+                }
+                else if (FileStamp.Of(entry.FullPath) != entry.Stamp) return false;
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             { return false; }
