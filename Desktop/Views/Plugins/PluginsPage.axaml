@@ -111,6 +111,7 @@
                         </Grid>
                         <TextBlock x:Name="PluginStatusBuild" Classes="workspace-meta" TextWrapping="Wrap" />
                         <TextBlock x:Name="PluginStatusWorker" Classes="workspace-meta plugin-prose" TextWrapping="Wrap" IsVisible="False" />
+                        <Button x:Name="PluginRetryWorker" Click="OnRetryWorkerClick" IsVisible="False" />
                         <TextBlock x:Name="PluginAttention" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <WrapPanel x:Name="PluginStatusActions" Classes="workspace-toolbar" IsVisible="False">

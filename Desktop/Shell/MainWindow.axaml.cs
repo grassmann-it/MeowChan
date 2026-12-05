@@ -546,6 +546,7 @@ public partial class MainWindow : Window
             if (_isClosing) return;
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
+            if (_restoreCompleted) StartPluginRecoveryNotices();
             if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {

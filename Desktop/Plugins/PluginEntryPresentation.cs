@@ -14,7 +14,10 @@ internal enum PluginAvailability { NotLoaded, Disabled, Active, Unavailable }
 internal enum PluginPendingKind { None, Build, Configuration }
 
 /// <summary>A production client observed through its owning desktop session, never a test-worker guess.</summary>
-internal sealed record PluginProductionWorkerSnapshot(string PluginId, PluginWorkerSnapshot Worker);
+internal sealed record PluginProductionWorkerSnapshot(string PluginId, PluginWorkerSnapshot Worker)
+{
+    internal string? Name { get; init; }
+}
 
 /// <summary>
 /// Read-only meanings shared by list, details and actions. Availability describes the local

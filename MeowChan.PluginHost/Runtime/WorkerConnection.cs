@@ -29,6 +29,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<string, Pending> _pending = new();
     private readonly ConcurrentDictionary<string, Task> _serviceTasks = new();
     private readonly Task _reader;
+    private readonly Task _exitMonitor;
     private readonly Task _logs;
     private readonly Task _temporaryMonitor;
     private readonly Channel<byte> _temporaryActivity = Channel.CreateBounded<byte>(1);
@@ -48,6 +49,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private bool _supportsTagger;
     private bool _supportsVerifiedAssemblyLoad;
     private Exception? _failure;
+    private readonly TaskCompletionSource<string?> _terminated = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task _failureCancellation = Task.CompletedTask;
     private int _disposed;
     private readonly object _disposeGate = new();
@@ -65,6 +67,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
     }
     internal bool IsSlotAlive(string instanceId) => IsAlive && _slots.ContainsKey(instanceId);
     internal int ActiveSlotCount => _slots.Count;
+    // Completes before failed calls are released. The result is a suspect slot, not proof of cause.
+    internal Task<string?> Terminated => _terminated.Task;
     public PluginWorkerSnapshot Snapshot => GetSlotSnapshot(Identity);
     internal PluginWorkerSnapshot GetSlotSnapshot(PluginWorkerIdentity slotIdentity) =>
         new(slotIdentity, IsSlotAlive(slotIdentity.InstanceId) ? "ready" : "unavailable", _processId,
@@ -118,6 +122,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         _lifetimeToken = _lifetime.Token;
         _logs = ReadLogsAsync();
         _reader = ReadLoopAsync();
+        _exitMonitor = MonitorExitAsync();
         _workspaceWatcher = TryStartWorkspaceWatcher(_workingDirectory);
         _temporaryMonitor = MonitorTemporaryAsync();
     }
@@ -321,6 +326,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             {
                 if (unloading) deadline.CancelAfter(timeout);
                 publicationStarted = true;
+                pending.Published = true;
                 publish();
                 return true;
             }, lifetime.Token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
@@ -383,6 +389,23 @@ internal sealed class WorkerConnection : IAsyncDisposable
     }
 
     internal static bool IsBooruOperation(string operation) => operation is "booru.search" or "booru.post";
+
+    private async Task MonitorExitAsync()
+    {
+        try
+        {
+            await _process.WaitForExitAsync(_lifetimeToken).ConfigureAwait(false);
+            // Normally EOF classifies the failure (including managed heap exhaustion).
+            // A descendant can keep the pipe open after the actual worker has exited.
+            await _reader.WaitAsync(TimeSpan.FromSeconds(2), _lifetimeToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Fail(new PluginWorkerException("worker-exit", "Plugin worker process exited."));
+            _processTree.Kill();
+        }
+        catch (OperationCanceledException) when (_lifetimeToken.IsCancellationRequested) { }
+    }
 
     private async Task ReadLoopAsync()
     {
@@ -851,11 +874,20 @@ internal sealed class WorkerConnection : IAsyncDisposable
     }
     private void Fail(Exception exception)
     {
-        Interlocked.CompareExchange(ref _failure, exception, null);
-        foreach (Pending pending in _pending.Values) pending.Completion.TrySetException(_failure!);
+        if (Interlocked.CompareExchange(ref _failure, exception, null) != null) return;
+        string? suspect = null;
+        if (SupportsMultiplexing && exception is PluginWorkerException
+            { Code: "worker-exit" or "memory-limit" or "unresponsive" or "protocol" or "frame-too-large" })
+        {
+            Pending[] active = _pending.Values.Where(call => call.Published && !call.Completion.Task.IsCompleted).ToArray();
+            if (active.Length == 1 && active[0].Envelope.Operation is not ("hello" or "describe" or ProtocolVersion.UnloadOperation))
+                suspect = active[0].Slot.Identity.InstanceId;
+        }
+        foreach (Pending pending in _pending.Values) pending.Completion.TrySetException(exception);
         // A failed process invalidates every counter-request immediately, even if the
         // caller has not disposed/retried the client yet.
         _failureCancellation = _lifetime.CancelAsync();
+        _terminated.TrySetResult(suspect);
     }
     private static void Kill(Process process)
     {
@@ -889,7 +921,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
             // Stop/drain that producer before snapshotting the service tasks;
             // otherwise a host callback can start during the snapshot and outlive
             // completed disposal. Both phases share the original bounded budget.
-            try { await Task.WhenAll(_reader, _logs, _temporaryMonitor).WaitAsync(drainDeadline.Token).ConfigureAwait(false); } catch (Exception) { }
+            try { await Task.WhenAll(_reader, _exitMonitor, _logs, _temporaryMonitor).WaitAsync(drainDeadline.Token).ConfigureAwait(false); } catch (Exception) { }
             try { await Task.WhenAll(_serviceTasks.Values).WaitAsync(drainDeadline.Token).ConfigureAwait(false); } catch (Exception) { }
         }
         finally
@@ -914,6 +946,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
     private sealed record Pending(SlotBinding Slot, WireEnvelope Envelope, PluginOperationContext? Context, CancellationToken Token, object? Request)
     {
         public TaskCompletionSource<WireEnvelope> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile bool Published;
     }
 }
 
@@ -924,10 +957,12 @@ internal sealed class WorkerSlotLease(WorkerConnection connection, PluginWorkerI
     private int _disposed;
     private Task? _disposeTask;
     private readonly object _gate = new();
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public WorkerConnection Connection { get; } = connection;
     public PluginWorkerIdentity Identity { get; } = identity;
     public PluginDescription Description { get; } = description;
     public bool IsAlive => Volatile.Read(ref _disposed) == 0 && Connection.IsSlotAlive(Identity.InstanceId);
+    internal Task Released => _released.Task;
     public PluginWorkerSnapshot Snapshot => Connection.GetSlotSnapshot(Identity) with
     {
         SharingGroup = sharingGroup,
@@ -946,6 +981,7 @@ internal sealed class WorkerSlotLease(WorkerConnection connection, PluginWorkerI
     private Task DisposeCoreAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return Task.CompletedTask;
+        _released.TrySetResult();
         return releaseAsync(Connection, Identity);
     }
 }

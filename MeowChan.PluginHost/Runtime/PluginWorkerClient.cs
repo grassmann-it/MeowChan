@@ -20,14 +20,19 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     private readonly CancellationTokenSource _lifetime;
     private readonly CancellationToken _lifetimeToken;
     private readonly Queue<DateTimeOffset> _restarts = new();
-    private WorkerSlotLease? _slot;
+    private volatile WorkerSlotLease? _slot;
+    // Kept until a dead slot's observer takes over, even if a failed caller already released it.
+    private WorkerSlotLease? _watchedSlot;
     private PluginWorkerSnapshot? _lastSnapshot;
     private bool _hadFailure;
+    private volatile bool _crashIsolated;
+    private long _automaticAttempts;
+    private long _recoveryCount;
     private volatile bool _disposed;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     private int _busy;
-    private string _state = "starting";
+    private volatile string _state = "starting";
     private PluginWorkerIdentity _identity;
     public bool IsTestWorker { get; }
     internal WorkerConnection? CurrentConnection => _slot?.Connection;
@@ -38,9 +43,10 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
     public PluginWorkerIdentity Identity => _identity;
     internal (long RssBytes, long CpuMs) SampleResources() => _slot?.Connection.SampleResources() ?? default;
 
-    public PluginWorkerSnapshot Snapshot => _slot is WorkerSlotLease slot
+    public PluginWorkerSnapshot Snapshot => (_slot is WorkerSlotLease slot
         ? slot.Snapshot with { State = slot.IsAlive ? _state : "unavailable" }
-        : new(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []);
+        : new PluginWorkerSnapshot(_identity, _state, null, _lastSnapshot?.FailureCode, _lastSnapshot?.FailureMessage, _lastSnapshot?.Logs ?? []))
+        with { IsCrashIsolated = _crashIsolated, RecoveryCount = Interlocked.Read(ref _recoveryCount) };
 
     public PluginWorkerClient(PluginWorkerManager manager, PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
@@ -72,19 +78,18 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         using IDisposable connectionLease = await _connectionGate.EnterAsync(token).ConfigureAwait(false);
         try
         {
-            if (_slot is { IsAlive: true }) return _slot;
-            if (_slot != null)
-            {
-                _lastSnapshot = _slot.Snapshot;
-                await _slot.DisposeAsync().ConfigureAwait(false);
-                _slot = null; _hadFailure = true;
-            }
+            if (_slot is { IsAlive: true } live) return live;
+            if (_slot is { } dead) await ReleaseDeadSlotAsync(dead).ConfigureAwait(false);
+            using CancellationTokenSource? recovery = _hadFailure
+                ? CancellationTokenSource.CreateLinkedTokenSource(token, _manager.RecoveryToken) : null;
             if (_hadFailure)
             {
+                token = recovery!.Token;
+                token.ThrowIfCancellationRequested();
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
                 while (_restarts.TryPeek(out DateTimeOffset first) && now - first > window) _restarts.Dequeue();
-                if (_restarts.Count >= _options.MaximumAutomaticRestarts)
+                if (_state == "intervention-required" || _restarts.Count >= _options.MaximumAutomaticRestarts)
                 {
                     _state = "intervention-required";
                     throw new PluginWorkerException("restart-limit", "Automatic worker restart limit reached. Explicit retry is required.");
@@ -94,13 +99,78 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 await Task.Delay(TimeSpan.FromSeconds(attempt == 0 ? 1 : attempt == 1 ? 5 : 30), token).ConfigureAwait(false);
             }
             _state = "waiting-for-worker";
-            _slot = await _manager.StartSlotAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
-                _sharingGroup, _hadFailure ? () => _restarts.Enqueue(DateTimeOffset.UtcNow) : null, token).ConfigureAwait(false);
-            Description = _slot.Description; _identity = _slot.Identity;
+            bool isolate = _sharingGroup != null && _manager.IsCrashIsolated(_sharingGroup, _artifact.ExecutionRevision);
+            WorkerSlotLease slot = await _manager.StartSlotAsync(this, _launch, _artifact, _configuration, _services, _options, IsTestWorker,
+                isolate ? null : _sharingGroup, _hadFailure ? CountAutomaticAttempt : null, token).ConfigureAwait(false);
+            Description = slot.Description; _identity = slot.Identity;
+            _crashIsolated = isolate;
+            if (_hadFailure) Interlocked.Increment(ref _recoveryCount);
+            _slot = _watchedSlot = slot;
             _state = "ready"; _hadFailure = false;
-            return _slot;
+            _ = RecoverOnExitAsync(slot);
+            return slot;
         }
-        catch { if (!_disposed && _state != "intervention-required") _state = "unavailable"; throw; }
+        catch (Exception exception)
+        {
+            if (_state == "waiting-for-worker" && _hadFailure && _lastSnapshot != null && exception is PluginWorkerException failure)
+                _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+            if (!_disposed && _state != "intervention-required") _state = "unavailable";
+            throw;
+        }
+    }
+
+    private void CountAutomaticAttempt()
+    {
+        _automaticAttempts++;
+        _restarts.Enqueue(DateTimeOffset.UtcNow);
+    }
+
+    private async Task ReleaseDeadSlotAsync(WorkerSlotLease slot)
+    {
+        // HasExited can become visible ahead of the protocol reader/exit monitor.
+        string? suspect = await slot.Connection.Terminated.WaitAsync(_lifetimeToken).ConfigureAwait(false);
+        _lastSnapshot = slot.Snapshot;
+        if (!_disposed && !_lifetimeToken.IsCancellationRequested && suspect == slot.Identity.InstanceId
+            && _lastSnapshot.SharingGroup is { } group)
+            _manager.RecordSharedCrash(group, _artifact.ExecutionRevision);
+        _hadFailure = true;
+        _slot = null;
+        await slot.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private async Task RecoverOnExitAsync(WorkerSlotLease slot)
+    {
+        await Task.WhenAny(slot.Connection.Terminated, slot.Released).ConfigureAwait(false);
+        if (!slot.Connection.Terminated.IsCompleted || _disposed || _lifetimeToken.IsCancellationRequested) return;
+
+        Interlocked.Increment(ref _busy);
+        try
+        {
+            using IDisposable activity = await _slotActivity.EnterAsync(_lifetimeToken).ConfigureAwait(false);
+            if (_disposed || _lifetimeToken.IsCancellationRequested || !ReferenceEquals(_watchedSlot, slot)) return;
+            _watchedSlot = null;
+            while (true)
+            {
+                long attemptsBefore = _automaticAttempts;
+                try
+                {
+                    await EnsureConnectionAsync(_lifetimeToken).ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception) when (_automaticAttempts != attemptsBefore && !_lifetimeToken.IsCancellationRequested)
+                {
+                    // A failed spawn/handshake consumes an attempt. Admission and other
+                    // pre-start failures don't: leave them retryable without spinning.
+                }
+            }
+        }
+        catch (Exception) { /* EnsureConnectionAsync publishes the worker state. */ }
+        finally
+        {
+            Interlocked.Decrement(ref _busy);
+            try { await _manager.NotifyIdleAsync(this).ConfigureAwait(false); }
+            catch (Exception) { /* Idle cleanup cannot fail the detached recovery task. */ }
+        }
     }
 
     public async Task RetryAsync(CancellationToken cancellationToken = default)
@@ -108,16 +178,31 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         ObjectDisposedException.ThrowIf(_disposed, this);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetimeToken);
         using IDisposable serial = await _serial.EnterAsync(linked.Token).ConfigureAwait(false);
-        using (await _slotActivity.EnterAsync(linked.Token).ConfigureAwait(false))
+        Interlocked.Increment(ref _busy);
+        try
         {
+            using IDisposable activity = await _slotActivity.EnterAsync(linked.Token).ConfigureAwait(false);
             ObjectDisposedException.ThrowIf(_disposed, this);
+            bool wasBlocked = _state == "intervention-required";
             using (await _connectionGate.EnterAsync(linked.Token).ConfigureAwait(false))
             {
+                if (_slot is { IsAlive: false } dead) await ReleaseDeadSlotAsync(dead).ConfigureAwait(false);
+                _watchedSlot = null;
                 if (_slot != null) { await _slot.DisposeAsync().ConfigureAwait(false); _slot = null; }
                 _restarts.Clear(); _hadFailure = false;
+                _state = "starting";
+            }
+            try { await EnsureConnectionAsync(linked.Token).ConfigureAwait(false); }
+            catch (Exception exception) when (wasBlocked && !_disposed)
+            {
+                if (_lastSnapshot != null && exception is PluginWorkerException failure)
+                    _lastSnapshot = _lastSnapshot with { FailureCode = failure.Code, FailureMessage = failure.Message };
+                _hadFailure = true;
+                _state = "intervention-required";
+                throw;
             }
         }
-        await InitializeAsync(linked.Token).ConfigureAwait(false);
+        finally { Interlocked.Decrement(ref _busy); await _manager.NotifyIdleAsync(this).ConfigureAwait(false); }
     }
 
     public async Task<CatalogReadResult> ReadCatalogAsync(CatalogReadRequest request, PluginOperationContext operation, CancellationToken cancellationToken = default)
@@ -216,13 +301,8 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
                 // staging budget after the caller observes failure and starts another candidate.
                 using (await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false))
                 {
-                    if (_slot is { IsAlive: false })
-                    {
-                        _lastSnapshot = _slot.Snapshot;
-                        _hadFailure = true;
-                        await _slot.DisposeAsync().ConfigureAwait(false);
-                        _slot = null;
-                    }
+                    if (!_lifetimeToken.IsCancellationRequested && _slot is { IsAlive: false } dead)
+                        await ReleaseDeadSlotAsync(dead).ConfigureAwait(false);
                 }
                 throw;
             }
@@ -244,10 +324,10 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
         using IDisposable? activityLease = _slotActivity.TryEnter();
         if (activityLease == null || _disposed || Volatile.Read(ref _busy) != 0) return false;
         using IDisposable? connectionLease = _connectionGate.TryEnter();
-        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _slot == null) return false;
-        _lastSnapshot = _slot.Snapshot;
-        _hadFailure |= !_slot.IsAlive;
-        await _slot.DisposeAsync().ConfigureAwait(false);
+        if (connectionLease == null || _disposed || Volatile.Read(ref _busy) != 0 || _slot is not { IsAlive: true } slot) return false;
+        _watchedSlot = null;
+        _lastSnapshot = slot.Snapshot;
+        await slot.DisposeAsync().ConfigureAwait(false);
         _slot = null;
         _state = "idle";
         return true;
@@ -266,6 +346,7 @@ internal sealed class PluginWorkerClient : IPluginWorkerClient
             // the slot on a shared worker, so unload never races an active request or reply.
             using IDisposable activityLease = await _slotActivity.EnterAsync(CancellationToken.None).ConfigureAwait(false);
             using IDisposable connectionLease = await _connectionGate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+            _watchedSlot = null;
             if (_slot != null)
             {
                 _lastSnapshot = _slot.Snapshot;

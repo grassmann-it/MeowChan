@@ -207,6 +207,119 @@ public sealed class SharedWorkerHostIsolationGapTests
     }
 
     [Fact]
+    public async Task RepeatedAttributedCrashesQuarantineOnlyTheCulpritForTheSession()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new(new()
+        {
+            MaximumProductionWorkers = 2,
+            MaximumAutomaticRestarts = 2
+        });
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        PluginArtifact chanArtifact = ArtifactFromPath(BuiltTestBinaries.LibraryOf(
+            Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan"), "quarantine-chan");
+        PluginArtifact fixtureArtifact = ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "quarantine-fixture");
+        RecordingServices chanServices = new(_ => """[{"threads":[{"no":55}]}]""");
+        RecordingServices fixtureServices = new(_ => "ok");
+        const string group = "bundled-sources";
+
+        await using IPluginWorkerClient chan = await manager.StartAsync(launch, chanArtifact,
+            ConfigFor("cfg-chan", "4chan"), chanServices, sharingGroup: group);
+        await using IPluginWorkerClient fixture = await manager.StartAsync(launch, fixtureArtifact,
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), fixtureServices, sharingGroup: group);
+        int originalPid = Assert.IsType<int>(chan.Snapshot.ProcessId);
+        Assert.Equal(originalPid, fixture.Snapshot.ProcessId);
+
+        Task CrashAsync(long generation) => Assert.ThrowsAsync<PluginWorkerException>(
+            () => fixture.ReadThreadAsync(new(new("fixture", "b", "crash")), new("fixture/b/crash", generation)).WaitAsync(Deadline));
+
+        await CrashAsync(1);
+        await WaitForRecoveryAsync(() => chan.Snapshot is { State: "ready", RecoveryCount: 1 }
+            && fixture.Snapshot is { State: "ready", RecoveryCount: 1 });
+        Assert.NotEqual(originalPid, chan.Snapshot.ProcessId);
+        Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
+        Assert.False(fixture.Snapshot.IsCrashIsolated);
+
+        await CrashAsync(2);
+        await WaitForRecoveryAsync(() => chan.Snapshot is { State: "ready", RecoveryCount: 2 }
+            && fixture.Snapshot is { State: "ready", RecoveryCount: 2 });
+        Assert.True(fixture.Snapshot.IsCrashIsolated);
+        Assert.Null(fixture.Snapshot.SharingGroup);
+        Assert.False(chan.Snapshot.IsCrashIsolated);
+        Assert.Equal(group, chan.Snapshot.SharingGroup);
+        int siblingPid = Assert.IsType<int>(chan.Snapshot.ProcessId);
+        Assert.NotEqual(siblingPid, fixture.Snapshot.ProcessId);
+
+        await CrashAsync(3);
+        await WaitForRecoveryAsync(() => fixture.Snapshot.State == "intervention-required");
+        Assert.Equal(siblingPid, chan.Snapshot.ProcessId);
+        CatalogSnapshot sibling = Assert.IsType<CatalogSnapshot>(
+            await chan.ReadCatalogAsync(new(new("4chan", "g")), new("4chan/g", 1)).WaitAsync(Deadline));
+        Assert.Equal("55", Assert.Single(sibling.Snapshot.Threads).Id.ThreadId);
+
+        await fixture.DisposeAsync();
+        await using IPluginWorkerClient reenabled = await manager.StartAsync(launch, fixtureArtifact,
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), fixtureServices, sharingGroup: group);
+        Assert.True(reenabled.Snapshot.IsCrashIsolated);
+        Assert.Equal(siblingPid, chan.Snapshot.ProcessId);
+        Assert.NotEqual(siblingPid, reenabled.Snapshot.ProcessId);
+    }
+
+    [Fact]
+    public async Task RepeatedIdleSharedExitsDoNotQuarantineEitherPlugin()
+    {
+        using TempWorkspace workspace = new();
+        await using PluginWorkerManager manager = new();
+        PluginWorkerLaunch launch = Launch(workspace.Path);
+        PluginArtifact chanArtifact = ArtifactFromPath(BuiltTestBinaries.LibraryOf(
+            Path.Combine("plugins", "Official", "FourChan"), "MeowChan.Plugin.FourChan"), "idle-chan");
+        PluginArtifact fixtureArtifact = ArtifactFromPath(typeof(FixturePlugin).Assembly.Location, "idle-fixture");
+        RecordingServices services = new(_ => "ok");
+        await using IPluginWorkerClient chan = await manager.StartAsync(launch, chanArtifact,
+            ConfigFor("cfg-chan", "4chan"), services, sharingGroup: "bundled-sources");
+        await using IPluginWorkerClient fixture = await manager.StartAsync(launch, fixtureArtifact,
+            ConfigFor("cfg-fixture", "fixture", "danbooru"), services, sharingGroup: "bundled-sources");
+        for (long recovery = 1; recovery <= 2; recovery++)
+        {
+            int pid = Assert.IsType<int>(chan.Snapshot.ProcessId);
+            Assert.Equal(pid, fixture.Snapshot.ProcessId);
+            using Process process = Process.GetProcessById(pid);
+            process.Kill();
+            await WaitForRecoveryAsync(() => chan.Snapshot.State == "ready" && chan.Snapshot.RecoveryCount == recovery
+                && fixture.Snapshot.State == "ready" && fixture.Snapshot.RecoveryCount == recovery);
+            Assert.NotEqual(pid, chan.Snapshot.ProcessId);
+            Assert.Equal(chan.Snapshot.ProcessId, fixture.Snapshot.ProcessId);
+            Assert.False(chan.Snapshot.IsCrashIsolated);
+            Assert.False(fixture.Snapshot.IsCrashIsolated);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(10, true)]
+    [InlineData(11, false)]
+    public async Task SharedCrashIsolationThresholdEnforcesItsBounds(int threshold, bool valid)
+    {
+        PluginWorkerOptions options = new() { SharedCrashIsolationThreshold = threshold };
+        if (!valid)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                await using PluginWorkerManager invalid = new(options);
+            });
+            return;
+        }
+        await using PluginWorkerManager manager = new(options);
+    }
+
+    private static async Task WaitForRecoveryAsync(Func<bool> ready)
+    {
+        using CancellationTokenSource deadline = new(Deadline);
+        while (!ready()) await Task.Delay(25, deadline.Token);
+    }
+
+    [Fact]
     public async Task UncooperativeHangKillsSharedProcessPastGraceAndSiblingRecoversOnFreshProcess()
     {
         using TempWorkspace workspace = new();

@@ -20,10 +20,15 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private readonly object _sync = new();
     private readonly HashSet<PluginWorkerClient> _clients = new();
     private readonly List<SharedHostEntry> _sharedHosts = new();
+    private readonly Dictionary<(string Group, string Revision), Queue<DateTimeOffset>> _sharedCrashes = new();
+    private readonly HashSet<(string Group, string Revision)> _crashIsolated = new();
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly CancellationTokenSource _recoveryStop = new();
     private readonly Task _eviction;
     private bool _disposed;
     private Task? _disposeTask;
+    private Task? _recoveryStopped;
+    internal CancellationToken RecoveryToken { get; }
 
     internal Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? PrepareArtifactForStartAsync { get; init; }
 
@@ -31,6 +36,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     {
         _options = options ?? new();
         ValidateOptions(_options);
+        RecoveryToken = _recoveryStop.Token;
         TemporaryBudget = new(_options.MaximumTemporaryBytes);
         _production = new(_options.MaximumProductionWorkers, _options.MaximumQueuedCalls);
         _tests = new(_options.MaximumTestWorkers, _options.MaximumQueuedCalls);
@@ -112,6 +118,32 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     public IReadOnlyList<PluginWorkerSnapshot> GetSnapshots()
     {
         lock (_sync) return _clients.Select(client => client.Snapshot).ToArray();
+    }
+
+    internal bool IsCrashIsolated(string group, string revision)
+    {
+        lock (_sync) return _crashIsolated.Contains((group, revision));
+    }
+
+    internal void RecordSharedCrash(string group, string revision)
+    {
+        lock (_sync)
+        {
+            var key = (group, revision);
+            if (_disposed || _crashIsolated.Contains(key)) return;
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            TimeSpan window = TimeSpan.FromMinutes(_options.RestartWindowMinutes);
+            foreach (var (candidate, crashes) in _sharedCrashes)
+            {
+                while (crashes.TryPeek(out DateTimeOffset first) && now - first > window) crashes.Dequeue();
+                if (crashes.Count == 0) _sharedCrashes.Remove(candidate);
+            }
+            if (!_sharedCrashes.TryGetValue(key, out var history)) _sharedCrashes.Add(key, history = new());
+            history.Enqueue(now);
+            if (history.Count < _options.SharedCrashIsolationThreshold) return;
+            _sharedCrashes.Remove(key);
+            _crashIsolated.Add(key);
+        }
     }
 
     internal (long RssBytes, long CpuMs) SampleResources()
@@ -350,6 +382,11 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             await client.EvictIfIdleAsync(TimeSpan.Zero).ConfigureAwait(false);
     }
     internal void Remove(PluginWorkerClient client) { lock (_sync) _clients.Remove(client); }
+    // The desktop seals recovery before draining accepted operations on still-live workers.
+    internal Task StopAutomaticRestartsAsync()
+    {
+        lock (_sync) return _recoveryStopped ??= _recoveryStop.CancelAsync();
+    }
 
     private async Task EvictLoopAsync()
     {
@@ -374,10 +411,13 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     {
         PluginWorkerClient[] clients;
         lock (_sync) { if (_disposed) return; _disposed = true; clients = _clients.ToArray(); }
+        Task recoveryStopped = StopAutomaticRestartsAsync();
         await _shutdown.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(clients.Select(async client => await client.DisposeAsync().ConfigureAwait(false))).ConfigureAwait(false);
+        await recoveryStopped.ConfigureAwait(false);
         await _eviction.ConfigureAwait(false);
         _shutdown.Dispose();
+        _recoveryStop.Dispose();
     }
     private static void ValidateOptions(PluginWorkerOptions options)
     {
@@ -394,6 +434,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.MaximumTemporaryBytes < 1 || options.MaximumTemporaryBytes > 2L * 1024 * 1024 * 1024
             || options.MaximumAutomaticRestarts is < PluginWorkerOptions.AutomaticRestartsMinimum or > PluginWorkerOptions.AutomaticRestartsMaximum
             || options.RestartWindowMinutes is < PluginWorkerOptions.RestartWindowMinutesMinimum or > PluginWorkerOptions.RestartWindowMinutesMaximum
+            || options.SharedCrashIsolationThreshold is < PluginWorkerOptions.SharedCrashIsolationThresholdMinimum or > PluginWorkerOptions.SharedCrashIsolationThresholdMaximum
             || options.HandshakeTimeout <= TimeSpan.Zero || options.OperationTimeout <= TimeSpan.Zero
             || options.CancellationGrace <= TimeSpan.Zero || options.IdleTimeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid or unbounded plugin runtime limits.");

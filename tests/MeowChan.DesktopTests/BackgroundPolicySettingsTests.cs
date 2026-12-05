@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Contracts;
 using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
@@ -297,6 +298,9 @@ public sealed class BackgroundPolicySettingsTests
     {
         [nameof(Config.PluginSourcesPerWorker)] = new(config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum),
+        [nameof(Config.PluginSharedCrashIsolationThreshold)] = new(config => config.PluginSharedCrashIsolationThreshold,
+            (config, value) => config.PluginSharedCrashIsolationThreshold = value, PluginWorkerOptions.SharedCrashIsolationThresholdDefault,
+            PluginWorkerOptions.SharedCrashIsolationThresholdMinimum, PluginWorkerOptions.SharedCrashIsolationThresholdMaximum),
         [nameof(Config.DownloadTrimAfterJobs)] = new(config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value,
             Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum),
         [nameof(Config.TrayHostProbeMinutes)] = new(config => config.TrayHostProbeMinutes, (config, value) => config.TrayHostProbeMinutes = value,
@@ -333,6 +337,7 @@ public sealed class BackgroundPolicySettingsTests
     public static TheoryData<string, int, int, int> PlannedRanges => new()
     {
         { nameof(Config.PluginSourcesPerWorker), 8, 1, 32 },
+        { nameof(Config.PluginSharedCrashIsolationThreshold), 2, 2, 10 },
         { nameof(Config.DownloadTrimAfterJobs), 32, 0, 4_096 },
         { nameof(Config.TrayHostProbeMinutes), 5, 1, 60 },
         { nameof(Config.CompletionScanVisibleMilliseconds), 200, 50, 2_000 },
@@ -452,6 +457,8 @@ public sealed class BackgroundPolicySettingsTests
     [InlineData("budgets.filterHeapHint")]
     [InlineData("budgets.pluginSourcesPerWorker")]
     [InlineData("budgets.pluginSourcesPerWorkerHint")]
+    [InlineData("budgets.pluginSharedCrashIsolation")]
+    [InlineData("budgets.pluginSharedCrashIsolationHint")]
     [InlineData("budgets.downloadTrimAfterJobs")]
     [InlineData("budgets.downloadTrimAfterJobsHint")]
     [InlineData("budgets.trayHostProbeMinutes")]
@@ -485,6 +492,17 @@ public sealed class BackgroundPolicySettingsTests
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
         Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
         Assert.Contains(BackgroundPolicyCatalog.Entries, entry => entry.Key == key);
+    }
+
+    [Theory]
+    [InlineData("plugins.worker.restartedNotice")]
+    [InlineData("plugins.worker.pausedNotice")]
+    [InlineData("plugins.worker.crashIsolated")]
+    [InlineData("plugins.worker.retryFailed")]
+    public void WorkerRecoveryTextsExistInEnglishAndGerman(string key)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.English[key]));
+        Assert.False(string.IsNullOrWhiteSpace(BuiltInCatalog.German[key]));
     }
 
     [Fact]

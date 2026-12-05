@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Contracts;
 
 namespace MeowChan;
 
@@ -45,6 +46,11 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.PluginSourcesPerWorker), "budgets.pluginSourcesPerWorker",
             Config.PluginSourcesPerWorkerDefault, Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum,
             config => config.PluginSourcesPerWorker, (config, value) => config.PluginSourcesPerWorker = value,
+            host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
+        AddCatalogLimitRow(nameof(Config.PluginSharedCrashIsolationThreshold), "budgets.pluginSharedCrashIsolation",
+            PluginWorkerOptions.SharedCrashIsolationThresholdDefault, PluginWorkerOptions.SharedCrashIsolationThresholdMinimum,
+            PluginWorkerOptions.SharedCrashIsolationThresholdMaximum,
+            config => config.PluginSharedCrashIsolationThreshold, (config, value) => config.PluginSharedCrashIsolationThreshold = value,
             host: SettingsWorkerBudgetsDynamicRows, scope: SettingsResetScope.LimitsWorkerBudgets);
         // P53-PERF-V3 operating limits: grouped under "Advanced: background, tray & pacing", reset/exported with the other limits.
         AddCatalogToggleRow(nameof(Config.BackgroundProfileEnabled), "settings.backgroundProfile", defaultValue: false,

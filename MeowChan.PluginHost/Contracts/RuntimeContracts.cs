@@ -49,6 +49,8 @@ public sealed record PluginWorkerSnapshot(PluginWorkerIdentity Identity, string 
     public string? SharingGroup { get; init; }
     /// <summary>Maximum plugins that may share this worker process (1 for a dedicated process).</summary>
     public int SlotCapacity { get; init; } = 1;
+    public bool IsCrashIsolated { get; init; }
+    public long RecoveryCount { get; init; }
 }
 
 public sealed record PluginWorkerOptions
@@ -56,6 +58,9 @@ public sealed record PluginWorkerOptions
     public const int SharedPluginsPerWorkerDefault = 8;
     public const int SharedPluginsPerWorkerMinimum = 1;
     public const int SharedPluginsPerWorkerMaximum = 32;
+    public const int SharedCrashIsolationThresholdDefault = 2;
+    public const int SharedCrashIsolationThresholdMinimum = 2;
+    public const int SharedCrashIsolationThresholdMaximum = 10;
     internal const int AutomaticRestartsDefault = 3;
     internal const int AutomaticRestartsMinimum = 0;
     internal const int AutomaticRestartsMaximum = 10;
@@ -70,6 +75,8 @@ public sealed record PluginWorkerOptions
     public int MaximumAutomaticRestarts { get; init; } = AutomaticRestartsDefault;
     /// <summary>Length of the rolling window in which automatic start attempts count toward the limit.</summary>
     public int RestartWindowMinutes { get; init; } = RestartWindowMinutesDefault;
+    /// <summary>Attributed crashes in the restart window before a shared plugin moves to a dedicated process.</summary>
+    public int SharedCrashIsolationThreshold { get; init; } = SharedCrashIsolationThresholdDefault;
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
     public TimeSpan OperationTimeout { get; init; } = TimeSpan.FromSeconds(45);
     public TimeSpan CancellationGrace { get; init; } = TimeSpan.FromSeconds(2);
