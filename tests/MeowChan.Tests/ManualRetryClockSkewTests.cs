@@ -44,6 +44,8 @@ public sealed class ManualRetryClockSkewTests
         queue.TargetGate.VolumeOverride = _ => volume;
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
+        // The SQLite fixture has finished seeding; the queue requires ordinary producer admission.
+        lease?.Admission.CompleteStartup();
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
 

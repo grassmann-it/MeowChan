@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Reflection;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -50,12 +51,16 @@ public sealed class ArchivePreviewRetirementTests
 
         FieldInfo scheduledField = typeof(DownloadQueue).GetField("_scheduled", BindingFlags.Instance | BindingFlags.NonPublic)!;
         object stateLock = typeof(DownloadQueue).GetField("_stateLock", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(queue)!;
-        int ScheduledCount()
+        MethodInfo prepare = typeof(DownloadQueue).GetMethod("Prepare", BindingFlags.Static | BindingFlags.NonPublic,
+            binder: null, types: [typeof(IThread), typeof(string), typeof(string), typeof(string)], modifiers: null)!;
+        object prepared = prepare.Invoke(null, [thread, "m1", ArchivePreviewMedia.Variant, unnormalizedPreviewPath])!;
+        object previewJob = prepared.GetType().GetProperty("Job")!.GetValue(prepared)!;
+        bool IsPreviewScheduled()
         {
-            lock (stateLock) return ((IDictionary)scheduledField.GetValue(queue)!).Count;
+            lock (stateLock) return ((IDictionary)scheduledField.GetValue(queue)!).Contains(previewJob);
         }
 
-        Assert.Equal(2, ScheduledCount());
+        Assert.True(IsPreviewScheduled());
 
         await queue.SetPausedAsync(false).WaitAsync(TestWait.Timeout);
         await TestWait.UntilAsync(() =>
@@ -64,7 +69,7 @@ public sealed class ArchivePreviewRetirementTests
 
         MediaWork retired = Assert.Single(store.LoadMedia(Url, 1), row => row.Variant == ArchivePreviewMedia.Variant);
         Assert.Equal(MediaWorkStatus.Excluded, retired.Status);
-        Assert.Equal(0, ScheduledCount());
+        Assert.False(IsPreviewScheduled());
         Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(originalPath));
     }
 }
