@@ -275,11 +275,23 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return FindResource(db, transaction, url);
     });
 
+    // Every check of a watch reads each of its media rows here. The single statement is its own read transaction
+    // and the session reader keeps it compiled; the read no longer pays BEGIN, a compilation and ROLLBACK per row.
     MediaWork? IConditionalWorkStateStore.FindMedia(MediaWorkKey key) => RunRead(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
-        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
-        return FindMedia(db, transaction, key);
+        Interlocked.Increment(ref _mediaPointReads);
+        object? payload = db.ReadScalar(MediaPointSql, key, static (parameters, row) =>
+        {
+            parameters.AddWithValue("$url", row.Url);
+            parameters.AddWithValue("$generation", row.Generation);
+            parameters.AddWithValue("$id", row.MediaId);
+            parameters.AddWithValue("$variant", row.Variant);
+            parameters.AddWithValue("$target", row.Target);
+        });
+        if (payload == null) return null;
+        Interlocked.Increment(ref _materializedRows);
+        return ReadShared<MediaWork>((string)payload, key.Url, key);
     });
 
     bool IConditionalWorkStateStore.TryCommitMedia(MediaWork next, MediaWork? expected)
@@ -522,12 +534,14 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         return true;
     });
 
+    private const string MediaPointSql = "SELECT payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target";
+
     private MediaWork? FindMedia(SqliteConnection db, SqliteTransaction transaction, MediaWorkKey key)
     {
         Interlocked.Increment(ref _mediaPointReads);
         using SqliteCommand command = db.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT payload FROM work_media WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target";
+        command.CommandText = MediaPointSql;
         command.Parameters.AddWithValue("$url", key.Url);
         command.Parameters.AddWithValue("$generation", key.Generation);
         command.Parameters.AddWithValue("$id", key.MediaId);
@@ -1007,11 +1021,22 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     /// the thread, on every admission round and every media commit. Here SQLite reads the checked values in place.
     /// A missing, damaged or unexpected row takes the strict full read and is reported exactly as before.
     /// </summary>
-    internal WorkOwner? FindOwner(string url) => RunRead(() =>
+    internal WorkOwner? FindOwner(string url) => RunRead<WorkOwner?>(() =>
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+        // Asked once per medium of every check: the session reader keeps this one statement compiled.
+        if (db.ReadScalar(OwnerFactsSql, url, static (parameters, watch) => parameters.AddWithValue("$url", watch)) is string facts
+            && TryReadOwnerFacts(facts, url, out WorkOwner owner))
+        {
+            Interlocked.Increment(ref _resourcePointReads);
+            Interlocked.Increment(ref _ownerFactReads);
+            return owner;
+        }
+        // Missing, damaged or unexpected: the strict full read decides and reports it exactly as before.
         using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
-        return FindOwner(db, transaction, url);
+        WorkResource? resource = FindResource(db, transaction, url);
+        if (resource == null) return null;
+        return new WorkOwner(resource.Generation, resource.Intent);
     });
 
     private WorkOwner? FindOwner(SqliteConnection db, SqliteTransaction transaction, string url)
