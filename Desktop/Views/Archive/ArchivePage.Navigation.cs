@@ -178,16 +178,24 @@ public partial class ArchivePage
             && (DataValidationErrors.GetHasErrors(field) || DataValidationErrors.GetHasErrors(_invalidSearchEditor!));
         SearchEditorError(underField ? string.Empty : message);
     }
+    private void ResetReferencesView()
+    {
+        _backlinkPost = null;
+        _referenceOffset = 0;
+        _referenceTotal = 0;
+        ArchiveReferences.ItemsSource = null;
+        ArchiveReferencesTitle.Text = string.Empty;
+        ArchiveReferencesPage.Text = string.Empty;
+        ArchiveReferencesNavigation.IsVisible = false;
+        ShowReferencesTab(null);
+        PreviousReferences.IsEnabled = false;
+        NextReferences.IsEnabled = false;
+    }
     private void CancelReferences()
     {
         ++_referenceRequest;
         _referenceCancellation?.Cancel();
-        _backlinkPost = null;
-        ArchiveReferences.ItemsSource = null;
-        ArchiveReferencesTitle.Text = string.Empty;
-        ShowReferencesTab(null);
-        PreviousReferences.IsEnabled = false;
-        NextReferences.IsEnabled = false;
+        ResetReferencesView();
     }
     private async void OnQuoteClick(object? sender, RoutedEventArgs e)
     {
@@ -416,6 +424,9 @@ public partial class ArchivePage
         using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _referenceCancellation = loading;
         ClearOperationError("reference");
+        ArchivePostId? previousPost = _backlinkPost;
+        int previousOffset = _referenceOffset;
+        int? previousCount = _referencesCount;
         _backlinkPost = post;
         _referenceOffset = offset;
         ShowReferencesTab(null, present: true); // present while loading, so the selection below is a visible tab
@@ -439,7 +450,20 @@ public partial class ArchivePage
             if (_referenceTotal == 0) ArchiveContentTabs.SelectedIndex = 0;
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-        catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true); }
+        catch (Exception exception)
+        {
+            if (!_ended && request == _referenceRequest)
+            {
+                if (previousPost == post && previousCount is > 0)
+                {
+                    _referenceOffset = previousOffset;
+                    ArchiveReferencesTitle.Text = Texts.T("archive.backlinks", post.PostId);
+                    ShowReferencesTab(previousCount);
+                }
+                else ResetReferencesView();
+                OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true);
+            }
+        }
         finally { if (ReferenceEquals(_referenceCancellation, loading)) _referenceCancellation = null; }
     }
     private async void OnPreviousReferences(object? sender, RoutedEventArgs e)

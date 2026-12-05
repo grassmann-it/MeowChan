@@ -187,6 +187,93 @@ public sealed class SavedMediaReaderTests
     });
 
     [Fact]
+    public void BacklinkLoadFailureClearsLoadingTitleAndRestoresPreviousPageState() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        CapturedPost[] posts = Enumerable.Range(42, 52).Select(id => new CapturedPost(
+            id.ToString(System.Globalization.CultureInfo.InvariantCulture), id, PostFieldPresence.All,
+            Html: id == 42 ? "Opening post" : "<a href='#42'>&gt;&gt;42</a>")).ToArray();
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile.Path, lease))
+            await catalog.CaptureAsync(new(ThreadId, "https://offline.invalid/g/thread/42", "References",
+                ThreadSourceState.Active, DateTimeOffset.UnixEpoch, profile.Path, posts));
+
+        bool failOpen = false;
+        ArchivePage page = new(
+            token => failOpen
+                ? Task.FromException<ArchiveReader>(new IOException("Simulated backlink failure"))
+                : ArchiveReader.OpenAsync(profile.Path, token),
+            (_, _) => Task.CompletedTask, _ => { })
+        {
+            IsAvailable = true
+        };
+        Window window = new() { Width = 1440, Height = 840, Content = page };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await page.LoadThreadAsync(ThreadId);
+            Layout(window);
+
+            TextBlock title = page.FindControl<TextBlock>("ArchiveReferencesTitle")!;
+            TabItem tab = page.FindControl<TabItem>("ArchiveReferencesTab")!;
+            TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+            ListBox references = page.FindControl<ListBox>("ArchiveReferences")!;
+            Control errorBanner = page.FindControl<Control>("ArchiveErrorBanner")!;
+            TextBlock errorText = page.FindControl<TextBlock>("ArchiveErrorText")!;
+            FieldInfo offsetField = typeof(ArchivePage).GetField("_referenceOffset", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // Initial failure: must neither stay stuck on "Loading..." nor leave an empty References tab open.
+            failOpen = true;
+            await page.LoadBacklinksAsync(new(ThreadId, "42"));
+            Assert.Equal(string.Empty, title.Text);
+            Assert.NotEqual(Texts.T("archive.loading"), title.Text);
+            Assert.False(tab.IsVisible);
+            Assert.Equal(0, tabs.SelectedIndex);
+            Assert.True(errorBanner.IsVisible);
+            Assert.False(string.IsNullOrWhiteSpace(errorText.Text));
+
+            // Subsequent successful load of page 1, followed by a failing page 2 load:
+            // must clear "Loading...", restore page 1's title/header/offset, and report the error.
+            failOpen = false;
+            await page.LoadBacklinksAsync(new(ThreadId, "42"));
+            Assert.True(tab.IsVisible);
+            Assert.Equal(2, tabs.SelectedIndex);
+            Assert.Equal(50, references.ItemCount);
+            Assert.Equal(Texts.T("archive.backlinks", "42"), title.Text);
+            Assert.Equal(Texts.T("archive.referencesCount", 51.ToString(Texts.Culture)), tab.Header);
+            Assert.False(errorBanner.IsVisible);
+
+            failOpen = true;
+            await page.LoadBacklinksAsync(new(ThreadId, "42"), 50);
+            Assert.Equal(Texts.T("archive.backlinks", "42"), title.Text);
+            Assert.NotEqual(Texts.T("archive.loading"), title.Text);
+            Assert.True(tab.IsVisible);
+            Assert.Equal(2, tabs.SelectedIndex);
+            Assert.Equal(Texts.T("archive.referencesCount", 51.ToString(Texts.Culture)), tab.Header);
+            Assert.Equal(50, references.ItemCount);
+            Assert.Equal(0, (int)offsetField.GetValue(page)!);
+            Assert.True(errorBanner.IsVisible);
+
+            // Recovery after transient failure works cleanly.
+            failOpen = false;
+            await page.LoadBacklinksAsync(new(ThreadId, "42"), 50);
+            Assert.Equal(1, references.ItemCount);
+            Assert.Equal(50, (int)offsetField.GetValue(page)!);
+            Assert.False(errorBanner.IsVisible);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    [Fact]
     public void ReferenceListKeepsItsNativeArrowNavigationFromTheLink() => Run((page, window) =>
     {
         ListBox references = page.FindControl<ListBox>("ArchiveReferences")!;
