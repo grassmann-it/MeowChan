@@ -380,58 +380,29 @@ public sealed class ArchiveTransferExportHostTests
 
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(files.Profile).WaitAsync(Deadline);
         List<ArchiveTransferExportProgress> reports = new();
-        (ResourceId[] initialCounted, ArchiveTransferExportCount initialCount) = await DesktopSessionHost
+        ResourceId oldest = initialIds[0];
+        DateTimeOffset promotedAt = At.AddSeconds(1000);
+        CapturedPost updated = new((long.Parse(oldest.Thread!) * 10).ToString(), 0, PostFieldPresence.Html,
+            promotedAt, Html: "<p>updated</p>");
+
+        // The first synchronous report comes after page one with the old paging. Commit the promotion
+        // before returning so the oldest thread moves ahead of the offset before page two is read.
+        (ResourceId[] counted, ArchiveTransferExportCount count) = await DesktopSessionHost
             .CountArchiveTransferCoreAsync(reader, threads: null, ArchiveTransferExportMedia.MetadataOnly,
-                new Collect(reports), estimate: false, CancellationToken.None).WaitAsync(Deadline);
+                new Collect(reports, () => Task.Run(() => catalog.CaptureAsync(
+                    new(oldest, $"https://boards.4chan.org/b/thread/{oldest.Thread}", "Thread " + oldest.Thread,
+                        ThreadSourceState.Archived, promotedAt, Path.Combine(files.Profile, "absent-media", oldest.Thread!), [updated]),
+                    CancellationToken.None)).WaitAsync(Deadline).GetAwaiter().GetResult()),
+                estimate: false, CancellationToken.None).WaitAsync(Deadline);
 
-        Assert.Equal(505, initialCount.Threads);
-        Assert.Equal(505, initialCount.Posts);
-        Assert.Equal(505, initialCounted.Length);
-        Assert.Equal(initialIds.Reverse().ToArray(), initialCounted);
-        Assert.Single(reports, report => report.Phase == ArchiveTransferExportPhase.Counting && report.Done == 505 && report.Total == 505);
-
-        // Concurrently promote oldest threads (previously past offset 500) to rank 0 and add new threads:
-        // every whole-archive count must see a consistent snapshot containing all 505 initial threads.
-        using CancellationTokenSource stopWrites = new();
-        TaskCompletionSource writerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task writer = Task.Run(async () =>
-        {
-            int tick = 1000;
-            int added = 0;
-            while (!stopWrites.IsCancellationRequested && added < 100)
-            {
-                ResourceId promoted = initialIds[added % 10];
-                DateTimeOffset now = At.AddSeconds(tick++);
-                CapturedPost updated = new((long.Parse(promoted.Thread!) * 10).ToString(), 0, PostFieldPresence.Html, now, Html: "<p>updated " + tick + "</p>");
-                await catalog.CaptureAsync(new(promoted, $"https://boards.4chan.org/b/thread/{promoted.Thread}", "Thread " + promoted.Thread,
-                    ThreadSourceState.Archived, now, Path.Combine(files.Profile, "absent-media", promoted.Thread!), [updated]), CancellationToken.None);
-                ResourceId extra = new("4chan", "b", (20000 + added++).ToString());
-                CapturedPost extraPost = new((long.Parse(extra.Thread!) * 10).ToString(), 0, PostFieldPresence.Html, now, Html: "<p>extra</p>");
-                await catalog.CaptureAsync(new(extra, $"https://boards.4chan.org/b/thread/{extra.Thread}", "Thread " + extra.Thread,
-                    ThreadSourceState.Archived, now, Path.Combine(files.Profile, "absent-media", extra.Thread!), [extraPost]), CancellationToken.None);
-                writerStarted.TrySetResult();
-            }
-        });
-        try
-        {
-            await writerStarted.Task.WaitAsync(Deadline);
-            HashSet<ResourceId> expected = initialIds.ToHashSet();
-            for (int round = 0; round < 12; round++)
-            {
-                (ResourceId[] ids, ArchiveTransferExportCount count) = await DesktopSessionHost
-                    .CountArchiveTransferCoreAsync(reader, threads: null, ArchiveTransferExportMedia.MetadataOnly,
-                        progress: null, estimate: false, CancellationToken.None).WaitAsync(Deadline);
-                HashSet<ResourceId> seen = ids.ToHashSet();
-                Assert.Equal(ids.Length, seen.Count);
-                Assert.Equal(ids.Length, count.Threads);
-                Assert.True(seen.IsSupersetOf(expected), $"Snapshot dropped initial thread(s) on round {round}.");
-            }
-        }
-        finally
-        {
-            stopWrites.Cancel();
-            await writer.WaitAsync(Deadline);
-        }
+        Assert.Equal(oldest, Assert.Single((await reader.ListThreadsAsync(0, 1).WaitAsync(Deadline)).Items).Id);
+        Assert.Equal(505, count.Threads);
+        Assert.Equal(505, count.Posts);
+        Assert.Equal(initialIds.Reverse().ToArray(), counted);
+        ArchiveTransferExportProgress report = Assert.Single(reports);
+        Assert.Equal(ArchiveTransferExportPhase.Counting, report.Phase);
+        Assert.Equal(505, report.Done);
+        Assert.Equal(505, report.Total);
     }
 
     [Fact]
@@ -456,9 +427,15 @@ public sealed class ArchiveTransferExportHostTests
 
     private static string[] Pending(string directory) => Directory.EnumerateFiles(directory, ".meowchan-transfer-*.pending").ToArray();
 
-    private sealed class Collect(List<ArchiveTransferExportProgress> reports) : IProgress<ArchiveTransferExportProgress>
+    private sealed class Collect(List<ArchiveTransferExportProgress> reports, Action? onFirstReport = null) : IProgress<ArchiveTransferExportProgress>
     {
-        public void Report(ArchiveTransferExportProgress value) { lock (reports) reports.Add(value); }
+        private Action? _onFirstReport = onFirstReport;
+
+        public void Report(ArchiveTransferExportProgress value)
+        {
+            lock (reports) reports.Add(value);
+            Interlocked.Exchange(ref _onFirstReport, null)?.Invoke();
+        }
     }
 
     private sealed class Workspace : IDisposable
