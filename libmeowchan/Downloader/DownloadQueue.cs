@@ -2412,13 +2412,9 @@ public partial class DownloadQueue : IAsyncDisposable
                 }
                 await CarryMediaTagsAsync(job.Item, committed, producerAdmission).ConfigureAwait(false);
             }
-            if (PerformanceWorkCounters.IsSharedActive)
-            {
-                if (job.Verification != null)
-                else
-                    PerformanceWorkCounters.Shared.AddDownload(succeeded, downloadFailed,
-                        reused: committed?.Reused == true, bytes: committed is { Reused: false } ? committed.Length : 0);
-            }
+            if (job.Verification == null && PerformanceWorkCounters.IsSharedActive)
+                PerformanceWorkCounters.Shared.AddDownload(succeeded, downloadFailed,
+                    reused: committed?.Reused == true, bytes: committed is { Reused: false } ? committed.Length : 0);
             Cleanup cleanup = new Cleanup();
             List<QueuedDownload> ready;
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.

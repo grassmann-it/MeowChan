@@ -327,7 +327,6 @@ internal sealed class ThreadContentContext
                 Title = title, SourceState = _lastObservedSourceState ?? _pending.SourceState
             }, cancellationToken).ConfigureAwait(false);
             if (route != null) RememberCapturedDestinations(capture.Posts);
-            MeowChan.Diagnostics.BackgroundWorkCounters.Shared.AddCapture(CaptureContentLength(capture));
             _savedTitle = title;
             _pendingTitle = null;
             lock (_state)
@@ -349,16 +348,6 @@ internal sealed class ThreadContentContext
         await SaveSourceStateAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
         }
         finally { _ = _captureGate.Writer.TryWrite(0); }
-    }
-
-    // For the performance minute log: a capture reads the stored thread back, which is about as large as the
-    // captured posts. Characters of their text, not exact database bytes; cheap enough for every capture.
-    private static long CaptureContentLength(CapturedThreadSnapshot capture)
-    {
-        long length = 0;
-        foreach (CapturedPost post in capture.Posts)
-            length += (post.Html?.Length ?? 0) + (post.Subject?.Length ?? 0) + (post.Author?.Length ?? 0);
-        return length;
     }
 
     // P-028: called only after CapturePreservingRevisionsAdmittedAsync committed the pending capture.
