@@ -156,7 +156,29 @@ public sealed class IoStatsHubTests
     }
 
     [Fact]
-    public void HiddenAndIdleMeansNoTimerEvenWithTheTraySubscribed()
+    public void HiddenWindowKeepsABoundedHistoryWithoutNotifyingGraphSubscribers()
+    {
+        using Harness h = new(options: Opts());
+        using IoStatsSubscription window = h.Hub.Subscribe(IoStatsVisibility.HiddenWindow);
+        for (int second = 1; second <= 35; second++)
+        {
+            h.Source.Add("a", net: second);
+            h.Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        Assert.Equal(0, h.Raised);
+        Assert.Equal(1, h.Clock.ActiveTimers);
+        IoSeries hidden = h.Hub.Live(withSeries: true).Series;
+        Assert.Equal(30, hidden.Count);
+        Assert.Equal(Enumerable.Range(6, 30).Select(n => (float)n).ToArray(), hidden.NetDown);
+
+        window.Visibility = IoStatsVisibility.Window;
+        IoStatsSnapshot restored = h.Hub.Snapshot();
+        Assert.True(restored.HasFreshSample);
+        Assert.Equal(hidden.NetDown, restored.Series.NetDown);
+    }
+
+    [Fact]
+    public void WithoutAWindowClaimIdleTrayHasNoTimer()
     {
         using Harness h = new(options: new IoStatsOptions { Persist = false });
         using IDisposable attachment = h.Hub.Attach(null, h.Probe);

@@ -20,7 +20,7 @@ public partial class MainWindow
     {
         if (_statisticsPage != null) return;
         _statisticsPage = new StatisticsPage();
-        _statisticsPage.Attach(_session.IoStats, SourceDisplayName);
+        _statisticsPage.Attach(_session.IoStats, SourceDisplayName, () => SpeedSamplingWanted && StatisticsSegmentShown);
         _statisticsPage.DiagnosticsRequested += OnStatisticsDiagnosticsRequested;
         _statusPage?.AttachStatistics(_statisticsPage); // the statistics segment of the Status page
     }
@@ -51,7 +51,7 @@ public partial class MainWindow
 
     private void ShowStatisticsPage(bool focusContent = true)
     {
-        if (_statisticsPage == null) return;
+        if (!SpeedSamplingWanted || _statisticsPage == null) return;
         _statisticsPage.Apply(_session.IoStats.Snapshot());
         // After layout, so the focus lands on a control that is already visible.
         if (focusContent)

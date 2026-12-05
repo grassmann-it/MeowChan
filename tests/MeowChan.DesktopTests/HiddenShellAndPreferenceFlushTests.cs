@@ -1,6 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Stats;
 using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
@@ -309,6 +312,71 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
 
     // ---- P-093 · view preferences and statistics ----
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HiddenWindowRecordsAllIoDirectionsButDoesNotUpdateGraphsUntilRestore(bool minimize)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var clock = new IoManualClock(DateTimeOffset.UnixEpoch);
+        var source = new IoFakeSource();
+        using var hub = new IoStatsHub(source, clock);
+        RunWithShell(async (_, main) =>
+        {
+            Assert.True(main.ShowStatistics());
+            BooruReviewTestPlatform.Resize(main, 1440);
+            var page = Assert.IsType<StatisticsPage>(main.StatisticsPageHost.Content);
+            var net = main.FindControl<IoGraph>("TransferSpeedGraph")!;
+            var disk = main.FindControl<IoGraph>("TransferDiskGraph")!;
+            Assert.True(net.IsEffectivelyVisible);
+            Assert.True(disk.IsEffectivelyVisible);
+            Assert.Equal(IoStatsVisibility.Window, main.IoStatsClaim);
+
+            void Add(long n) => source.Add("local", net: n, netUp: n * 2, diskRead: n * 3, diskWritten: n * 4);
+            void Advance(int ms) => clock.Advance(TimeSpan.FromMilliseconds(ms));
+            Add(10);
+            Advance(1000);
+            await BooruTestSupport.WaitAsync(() => net.SampleCount == 1 && disk.SampleCount == 1 && page.Graph.SampleCount == 1,
+                "the first visible I/O sample");
+
+            // Leave a UI update queued, then hide mid-interval. Neither that update nor hidden ticks may reach the graphs.
+            Add(20);
+            Advance(1500);
+            Add(30);
+            if (minimize) main.WindowState = WindowState.Minimized; else main.Hide();
+            Assert.True(main.ShellHidden);
+            Assert.Equal(IoStatsVisibility.HiddenWindow, hub.SamplingMode);
+            var reads = hub.ReadCounts;
+            Advance(500);
+            Add(40);
+            Advance(1000);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(reads, hub.ReadCounts);
+            Assert.Equal(1, net.SampleCount);
+            Assert.Equal(1, disk.SampleCount);
+            Assert.Equal(1, page.Graph.SampleCount);
+
+            if (minimize) main.WindowState = WindowState.Normal; else main.Show();
+            await BooruTestSupport.WaitAsync(() => net.SampleCount == 4 && disk.SampleCount == 4 && page.Graph.SampleCount == 4,
+                "the full I/O history on restore without another tick");
+            Assert.Equal(IoStatsVisibility.Window, hub.SamplingMode);
+            Assert.Equal(40d, net.PrimaryTrafficPeak);
+            Assert.Equal(80d, net.SecondaryTrafficPeak);
+            Assert.Equal(120d, disk.PrimaryTrafficPeak);
+            Assert.Equal(160d, disk.SecondaryTrafficPeak);
+            Assert.Equal(40d, page.Graph.PrimaryTrafficPeak);
+            Assert.Equal(120d, page.ReadGraph.PrimaryTrafficPeak);
+            Assert.Equal(160d, page.WriteGraph.PrimaryTrafficPeak);
+            Assert.Equal([10f, 20f, 30f, 40f], hub.Live(withSeries: true).Series.NetDown);
+        }, configure: config =>
+        {
+            config.StatsHeaderGraph = IoStatsDisplay.HeaderGraphNetworkAndDisk;
+            config.StatsSampleIntervalMs = 1000;
+            config.StatsPersist = false;
+            config.StatsTrayTooltip = false;
+        }, ioStats: hub);
+    }
+
     [Fact]
     public void RapidViewPreferenceChangesInOneBundlingWindowWriteTheLastValueOnce()
     {
@@ -402,7 +470,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
     // ---- shared fixture ----
 
     internal static void RunWithShell(Func<DesktopSessionHost, MainWindow, Task> body, Action<Config>? configure = null,
-        Action<string>? afterShutdown = null)
+        Action<string>? afterShutdown = null, IoStatsHub? ioStats = null)
     {
         BooruComponentDispatcher.Run(async () =>
         {
@@ -418,7 +486,7 @@ public sealed partial class HiddenShellAndPreferenceFlushTests
             configure?.Invoke(config);
             config.SaveConfig(profile);
 
-            await using (DesktopSessionHost host = new(profile, [],
+            await using (DesktopSessionHost host = new(profile, [], ioStats: ioStats,
                 updateSessionFactory: (path, settings) => new UpdateSession(path, settings, disableEnvironment: () => "1")))
             await using (var main = new MainWindow(host)
             {

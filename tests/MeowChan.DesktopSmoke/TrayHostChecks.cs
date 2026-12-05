@@ -87,8 +87,8 @@ internal static class TrayHostChecks
     {
         TrayIcon icon = TrayIcon.GetIcons(Application.Current!)!.Single();
         IoStatsHub hub = window.SessionHost.IoStats;
-        if (hub.SamplingMode != IoStatsVisibility.None)
-            throw new InvalidOperationException("A sampling timer runs while the window is hidden and idle: " + hub.SamplingMode + ".");
+        if (hub.SamplingMode != IoStatsVisibility.HiddenWindow)
+            throw new InvalidOperationException("The hidden window is not keeping its graph history: " + hub.SamplingMode + ".");
 
         Config original = window.SessionHost.Config.Clone();
         Config candidate = original.Clone();

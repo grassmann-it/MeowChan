@@ -28,6 +28,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     private readonly IDisposable _pageKeyContext;
     private IoStatsHub? _hub;
     private Func<string, string?>? _sourceName;
+    private Func<bool>? _canApplySnapshot;
     private IoStatsSnapshot? _last;
     private string? _netGraphName, _writeGraphName, _readGraphName;
     private bool _resetting;
@@ -71,10 +72,11 @@ public partial class StatisticsPage : UserControl, IDisposable
     internal event Action<string?>? DiagnosticsRequested;
 
     /// <summary>Connects the hub the Reset button clears and the lookup that turns a source id into its display name.</summary>
-    internal void Attach(IoStatsHub hub, Func<string, string?>? sourceName)
+    internal void Attach(IoStatsHub hub, Func<string, string?>? sourceName, Func<bool>? canApplySnapshot = null)
     {
         _hub = hub;
         _sourceName = sourceName;
+        _canApplySnapshot = canApplySnapshot;
     }
 
     public void Dispose()
@@ -184,7 +186,7 @@ public partial class StatisticsPage : UserControl, IDisposable
     /// <summary>Shows a snapshot of the hub. Only changed texts and rows are touched.</summary>
     internal void Apply(IoStatsSnapshot snapshot)
     {
-        if (_ended) return;
+        if (_ended || _canApplySnapshot?.Invoke() == false) return;
         bool retentionChanged = _last == null || _last.RetentionDays != snapshot.RetentionDays;
         _last = snapshot;
         if (retentionChanged) SetRetainedHeader(snapshot.RetentionDays);
@@ -404,7 +406,7 @@ public partial class StatisticsPage : UserControl, IDisposable
             if (!_ended)
             {
                 CloseConfirmation(focusReset: true);
-                Apply(hub.Snapshot());
+                if (_canApplySnapshot?.Invoke() != false) Apply(hub.Snapshot());
             }
         }
     }

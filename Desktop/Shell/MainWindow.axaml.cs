@@ -214,6 +214,7 @@ public partial class MainWindow : Window
         Opened -= OnMainWindowOpened;
         _hasOpened = true;
         UpdateShellHidden();
+        UpdateSpeedSamplingState();
         _mainWindowOpened.TrySetResult();
         PlatformSummary.LogOnce(this);
         RefreshClipboardMonitor();

@@ -2340,9 +2340,11 @@ Settings → **Session and window → Statistics** controls the sampling and per
 | Statistics saving interval (minutes) | 5 | 1 to 60 |
 | Most sources in the statistics | 64 | 8 to 256 |
 
-At the defaults, 120 readings at one second cover two minutes. When the window is
-hidden, sampling needs active downloads and the statistics tooltip option; hidden
-and idle does not run the sampling timer. The tray's statistics tooltip and its
+At the defaults, 120 readings at one second cover two minutes. Minimizing or
+hiding the window pauses graph updates, but readings still go into the same
+history at the same interval. The header and Statistics show that history when
+the window returns. If the tray tooltip is the only consumer, it samples at the
+tray interval while downloads are active. The tray's statistics tooltip and its
 two menu lines can each be disabled. Like the header, the tray reports MeowChan's
 own I/O counters rather than operating-system totals. The menu lines open Statistics.
 
