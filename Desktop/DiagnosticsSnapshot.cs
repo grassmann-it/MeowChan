@@ -47,7 +47,16 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
                     or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure);
                 DiagnosticKind kind = mediaProblem ? DiagnosticKind.Media
                     : work.CapturePending ? DiagnosticKind.Capture : DiagnosticKind.PendingWork;
-                entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:work", Texts.T("diagnostics.media"), snapshot.Title,
+                bool unconfirmedOnly = work.UnconfirmedTargets > 0 && !work.Media.Any(media => !media.RequiresTargetConfirmation
+                    && (media.Status is MeowChan.Persistence.MediaWorkStatus.NeedsIntervention or MeowChan.Persistence.MediaWorkStatus.Expired || media.HasFailure));
+                string category = unconfirmedOnly
+                    ? Texts.T("work.confirmLocation")
+                    : kind == DiagnosticKind.PendingWork
+                        ? Texts.T("diagnostics.mediaWaiting")
+                        : kind == DiagnosticKind.Capture
+                            ? Texts.T("nav.archive")
+                            : Texts.T("diagnostics.media");
+                entries.Add(new DiagnosticEntry($"thread:{thread.WatchId}:work", category, snapshot.Title,
                     status.Status + " · " + status.Progress, DiagnosticFailurePresentation.WatchUrl(snapshot.Url) + Environment.NewLine + DiagnosticFailurePresentation.FormatWork(work, status.Details), target) { ResourceId = snapshot.Id, Kind = kind, CheckAlso = work.CapturePending });
             }
             if (snapshot.Content?.CaptureFailure is FailureInfo capture)

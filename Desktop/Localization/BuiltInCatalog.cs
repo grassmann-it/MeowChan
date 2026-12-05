@@ -134,6 +134,7 @@ internal static class BuiltInCatalog
         ("diagnostics.platform", "Platform", "Plattform"),
         ("diagnostics.check", "Check error", "Abruffehler"),
         ("diagnostics.media", "Media error", "Medienfehler"),
+        ("diagnostics.mediaWaiting", "Media waiting", "Medien wartend"),
         ("diagnostics.request", "Request", "Anfrage"),
         ("diagnostics.attempt", "Attempt {0}", "Versuch {0}"),
         ("diagnostics.category", "Category", "Kategorie"),

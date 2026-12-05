@@ -6,9 +6,9 @@ internal static class InlineTextCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     {
-        ("work.retryTargetTitle", "Confirm download drive", "Download-Datenträger bestätigen"),
-        ("work.retryTargetHint", "The old download journal did not record a drive for this folder:\n{0}\n\nVerify that the intended drive is mounted there before you continue.", "Für diesen Ordner wurde im alten Download-Journal kein Datenträger gespeichert:\n{0}\n\nPrüfe vor dem Fortfahren, ob dort der beabsichtigte Datenträger eingehängt ist."),
-        ("work.retryTargetConfirm", "Confirm drive and retry", "Datenträger bestätigen und erneut versuchen"),
+        ("work.retryTargetTitle", "Confirm storage folder", "Speicherordner bestätigen"),
+        ("work.retryTargetHint", "This older entry does not yet record which drive this folder belongs to:\n{0}\n\nMake sure the intended drive is connected and reachable here. Saved files stay untouched; only missing files are retried.", "Für diesen älteren Eintrag ist noch kein Laufwerk für diesen Ordner gespeichert:\n{0}\n\nPrüfe, ob das gewünschte Laufwerk hier verbunden und erreichbar ist. Gespeicherte Dateien bleiben unverändert; nur fehlende Dateien werden erneut versucht."),
+        ("work.retryTargetConfirm", "Confirm folder and continue", "Ordner bestätigen und fortfahren"),
         ("archive.cleanup.title", "Clean up archive", "Archiv aufräumen"),
         ("archive.cleanup.state.candidate", "Candidate", "Kandidat"),
         ("archive.cleanup.state.protected", "Protected", "Geschützt"),
