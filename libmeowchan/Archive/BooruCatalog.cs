@@ -1581,15 +1581,11 @@ internal sealed class BooruCatalogStore
             throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
         try
         {
-            // Fails closed like any other damage: the serializer keeps the last of two equal names, so a second "posts"
-            // would replace the whole catalog with an empty one, and this store has no backup to fall back to.
-            if (JsonDuplicateProperties.Any(bytes, _json.MaxDepth))
-                throw new InvalidDataException("The Booru catalog repeats a property.");
-            // The DTOs retain caller-friendly null-to-empty normalization for programmatic construction. That
-            // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
-            // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw
-            // document first; missing keys keep their existing required/additive-key semantics below.
-            RejectExplicitNullCollections(bytes);
+            // Single-pass pre-deserialization check:
+            // 1. Fails closed on duplicate property names at any depth (including inside ignored extensions).
+            // 2. Rejects explicit JSON null on schema collections (DTO null-to-empty initializers would otherwise mask them),
+            //    without descending into ignored extensions whose arbitrary JSON may reuse the same spellings.
+            ValidateRawDocument(bytes, _json.MaxDepth);
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
@@ -1603,23 +1599,77 @@ internal sealed class BooruCatalogStore
         }
     }
 
-    private static void RejectExplicitNullCollections(ReadOnlySpan<byte> bytes)
+    private static void ValidateRawDocument(ReadOnlySpan<byte> bytes, int maxDepth)
     {
-        Utf8JsonReader reader = new(bytes);
-        while (reader.Read())
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        Utf8JsonReader reader = new(bytes, new JsonReaderOptions { MaxDepth = maxDepth });
+        Stack<HashSet<string>?> scopes = new();
+        Stack<HashSet<string>> pool = new();
+        int ignoredScopeCount = -1;
+        bool pendingCollection = false;
+        bool pendingIgnored = false;
+        bool hasExplicitNullCollection = false;
+        try
         {
-            if (reader.TokenType != JsonTokenType.PropertyName) continue;
-            bool collection = reader.ValueTextEquals("posts"u8) || reader.ValueTextEquals("watchers"u8)
-                || reader.ValueTextEquals("findings"u8) || reader.ValueTextEquals("tags"u8)
-                || reader.ValueTextEquals("media"u8) || reader.ValueTextEquals("knownPostIds"u8);
-            bool visit = collection || reader.ValueTextEquals("post"u8);
-            reader.Read();
-            if (collection && reader.TokenType == JsonTokenType.Null)
-                throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
-            // Only descend into catalog records and their claims. An ignored extension can
-            // contain arbitrary JSON, including a property with the same spelling.
-            if (!visit) reader.Skip();
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+                    case JsonTokenType.PropertyName:
+                        if (!scopes.Peek()!.Add(reader.GetString()!))
+                            throw new InvalidDataException("The Booru catalog repeats a property.");
+                        if (ignoredScopeCount < 0)
+                        {
+                            bool collection = reader.ValueTextEquals("posts"u8) || reader.ValueTextEquals("watchers"u8)
+                                || reader.ValueTextEquals("findings"u8) || reader.ValueTextEquals("tags"u8)
+                                || reader.ValueTextEquals("media"u8) || reader.ValueTextEquals("knownPostIds"u8);
+                            bool visit = collection || reader.ValueTextEquals("post"u8);
+                            pendingCollection = collection;
+                            pendingIgnored = !visit;
+                        }
+                        break;
+                    case JsonTokenType.StartObject:
+                        pendingCollection = false;
+                        scopes.Push(pool.Count > 0 ? pool.Pop() : new HashSet<string>(StringComparer.Ordinal));
+                        if (pendingIgnored)
+                        {
+                            pendingIgnored = false;
+                            if (ignoredScopeCount < 0) ignoredScopeCount = scopes.Count;
+                        }
+                        break;
+                    case JsonTokenType.StartArray:
+                        pendingCollection = false;
+                        scopes.Push(null);
+                        if (pendingIgnored)
+                        {
+                            pendingIgnored = false;
+                            if (ignoredScopeCount < 0) ignoredScopeCount = scopes.Count;
+                        }
+                        break;
+                    case JsonTokenType.EndObject:
+                        if (scopes.Count == ignoredScopeCount) ignoredScopeCount = -1;
+                        if (scopes.Pop() is { } closed && closed.Count <= 64)
+                        {
+                            closed.Clear();
+                            pool.Push(closed);
+                        }
+                        break;
+                    case JsonTokenType.EndArray:
+                        if (scopes.Count == ignoredScopeCount) ignoredScopeCount = -1;
+                        scopes.Pop();
+                        break;
+                    default:
+                        if (pendingCollection && reader.TokenType == JsonTokenType.Null)
+                            hasExplicitNullCollection = true;
+                        pendingCollection = false;
+                        pendingIgnored = false;
+                        break;
+                }
+            }
         }
+        catch (InvalidOperationException error) { throw new JsonException(error.Message, error); }
+        if (hasExplicitNullCollection)
+            throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
     }
 
     private static void ValidateSnapshot(BooruCatalogSnapshot snapshot)

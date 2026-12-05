@@ -56,6 +56,51 @@ public sealed class ProfileLease : IDisposable
     internal ProfileDatabaseGate DatabaseGate { get; }
     private readonly System.Collections.Generic.List<ProfileSqliteSession> _databaseSessions = new();
     private ProfileStorageKind? _storageKind;
+    private ProfileInspectionSnapshot? _startupInspection;
+    private long _booruCatalogInspections;
+
+    internal long BooruCatalogInspections => Interlocked.Read(ref _booruCatalogInspections);
+    internal void NoteBooruCatalogInspection() => Interlocked.Increment(ref _booruCatalogInspections);
+
+    internal void RecordStartupInspection(ProfileInspectionSnapshot snapshot)
+    {
+        lock (_sync) _startupInspection = snapshot;
+    }
+
+    internal ProfileInspectionSnapshot? TakeStartupInspection()
+    {
+        lock (_sync)
+        {
+            ProfileInspectionSnapshot? snapshot = _startupInspection;
+            _startupInspection = null;
+            return snapshot;
+        }
+    }
+
+    internal bool TryReadOpenDatabaseUserVersion(string path, out int userVersion)
+    {
+        userVersion = 0;
+        string full = Path.GetFullPath(path);
+        ProfileSqliteSession? session = null;
+        lock (_databaseSessions)
+        {
+            if (!IsHeld) return false;
+            foreach (ProfileSqliteSession existing in _databaseSessions)
+            {
+                if (ProfileSnapshot.PathComparer.Equals(existing.Path, full))
+                {
+                    session = existing;
+                    break;
+                }
+            }
+        }
+        if (session == null || !session.HasOpenConnection) return false;
+        using ProfileSqliteSession.SessionConnection db = session.ObserveExternalChanges();
+        using Microsoft.Data.Sqlite.SqliteCommand command = db.Connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version";
+        userVersion = checked((int)(long)command.ExecuteScalar()!);
+        return true;
+    }
 
     /// <summary>The connection session of <paramref name="path"/>, shared by every store of this lease on that file.</summary>
     internal ProfileSqliteSession GetDatabaseSession(string path,

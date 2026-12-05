@@ -47,6 +47,8 @@ internal sealed class ProfileSqliteSession
         (Interlocked.Read(ref _writerOpens), Interlocked.Read(ref _readerOpens), Interlocked.Read(ref _transientOpens),
             Interlocked.Read(ref _quiesces));
 
+    internal bool HasOpenConnection => Volatile.Read(ref _writer) != null || Volatile.Read(ref _reader) != null;
+
     /// <summary>The read-only connection; dispose the result to release it (it closes only when short-lived).</summary>
     internal SessionConnection Read() => Enter(write: false);
 
@@ -95,10 +97,10 @@ internal sealed class ProfileSqliteSession
             }
             if (_reader == null)
             {
-                _reader = OpenReader();
+                Volatile.Write(ref _reader, OpenReader());
                 _readerGeneration = Interlocked.Increment(ref _connectionGeneration);
             }
-            return new SessionConnection(this, pin, _reader, transient: false, _readerGeneration, _readerGate);
+            return new SessionConnection(this, pin, _reader!, transient: false, _readerGeneration, _readerGate);
         }
         catch
         {
@@ -121,7 +123,7 @@ internal sealed class ProfileSqliteSession
     private void Discard(SqliteConnection connection)
     {
         if (ReferenceEquals(connection, _writer)) { Volatile.Write(ref _writer, null); JournalMode = null; Synchronous = null; }
-        if (ReferenceEquals(connection, _reader)) _reader = null;
+        if (ReferenceEquals(connection, _reader)) Volatile.Write(ref _reader, null);
         connection.Dispose();
     }
 
@@ -133,7 +135,7 @@ internal sealed class ProfileSqliteSession
         {
             Interlocked.Increment(ref _quiesces);
             SqliteConnection? reader = _reader, writer = _writer;
-            _reader = null;
+            Volatile.Write(ref _reader, null);
             Volatile.Write(ref _writer, null);
             try
             {
