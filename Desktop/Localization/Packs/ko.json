@@ -1421,6 +1421,8 @@
     "detail.tileCount": "최대 썸네일 수",
     "detail.tileSize": "썸네일 크기(px)",
     "detail.read": "읽기",
+    "detail.folder": "폴더",
+    "detail.browser": "브라우저",
     "detail.title": "세부 정보",
     "detail.empty": "세부 정보를 보려면 스레드나 게시판을 선택하세요.",
     "detail.url": "URL",

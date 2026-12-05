@@ -1457,6 +1457,8 @@
     "detail.tileCount": "Максимальное число миниатюр",
     "detail.tileSize": "Размер миниатюр (пикс.)",
     "detail.read": "Читать",
+    "detail.folder": "Папка",
+    "detail.browser": "Браузер",
     "detail.title": "Подробности",
     "detail.empty": "Выберите тред или доску, чтобы увидеть подробности.",
     "detail.url": "URL",

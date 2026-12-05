@@ -1206,6 +1206,8 @@
     "detail.tileCount": "Numero massimo di miniature",
     "detail.tileSize": "Dimensione delle miniature (px)",
     "detail.read": "Leggi",
+    "detail.folder": "Cartella",
+    "detail.browser": "Browser",
     "detail.title": "Dettagli",
     "detail.empty": "Seleziona un thread o una board per vederne i dettagli.",
     "detail.url": "URL",

@@ -12,13 +12,16 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private bool _inspectorCheckIsThread = true;
-    private bool _inspectorCompactActions;
 
     private void LocalizeInspectorActions()
     {
         ApplyInspectorReadAndGallery();
         RefreshInspectorRemoveLabel();
         LocalizeInspectorCheck();
+        PresentInspectorAction(InspectorOpenFolderButton, "location.open-folder", Texts.T("detail.folder"));
+        PresentInspectorAction(InspectorOpenBrowserButton, "location.open-source", Texts.T("detail.browser"));
+        PresentInspectorOption(InspectorRetryAction, "watch.retry-media");
+        PresentInspectorOption(InspectorExportAction, "export.open-html-dialog");
         CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog");
         CommandBindings.Apply(InspectorRetryMenu, "watch.retry-media");
         SetInspectorIcon(InspectorMoreActions, "more-horizontal", "detail.moreActions");
@@ -44,22 +47,48 @@ public partial class MainWindow
 
     private void ApplyInspectorReadAndGallery()
     {
-        if (_inspectorCompactActions)
-            CommandBindings.Apply(InspectorReadPosts, "thread.read", InspectorReadReason, iconOnly: true);
-        else
-            CommandBindings.ApplyLabeled(InspectorReadPosts, "thread.read", Texts.T("detail.read"));
-        InspectorReadPosts.Classes.Set("icon-square", _inspectorCompactActions);
-        InspectorGallery.Classes.Set("icon-square", _inspectorCompactActions);
-        CommandBindings.Apply(InspectorGallery, "gallery.open",
-            iconOnly: _inspectorCompactActions, iconWithLabel: !_inspectorCompactActions);
+        // The reason a thread cannot be read yet stands in the tip RefreshInspectorLocalActions writes with every selection.
+        PresentInspectorAction(InspectorReadPosts, "thread.read", Texts.T("detail.read"));
+        PresentInspectorAction(InspectorGallery, "gallery.open", Texts.T("command.gallery.open.compact"));
     }
 
     private void LocalizeInspectorCheck()
     {
         string label = Texts.T(_inspectorCheckIsThread ? "check.action" : "check.boardAction");
-        CommandBindings.Apply(InspectorCheckButton, "watch.check", iconOnly: true);
-        string tip = CommandBindings.Tooltip("watch.check", visibleLabel: label);
-        SetInspectorControlText(InspectorCheckButton, label, tip);
+        PresentInspectorAction(InspectorCheckButton, "watch.check", label, name: label,
+            tip: CommandBindings.Tooltip("watch.check", visibleLabel: label));
+    }
+
+    /// <summary>
+    /// An action of the details row (ActionLabelRow): the command's catalog icon and a short label the row shows while it has room.
+    /// The accessible name is the command's full label (it contains the short one) and the tooltip names label and shortcut, so the
+    /// action is named also while only its icon shows.
+    /// </summary>
+    private static void PresentInspectorAction(Button button, string id, string label, string? name = null, string? tip = null)
+    {
+        SetInspectorActionContent(button, id, label);
+        CommandBindings.BindExisting(button, id);
+        SetInspectorControlText(button, name ?? CommandCatalog.Label(id), tip ?? CommandBindings.Tooltip(id));
+    }
+
+    /// <summary>
+    /// An optional action of the details row: the button of a command the row's "More" menu also carries. The Downloads page routes the
+    /// command's shortcut to the selection itself, so the button is not registered as a shortcut target.
+    /// </summary>
+    private static void PresentInspectorOption(Button button, string id)
+    {
+        string label = CommandCatalog.Label(id);
+        // A parked button is counted with the width it last had on the row; another label (language change) is another width.
+        bool relabelled = button.Content is not MeowChan.Desktop.Controls.GalleryToolbarActionContent current || current.Text != label;
+        SetInspectorActionContent(button, id, label);
+        SetInspectorControlText(button, label, CommandBindings.Tooltip(id));
+        if (relabelled) MeowChan.Desktop.Controls.ActionLabelRow.ForgetWidth(button);
+    }
+
+    private static void SetInspectorActionContent(Button button, string id, string label)
+    {
+        if (button.Content is MeowChan.Desktop.Controls.GalleryToolbarActionContent content) content.Text = label;
+        else button.Content = new MeowChan.Desktop.Controls.GalleryToolbarActionContent(CommandBindings.Icon(id, 16), label);
     }
 
     private static void SetInspectorIcon(ContentControl control, string icon, string labelKey)
@@ -84,15 +113,29 @@ public partial class MainWindow
 
     private void OnInspectorSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        bool compact = e.NewSize.Width < 320;
-        if (_inspectorCompactActions != compact)
-        {
-            _inspectorCompactActions = compact;
-            ApplyInspectorReadAndGallery();
-        }
+        // The action row fits its labels to its own width (ActionLabelRow); nothing here switches them at a fixed panel width.
         InspectorStatusChip.MaxWidth = Math.Max(80, e.NewSize.Width * .43);
         ApplyInspectorHeight(Bounds.Height is > 0 and < 760);
     }
+
+    /// <summary>
+    /// Which optional actions the selection offers to the details row. Export: one thread. Retry: threads of which one can retry, unless the
+    /// error section already shows its own retry button for the single thread. The row shows them only while it has room; the "More"
+    /// menu carries each one exactly while the row does not (<see cref="OnInspectorMoreActionsOpening"/>).
+    /// </summary>
+    private void RefreshInspectorOptions(ThreadRow[] threads, bool retryShownInErrorSection)
+    {
+        bool hasThreads = DownloadsTabs.SelectedIndex != 1 && threads.Length > 0;
+        bool single = hasThreads && threads.Length == 1;
+        MeowChan.Desktop.Controls.ActionLabelRow.SetOffered(InspectorExportAction, single);
+        MeowChan.Desktop.Controls.ActionLabelRow.SetOffered(InspectorRetryAction,
+            hasThreads && !(single && retryShownInErrorSection) && Array.Exists(threads, thread => thread.CanRetryMedia));
+        // The retry button mirrors the menu entry's enabled state, which the menu refreshed only when it opened.
+        RefreshMediaRetryControls();
+    }
+
+    // The button stands for the menu entry of the same name: one thread retries that thread, several retry the selection.
+    private void OnInspectorRetryActionClick(object? sender, RoutedEventArgs e) => OnRetryMissingMediaClick(InspectorRetryMenu, e);
 
     private void OnInspectorMoreActionsOpening(object? sender, EventArgs e)
     {
@@ -107,9 +150,18 @@ public partial class MainWindow
             ? CreateUserPriorityMenuItems(rows, CanPrioritize(), CanPrioritize, IsCurrentUserPriorityRow,
                 (targets, high) => ApplyFrozenUserPriority(targets, high))
             : null;
-        InspectorHtmlExport.IsVisible = single;
+        // An action that stands on the row has no second entry here (one place per action at a time).
+        bool exportEntry = single;
+        bool retryEntry = hasThreads && (!single || !InspectorMediaRetryButton.IsEffectivelyVisible);
+        InspectorHtmlExport.IsVisible = exportEntry && !MeowChan.Desktop.Controls.ActionLabelRow.OnRow(InspectorExportAction);
         InspectorCopyUrlMenu.IsVisible = InspectorCopyDirectoryMenu.IsVisible = InspectorSourceDetails.IsVisible;
-        InspectorRetryMenu.IsVisible = hasThreads && (!single || !InspectorMediaRetryButton.IsEffectivelyVisible);
+        InspectorRetryMenu.IsVisible = retryEntry && !MeowChan.Desktop.Controls.ActionLabelRow.OnRow(InspectorRetryAction);
+        // "More" never opens empty: when the row carries everything the menu would hold, the menu repeats those actions.
+        if (!InspectorHtmlExport.IsVisible && !InspectorCopyUrlMenu.IsVisible && !InspectorPriorityMenu.IsVisible && !InspectorRetryMenu.IsVisible)
+        {
+            InspectorHtmlExport.IsVisible = exportEntry;
+            InspectorRetryMenu.IsVisible = retryEntry;
+        }
         RefreshMediaRetryControls();
     }
 }

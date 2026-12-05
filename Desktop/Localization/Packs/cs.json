@@ -1224,6 +1224,8 @@
     "detail.tileCount": "Maximální počet dlaždic",
     "detail.tileSize": "Velikost dlaždic (px)",
     "detail.read": "Číst",
+    "detail.folder": "Složka",
+    "detail.browser": "Prohlížeč",
     "detail.title": "Podrobnosti",
     "detail.empty": "Vyberte vlákno nebo board, abyste viděli podrobnosti.",
     "detail.url": "URL",
