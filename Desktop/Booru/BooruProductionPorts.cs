@@ -358,19 +358,25 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
             if (!_originals.AllowsResultContent(claim, post.ObservationStamp, stored, out BooruPostClaim current))
                 return null;
+            bool undated = post.ObservationStamp == 0;
             BooruPost metadata = post.Post;
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
-                || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
+            bool hasRating = claim.Fields.HasFlag(BooruPostClaimPresence.Rating);
+            bool hasTags = claim.Fields.HasFlag(BooruPostClaimPresence.Tags);
+            bool hasScore = claim.Fields.HasFlag(BooruPostClaimPresence.Score);
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!hasRating || !undated &&
+                (claim.Rating != current.Rating || claim.RawRating != current.RawRating)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
                     Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
-                || !claim.Tags.SequenceEqual(current.Tags)))
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!hasTags || !undated && !claim.Tags.SequenceEqual(current.Tags)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
                     Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray() };
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
-                || claim.Score != current.Score))
+            if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!hasScore || !undated && claim.Score != current.Score))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };
-            return ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
+            BooruPostView projected = ReferenceEquals(metadata, post.Post) ? post : post.WithContent(metadata);
+            if (!undated || !hasRating) return projected;
+            return current.Rating > claim.Rating
+                ? projected.WithPresentedRating((BooruRating)current.Rating, current.RawRating)
+                : projected.WithPresentedRating((BooruRating)claim.Rating, claim.RawRating);
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {

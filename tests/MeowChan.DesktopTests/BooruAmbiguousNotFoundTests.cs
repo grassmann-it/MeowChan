@@ -205,6 +205,7 @@ public sealed class BooruAmbiguousNotFoundTests
 
     private sealed class TrackingHoldQueuePort : IBooruQueuePort
     {
+        public event Action? LocalStatesChanged { add { } remove { } }
         internal int ActiveHolds { get; private set; }
         internal bool HeldDuringObserve { get; private set; }
 

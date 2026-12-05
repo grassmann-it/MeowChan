@@ -7,6 +7,7 @@ using MeowChan.Archive;
 using MeowChan.Gallery;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
@@ -206,6 +207,41 @@ public sealed partial class BooruOriginalWithdrawalTests
         Assert.Equal(effective.Post.Id, Assert.Single(restored.View.HiddenPosts));
         Assert.Equal(BooruCodes.ContentBlocked, (await restarted.Port.LoadOriginalAsync(effective, BooruLoadOrigin.Search,
             default)).Code);
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Theory]
+    [InlineData("blocked_tag")]
+    [InlineData("score:<5")]
+    [InlineData("catalog_tag")]
+    [InlineData("-score:<15")]
+    public async Task RestoredPreviewRetainsBothClaimsForLaterRuleChanges(string blacklist)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        BooruWorkspaceContent content = GeneralOnly();
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn, content);
+        using BooruSearchModel search = target.Workbench();
+        BooruSearchTabs tabs = new(search);
+        BooruPost cached = GeneralPost(target);
+        cached = cached with { Fields = cached.Fields | BooruFieldPresence.Score, Score = 1,
+            Tags = [new("blocked_tag", BooruTagCategory.General)] };
+        session.Catalog.UpsertPost(BooruClaimMapper.Map(cached with
+        {
+            Score = 20, Tags = [new("catalog_tag", BooruTagCategory.General)]
+        }, "e621", target.Key.InstanceId), DateTimeOffset.UnixEpoch);
+        BooruSearchTabTarget saved = new("e621", target.Key.InstanceId, null, "cat", Rows: [new(cached, [1, 2, 3])]);
+
+        tabs.RestoreTargets(new(0, [search.RevalidateSavedTarget(saved)]));
+        Assert.NotEmpty(Assert.Single(search.View.Rows).PreviewBytes!);
+        Assert.Equal(1, Assert.Single(tabs.CaptureTargets().Tabs[0]!.Rows!).Post.Score);
+
+        BooruContentProfileSnapshot tightened = GeneralOnly(blacklist).Snapshot;
+        Assert.Null(tightened.Filter.FirstInvalidRule);
+        content.Publish(tightened);
+        Assert.Empty(search.View.Rows);
+        Assert.Equal(cached.Id, Assert.Single(search.View.HiddenPosts));
         Assert.Empty(cdn.Requests);
     }
 
