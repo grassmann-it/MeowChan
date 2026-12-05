@@ -293,6 +293,12 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private async Task ReleaseSharedSlotAsync(SharedHostEntry entry, WorkerConnection connection, PluginWorkerIdentity slotIdentity)
     {
         using IDisposable gateLease = await entry.Gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+        bool detachSlot;
+        lock (_sync) detachSlot = entry.ActiveSlots > 1 && connection.IsAlive;
+        // Keep both counts charged while the slot still occupies the worker. The
+        // last slot does not need an unload since the entire process is retired.
+        if (detachSlot) await connection.DetachSlotAsync(slotIdentity).ConfigureAwait(false);
+
         bool disposeProcess;
         lock (_sync)
         {
@@ -306,22 +312,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                 if (ReferenceEquals(entry.Connection, connection)) entry.Connection = null;
             }
         }
-        if (!disposeProcess)
-        {
-            await connection.DetachSlotAsync(slotIdentity).ConfigureAwait(false);
-            if (!connection.IsAlive)
-            {
-                lock (_sync)
-                {
-                    entry.Retired = true;
-                    _sharedHosts.Remove(entry);
-                    if (ReferenceEquals(entry.Connection, connection)) entry.Connection = null;
-                }
-                await connection.DisposeAsync().ConfigureAwait(false);
-            }
-            return;
-        }
-        await connection.DisposeAsync().ConfigureAwait(false);
+        if (disposeProcess) await connection.DisposeAsync().ConfigureAwait(false);
     }
 
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
