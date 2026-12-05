@@ -193,6 +193,27 @@ public sealed class DialogFooterBudgetTests : IDisposable
         Assert.True(tooWide.Count == 0, "These footer verbs need more than one footer line: " + string.Join(", ", tooWide));
     }
 
+    // ---- first run -------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void FirstRunFooterActionsKeepOneRowAtTheirOwnMinimumInEveryLanguage()
+    {
+        // Both footer buttons show an icon before the label (16 dip icon + 4 dip gap); the pair must stay on one
+        // WrapPanel row at the dialog's own minimum, otherwise the primary action moves to a second row and the
+        // footer's top shifts between languages (the GUI smoke locks both actions to the same top).
+        const double IconAndGap = 20;
+        double inner = FirstRunSetupWindow.FooterActionsMinimumWidth - 2 * SideInset;
+        foreach (string code in Codes())
+        {
+            Texts.SetLanguage(code);
+            double later = ButtonWidth(Texts.T("setup.later")) + IconAndGap;
+            double apply = ButtonWidth(Texts.T("setup.accept"), semiBold: true) + IconAndGap;
+            Assert.True(WrapRows(new[] { later, apply }, inner) == 1,
+                code + ": the two footer actions need " + Math.Ceiling(later + apply + ItemGap) + " of " + inner
+                + " dip at the first-run dialog's minimum width.");
+        }
+    }
+
     private static string Source(string path, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", path));
 }
