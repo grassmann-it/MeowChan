@@ -119,7 +119,6 @@ public sealed partial class MediaPage
             MediaAudioMap result = await MediaLibraryAudioScanner.ScanAsync(snapshot, current, async (entry, token) =>
             {
                 if (!waited) { waited = true; await WaitForFirstThumbnailWaveAsync(token).ConfigureAwait(false); }
-                if (BooruMediaIdentity.IsBooruThread(entry.Thread) && !AllowsBooruAudioProbe(entry)) return null;
                 return await OpenForAudioProbeAsync(manifests, entry, token).ConfigureAwait(false);
             },
                 (map, progress) => Post(map, progress), cachePath, scan.Token, AudioCacheLimits?.Invoke()).ConfigureAwait(false);
@@ -151,13 +150,17 @@ public sealed partial class MediaPage
     private bool AllowsBooruAudioProbe(MediaLibraryEntry entry) =>
         new MediaContentBoundary(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog).Allows(entry);
 
-    private static async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
+    internal async Task<Stream?> OpenForAudioProbeAsync(RecentManifestViews manifests, MediaLibraryEntry entry, CancellationToken token)
     {
         if (entry.Directory == null || entry.AssetId == null) return null;
+        bool booru = entry.BooruPostId is not null || BooruMediaIdentity.IsBooruThread(entry.Thread);
+        if (booru && !AllowsBooruAudioProbe(entry)) return null;
         MediaAssetSnapshot manifest;
         try { manifest = await manifests.ReadAsync(entry.Directory, token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         // Only the file the index recorded: same hash in the manifest and the same length on disk.
+        if (booru && !AllowsBooruAudioProbe(entry)) return null;
+        token.ThrowIfCancellationRequested();
         return MediaLibraryAudioScanner.OpenForProbe(manifest.FindById(entry.AssetId), entry.Sha256, entry.Length);
     }
 
