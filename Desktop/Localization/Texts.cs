@@ -461,7 +461,8 @@ public static class Texts
         or "booru.ui.post.rating" or "booru.ui.query.hint" or "detail.board" or "detail.error"
         or "detail.noError" or "detail.progress" or "detail.queue" or "detail.source" or "detail.thread"
         or "downloads.copySessionUrls" or "downloads.copySessionUrlsHint" or "downloads.searchClose"
-        or "downloads.searchCloseTip" or "gallery.tiles" or "reader.sidebar.noMedia"
+        or "downloads.searchCloseTip" or "downloads.watcher.counts" or "downloads.watcher.findingRow"
+        or "gallery.tiles" or "reader.sidebar.noMedia"
         or "reader.sidebar.threadNoMedia" or "readerFind.close" or "settings.reader.pageSize"
         or "settings.reader.pageSize.hint" or "tagging.page.progress.done" or "tagging.page.subtitle"
         or "tags.close"
@@ -510,7 +511,7 @@ public static class Texts
             or "settings.galleryWheel.hint" or "settings.galleryWheel.browse" or "settings.galleryWheel.zoom" => placeholders.Count == 0,
         "work.retryFailed" or "booru.ui.status.rateLimited" or "booru.ui.status.cooldown" or "booru.ui.status.pluginMismatch"
             or "booru.ui.repair.blocked" or "booru.ui.post.score" or "booru.ui.post.favorites" or "booru.ui.post.favorites.one"
-            or "booru.ui.post.openTip" or "booru.media.detail.title" => placeholders.SetEquals(["{0}"]),
+            or "booru.ui.post.openTip" or "booru.media.detail.title" or "plugins.filesHint" => placeholders.SetEquals(["{0}"]),
         "booru.ui.add.post" or "tagging.page.continue" or "tags.quick.fieldHint" => placeholders.SetEquals(["{0}", "{1}"]),
         "booru.ui.watchers.catalogSize" => placeholders.SetEquals(["{0}", "{1}", "{2}", "{3}", "{4}", "{5}"]),
         _ => false
