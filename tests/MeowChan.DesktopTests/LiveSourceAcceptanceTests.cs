@@ -88,11 +88,12 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             foreach ((string id, string name) in Names)
                 result.DescribedNames[id] = Assert.Single(plugins.Sources, source => source.Name == id).NiceName;
             Assert.Equal(Names.OrderBy(row => row.Key), result.DescribedNames.OrderBy(row => row.Key));
+            string[] deliveredManifests = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "plugins"), "*.plugin.json");
             var installed = await plugins.ProfileStore.ReadAsync();
-            Assert.Equal(16, installed.Plugins.Count);
+            Assert.Equal(deliveredManifests.Length, installed.Plugins.Count);
             revisions = installed.Plugins.ToDictionary(plugin => plugin.PluginId, plugin => plugin.Active!.ExecutionRevision);
             var active = Assert.Single(installed.Plugins, plugin => plugin.PluginId == selection.PluginId).Active!;
-            Assert.Equal(Names[selection.SourceId], active.Description.Name);
+            Assert.Equal(Names[selection.SourceId], Assert.Single(active.Description.Sources, source => source.SourceId == selection.SourceId).Name);
             result.ExecutionRevision = active.ExecutionRevision;
             result.ActiveAssemblySha256 = active.Artifact.AssemblySha256;
             var candidate = Assert.Single(installed.Plugins.Single(plugin => plugin.PluginId == selection.PluginId).Candidates);
@@ -107,6 +108,12 @@ public sealed class LiveSourceAcceptanceTests(ITestOutputHelper output)
             Assert.True(adapter.IsBoardUri(new Uri(selection.BoardUrl)));
             Assert.True(adapter.IsThreadUri(new Uri(selection.ThreadUrl)));
             Assert.Equal(0, live.ActualNetworkSends);
+            if (!adapter.Enabled)
+            {
+                SourceToggleResult toggle = await host.SetSourceEnabledAsync(selection.PluginId, selection.SourceId, true);
+                Assert.True(toggle.Succeeded, toggle.ErrorMessage);
+                Assert.True(adapter.Enabled);
+            }
             result.Outcomes[stage] = "PASS";
             live.BeforeOriginal = async token =>
             {

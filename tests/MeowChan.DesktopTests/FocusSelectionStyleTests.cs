@@ -51,7 +51,7 @@ public sealed class FocusSelectionStyleTests
     {
         XElement style = Assert.Single(Styles().Elements(A + "Style").Where(element =>
             element.Elements(A + "Setter").Any(setter => (string?)setter.Attribute("Property") == "FocusAdorner")
-            && ((string?)element.Attribute("Selector"))!.Contains("ListBoxItem", StringComparison.Ordinal)));
+            && ((string?)element.Attribute("Selector"))!.Contains("SelectableTextBlock", StringComparison.Ordinal)));
         string[] selectors = ((string)style.Attribute("Selector")!).Split(", ");
         // ToggleSwitch and TabItem (AX-05) are separate entries: a type selector does not match derived types, so "ToggleButton" never reached the switch.
         foreach (string expected in new[] { "Button", "ToggleButton", "ToggleSwitch", "TabItem", "TextBox", "ComboBox", "NumericUpDown", "CheckBox", "RadioButton", "Slider", "ListBoxItem", "SelectableTextBlock" })

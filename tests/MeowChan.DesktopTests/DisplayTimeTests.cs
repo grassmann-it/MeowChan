@@ -82,7 +82,7 @@ public sealed class DisplayTimeTests : IDisposable
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
             Texts.SetLanguage("de");
             Assert.Equal("15:55", BooruText.ShortFindingTime(Now, Now));
-            Assert.Equal(Now.ToLocalTime().ToString("M", Texts.Culture),
+            Assert.Equal(Now.AddDays(-1).ToLocalTime().ToString("M", Texts.Culture),
                 BooruText.ShortFindingTime(Now.AddDays(-1), Now));
         }
         finally { CultureInfo.CurrentCulture = system; }
