@@ -156,15 +156,16 @@ public sealed class OpaqueIdentityTests
         await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, canonical, "opaque legacy", SourceThreadState.Archived,
                 new[] { new SourcePost("1", 0, SourceFieldPresence.Attachments, Attachments: new[]
-                { new SourceAttachment(0, "image", "original", new Uri("https://opaque.test/media/0"), "legacy.jpg", ".jpg", 1) }) }))), description);
-        using Images images = new();
+                { new SourceAttachment(0, "image", "original", new Uri("https://opaque.test/media/0"), "legacy.jpg", ".jpg",
+                    MeowChan.Tests.ChanImageFixture.Jpeg.Length) }) }))), description);
+        using Images images = new(MeowChan.Tests.ChanImageFixture.Jpeg);
         using HttpClient media = new(images, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
         await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600);
         AdmissionResult admitted = await registry.AddAsync(canonical.AbsoluteUri);
         await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == 1);
-        Assert.Equal(new byte[] { 0 }, await File.ReadAllBytesAsync(Path.Combine(admitted.Thread!.DownloadDirectory, "image.jpg")));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Jpeg, await File.ReadAllBytesAsync(Path.Combine(admitted.Thread!.DownloadDirectory, "image.jpg")));
         Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(unrelated));
     }
 
@@ -181,10 +182,10 @@ public sealed class OpaqueIdentityTests
         } } };
     }
 
-    private sealed class Images : HttpMessageHandler
+    private sealed class Images(byte[]? image = null) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new ByteArrayContent(new[] { byte.Parse(request.RequestUri!.Segments.Last()) }), RequestMessage = request });
+            { Content = new ByteArrayContent(image ?? [byte.Parse(request.RequestUri!.Segments.Last())]), RequestMessage = request });
     }
 }

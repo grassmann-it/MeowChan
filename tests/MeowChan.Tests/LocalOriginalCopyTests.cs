@@ -12,8 +12,8 @@ namespace MeowChan.Tests;
 
 public sealed class LocalOriginalCopyTests
 {
-    private static readonly byte[] Bytes = [11, 12, 13, 14, 15];
-    private static readonly byte[] Changed = [15, 14, 13, 12, 11];
+    private static readonly byte[] Bytes = ChanImageFixture.Jpeg;
+    private static readonly byte[] Changed = ChanImageFixture.AlternateJpeg();
 
     [Fact]
     public async Task StrongExpectationCopiesAnotherThreadsMeasuredOriginalAndCommitsOnlyTargetBinding()

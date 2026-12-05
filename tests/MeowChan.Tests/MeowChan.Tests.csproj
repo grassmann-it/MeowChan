@@ -27,5 +27,6 @@
   <ItemGroup>
     <Compile Include="../../Shared/TemporaryWorkspacePaths.cs" Link="TestSupport/TemporaryWorkspacePaths.cs" />
     <Compile Include="../Shared/MediaScaleFixture.cs" Link="TestSupport/MediaScaleFixture.cs" />
+    <Compile Include="../Shared/ChanImageFixture.cs" Link="TestSupport/ChanImageFixture.cs" />
   </ItemGroup>
 </Project>

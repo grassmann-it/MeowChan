@@ -58,6 +58,7 @@ public sealed class PluginAttachmentExtensionTests
     private sealed class Images : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]), RequestMessage = request });
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new ByteArrayContent(MeowChan.Tests.ChanImageFixture.Png), RequestMessage = request });
     }
 }

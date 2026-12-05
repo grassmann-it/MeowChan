@@ -176,6 +176,6 @@ public sealed class WarmWatchAdmissionTests
     private sealed class MediaHttp : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(MeowChan.Tests.ChanImageFixture.Png) });
     }
 }

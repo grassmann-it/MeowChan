@@ -42,7 +42,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
             HttpResponseMessage ok = new(HttpStatusCode.OK) { RequestMessage = request };
             try
             {
-                ByteArrayContent content = new([1, 2, 3, 4]);
+                ByteArrayContent content = new(ChanImageFixture.Jpeg);
                 try { ok.Content = content; }
                 catch { content.Dispose(); throw; }
                 return Task.FromResult(ok);
@@ -126,7 +126,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
             }
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                RequestMessage = request, Content = new ByteArrayContent([1, 2, 3])
+                RequestMessage = request, Content = new ByteArrayContent(ChanImageFixture.Jpeg)
             };
         });
 
@@ -197,7 +197,7 @@ public sealed class DownloadQueueRateLimitBackoffTests
             HttpResponseMessage ok = new(HttpStatusCode.OK) { RequestMessage = request };
             try
             {
-                ByteArrayContent content = new([5, 6, 7]);
+                ByteArrayContent content = new(ChanImageFixture.Jpeg);
                 try { ok.Content = content; }
                 catch { content.Dispose(); throw; }
                 return Task.FromResult(ok);

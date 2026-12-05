@@ -1,5 +1,4 @@
 using System;
-using System.Buffers.Binary;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,17 +43,6 @@ internal static class MediaMimeValidation
         ArgumentException.ThrowIfNullOrWhiteSpace(expected);
         return new SignatureValidatingStream(body, expected);
     }
-
-    internal static bool HasKnownMediaSignature(ReadOnlySpan<byte> bytes)
-        => SignatureMatches("image/jpeg", bytes) || SignatureMatches("image/png", bytes)
-            || SignatureMatches("image/gif", bytes) || SignatureMatches("image/webp", bytes)
-            || SignatureMatches("video/webm", bytes) || SignatureMatches("application/zip", bytes)
-            || SignatureMatches("application/pdf", bytes)
-            // ISO BMFF: recognize the file type box without restricting the major brand
-            // (MP4, AVIF, etc.). This is a format hint, not a decoder or the Booru check.
-            || (bytes.Length >= 12 && bytes[0] == 0 && bytes[4..8].SequenceEqual("ftyp"u8)
-                && BinaryPrimitives.ReadUInt32BigEndian(bytes) is 1 or >= 16)
-            || (bytes.Length >= 14 && bytes[..2].SequenceEqual("BM"u8) && bytes[6..10].SequenceEqual("\0\0\0\0"u8));
 
     private static string? Normalize(string? value)
     {

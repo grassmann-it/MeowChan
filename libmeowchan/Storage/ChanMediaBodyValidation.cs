@@ -5,7 +5,7 @@ using System.IO;
 using System.Text;
 
 /// <summary>Sniffs the logical start of a Chan download, not the start of its latest HTTP response.</summary>
-internal sealed class ChanMediaBodyValidation(bool expectBinaryWithHtmlHeader, long? rangeValidatedLength)
+internal sealed class ChanMediaBodyValidation(bool requireMediaSignature, long? rangeValidatedLength)
 {
     private readonly byte[] _start = new byte[512];
     private int _length;
@@ -23,7 +23,7 @@ internal sealed class ChanMediaBodyValidation(bool expectBinaryWithHtmlHeader, l
         if (_accepted) return;
         AppendPrefix(bytes);
         ReadOnlySpan<byte> start = _start.AsSpan(0, _length);
-        if (MediaMimeValidation.HasKnownMediaSignature(start))
+        if (requireMediaSignature && ChanMediaFormats.HasSignature(start))
         {
             _accepted = true;
             return;
@@ -32,9 +32,8 @@ internal sealed class ChanMediaBodyValidation(bool expectBinaryWithHtmlHeader, l
         // A short read of a range-validated object is still a retryable transport
         // failure. Let the store diagnose it before passing judgment on a short prefix.
         if (_length < _start.Length && (!endOfStream || rangeValidatedLength is long length && _length < length)) return;
-        // Unknown attachments are not subject to a closed format allowlist. Retain the
-        // old HTML-header guard for known binary extensions only when magic is absent.
-        if (start.IsEmpty || StartsWithHtml(start) || expectBinaryWithHtmlHeader)
+        // Unknown attachments keep the old HTML sniff rather than requiring media magic.
+        if (start.IsEmpty || requireMediaSignature || StartsWithHtml(start))
             throw new InvalidDataException();
         _accepted = true;
     }

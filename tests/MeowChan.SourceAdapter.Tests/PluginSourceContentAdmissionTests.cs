@@ -150,7 +150,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         MediaWork before = Assert.Single(store.LoadMedia(Url, generation));
         Assert.Equal(MediaWorkStatus.Succeeded, before.Status);
         string path = before.DestinationPath;
-        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         Assert.Equal(1, f.HttpRequests);
 
         bool IsDestinationDownloaded() => (bool)typeof(BaseThread)
@@ -173,7 +173,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         else if (change != "expired")
         {
             string replacement = path + ".replacement";
-            await File.WriteAllBytesAsync(replacement, change == "replaced" ? [3, 2, 1] : [1, 2, 3]);
+            await File.WriteAllBytesAsync(replacement, change == "replaced" ? CorruptPng() : MeowChan.Tests.ChanImageFixture.Png);
             File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
             File.Move(replacement, path, overwrite: true);
         }
@@ -214,10 +214,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         }
         Assert.Equal(MediaWorkStatus.Succeeded, after.Status);
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
-        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         Assert.Equal(change is "missing" or "missingExpired" or "replaced" ? 2 : 1, f.HttpRequests);
         if (change == "replaced")
-            Assert.Equal(new byte[] { 3, 2, 1 }, await File.ReadAllBytesAsync(
+            Assert.Equal(CorruptPng(), await File.ReadAllBytesAsync(
                 Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, Path.GetFileName(path) + ".corrupt-*"))));
         if (change is "expired" or "equalBytesNewIdentity" or "manifestRevision" || change == "destinationPending" && !canProve)
             Assert.Contains(((IEnumerable)Property(Call(run, "Snapshot")!, "Events")!).Cast<object>(),
@@ -258,13 +258,13 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         DateTime timestamp = File.GetLastWriteTimeUtc(path);
         if (mutation == "replace")
         {
-            await File.WriteAllBytesAsync(path + ".replacement", [3, 2, 1]);
+            await File.WriteAllBytesAsync(path + ".replacement", CorruptPng());
             File.SetLastWriteTimeUtc(path + ".replacement", timestamp);
             File.Move(path + ".replacement", path, overwrite: true);
         }
         if (mutation == "rewrite")
         {
-            await File.WriteAllBytesAsync(path, [3, 2, 1]);
+            await File.WriteAllBytesAsync(path, CorruptPng());
             File.SetLastWriteTimeUtc(path, timestamp);
         }
 
@@ -287,7 +287,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Equal(mutation == "unchanged" ? 1 : 2, f.HttpRequests);
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));
         Assert.Equal(before.CommittedAssetId, after.CommittedAssetId);
-        Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.Png, await File.ReadAllBytesAsync(path));
         if (mutation == "unchanged")
         {
             Assert.Equal(before, after);
@@ -296,7 +296,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         }
         Assert.Equal(0, ((IDictionary)Field(f.Queues[1], "_scheduled")).Count);
 
-        await File.WriteAllBytesAsync(before.DestinationPath, [3, 2, 1]);
+        await File.WriteAllBytesAsync(before.DestinationPath, CorruptPng());
         await using ArchiveReader reader = await f.Content.OpenReaderAsync().WaitAsync(Deadline);
         Type checker = typeof(Registry).Assembly.GetType("MeowChan.Archive.ArchiveLocalFileCheck", throwOnError: true)!;
         Task check = (Task)checker.GetMethod("RunAsync", BindingFlags.Static | BindingFlags.NonPublic)!
@@ -1033,11 +1033,12 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         {
             Interlocked.Increment(ref Requests);
             if (ServeMedia)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(MeowChan.Tests.ChanImageFixture.Png) });
             throw new InvalidOperationException("Plugin admission regression must never send HTTP.");
         }
     }
 
+    private static byte[] CorruptPng() => MeowChan.Tests.ChanImageFixture.Png.Reverse().ToArray();
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static object? Property(object owner, string name) => owner.GetType().GetProperty(name, Hidden)!.GetValue(owner);
     private static object Field(object owner, string name) => owner.GetType().GetField(name, Hidden)!.GetValue(owner)!;

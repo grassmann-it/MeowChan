@@ -65,8 +65,8 @@ public sealed class VariantArchiveTests
         ArchivedThreadView view = (await reader.ReadThreadAsync(new ResourceId("variants", "b", "1")))!;
         CapturedAttachment[] captured = view.GetPosts().Single().Attachments!.ToArray();
         Assert.NotEqual(captured[0].PlannedPath, captured[1].PlannedPath);
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(captured[0].PlannedPath!));
-        Assert.Equal(new byte[] { 5, 6, 7, 8 }, await File.ReadAllBytesAsync(captured[1].PlannedPath!));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.PngLandscape, await File.ReadAllBytesAsync(captured[0].PlannedPath!));
+        Assert.Equal(MeowChan.Tests.ChanImageFixture.PngPortrait, await File.ReadAllBytesAsync(captured[1].PlannedPath!));
         MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(view.Summary.MediaDirectory);
         Assert.Equal(2, assets.Count);
         Assert.Contains(assets.GetPage(), asset => asset.MediaIdentifier == "x--preview" && asset.Variant == "original");
@@ -80,6 +80,7 @@ public sealed class VariantArchiveTests
     private sealed class Images : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.Contains("original", StringComparison.Ordinal) ? new byte[] { 1, 2, 3, 4 } : new byte[] { 5, 6, 7, 8 }), RequestMessage = request });
+        { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.Contains("original", StringComparison.Ordinal)
+            ? MeowChan.Tests.ChanImageFixture.PngLandscape : MeowChan.Tests.ChanImageFixture.PngPortrait), RequestMessage = request });
     }
 }

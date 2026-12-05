@@ -16,7 +16,7 @@ public sealed partial class DownloadRoutingTests
 {
     private const string Url = "https://boards.4chan.org/g/thread/123";
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");
-    private static readonly byte[] Bytes = [1, 4, 9, 16];
+    private static readonly byte[] Bytes = ChanImageFixture.Png;
     private static readonly string Md5 = Convert.ToBase64String(MD5.HashData(Bytes));
 
     [Theory]

@@ -32,7 +32,7 @@ namespace MeowChan.DesktopTests;
 /// </summary>
 public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
 {
-    private static readonly byte[][] Files = [[1, 2, 3, 4, 5], [9, 8, 7, 6, 5, 4, 3]];
+    private static readonly byte[][] Files = [MeowChan.Tests.ChanImageFixture.Png, MeowChan.Tests.ChanImageFixture.PngLandscape];
     private const string ThreadUrl = "https://2ch.su/b/res/123.html";
     private static readonly ResourceId Id = new("2ch", "b", "123");
 
@@ -445,7 +445,7 @@ public sealed class ProviderMd5DropArchiveTests(ITestOutputHelper output)
         {
             counter.Hit();
             int index = request.RequestUri!.AbsolutePath.EndsWith("f0.png", StringComparison.Ordinal) ? 0 : 1;
-            byte[] bytes = index == 0 && counter.ChangeFirstFile ? [42, 42, 42, 42] : Files[index];
+            byte[] bytes = index == 0 && counter.ChangeFirstFile ? MeowChan.Tests.ChanImageFixture.PngPortrait : Files[index];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes), RequestMessage = request });
         }
     }

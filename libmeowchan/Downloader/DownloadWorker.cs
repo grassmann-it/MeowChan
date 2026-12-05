@@ -190,17 +190,16 @@ public sealed class DownloadWorker
         ExpectedBodyBytes = prefix?.Remaining ?? contentLength;
         string? actualMime = response.Content.Headers.ContentType?.MediaType;
         string? expectedMimeType = acquiringItem.ExpectedMimeType;
+        string extension = Path.GetExtension(acquiringItem.DestinationPath);
         bool htmlHeader = string.Equals(actualMime, "text/html", StringComparison.OrdinalIgnoreCase)
             || string.Equals(actualMime, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
         // Booru originals (including the unknown-extension fallback) retain their existing policy.
         bool sniffChanBody = expectedMimeType == null && acquiringItem.Thread is not IExternalMediaWorkOwner;
         if (expectedMimeType == null && !sniffChanBody && htmlHeader)
-            expectedMimeType = MediaMimeValidation.FromExtension(Path.GetExtension(acquiringItem.DestinationPath));
+            expectedMimeType = MediaMimeValidation.FromExtension(extension);
         MediaMimeValidation.ValidateContentType(expectedMimeType, actualMime);
         ChanMediaBodyValidation? chanValidation = sniffChanBody
-            ? new ChanMediaBodyValidation(htmlHeader
-                && MediaMimeValidation.FromExtension(Path.GetExtension(acquiringItem.DestinationPath)) != null,
-                validator?.Length)
+            ? new ChanMediaBodyValidation(ChanMediaFormats.IsKnownExtension(extension), validator?.Length)
             : null;
         // Transport completeness is independent of provider metadata, including absent provider size.
         DownloadItem verifiedItem = acquiringItem.WithTransportLength(validator?.Length ?? contentLength);

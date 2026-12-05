@@ -15,8 +15,8 @@ public sealed class ProviderHttpIntegrationTests
 {
     private static readonly DateTimeOffset Modified = new DateTimeOffset(2026, 10, 10, 10, 20, 30, TimeSpan.Zero);
     private const string EmptyThread = "{\"posts\":[{\"no\":123,\"sub\":\"Synthetic thread\"}]}";
-    private const string OneMedium = "{\"posts\":[{\"no\":123,\"sub\":\"Synthetic thread\",\"tim\":1000,\"ext\":\".jpg\",\"filename\":\"sample\",\"fsize\":4}]}";
-    private const string TwoMedia = "{\"posts\":[{\"no\":123,\"sub\":\"Final snapshot\",\"tim\":1000,\"ext\":\".jpg\",\"filename\":\"sample\",\"fsize\":4},{\"no\":124,\"tim\":1001,\"ext\":\".jpg\",\"filename\":\"sample\",\"fsize\":4}]}";
+    private static readonly string OneMedium = $$"""{"posts":[{"no":123,"sub":"Synthetic thread","tim":1000,"ext":".jpg","filename":"sample","fsize":{{ChanImageFixture.Jpeg.Length}}}]}""";
+    private static readonly string TwoMedia = $$"""{"posts":[{"no":123,"sub":"Final snapshot","tim":1000,"ext":".jpg","filename":"sample","fsize":{{ChanImageFixture.Jpeg.Length}}},{"no":124,"tim":1001,"ext":".jpg","filename":"sample","fsize":{{ChanImageFixture.Jpeg.Length}}}]}""";
 
     [Fact]
     public void DefaultProvidersUseTheirSharedPolicyClient()
@@ -72,7 +72,7 @@ public sealed class ProviderHttpIntegrationTests
         Assert.Equal(1, thread.TotalMediaCount);
         Assert.Equal(ThreadSourceState.Active, thread.SourceState);
         Assert.Same(thread, Assert.Single(registry.Threads));
-        Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(Assert.Single(Directory.GetFiles(directory.Path, "*.jpg", SearchOption.AllDirectories))));
+        Assert.Equal(ChanImageFixture.Jpeg, File.ReadAllBytes(Assert.Single(Directory.GetFiles(directory.Path, "*.jpg", SearchOption.AllDirectories))));
     }
 
     [Theory]
@@ -427,7 +427,7 @@ public sealed class ProviderHttpIntegrationTests
     private static string BoardUrl(bool eightKun) => eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/";
     private static Registry NewRegistry(IImageBoard provider, DownloadQueue queue, string directory) =>
         new Registry([provider], queue, directory, TimeSpan.FromHours(1), 3600);
-    private static HttpResponseMessage Media() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+    private static HttpResponseMessage Media() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ChanImageFixture.Jpeg) };
     private static HttpResponseMessage WithBody(HttpContent content) => new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
     private static HttpResponseMessage Json(string json, DateTimeOffset? modified = null)
     {

@@ -26,7 +26,7 @@ public sealed class SourceIntegrityAdapterTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         await using ThreadContentRuntime content = new(profile.Path, lease);
         await content.InitializeAsync();
-        byte[] bytes = [1, 2, 3, 4];
+        byte[] bytes = MeowChan.Tests.ChanImageFixture.Png;
         string expectedSha = matchingSha ? Convert.ToHexString(SHA256.HashData(bytes)) : new string('A', 64);
         string expectedSha1 = Convert.ToBase64String(SHA1.HashData(matchingSha1 ? bytes : [99]));
         SourceSizeHint sdkHint = new("2.4e1", "Кб");

@@ -24,7 +24,7 @@ public sealed class QueueExecutionProfileAdmissionTests
         using TempDirectory foreignRoot = new();
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
         using ProfileLease foreignLease = ProfileLease.Acquire(foreignRoot.Path);
-        byte[] payload = [11, 17, 23, 31];
+        byte[] payload = ChanImageFixture.Png;
         int requests = 0;
         using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
