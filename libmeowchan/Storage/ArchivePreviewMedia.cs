@@ -20,7 +20,7 @@ internal static class ArchivePreviewMedia
         string.Equals(variant, Variant, StringComparison.Ordinal);
 
     internal static bool IsPreviewAsset(MediaAssetReference asset) =>
-        asset.PreviewOnly || IsPreviewVariant(asset.Variant);
+        IsPreviewVariant(asset.Variant);
 
     internal static string? JoinRevisionKeys(IEnumerable<string>? keys)
     {
