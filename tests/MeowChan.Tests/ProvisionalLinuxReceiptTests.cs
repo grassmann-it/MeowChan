@@ -183,6 +183,57 @@ public sealed class ProvisionalLinuxReceiptTests
     }
 
     [UnixMediaReceiptFact]
+    public async Task RestoreRequiresByteProofForUncompletedAndExpiredRowsWithoutFailureText()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var rows = WriteManifest(downloads.Path, "ready", "waiting", "expired");
+        // Corrupt all three files while keeping the manifest length intact.
+        foreach (var row in rows) File.WriteAllBytes(row.DestinationPath, [1, 2, 4]);
+
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(rows[0] with { TargetVolume = root.Volume, Status = MediaWorkStatus.Ready }));
+            Assert.True(store.CommitMedia(rows[1] with { TargetVolume = root.Volume, Status = MediaWorkStatus.Waiting,
+                DueAt = DateTimeOffset.UtcNow.AddHours(1) }));
+            Assert.True(store.CommitMedia(rows[2] with { TargetVolume = root.Volume, Status = MediaWorkStatus.Expired,
+                HttpStatus = 404, Attempts = 1, ConsecutiveNotFound = 1 }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)))
+        { DeferLegacyTargetChecks = true, CompletedMediaVerificationsPerMinute = 600 };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        Assert.Equal(0, Volatile.Read(ref hashes));
+        Assert.Equal(3, queue.DeferredLegacyTargetCount);
+
+        queue.DeferLegacyTargetChecks = false;
+        await TestWait.UntilAsync(() => queue.AutomaticStorageProgress == null);
+
+        Assert.Equal(3, Volatile.Read(ref hashes));
+        var restored = work.LoadMedia(Url, 1).ToDictionary(row => row.MediaIdentifier, StringComparer.Ordinal);
+        Assert.Equal(MediaWorkStatus.Ready, restored["ready"].Status);
+        Assert.Equal(MediaWorkStatus.Waiting, restored["waiting"].Status);
+        Assert.Equal(MediaWorkStatus.Expired, restored["expired"].Status);
+        Assert.All(restored.Values, row => Assert.Null(row.VerificationReceipt));
+
+        File.WriteAllBytes(rows[0].DestinationPath, Bytes);
+        var verified = await queue.MeasureStorageTargetAsync(restored["ready"], root, root.Path, CancellationToken.None)
+            .WaitAsync(TestWait.Timeout);
+        Assert.Equal(4, Volatile.Read(ref hashes));
+        Assert.Equal(MediaWorkStatus.Succeeded, verified.Next.Status);
+    }
+
+    [UnixMediaReceiptFact]
     public async Task ReconfirmingTheSameRootDuringTheFirstHashKeepsTheReceiptScheduled()
     {
         using TempDirectory profile = new();

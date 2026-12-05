@@ -61,9 +61,12 @@ public partial class DownloadQueue
 
     private enum StorageCheckMode { Inspect, Bootstrap, Measure, Renew }
 
-    // Repair intent and measured failures require proof of the bytes, even if a manifest and stamp agree.
+    // Repair intent, non-completed work, and measured failures require proof of the bytes, even if a manifest and stamp agree.
     private static bool CanAdoptStorageMetadata(MediaWork row) =>
-        !row.ManualAttempt && !row.HasFailure && row.LegacyTarget?.Mismatch == null;
+        (row.Status == MediaWorkStatus.Succeeded || row.CanRecoverLegacyTarget)
+        && !row.ManualAttempt && !row.HasFailure && row.HttpStatus == null
+        && (row.Status == MediaWorkStatus.Succeeded || row.Attempts == 0)
+        && row.LegacyTarget?.Mismatch == null;
 
     // Expiry or a changed strong stamp always needs bytes.
     private static bool CanBootstrapLinuxReceipt(MediaWork row) => OperatingSystem.IsLinux()
