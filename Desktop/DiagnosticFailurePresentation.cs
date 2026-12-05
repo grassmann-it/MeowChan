@@ -51,6 +51,19 @@ internal static class DiagnosticFailurePresentation
     internal static string Short(FailureInfo failure, DiagnosticOperation operation) =>
         Facts(failure, operation)[0].Short;
 
+    /// <summary>
+    /// Diagnostics table and overview summary: uses the localized short label when the failure has a classified
+    /// cause so entries with the same known cause group together, and keeps the redacted original message for
+    /// unclassified failures.
+    /// </summary>
+    internal static string Summary(FailureInfo failure, DiagnosticOperation operation)
+    {
+        Fact primary = Facts(failure, operation)[0];
+        return primary.Known || string.IsNullOrWhiteSpace(failure.Message)
+            ? primary.Short
+            : Redact(failure.Message);
+    }
+
     /// <summary><see cref="Short"/> plus the reported retry time, when there is one.</summary>
     internal static string Headline(FailureInfo failure, DiagnosticOperation operation) =>
         failure.RetryAt is DateTimeOffset retryAt
@@ -194,9 +207,9 @@ internal static class DiagnosticFailurePresentation
     private static bool IsWaiting(RequestPolicyProgress? progress) =>
         progress?.Phase is RequestPolicyPhase.WaitingForAdmission or RequestPolicyPhase.Cooldown;
 
-    private readonly record struct Fact(string Long, string Short);
+    private readonly record struct Fact(string Long, string Short, bool Known = true);
 
-    private static Fact Of(string longKey, string shortKey) => new(Texts.T(longKey), Texts.T(shortKey));
+    private static Fact Of(string longKey, string shortKey, bool known = true) => new(Texts.T(longKey), Texts.T(shortKey), known);
 
     /// <summary>
     /// The observed facts of one failure, each as its long sentence (Diagnostics, inspector) and its short label
@@ -213,7 +226,7 @@ internal static class DiagnosticFailurePresentation
         // Without typed origin evidence this category does not establish a local storage failure.
         if (failure.Kind == FailureKind.Storage)
             facts.Add(operation == DiagnosticOperation.Selection
-                ? Of("diagnostics.observed.unknown", "failure.short.unknown")
+                ? Of("diagnostics.observed.unknown", "failure.short.unknown", known: false)
                 : Of("diagnostics.observed.storage", "failure.short.storage"));
         if (failure.HttpStatusCode is System.Net.HttpStatusCode http)
             facts.Add(HttpEvidence((int)http, operation));
@@ -235,7 +248,7 @@ internal static class DiagnosticFailurePresentation
         if (failure.Kind == FailureKind.InvalidData)
             facts.Add(Of("diagnostics.observed.invalidData", "failure.short.invalidData"));
         if (facts.Count == 0)
-            facts.Add(Of("diagnostics.observed.unknown", "failure.short.unknown"));
+            facts.Add(Of("diagnostics.observed.unknown", "failure.short.unknown", known: false));
         return facts;
     }
 
@@ -246,6 +259,6 @@ internal static class DiagnosticFailurePresentation
             ? "diagnostics.observed.media404" : "diagnostics.observed.http404", "failure.short.notFound"),
         429 => Of("diagnostics.observed.http429", "failure.short.throttled"),
         _ => new("HTTP " + status.ToString(CultureInfo.InvariantCulture) + " · " + Texts.T("diagnostics.observed.unknown"),
-            "HTTP " + status.ToString(CultureInfo.InvariantCulture))
+            "HTTP " + status.ToString(CultureInfo.InvariantCulture), Known: false)
     };
 }

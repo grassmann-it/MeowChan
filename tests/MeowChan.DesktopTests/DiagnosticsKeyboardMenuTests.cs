@@ -1,3 +1,4 @@
+using System.Net;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,6 +9,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using Semi.Avalonia.DataGrid;
 
@@ -191,6 +193,63 @@ public sealed class DiagnosticsKeyboardMenuTests
             entry => Assert.Contains("saved / selected", entry.Summary));
     });
 
+    [Fact]
+    public void OverviewGroupsKnownHttp429FailuresWhileKeepingIndividualDetailsAndRetryTargets()
+    {
+        List<DiagnosticTarget> retried = [];
+        Run(page =>
+        {
+            DesktopThreadEntry Thread(long watch, string message) => new(watch,
+                new ThreadSnapshot(new ResourceId("fixture", "b", watch.ToString()),
+                    $"https://watch.invalid/b/thread/{watch}", $"Thread {watch}", "/synthetic/output",
+                    ThreadActivity.Pending, ThreadSourceState.Active, null, 1, 0,
+                    new Dictionary<string, FailureInfo>(),
+                    new FailureInfo(FailureKind.Http, message, HttpStatusCode.TooManyRequests),
+                    new DownloadCounts(0, 0)), "fixture", "b");
+
+            DesktopSessionView view = new(
+                [Thread(11, "Provider bucket A throttled"), Thread(12, "Provider bucket B slow down")],
+                [], [], DesktopSessionState.Ready, null);
+            page.Refresh(view, available: true);
+
+            ItemsControl overview = page.FindControl<ItemsControl>("DiagnosticOverview")!;
+            DiagnosticOverviewRow row = Assert.Single(overview.ItemsSource!.Cast<DiagnosticOverviewRow>());
+            Assert.Equal(2, row.Count);
+            Assert.Equal(Texts.T("diagnostics.check") + " · " + Texts.T("failure.short.throttled") + " " + Texts.T("diagnostics.overviewCount", 2), row.FullText);
+
+            TextBlock summary = page.FindControl<TextBlock>("DiagnosticFilterSummary")!;
+            Assert.Equal("Entries: 2 / 2 · selected: 0 · 2 retry targets", summary.Text);
+
+            DataGrid grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            DiagnosticEntry[] entries = grid.ItemsSource!.Cast<DiagnosticEntry>().ToArray();
+            Assert.Equal(2, entries.Length);
+            Assert.All(entries, entry => Assert.Equal(Texts.T("failure.short.throttled"), entry.Summary));
+            DiagnosticTarget firstTarget = new(DiagnosticTargetKind.Thread, 11);
+            DiagnosticTarget secondTarget = new(DiagnosticTargetKind.Thread, 12);
+            Assert.Equal([firstTarget, secondTarget],
+                DiagnosticRetryScope.Capture(entries).Select(target => target.Target).ToArray());
+
+            DiagnosticEntry first = entries.Single(entry => entry.Target == firstTarget);
+            DiagnosticEntry second = entries.Single(entry => entry.Target == secondTarget);
+            TextBox details = page.FindControl<TextBox>("DiagnosticDetails")!;
+            Button retryButton = page.FindControl<Button>("RetryDiagnosticButton")!;
+
+            grid.SelectedItem = first;
+            page.Refresh(view, available: true);
+            Assert.Contains("Provider bucket A throttled", details.Text);
+            Assert.True(retryButton.IsEnabled);
+            retryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            grid.SelectedItem = second;
+            page.Refresh(view, available: true);
+            Assert.Contains("Provider bucket B slow down", details.Text);
+            Assert.True(retryButton.IsEnabled);
+            retryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal([firstTarget, secondTarget], retried);
+        }, canRetry: _ => true, retry: target => { retried.Add(target); return Task.FromResult(CheckRequestStatus.Scheduled); });
+    }
+
     [Theory]
     [InlineData(800, false)]
     [InlineData(1414, true)]
@@ -250,14 +309,16 @@ public sealed class DiagnosticsKeyboardMenuTests
         finally { window.Close(); }
     });
 
-    private static void Run(Action<DiagnosticsPage> test, Func<DiagnosticTarget, bool>? canRetry = null) => BooruComponentDispatcher.Run(() =>
+    private static void Run(Action<DiagnosticsPage> test, Func<DiagnosticTarget, bool>? canRetry = null,
+        Func<DiagnosticTarget, Task<CheckRequestStatus>>? retry = null) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
         Texts.Initialize(); Texts.SetLanguage("en");
         Root root = new();
-        using DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask, _ => Task.FromResult(CheckRequestStatus.Scheduled), canRetry);
+        using DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask,
+            retry ?? (_ => Task.FromResult(CheckRequestStatus.Scheduled)), canRetry);
         root.Child = page;
         page.Refresh(new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), available: true);
         try { test(page); }
