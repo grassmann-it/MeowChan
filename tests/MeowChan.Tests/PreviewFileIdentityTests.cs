@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
@@ -80,5 +81,55 @@ public sealed class PreviewFileIdentityTests
         Assert.False(memo.IsVerified("a", identity, "ab", changeSequence: 11));
         Assert.False(memo.IsVerified("a", identity, "ab"));
         Assert.False(memo.IsVerified("a", null, "ab", changeSequence: 10));
+    }
+
+    [Fact]
+    public void UsnRecordParserSupportsNtfsV2RefsV3AndRejectsInvalidBuffers()
+    {
+        Assert.Equal(4, RegularProfileFile.ReadFileUsnDataQuery.Length);
+        Assert.Equal((ushort)2, BinaryPrimitives.ReadUInt16LittleEndian(RegularProfileFile.ReadFileUsnDataQuery.AsSpan(0, 2)));
+        Assert.Equal((ushort)3, BinaryPrimitives.ReadUInt16LittleEndian(RegularProfileFile.ReadFileUsnDataQuery.AsSpan(2, 2)));
+
+        byte[] v2 = new byte[60];
+        BinaryPrimitives.WriteUInt16LittleEndian(v2.AsSpan(4, 2), 2);
+        BinaryPrimitives.WriteInt64LittleEndian(v2.AsSpan(24, 8), 0x0102030405060708L);
+        Assert.Equal(0x0102030405060708L, RegularProfileFile.ParseWindowsUsnRecordSequence(v2));
+
+        byte[] v3 = new byte[76];
+        BinaryPrimitives.WriteUInt16LittleEndian(v3.AsSpan(4, 2), 3);
+        BinaryPrimitives.WriteInt64LittleEndian(v3.AsSpan(40, 8), 0x1122334455667788L);
+        Assert.Equal(0x1122334455667788L, RegularProfileFile.ParseWindowsUsnRecordSequence(v3));
+
+        Assert.Null(RegularProfileFile.ParseWindowsUsnRecordSequence(v2.AsSpan(0, 31)));
+        Assert.Null(RegularProfileFile.ParseWindowsUsnRecordSequence(v3.AsSpan(0, 47)));
+
+        byte[] unsupported = new byte[76];
+        BinaryPrimitives.WriteUInt16LittleEndian(unsupported.AsSpan(4, 2), 4);
+        BinaryPrimitives.WriteInt64LittleEndian(unsupported.AsSpan(40, 8), 99);
+        Assert.Null(RegularProfileFile.ParseWindowsUsnRecordSequence(unsupported));
+
+        BinaryPrimitives.WriteInt64LittleEndian(v2.AsSpan(24, 8), 0);
+        Assert.Null(RegularProfileFile.ParseWindowsUsnRecordSequence(v2));
+        BinaryPrimitives.WriteInt64LittleEndian(v2.AsSpan(24, 8), -1);
+        Assert.Null(RegularProfileFile.ParseWindowsUsnRecordSequence(v2));
+    }
+
+    [Fact]
+    public void OnWindowsAnAsynchronousPreviewHandleMatchesASynchronousStableIdentity()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string path = Path.Combine(Path.GetTempPath(), "meowchan-p041-async-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllBytes(path, [1, 2, 3, 4]);
+        try
+        {
+            using FileStream syncRead = RegularProfileFile.OpenRead(path);
+            using FileStream asyncRead = new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            Assert.True(asyncRead.SafeFileHandle.IsAsync);
+            var syncIdentity = RegularProfileFile.TryGetStableWindowsHandleIdentity(syncRead, deniesWriters: true);
+            var asyncIdentity = RegularProfileFile.TryGetStableWindowsHandleIdentity(asyncRead, deniesWriters: true);
+            Assert.Equal(syncIdentity, asyncIdentity);
+        }
+        finally { File.Delete(path); }
     }
 }

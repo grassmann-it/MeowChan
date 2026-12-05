@@ -17,6 +17,18 @@ public sealed class MediaReceiptFileTests
         => Assert.Equal(valid, RegularProfileFile.IsCurrentReceiptSequence(before, after, first, next, lowest, sequence));
 
     [Fact]
+    public void VolumeGuidRootExtractionHandlesLongPathsAndRejectsNonVolumePaths()
+    {
+        const string root = @"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}";
+        string longPath = root + @"\" + new string('a', 1200) + @"\file.bin";
+        Assert.Equal(root, RegularProfileFile.TryExtractVolumeGuidRoot(root + @"\file.bin"));
+        Assert.Equal(root, RegularProfileFile.TryExtractVolumeGuidRoot(longPath));
+        Assert.Null(RegularProfileFile.TryExtractVolumeGuidRoot(root));
+        Assert.Null(RegularProfileFile.TryExtractVolumeGuidRoot(@"\\?\C:\media\file.bin"));
+        Assert.Null(RegularProfileFile.TryExtractVolumeGuidRoot(@"\\?\Volume{missing-brace\file.bin"));
+    }
+
+    [Fact]
     public void TimestampOnlyJournalRowsCannotBeUsedAfterDeserialization()
     {
         using TempDirectory directory = new();
