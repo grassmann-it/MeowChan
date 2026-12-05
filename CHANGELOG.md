@@ -115,7 +115,7 @@
 - The ten preview languages are stored compressed in the app and load only when
   you choose them.
 
-## 1.1.3 — 2026-11-29 (planned)
+## 1.1.3 — 2026-11-26
 
 - Play selected GIFs in the Reader, Media and Tagging sidebars when interface
   animations are enabled. Booru plays animated previews and samples from the source.

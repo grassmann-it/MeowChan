@@ -9,6 +9,29 @@ Auf Linux in derselben Bash arbeiten. Benötigt werden `gh`, Git, Python ≥ 3.1
 `jq`, `sha256sum`, `7z` und freier Speicher für den Kandidaten, das Staging
 und das entpackte Quellarchiv.
 
+## Vor dem Kandidatenlauf: Public API festschreiben
+
+Im Commit für den finalen Kandidaten die freigegebenen Signaturen aus den
+beiden `PublicAPI.Unshipped.txt` in die jeweilige `PublicAPI.Shipped.txt`
+übernehmen. Aktuell sind das:
+
+- `MeowChan.PluginSdk`: zwei Signaturen für den Getter und Init-Accessor von
+  `SourceAttachment.ThumbnailUrl` (`System.Uri?`).
+- `libmeowchan`: elf Signaturen für `ArchiveReader.ReadThreadRevisionAsync`,
+  `ThreadContentRuntime.DecisionBatchSize` (Getter und Setter) und dessen drei
+  Grenz-/Standardkonstanten, `DownloadQueue.DisposeAsync`, die dreiparametrige
+  Überladung von `DownloadQueue.UpdateConcurrencyLimits`,
+  `SessionOptions.ParallelDownloadsPerSource` (Getter und Init-Accessor) und
+  `ThreadWorkSnapshot.ErrorMedia` (Getter).
+
+Die Liste gegen den tatsächlichen Kandidatenstand abgleichen. Nur die
+freigegebenen Zeilen unverändert verschieben, keine bestehenden Signaturen
+ersetzen (insbesondere nicht die zweiparametrige
+`UpdateConcurrencyLimits`-Überladung). `#nullable enable` in beiden Dateien
+beibehalten. Die Public-API-Analyzer im Kandidatenlauf mitprüfen lassen;
+der Offline-Check ersetzt diese Prüfung nicht. Nach einer Änderung am
+freigegebenen Commit muss der Kandidatenlauf an den neuen SHA gebunden werden.
+
 ## 1. Freigegebenen SHA und Kandidatenlauf binden
 
 Im Checkout des freigegebenen Release-Commits ausführen. Der Commit muss über
@@ -47,8 +70,10 @@ gh run download "$RUN" --name "stable-candidate-$SHA" --dir "$W/candidate"
 ## 2. Lokal und offline prüfen
 
 ```bash
+scripts/release/check-1.2.0.sh --candidate-dir "$W/candidate"
 python3 scripts/assemble-stable-release.py --candidate-dir "$W/candidate" \
   --candidate-run-id "$RUN" --source-commit "$SHA" --version "$V" --output "$W/staged"
+scripts/release/check-1.2.0.sh --staged-dir "$W/staged"
 (cd "$W/staged" && sha256sum --check --strict SHA256SUMS)
 export SRC="MeowChan-$V-current-video-sources.7z"
 mkdir "$W/extracted"
@@ -84,6 +109,14 @@ Die [bilingualen Release Notes](v1.2.0.md) sind der kanonische öffentliche
 Release-Body. Für den Draft die Fassung vom freigegebenen Commit unverändert
 übernehmen. Die Downloadlinks müssen auf die Namen aus der Tabelle zeigen.
 Validierungsstatus und manuelle Plattformnachweise am konkreten Run festmachen.
+
+Die stabilen Release Notes enthalten keine Alpha2-Messwerte. Falls finale
+Leistungswerte veröffentlicht werden, nur belegte Messungen mit Build-SHA,
+Plattform, Profilgröße und Szenario verwenden (Tray-Leerlauf und erste
+Quittungsrunde getrennt). Einen Vergleich mit 1.1.3 nur bei gleicher
+Messgrundlage angeben. Änderungen am kanonischen Release-Body vor der Bindung
+des freigegebenen SHA einarbeiten; keine Messwerte nachträglich nur in den
+Draft eintragen.
 
 ```bash
 test "$(git ls-remote --exit-code origin "refs/heads/$BR" | cut -f1)" = "$SHA"
