@@ -248,8 +248,8 @@ internal sealed class NativeTransferPreviewDialog : Window
         }
 
         _summary.Text = string.Join(Environment.NewLine,
-            Label("transfer.preview.summary", inventory.Threads.Length, inventory.Posts,
-                inventory.UniquePayloads, inventory.UniquePayloadBytes),
+            Label("transfer.preview.summaryWithSize", inventory.Threads.Length, inventory.Posts,
+                inventory.UniquePayloads, SizeText.Format(inventory.UniquePayloadBytes)),
             Counts("transfer.preview.originals", inventory.CurrentOriginals),
             Counts("transfer.preview.previews", inventory.CurrentPreviews),
             Counts("transfer.preview.retained", inventory.RetainedBindings))

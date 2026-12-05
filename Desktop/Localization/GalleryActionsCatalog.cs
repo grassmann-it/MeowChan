@@ -10,7 +10,7 @@ internal static class GalleryActionsCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("existingMediaTrash.action", "Move to recycle bin", "In den Papierkorb verschieben"),
-        ("existingMediaTrash.preview", "Move this file from its current path into a private folder under {2}?\n\nOriginal: {0}\nSize: {1:N0} bytes\nSHA-256: {4}\n\nRecorded references:\n{3}", "Diese Datei vom bisherigen Pfad in einen privaten Ordner unter {2} verschieben?\n\nOriginal: {0}\nGröße: {1:N0} Bytes\nSHA-256: {4}\n\nErfasste Verweise:\n{3}"),
+        ("existingMediaTrash.previewWithSize", "Move this file from its current path into a private folder under {2}?\n\nOriginal: {0}\nSize: {1}\nSHA-256: {4}\n\nRecorded references:\n{3}", "Diese Datei vom bisherigen Pfad in einen privaten Ordner unter {2} verschieben?\n\nOriginal: {0}\nGröße: {1}\nSHA-256: {4}\n\nErfasste Verweise:\n{3}"),
         ("existingMediaTrash.shared", "Another recorded occurrence also uses this file. It will stay at its current path.", "Eine weitere erfasste Fundstelle verwendet diese Datei. Sie bleibt am bisherigen Pfad."),
         ("existingMediaTrash.parked", "The file was moved to the recycle bin.", "Die Datei wurde in den Papierkorb verschoben."),
         ("existingMediaTrash.failed", "The file operation could not be completed. {0}", "Der Dateivorgang konnte nicht abgeschlossen werden. {0}"),

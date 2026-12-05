@@ -68,13 +68,12 @@ internal static class GalleryIntegrityChecks
                     "The gallery hash field does not contain the exact local SHA-256.");
                 hash.BringIntoView(); await Settle(window);
                 bool hashCopied = await AssertHashCopyAsync(window, hash, binding.Actual.Sha256);
-                // UX round 3: binary size first, the exact byte count in brackets.
-                string localValue = Texts.T("media.fact.byteSize", binding.Actual.Length, SizeText.Format(binding.Actual.Length, Texts.Culture));
+                string localValue = SizeText.Format(binding.Actual.Length);
                 long sourceSize = binding.Provider.ExpectedSize!.Value;
-                string sourceValue = Texts.T("media.fact.byteSize", sourceSize, SizeText.Format(sourceSize, Texts.Culture));
+                string sourceValue = SizeText.Format(sourceSize);
                 SelectableTextBlock local = text.Single(item => AutomationProperties.GetAutomationId(item) == "GalleryPostFileSize");
                 SelectableTextBlock provider = text.Single(item => AutomationProperties.GetAutomationId(item) == "GalleryPostSourceSize");
-                Require(local.Text == localValue && provider.Text == sourceValue, "File facts omit the localized binary size or exact byte count.");
+                Require(local.Text == localValue && provider.Text == sourceValue, "File facts do not show the localized binary sizes.");
                 Require(local.FontSize == provider.FontSize && local.FontWeight == provider.FontWeight, "Sizes use different fact typography.");
                 AssertVisibleText(summary, viewer);
                 // The context panel is a bounded ScrollViewer by design: at 640x480 it shows only part of its
@@ -132,7 +131,7 @@ internal static class GalleryIntegrityChecks
                 SelectableTextBlock detailsText = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
                 string raw = detailsText.Text ?? string.Empty;
                 string localLabel = MediaProvenanceText.LocalSize(binding.Actual.Length);
-                string sourceLabel = Texts.T("media.provenance.sourceSize", sourceSize, SizeText.Format(sourceSize));
+                string sourceLabel = Texts.T("media.provenance.sourceFileSize", SizeText.Format(sourceSize));
                 Require(raw.Contains(binding.Actual.Sha256, StringComparison.Ordinal)
                     && raw.Contains(binding.Actual.Md5, StringComparison.Ordinal)
                     && raw.Contains(binding.Provider.ExpectedMd5!, StringComparison.Ordinal)

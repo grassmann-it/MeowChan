@@ -100,18 +100,18 @@ public sealed class MediaPolishBTests : IDisposable
         if (code != "en") Assert.NotEqual("More suggestions…", text);
     }
 
-    [Fact]
-    public void DefaultImportBatchNameKeepsTheSortableIsoStampInEveryLanguage()
+    [Theory]
+    [MemberData(nameof(AllLanguages))]
+    public void DefaultImportBatchNameUsesTheLocalizedDetailTimestamp(string language)
     {
         DateTimeOffset instant = new(2026, 12, 4, 14, 55, 0, TimeSpan.Zero);
         string stamp = instant.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
-        Texts.SetLanguage("en");
-        Assert.Equal(Texts.T("import.batch.default", stamp), ManualImportSession.DefaultBatchName(instant));
-
-        Texts.SetLanguage("de");
-        Assert.Equal(Texts.T("import.batch.default", stamp), ManualImportSession.DefaultBatchName(instant));
-        Assert.Contains(stamp, ManualImportSession.DefaultBatchName(instant), StringComparison.Ordinal);
+        Texts.SetLanguage(language);
+        string name = ManualImportSession.DefaultBatchName(instant);
+        Assert.Equal(Texts.T("import.batch.default", TimestampText.Detail(instant)), name);
+        Assert.DoesNotContain(stamp, name, StringComparison.Ordinal);
+        Assert.Equal(name, ManualImportSession.DefaultBatchName(instant.ToOffset(TimeSpan.FromHours(-8))));
     }
 
     private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>

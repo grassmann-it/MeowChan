@@ -5,6 +5,7 @@ namespace MeowChan.DesktopTests;
 
 // Regression for the erased decision failure: the list reloads after every decision, and that reload
 // used to clear the status, so a rejected Keep/Promote/Discard disappeared without any explanation.
+[Collection("Localization")]
 public sealed class MediaConflictsErrorTests : IDisposable
 {
     private readonly string _language = Texts.Language;
@@ -73,6 +74,7 @@ public sealed class MediaConflictsErrorTests : IDisposable
     [Fact]
     public void ReclaimOutcomeReplacesThePreviousActionOutcome()
     {
+        Texts.SetLanguage("en");
         MediaConflictStatusBoard board = new();
         board.Reclaim(MediaConflictStatus.Information("transfer.conflicts.reclaim.none"));
         Assert.Equal(Texts.T("transfer.conflicts.reclaim.none"), board.Display.Resolve());
@@ -81,8 +83,10 @@ public sealed class MediaConflictsErrorTests : IDisposable
         board.ListRead(4);
         Assert.Equal(Texts.T("transfer.conflicts.reclaim.error"), board.Display.Resolve());
 
-        board.Reclaim(MediaConflictStatus.Information("transfer.conflicts.reclaim.done", 4242));
-        Assert.Contains("4,242", board.Display.Resolve());
+        board.Reclaim(MediaConflictStatus.Reclaimed(4242));
+        Assert.Equal("Freed 4.1 KiB. Decisions and active versions are unchanged.", board.Display.Resolve());
+        Texts.SetLanguage("de");
+        Assert.Equal("4,1 KiB freigegeben. Entscheidungen und aktive Fassungen sind unverändert.", board.Display.Resolve());
     }
 
     [Theory]

@@ -14,21 +14,20 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (7200, 114, "18e262bbf9995c842c4d3863fd3ab83734d86585636960d0f77cfa0205d6be2f"),
-            ["es"] = (7132, 108, "48044ec30b4dc00e143405a749f7879a41982524947d4cbe987c148f03eea8fa"),
-            ["fr"] = (7132, 146, "d2e2d8a414d2893557b928adec130ba7ccd0a911f2fd722adfa9a8a1a4bed614"),
-            ["it"] = (7138, 155, "f536e9809de1195083582747046769808effba08156bc18b5fd15f4415fe04c5"),
-            ["ja"] = (7003, 80, "60ec499c31cbca0c92b8ffeeaa7d796d0d0a8a5046924862b97d2c21f3f8a3b1"),
-            ["ko"] = (7003, 78, "5eee10c795f1e9e85b0456a9d4fbe6b6b387985e4dca551ff904af87a641ee6a"),
-            ["pl"] = (7200, 119, "92448cc9c858c0fd2da42ee900ff9d9a8dc0c2878804e2908f16ee6385c01a65"),
-            ["pt-BR"] = (7138, 165, "4b012bb7ef756bdc69417c6df8c7768e71d3ec52419425a8e0c2ca03d3e7ead4"),
-            ["ru"] = (7178, 82, "1ef682fedece7690679ffc968d21ed8fd86d770be6bee0a54202705e25a6c114"),
-            ["zh-Hans"] = (7003, 71, "458e78814b0da28bc6b0ecd932a766abb06ac9178274ed284bb6275f3321e92d"),
+            ["cs"] = (7199, 114, "18e262bbf9995c842c4d3863fd3ab83734d86585636960d0f77cfa0205d6be2f"),
+            ["es"] = (7131, 108, "48044ec30b4dc00e143405a749f7879a41982524947d4cbe987c148f03eea8fa"),
+            ["fr"] = (7131, 146, "d2e2d8a414d2893557b928adec130ba7ccd0a911f2fd722adfa9a8a1a4bed614"),
+            ["it"] = (7137, 155, "f536e9809de1195083582747046769808effba08156bc18b5fd15f4415fe04c5"),
+            ["ja"] = (7002, 80, "60ec499c31cbca0c92b8ffeeaa7d796d0d0a8a5046924862b97d2c21f3f8a3b1"),
+            ["ko"] = (7002, 78, "5eee10c795f1e9e85b0456a9d4fbe6b6b387985e4dca551ff904af87a641ee6a"),
+            ["pl"] = (7199, 119, "92448cc9c858c0fd2da42ee900ff9d9a8dc0c2878804e2908f16ee6385c01a65"),
+            ["pt-BR"] = (7137, 165, "4b012bb7ef756bdc69417c6df8c7768e71d3ec52419425a8e0c2ca03d3e7ead4"),
+            ["ru"] = (7177, 82, "1ef682fedece7690679ffc968d21ed8fd86d770be6bee0a54202705e25a6c114"),
+            ["zh-Hans"] = (7002, 71, "458e78814b0da28bc6b0ecd932a766abb06ac9178274ed284bb6275f3321e92d"),
         };
 
     // The provider number, unit and precision retain the same punctuation in these packs.
     // "Dimensions" is French and "File" is conventional Italian UI terminology.
-    // Spanish and Brazilian Portuguese use "bytes" with the same punctuation.
     private static readonly string[] SharedHintFormat = ["cs", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru"];
 
     internal static string[] AllowedMediaFacts(string code)
@@ -37,14 +36,13 @@ public sealed class IdenticalLocalizationStringsAuditTests
         if (SharedHintFormat.Contains(code, StringComparer.Ordinal)) keys.Add("media.fact.sizeHint");
         if (code == "fr") keys.Add("media.fact.dimensions");
         if (code == "it") keys.Add("media.fact.file");
-        if (code is "es" or "pt-BR") keys.Add("media.fact.byteSize");
         return keys.Order(StringComparer.Ordinal).ToArray();
     }
 
     [Fact]
     public void BuiltInCatalogsHaveTheAuditedInventoryAndTheSameKeys()
     {
-        Assert.Equal(7133, BuiltInCatalog.English.Count);
+        Assert.Equal(7132, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Keys.Order(StringComparer.Ordinal), BuiltInCatalog.German.Keys.Order(StringComparer.Ordinal));
     }
 

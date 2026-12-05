@@ -26,7 +26,7 @@ public partial class MainWindow
         {
             var preview = await _session.PrepareLegacyTrashAsync(occurrence, token);
             if (!Current()) return;
-            string details = Texts.T("existingMediaTrash.preview", preview.Snapshot.OriginalPath, preview.Snapshot.Evidence.Length,
+            string details = Texts.T("existingMediaTrash.previewWithSize", preview.Snapshot.OriginalPath, SizeText.Format(preview.Snapshot.Evidence.Length),
                 preview.Snapshot.Root, string.Join("\n", preview.Selection.References), preview.Snapshot.Evidence.Sha256);
             if (preview.Selection.IsShared)
             {

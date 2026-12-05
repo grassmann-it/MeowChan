@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -175,6 +176,27 @@ public sealed class LocalizationTests : IDisposable
         Assert.Equal("Open folder", Texts.T("action.openFolder"));
         Assert.Equal("<Button>Texte simple</Button>", Texts.T("downloads.empty"));
         Assert.Equal("future.key", Texts.T("future.key"));
+    }
+
+    [Fact]
+    public void UserPackWithOldBytePlaceholdersStillLoadsAndUsesTheNewSizeMessage()
+    {
+        using TempDirectory directory = new();
+        WritePack(directory, "fr", new Dictionary<string, string>
+        {
+            ["settings.title"] = "Mes préférences",
+            ["transfer.interrupted.confirm"] = "Opérations : {0} · supprimer {1:N0} octets",
+            ["media.fact.byteSize"] = "{1} ({0:N0} octets)"
+        });
+
+        Texts.InitializeWithoutBundlesForTests(directory.Path);
+        Texts.SetLanguage("fr");
+
+        Assert.Empty(Texts.Warnings);
+        Assert.Equal("fr", Texts.Language);
+        Assert.Equal("Mes préférences", Texts.T("settings.title"));
+        Assert.Equal("Confirm: discard the interrupted operations (1) and delete 1,5 KiB",
+            Texts.T("transfer.interrupted.confirmWithSize", 1, SizeText.Format(1536)));
     }
 
     [Theory]

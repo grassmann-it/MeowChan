@@ -58,7 +58,7 @@ internal static class InterruptedStartupChecks
         Button discard = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "InterruptedTransfersDiscard");
         Require(Equals(discard.Content, Texts.T("transfer.interrupted.discard")), "The discard action is not labeled.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await until(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirm", 1, 5L)));
+        await until(() => Equals(discard.Content, Texts.T("transfer.interrupted.confirmWithSize", 1, "5 B")));
         Require(Directory.Exists(parent), "The first press already discarded.");
         discard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await window.SessionHost.StartAsync();

@@ -7,10 +7,15 @@ namespace MeowChan.Desktop;
 // reported. Separate, composable slots keep that honest without guessing precedence per call site.
 internal enum MediaConflictStatusTone { None = 0, Information = 1, Failure = 2 }
 
-internal readonly record struct MediaConflictStatus(MediaConflictStatusTone Tone, string Key, object?[] Args)
+internal readonly record struct MediaConflictStatus(MediaConflictStatusTone Tone, string Key, object?[] Args, long? ReclaimedBytes = null)
 {
     internal bool IsEmpty => Tone == MediaConflictStatusTone.None;
-    internal string Resolve() => IsEmpty ? string.Empty : Texts.T(Key, Args);
+    internal string Resolve() => IsEmpty ? string.Empty
+        : ReclaimedBytes is long bytes ? Texts.T(Key, SizeText.Format(bytes))
+        : Texts.T(Key, Args);
+
+    internal static MediaConflictStatus Reclaimed(long bytes) =>
+        new(MediaConflictStatusTone.Information, "transfer.conflicts.reclaim.doneWithSize", [], bytes);
 
     internal static MediaConflictStatus Failure(string key, params object?[] args) =>
         new(MediaConflictStatusTone.Failure, key, args);

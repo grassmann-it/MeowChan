@@ -330,9 +330,9 @@ internal sealed class ArchiveCleanupDialog : Window
             int shown = _list.Items.OfType<ArchiveCleanupPreviewRow>().Count(row => _selection.IsSelected(row.Id));
             _selectionSummary.Text = Texts.T("archive.cleanup.selection.visibility", selected.Count, selected.Count - shown);
         }
-        _selectionTotals.Text = Texts.T("archive.cleanup.selection.summary", selected.Count,
+        _selectionTotals.Text = Texts.T("archive.cleanup.selection.summaryWithSize", selected.Count,
             selected.Sum(row => (long)row.PostCount), selected.Sum(row => (long)(row.Media.SavedAssetCount ?? 0)),
-            selected.Sum(row => row.Media.VerifiedBytes));
+            SizeText.Format(selected.Sum(row => row.Media.VerifiedBytes)));
     }
     private void UpdateActions()
     {
@@ -368,8 +368,8 @@ internal sealed class ArchiveCleanupDialog : Window
     private void UpdateLoss()
     {
         if (_plan == null) return;
-        _loss.Text = Texts.T("archive.cleanup.loss.summary", _plan.SelectedIds.Count,
-            _plan.PostCount, _plan.AssetCount, _plan.OwnedBytes)
+        _loss.Text = Texts.T("archive.cleanup.loss.summaryWithSize", _plan.SelectedIds.Count,
+            _plan.PostCount, _plan.AssetCount, SizeText.Format(_plan.OwnedBytes))
             + string.Join("\n", _plan.SelectedIds.Select(ArchiveCleanupText.Identity)) + "\n"
             + Texts.T("archive.cleanup.loss.remains");
     }
@@ -479,8 +479,8 @@ internal sealed class ArchiveCleanupDialog : Window
             var result = await Task.Run(() => _execute(plan, operation.Token, open));
             if (_closed) return;
             ArchiveChanged |= result.DeletedThreads.Count > 0 || result.DeletedFileCount > 0;
-            _status.Text = Texts.T("archive.cleanup.status.deleted", result.DeletedThreads.Count,
-                result.DeletedFileCount, result.DeletedBytes, result.RemainingThreads.Count)
+            _status.Text = Texts.T("archive.cleanup.status.deletedWithSize", result.DeletedThreads.Count,
+                result.DeletedFileCount, SizeText.Format(result.DeletedBytes), result.RemainingThreads.Count)
                 + (result.Canceled ? Texts.T("archive.cleanup.status.operationCanceled") : "")
                 + (result.RequiresNewPreview ? ArchiveCleanupText.Stale : Texts.T("archive.cleanup.status.checkAgain"));
             _error.Text = string.Join("\n", result.Errors);

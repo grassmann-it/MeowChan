@@ -42,7 +42,7 @@ internal static class ArchiveCleanupText
         _ => Texts.T("archive.cleanup.reason.changed")
     };
     internal static string Media(ArchiveCleanupPreviewRow row) => row.Media.SavedAssetCount is int count
-        ? Texts.T("archive.cleanup.media.versions", count, row.Media.VerifiedBytes, row.PostCount)
+        ? Texts.T("archive.cleanup.media.versionsWithSize", count, SizeText.Format(row.Media.VerifiedBytes), row.PostCount)
         : Texts.T("archive.cleanup.media.unknown", row.PostCount);
     internal static string Reasons(ArchiveCleanupPreviewRow row) => string.Join(" · ", row.Reasons.Select(Reason));
     internal static string Stale => Texts.T("archive.cleanup.stale");
