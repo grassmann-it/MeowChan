@@ -595,12 +595,22 @@ internal sealed class BooruOriginalQueue
             bool storedCancellation = false;
             BooruOriginalDownloadOutcome? storedOutcome = null;
             await _admissionGate.WaitAsync().ConfigureAwait(false);
+            bool holdsGate = true;
             try
             {
                 lock (_sync)
                 {
                     _active.TryGetValue(identity, out owner);
                     if (owner is null) _acceptedAwaitingIntent.TryGetValue(identity, out owner);
+                }
+                // A staged watcher owner is not yet durable in the catalog; wait for the page batch to commit or
+                // abandon before recording a cancellation so the post exists on disk (or no false cancel is reported).
+                if (owner is { StagedPage: { } stagedPage } && !stagedPage.Publication.IsCompleted)
+                {
+                    holdsGate = false;
+                    _admissionGate.Release();
+                    await Task.WhenAny(stagedPage.Publication, owner.Completion).ConfigureAwait(false);
+                    continue;
                 }
                 // Without a runtime owner the stored request is cancelled here. An accepted owner that has
                 // already finished but is still waiting for RecordAccepted is handled by the same durable
@@ -619,7 +629,7 @@ internal sealed class BooruOriginalQueue
                     lock (_sync) _outcomes[identity] = storedOutcome;
                 }
             }
-            finally { _admissionGate.Release(); }
+            finally { if (holdsGate) _admissionGate.Release(); }
 
             if (owner == null || storedCancellation)
             {
@@ -839,7 +849,7 @@ internal sealed class BooruOriginalQueue
                         var fresh = FreshContentFields(seen.Post, seen.ObservationStamp, evidence);
                         if (fresh != 0 || evidence.NeedsPersistence)
                             _contentObservations[identity.Post] = evidence.Advance(seen.Post, fresh, seen.ObservationStamp)
-                                with { NeedsPersistence = false };
+                                with { NeedsPersistence = seen.PageBatch is not null && (evidence.NeedsPersistence || fresh != 0) };
                         RecordAvailableObservation(seen.Post, seen.ObservationStamp);
                         if (step == AdmissionStep.Unavailable)
                         {
@@ -974,8 +984,15 @@ internal sealed class BooruOriginalQueue
                         RaiseOutcome(queued);
                         return EnqueueAsync(staged, token, replayOnCallerCancellation: true);
                     },
-                    AbandonDeferred = () => Settle(staged, new(BooruOriginalDownloadState.Interrupted, identity,
-                        Failure: "The watcher page did not hand off the original."), durable: null)
+                    AbandonDeferred = () =>
+                    {
+                        BooruOriginalDownloadOutcome outcome = new(BooruOriginalDownloadState.Interrupted, identity,
+                            Failure: "The watcher page did not hand off the original.");
+                        if (staged.StagedPage is { Publication.IsCompleted: false })
+                            AbandonUncommittedStaged(staged, outcome);
+                        else
+                            Settle(staged, outcome, durable: null);
+                    }
                 };
             }
             RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
@@ -1463,6 +1480,22 @@ internal sealed class BooruOriginalQueue
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
         {
             return exception.Message;
+        }
+    }
+
+    // An uncommitted staged owner never became a durable request: release it without publishing Interrupted.
+    private void AbandonUncommittedStaged(PostOwner owner, BooruOriginalDownloadOutcome outcome)
+    {
+        lock (owner.Gate)
+        {
+            if (owner.Completion.IsCompleted) return;
+            lock (_sync)
+            {
+                if (!owner.TryComplete(outcome)) return;
+                owner.ReleaseRequestClient();
+                if (_active.TryGetValue(owner.Plan.Identity, out PostOwner? current) && ReferenceEquals(current, owner))
+                    _active.Remove(owner.Plan.Identity);
+            }
         }
     }
 

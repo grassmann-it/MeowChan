@@ -384,4 +384,62 @@ public sealed class DanbooruWatcherPageCommitTests
         Assert.Equal(DanbooruWatcherCheckKind.Failed, report.Kind);
         Assert.Empty(report.Posts);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelOnUncommittedStagedPostWaitsForPageBatchAndNeverReportsFalseCancellation(bool failCommit)
+    {
+        using TempDirectory directory = new();
+        using SchedulerCdn cdn = new();
+        await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
+        DownloadQueue queue = profile.Queue!;
+        await queue.SetPausedAsync(true);
+        SchedulerClock clock = new(T0);
+        FakeDanbooruSearch search = new(clock) { ClaimFactory = cdn.Claim };
+        search.Publish("cat", 100);
+        HoldStagedAdmission admission = new(new DanbooruWatcherQueueAdmission(profile.Originals!, profile.Catalog));
+        await using DanbooruWatcherScheduler scheduler = new(profile.Catalog, search, admission, clock,
+            new DanbooruWatcherSchedulerOptions { Interval = Interval, CheckStartSpacing = TimeSpan.Zero });
+        scheduler.Load();
+        scheduler.AddWatcher("cat");
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        search.Publish("cat", 101, 100);
+        clock.Advance(Interval);
+        admission.Hold = true;
+        Task<DanbooruWatcherCheckSummary?> running = scheduler.RunNextAsync();
+        Task<bool> cancelTask;
+        try
+        {
+            await admission.Staged.Task.WaitAsync(TestWait.Timeout);
+            cancelTask = profile.Originals!.CancelAsync("101");
+            Assert.False(cancelTask.IsCompleted);
+            if (failCommit)
+            {
+                profile.Catalog.BeforeAdmittedMutationForTests = _ =>
+                {
+                    profile.Catalog.BeforeAdmittedMutationForTests = null;
+                    throw new IOException("page commit failed");
+                };
+            }
+        }
+        finally { admission.Continue.TrySetResult(); }
+
+        await running.WaitAsync(TestWait.Timeout);
+        bool cancelled = await cancelTask.WaitAsync(TestWait.Timeout);
+        if (failCommit)
+        {
+            Assert.False(cancelled);
+            Assert.Empty(profile.Catalog.Read().Posts);
+            // Abandoning an uncommitted staged owner must not pollute Snapshot with Interrupted.
+            Assert.Empty(profile.Originals.Snapshot());
+        }
+        else
+        {
+            Assert.True(cancelled);
+            BooruPostRecord post = Assert.Single(profile.Catalog.Read().Posts);
+            Assert.Equal(BooruOriginalIntent.Cancelled, post.OriginalIntent);
+        }
+    }
 }

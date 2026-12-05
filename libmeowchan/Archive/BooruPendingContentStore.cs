@@ -293,10 +293,16 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         return tracker;
     }
 
+    private static bool HasLegacyProcessingFile(string path)
+    {
+        try { return RegularProfileFile.ReadBoundedText(path, 64) is not null; }
+        catch (ProfileDocumentTooLargeException) { return true; }
+    }
+
     private bool HasLegacyOrphanLocked()
     {
         if (_legacyOrphan < 0)
-            Volatile.Write(ref _legacyOrphan, RegularProfileFile.ReadBoundedText(_processing, 64) is null ? 0 : 1);
+            Volatile.Write(ref _legacyOrphan, HasLegacyProcessingFile(_processing) ? 1 : 0);
         return _legacyOrphan != 0;
     }
 
@@ -430,7 +436,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     internal static Func<BooruPostKey, bool> ReadForSnapshot(string profile)
     {
         Dictionary<BooruPostKey, BooruPostClaimPresence> pending = Read(Path.Combine(profile, FileName));
-        bool legacy = RegularProfileFile.ReadBoundedText(Path.Combine(profile, ProcessingFile), 64) is not null;
+        bool legacy = HasLegacyProcessingFile(Path.Combine(profile, ProcessingFile));
         Dictionary<(string, string), MarkerScope> markers = new();
         return key =>
         {
