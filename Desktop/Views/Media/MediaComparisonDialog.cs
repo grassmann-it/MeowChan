@@ -38,6 +38,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
     }
 
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly Func<bool> _current;
 
     private readonly Pane _left = new();
     private readonly Pane _right = new();
@@ -56,6 +57,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
     internal MediaComparisonDialog(IReadOnlyList<MediaLibraryEntry> selected,
         Func<CancellationToken, Task<IReadOnlyList<GalleryEntry>>> resolve, Func<bool> current)
     {
+        _current = current ?? throw new ArgumentNullException(nameof(current));
         Title = Texts.T("media.compare.title");
         AutomationProperties.SetAutomationId(this, "MediaComparisonDialog");
         AutomationProperties.SetName(this, Title);
@@ -260,6 +262,7 @@ internal sealed class MediaComparisonDialog : Window, IDisposable
             await Task.Delay(150, detail.Token); // zoom steps in quick succession decode once
             (sharper, _) = await GalleryImageDecoder.DecodeAsync(entry, new GalleryDecodeRequest.Fit(needed.Width, needed.Height), detail.Token);
             if (detail.IsCancellationRequested || !ReferenceEquals(pane.Entry, entry)) return;
+            if (!_current()) { Close(); return; }
             Bitmap? previous = pane.Image.Source as Bitmap;
             pane.Image.Source = sharper;
             sharper = null;

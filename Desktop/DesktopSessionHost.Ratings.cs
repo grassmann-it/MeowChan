@@ -64,6 +64,15 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
+                // A colour label is a write on the medium and follows the same content boundary as ratings and tags.
+                if (BooruMediaIdentity.IsBooruThread(key.Thread))
+                    _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return true;
+                    });
                 commit = _ratingsStore!.SetLabel(key, color, token);
                 if (commit.Changed) PublishMediaLabels(_ratingsStore.ListLabels());
             }

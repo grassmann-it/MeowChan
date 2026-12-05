@@ -314,8 +314,12 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     // P-081/P-082: logout, revocation or a new account must not serve previews fetched under the old access.
     private void OnAccessChanged() => Volatile.Read(ref _previewHttp).InvalidateAccess();
 
-    private void OnContentChanged() =>
+    private void OnContentChanged()
+    {
+        // A tightened content profile must also drop preview bytes kept in RAM under the old rules.
+        Volatile.Read(ref _previewHttp).InvalidateAccess();
         OpenActions.Start(() => StartAsync(CancellationToken.None), "booru.content.start");
+    }
 
     private void OnAvailabilityChanged()
     {

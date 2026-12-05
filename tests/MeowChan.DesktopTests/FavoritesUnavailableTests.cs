@@ -419,6 +419,8 @@ public sealed class FavoritesUnavailableTests : IDisposable
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        File.WriteAllText(Path.Combine(temp.Path, BooruContentProfileStore.FileName),
+            """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
         string[] posts = { "21", "22" };
         await SeedPostsAsync(temp.Path, posts);
 

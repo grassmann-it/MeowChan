@@ -122,6 +122,47 @@ public sealed class FavoriteOriginalContentBoundaryTests
         }));
     }
 
+    [Fact]
+    public async Task FavoriteAndLabelWritesFollowTheContentBoundary()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string rulesPath = Path.Combine(profile, BooruContentProfileStore.FileName);
+        WriteContentCeiling(rulesPath, "general", 1);
+
+        await using DesktopSessionHost session = new(profile, []);
+        await session.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, session.State);
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(session.LocalMediaCatalog);
+        catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), DateTimeOffset.UnixEpoch);
+        FavoriteExportAsset blocked = MakeOriginal(profile, "42", [4, 5, 6]);
+        FavoriteEntry favorite = new(blocked.Key, blocked.Length, blocked.OriginalFileName);
+        Assert.False(session.AllowsLocalMediaThread(blocked.Key.Thread));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetFavoriteAsync(favorite, true));
+        Assert.DoesNotContain(session.GetFavorites(), item => item.Key == blocked.Key);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.SetMediaLabelAsync(blocked.Key, "red"));
+        Assert.Null(session.GetMediaLabel(blocked.Key));
+
+        WriteContentCeiling(rulesPath, "explicit", 2);
+        Assert.True(session.AllowsLocalMediaThread(blocked.Key.Thread));
+        Assert.True(await session.SetFavoriteAsync(favorite, true));
+        Assert.Contains(session.GetFavorites(), item => item.Key == blocked.Key);
+        Assert.True((await session.SetMediaLabelAsync(blocked.Key, "red")).Changed);
+    }
+
+    private static void WriteContentCeiling(string rulesPath, string maximum, long revision) =>
+        File.WriteAllText(rulesPath, JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            revision,
+            settings = new { maximumRating = maximum, globalBlacklist = "", sourceBlacklists = Array.Empty<string>() }
+        }));
+
     private static BooruPostClaim Claim(string id, BooruPostClaimRating rating) =>
         new("danbooru", id, BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags, Rating: rating,
             Tags: id == "42" ? [new("blocked_tag", BooruPostClaimTagCategory.General)] : []);

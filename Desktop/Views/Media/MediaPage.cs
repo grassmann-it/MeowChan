@@ -1000,7 +1000,9 @@ public sealed partial class MediaPage : UserControl
     internal Uri? ProviderPostUrl(MediaLibraryEntry entry)
     {
         if (entry.BooruIdentity is not { } identity) return null;
-        return BooruMediaIdentity.PostUrl(identity, ProviderClaim(identity)?.PostUrl);
+        // A missing claim means the post is blocked, pending or the catalog is not loaded; do not
+        // synthesize a provider address for it (the gallery action already refuses the same case).
+        return ProviderClaim(identity) is { } claim ? BooruMediaIdentity.PostUrl(identity, claim.PostUrl) : null;
     }
 
     private BooruPostClaim? ProviderClaim(BooruPostKey identity)
@@ -1554,7 +1556,8 @@ public sealed partial class MediaPage : UserControl
             Posts = entry.PostId != null ? MediaMenuPostScope.Single : MediaMenuPostScope.None,
             ShowInThreadWired = ShowInThread != null,
             ProviderMedia = entry.BooruPostId != null,
-            ProviderPostKnown = provider is { } providerPost && BooruMediaIdentity.PostUrl(providerPost, providerClaim?.PostUrl) != null
+            ProviderPostKnown = provider is { } providerPost && providerClaim is not null
+                && BooruMediaIdentity.PostUrl(providerPost, providerClaim.PostUrl) != null
         };
         MediaMenuModel model = MediaMenuComposition.Compose(facts);
         MediaMenuSession session = new(MediaMenuSurface.MediaPage, model.Target, Current);

@@ -1568,7 +1568,7 @@
                                 <TextBlock Text="{Binding CompletedMediaVerificationHoursHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationHoursInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="CompletedMediaVerificationHoursInput"
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationHoursInput" AutomationProperties.AutomationId="CompletedMediaVerificationHoursInput"
                                     AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationHoursFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationHoursLabel}"
                                     AutomationProperties.HelpText="{Binding CompletedMediaVerificationHoursHelp}" Value="{Binding CompletedMediaVerificationHours, Mode=TwoWay}"
                                     Minimum="{Binding CompletedMediaVerificationHoursMinimum}" Maximum="{Binding CompletedMediaVerificationHoursMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationHoursHint}">
@@ -1585,7 +1585,7 @@
                                 <TextBlock Text="{Binding CompletedMediaVerificationsPerMinuteHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationsPerMinuteInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="CompletedMediaVerificationsPerMinuteInput"
+                                <desktop:SettingsNumberInput x:Name="CompletedMediaVerificationsPerMinuteInput" AutomationProperties.AutomationId="CompletedMediaVerificationsPerMinuteInput"
                                     AutomationProperties.LabeledBy="{Binding ElementName=CompletedMediaVerificationsPerMinuteFieldLabel}" AutomationProperties.Name="{Binding CompletedMediaVerificationsPerMinuteLabel}"
                                     AutomationProperties.HelpText="{Binding CompletedMediaVerificationsPerMinuteHelp}" Value="{Binding CompletedMediaVerificationsPerMinute, Mode=TwoWay}"
                                     Minimum="{Binding CompletedMediaVerificationsPerMinuteMinimum}" Maximum="{Binding CompletedMediaVerificationsPerMinuteMaximum}" Increment="1" Tag="{Binding CompletedMediaVerificationsPerMinuteHint}">
@@ -1602,7 +1602,7 @@
                                 <TextBlock Text="{Binding MediaVerificationHistoryLimitHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="MediaVerificationHistoryLimitInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="MediaVerificationHistoryLimitInput"
+                                <desktop:SettingsNumberInput x:Name="MediaVerificationHistoryLimitInput" AutomationProperties.AutomationId="MediaVerificationHistoryLimitInput"
                                     Value="{Binding MediaVerificationHistoryLimit, Mode=TwoWay}" Minimum="{Binding MediaVerificationHistoryLimitMinimum}" Maximum="{Binding MediaVerificationHistoryLimitMaximum}" Increment="1"
                                     AutomationProperties.LabeledBy="{Binding ElementName=MediaVerificationHistoryLimitFieldLabel}" AutomationProperties.Name="{Binding MediaVerificationHistoryLimitLabel}" AutomationProperties.HelpText="{Binding MediaVerificationHistoryLimitHelp}" />
                                 <TextBlock x:Name="MediaVerificationHistoryLimitInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
@@ -1616,24 +1616,10 @@
                                 <TextBlock Text="{Binding WriterManifestCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="WriterManifestCacheMiBInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="WriterManifestCacheMiBInput"
+                                <desktop:SettingsNumberInput x:Name="WriterManifestCacheMiBInput" AutomationProperties.AutomationId="WriterManifestCacheMiBInput"
                                     Value="{Binding WriterManifestCacheMiB, Mode=TwoWay}" Minimum="{Binding WriterManifestCacheMiBMinimum}" Maximum="{Binding WriterManifestCacheMiBMaximum}" Increment="1"
                                     AutomationProperties.LabeledBy="{Binding ElementName=WriterManifestCacheMiBFieldLabel}" AutomationProperties.Name="{Binding WriterManifestCacheMiBLabel}" AutomationProperties.HelpText="{Binding WriterManifestCacheMiBHelp}" />
                                 <TextBlock x:Name="WriterManifestCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <TextBlock x:Name="JournalStartupCacheMiBFieldLabel" Text="{Binding JournalStartupCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding JournalStartupCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <desktop:SettingsNumberInput x:Name="JournalStartupCacheMiBInput" MaxWidth="120" HorizontalAlignment="Right" AutomationProperties.AutomationId="JournalStartupCacheMiBInput"
-                                    Value="{Binding JournalStartupCacheMiB, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1"
-                                    AutomationProperties.LabeledBy="{Binding ElementName=JournalStartupCacheMiBFieldLabel}" AutomationProperties.Name="{Binding JournalStartupCacheMiBLabel}" AutomationProperties.HelpText="{Binding JournalStartupCacheMiBHelp}" />
-                                <TextBlock x:Name="JournalStartupCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -1753,6 +1739,20 @@
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <desktop:SettingsNumberInput x:Name="MediaIndexCacheMiBInput" Value="{Binding MediaIndexCacheMiB, Mode=TwoWay}" Minimum="16" Maximum="1024" Increment="16" AutomationProperties.LabeledBy="{Binding ElementName=MediaIndexCacheMiBFieldLabel}" AutomationProperties.Name="{Binding MediaIndexCacheMiBLabel}" AutomationProperties.HelpText="{Binding MediaIndexCacheMiBHelp}" />
                                 <TextBlock x:Name="MediaIndexCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="JournalStartupCacheMiBFieldLabel" Text="{Binding JournalStartupCacheMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding JournalStartupCacheMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="JournalStartupCacheMiBInput" AutomationProperties.AutomationId="JournalStartupCacheMiBInput"
+                                    Value="{Binding JournalStartupCacheMiB, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=JournalStartupCacheMiBFieldLabel}" AutomationProperties.Name="{Binding JournalStartupCacheMiBLabel}" AutomationProperties.HelpText="{Binding JournalStartupCacheMiBHelp}" />
+                                <TextBlock x:Name="JournalStartupCacheMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                             </StackPanel>
                         </Grid>
                     </Border>

@@ -47,7 +47,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         if (identity is null || identity != _tabsIdentity || _savedTabs is null)
         {
             try { _savedTabs = BooruTabDocument.CachedContent(lease.ProfileDirectory).Select(row => row.Item1).ToHashSet(); }
-            catch (Exception error) when (error is JsonException or InvalidDataException)
+            catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
             {
                 // Older or damaged tabs are preserved. Recording the new evidence is safe for any later restoration.
                 _savedTabs = null;
@@ -153,11 +153,14 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         if (!legacy && orphan.IsEmpty) return;
 
         var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
+        // A damaged, newer or oversized tab cache cannot be restored or shown either. Treat it as empty
+        // instead of throwing before Replace(next) and leaving the pending fence jammed forever.
+        IReadOnlyList<(BooruPostKey Key, BooruPostClaimPresence Fields)> savedTabs = ReadSavedTabContent();
         if (legacy)
         {
             foreach (BooruPostRecord post in posts())
                 next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
-            foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
+            foreach (var (key, fields) in savedTabs)
                 next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
         }
         else
@@ -166,7 +169,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
                 if (post.Identity.SourceId == source && post.Identity.InstanceId == instance
                     && orphan.Covers(post.Identity.PostId))
                     next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
-            foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
+            foreach (var (key, fields) in savedTabs)
                 if (key.SourceId == source && key.InstanceId == instance && orphan.Covers(key.PostId))
                     next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
         }
@@ -181,6 +184,20 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         {
             tracker.Orphaned = MarkerScope.None;
             _cleanScopes.TryAdd(scope, 0);
+        }
+    }
+
+    private IReadOnlyList<(BooruPostKey Key, BooruPostClaimPresence Fields)> ReadSavedTabContent()
+    {
+        try
+        {
+            return BooruTabDocument.CachedContent(lease.ProfileDirectory).ToList();
+        }
+        catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
+        {
+            // Unreadable tabs are also unavailable to the tab view, so materializing the marker from the
+            // observed posts and clearing it cannot serve a stale cached row as confirmed.
+            return Array.Empty<(BooruPostKey, BooruPostClaimPresence)>();
         }
     }
 

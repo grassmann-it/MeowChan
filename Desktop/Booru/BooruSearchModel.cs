@@ -277,7 +277,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruPagerLimits limits;
         lock (_gate)
         {
-            if (_disposed || _view.ExecutedQuery is not { } executed || _view.IsPostResult || _view.IsBusy
+            if (_disposed || _content?.HasChoice == false || _view.ExecutedQuery is not { } executed || _view.IsPostResult || _view.IsBusy
                 || page < 1 || page > (_view.LastResultPage ?? _view.PagerLimits.Pages) || page == _view.Page
                 || PauseEnd(_view) is not null
                 || (page > _view.Page && (_view.IsEnd || _view.Status != BooruSearchStatus.Results)))
@@ -296,7 +296,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruPagerLimits limits;
         lock (_gate)
         {
-            if (_disposed || _view.IsBusy || PauseEnd(_view) is not null || !_view.CanRetry)
+            if (_disposed || _content?.HasChoice == false || _view.IsBusy || PauseEnd(_view) is not null || !_view.CanRetry)
                 return Task.CompletedTask;
             (query, postId, page) = (_view.ExecutedQuery, _view.ExecutedPostId, _view.Page);
             limits = _view.PagerLimits;
@@ -416,7 +416,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed || BindingFor(_view) is not { } binding) return default;
+            if (_disposed || _content?.HasChoice == false || BindingFor(_view) is not { } binding) return default;
             RequestLifetime request = ReplaceRequest(needsRequest: true)!;
             BooruPagerLimits pagerLimits = limits ?? BooruPagerLimits.Default;
             if (newSearch) pagerLimits = pagerLimits.ForSource(binding.Source);

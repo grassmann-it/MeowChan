@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -56,6 +58,7 @@ public sealed partial class MediaPage
     {
         // A save/build that finished after the page gave its index up for the tray must not start a new scan.
         if (!ReferenceEquals(_snapshot, snapshot) || ShouldDeferAudioProbe?.Invoke() == true) return;
+        snapshot = SoundProbeSnapshot(snapshot);
         CancellationTokenSource scan;
         lock (_audioScanLock)
         {
@@ -76,6 +79,18 @@ public sealed partial class MediaPage
                 scan.Dispose();
             }
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    /// <summary>The index without provider videos the current content boundary withholds: never open, count or cache those.</summary>
+    private MediaLibrarySnapshot SoundProbeSnapshot(MediaLibrarySnapshot snapshot)
+    {
+        if (_providerEntries == 0) return snapshot;
+        MediaContentBoundary boundary = new(ReadContentProfile?.Invoke()?.Filter, ReadBooruCatalog);
+        if (snapshot.Entries.All(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)))
+            return snapshot;
+        return new MediaLibrarySnapshot(
+            snapshot.Entries.Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Thread) || boundary.Allows(entry.Thread)),
+            snapshot.Threads, snapshot.Warnings, snapshot.Complete, snapshot.ProviderManifests);
     }
 
     // Runs on the thread pool without blocking it; everything it shows goes through the dispatcher.

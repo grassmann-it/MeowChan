@@ -56,6 +56,8 @@ namespace MeowChan
             _selectionTag?.CloseForLifetime();
             _selectionTableDialog?.Close();
             _presentIndex = null;
+            // Source and board choices carry provider identities; rebuild them for the new boundary before they are read.
+            _optionsFor = null;
             if (_providerEntries > 0)
             {
                 InvalidateSizeOverview();
@@ -67,6 +69,13 @@ namespace MeowChan
             _providerEntries > 0
                 ? new(_contentProfile?.Filter, ReadBooruCatalog)
                 : null;
+
+        /// <summary>The index rows whose provider sources, boards and post IDs may be offered by filters and search suggestions.</summary>
+        private IReadOnlyList<MediaLibraryEntry> BoundaryVisibleEntries(IReadOnlyList<MediaLibraryEntry> entries)
+        {
+            MediaContentBoundary? boundary = ContentBoundaryForPresentation();
+            return boundary is null ? entries : entries.Where(boundary.Allows).ToArray();
+        }
 
         private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
         {

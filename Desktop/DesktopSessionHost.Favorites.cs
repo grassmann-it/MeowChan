@@ -187,6 +187,15 @@ internal sealed partial class DesktopSessionHost
             lock (_favoritesSync)
             {
                 LoadFavoritesIfNeeded();
+                // A star or menu write must not admit a medium the current content boundary withholds.
+                if (BooruMediaIdentity.IsBooruThread(candidate.Key.Thread))
+                    _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(candidate.Key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return true;
+                    });
                 changed = _favoritesStore!.SetFavoriteAdmitted(candidate, favorite, admission, token);
                 if (changed)
                 {
@@ -254,6 +263,9 @@ internal sealed partial class DesktopSessionHost
                     if (booruCatalog?.VisiblePost(booruPost) is { } booruRecord
                         && BooruMediaProjection.DirectoryOf(booruRecord) is { } booruDirectory)
                         directories.Add(booruDirectory);
+                    // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
+                    // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
+                    continue;
                 }
                 // A folder source file has no folder of its own: each favorite names its virtual item folder (answered by the shadow catalog).
                 if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))

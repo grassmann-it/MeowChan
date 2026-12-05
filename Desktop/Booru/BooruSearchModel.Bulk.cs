@@ -55,7 +55,8 @@ internal sealed partial class BooruSearchModel
         }
     }
 
-    private bool CanDownloadAllLocked() => !_disposed && !_bulk.IsRunning && _view.ExecutedQuery is not null && !_view.IsPostResult
+    private bool CanDownloadAllLocked() => !_disposed && _content?.HasChoice != false && !_bulk.IsRunning
+        && _view.ExecutedQuery is not null && !_view.IsPostResult
         && _view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && PauseEnd(_view) is null;
 
     /// <summary>Stops the running collection; what was queued before stays queued.</summary>

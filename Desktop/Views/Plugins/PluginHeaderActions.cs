@@ -10,6 +10,8 @@ internal sealed class PluginHeaderActions : WrapPanel
     protected override Type StyleKeyOverride => typeof(WrapPanel);
 
     internal Action<bool>? ApplyFit { get; set; }
+    /// <summary>True when More already carries entries that are not about the overflow (for example the Barebones filter).</summary>
+    internal Func<bool>? MoreAlwaysNeeded { get; set; }
     private double _fullWidth;
     private bool _unconstrained;
 
@@ -20,7 +22,8 @@ internal sealed class PluginHeaderActions : WrapPanel
         int count = 0;
         foreach (Control child in Children)
         {
-            if (ReferenceEquals(child, Children[^1])) continue; // More is reserved only after the full row fails.
+            // More is reserved only after the full row fails, unless it is already needed for non-overflow entries.
+            if (ReferenceEquals(child, Children[^1]) && MoreAlwaysNeeded?.Invoke() != true) continue;
             Control button = child is Border { Child: Button action } ? action : child;
             if (!button.IsVisible) continue;
             button.Measure(Size.Infinity);

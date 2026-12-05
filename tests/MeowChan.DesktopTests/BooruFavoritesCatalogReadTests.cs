@@ -48,11 +48,16 @@ public sealed class BooruFavoritesCatalogReadTests
         }
     }
 
+    private static void WriteContentChoice(string profile) => File.WriteAllText(
+        Path.Combine(profile, BooruContentProfileStore.FileName),
+        """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"explicit","globalBlacklist":"","sourceBlacklists":[]}}""");
+
     [Fact]
     public async Task ResolvingFavoritesReadsTheBooruCatalogOnceForAllFavoriteProviderPosts()
     {
         using TempDirectory temp = new();
         new Config().SaveConfig(temp.Path);
+        WriteContentChoice(temp.Path);
         string[] posts = { "11", "12", "13", "14" };
         await SeedPostsAsync(temp.Path, posts);
 

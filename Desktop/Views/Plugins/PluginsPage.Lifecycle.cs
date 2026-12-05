@@ -70,8 +70,10 @@ public partial class PluginsPage
         string title;
         if (presentation.HasSdkMismatch) title = Texts.T("plugins.state.sdkMismatch");
         else if (presentation.IsConfirmedForNextStart) title = Texts.T("plugins.state.confirmedNextStart");
-        else if (problem) title = Texts.T("plugins.problem");
+        // Repair review is a distinct state, not an error: keep "Review needed" even when the bundled candidate also
+        // carries a non-blocking activation problem that would otherwise win as "Action required".
         else if (review || presentation.NeedsRepairReview) title = Texts.T("plugins.status.reviewNeeded");
+        else if (problem) title = Texts.T("plugins.problem");
         else if (next == PluginNextAction.SelectBuild) title = Texts.T("plugins.list.chooseBuild");
         else if (update) title = presentation.Active != null ? Texts.T("plugins.status.updateReady") : Texts.T("plugins.status.restartNeeded");
         else title = PluginContentPresentation.DescribeAvailability(presentation.Availability);

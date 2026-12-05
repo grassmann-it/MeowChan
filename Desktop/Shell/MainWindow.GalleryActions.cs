@@ -83,6 +83,8 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
+        // Tag surfaces opened under the previous boundary are closed before the gallery filters its entries.
+        CloseMediaTagSurfaces();
         viewer.Filmstrip.RefreshPreviewTreatment();
         if (snapshot.Boundary is not { } boundary || _galleryEntries.All(entry => boundary.Allows(entry.Key.Thread)))
         {
@@ -190,9 +192,13 @@ public partial class MainWindow
     private async Task SaveGalleryFrameAsync(GalleryEntry entry, int request)
     {
         if (_gallery is not { } gallery) return;
+        long generation = GalleryContentGeneration();
+        bool Allowed() => !_isClosing && ReferenceEquals(_gallery, gallery)
+            && generation == GalleryContentGeneration() && AllowsLocalGalleryEntry(entry);
+        if (!Allowed()) return;
         (string? directory, bool cancelled) = await ResolveGalleryFrameDirectoryAsync();
-        if (_isClosing || cancelled || !ReferenceEquals(_gallery, gallery)) return;
-        string? path = directory == null ? null : await gallery.SaveVideoFrameAsync(entry, request, directory);
+        if (cancelled || !Allowed()) return;
+        string? path = directory == null ? null : await gallery.SaveVideoFrameAsync(entry, request, directory, Allowed);
         if (_isClosing) return;
         if (path != null) ShowNotification(Texts.T("gallery.frame.saved"), path, NotificationType.Information, operation: "video.snapshot");
         else ShowNotification(Texts.T("notification.error"), Texts.T("gallery.frame.failed"), NotificationType.Warning, operation: "video.snapshot");

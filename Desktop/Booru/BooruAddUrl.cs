@@ -31,6 +31,10 @@ internal static class BooruAddUrl
                 return Failure(ReadFailure(read, services.Search.ProviderName));
             if (read.Value is not { } post || post.Identity != new BooruPostKey(services.Search.ProviderId, services.Search.InstanceId, postId))
                 return Failure(Texts.T("booru.ui.status.failed", BooruCodeLabel("wrong_post")));
+            // The content boundary comes before the original's own availability: a blocked post is not
+            // reported as merely "restricted" or "no original", and it never reaches the queue.
+            if (services.Content is { } content && (!content.HasChoice || !content.Allows(post)))
+                return Failure(BooruCodeLabel(BooruCodes.ContentBlocked));
             if (post.OriginalAccess != BooruOriginalAccess.Available)
                 return Failure(Texts.T(BooruText.Prefix + "load." + (post.OriginalAccess == BooruOriginalAccess.Restricted
                     ? BooruRowLoad.Restricted : BooruRowLoad.NoOriginal)));

@@ -17,6 +17,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
@@ -95,7 +96,10 @@ public partial class PluginsPage : UserControl, IDisposable
         _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
-        C<PluginHeaderActions>("PluginsHeaderActions").ApplyFit = ApplyHeaderFit;
+        PluginHeaderActions headerActions = C<PluginHeaderActions>("PluginsHeaderActions");
+        headerActions.ApplyFit = ApplyHeaderFit;
+        headerActions.MoreAlwaysNeeded = () => _workView == WorkView.Barebones
+            && (!C<ComboBox>("PluginListFilter").IsVisible || !_bulkMode);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsMarketplace"), CommandCatalog.Get("navigation.sources").Icon);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginsLocalTagger"), CommandCatalog.Get("navigation.tagging").Icon);
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
