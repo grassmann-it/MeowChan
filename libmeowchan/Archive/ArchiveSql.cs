@@ -17,7 +17,7 @@ internal static partial class ArchiveSql
     internal const int SchemaVersion = 13;
     internal const int ApplicationId = 0x4F43484E;
 
-    internal static SqliteConnection OpenConnection(string path, SqliteOpenMode mode)
+    internal static SqliteConnection OpenConnection(string path, SqliteOpenMode mode, bool setFullSync = true)
     {
         SqliteConnection connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
@@ -28,11 +28,11 @@ internal static partial class ArchiveSql
         {
             connection.Open();
             RegisterSearchFunctions(connection);
-            // The local catalog uses SQLite's rollback journal, so passive readers never need
-            // to create WAL shared-memory files. All SQLite calls execute on a worker thread.
+            // Session and bootstrap writers set FULL inside the journal policy, after selecting exclusive locking
+            // when needed to recover an inherited WAL. Standalone maintenance writers set FULL here.
             using SqliteCommand pragma = connection.CreateCommand();
-            pragma.CommandText = mode == SqliteOpenMode.ReadOnly
-                ? "PRAGMA busy_timeout=5000;" : "PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;";
+            pragma.CommandText = setFullSync && mode != SqliteOpenMode.ReadOnly
+                ? "PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL;" : "PRAGMA busy_timeout=5000;";
             pragma.ExecuteNonQuery();
             return connection;
         }
@@ -71,7 +71,7 @@ internal static partial class ArchiveSql
         // At rest the catalog is a rollback-journal file; while its owner has it open it may use the write-ahead log.
         string? mode = Convert.ToString(journal.ExecuteScalar(), CultureInfo.InvariantCulture);
         if (!string.Equals(mode, "delete", StringComparison.OrdinalIgnoreCase) && !string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The archive database must use its supported local rollback-journal mode.");
+            throw new InvalidDataException("The archive database must use a supported journal mode (WAL or DELETE).");
         string attachmentColumns = version >= 13 ? ",width,height,is_deleted" : ",is_deleted";
         using SqliteCommand columns = Command(connection, transaction, "");
         columns.CommandText = $"""

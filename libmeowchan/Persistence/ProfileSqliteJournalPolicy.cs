@@ -3,50 +3,90 @@ using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
 
-/// <summary>Primary-store acknowledgements use FULL, including when WAL is enabled on identified local storage.</summary>
+/// <summary>Primary-store writers use FULL on every volume. In WAL mode this syncs the log on every commit.</summary>
 internal static class ProfileSqliteJournalPolicy
 {
-    // Schema bootstrap may use a transient writer. If an existing file inherited WAL, validate the store
-    // before changing its journal; unsupported or foreign schemas must not be rewritten by this policy.
-    internal static void PrepareTransientWriter(SqliteConnection writer, ProfileStorageKind storage, Action validateExisting)
-    {
-        using SqliteCommand command = writer.CreateCommand();
-        command.CommandText = "PRAGMA synchronous=FULL";
-        command.ExecuteNonQuery();
-        if (storage == ProfileStorageKind.LocalFixed) return;
-        command.CommandText = "PRAGMA journal_mode";
-        if (!string.Equals(command.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase)) return;
-        validateExisting();
-        ProfileSqliteMaintenance.RequireRollbackJournal(writer);
-    }
+    // Schema bootstrap and maintenance retain the existing journal when possible. Check an inherited WAL's schema
+    // before switching its mode. The session can enable WAL after bootstrap has accepted the store's schema.
+    internal static SqliteConnection OpenTransientWriter(Func<SqliteConnection> open, ProfileStorageKind storage,
+        Action<SqliteConnection> validateExisting) => OpenWriter(open, storage, out _, validateExisting);
 
-    internal static string ConfigureWriter(SqliteConnection writer, ProfileStorageKind storage)
+    internal static SqliteConnection OpenWriter(Func<SqliteConnection> open, ProfileStorageKind storage, out string mode,
+        Action<SqliteConnection>? validateInherited = null)
     {
-        // Set FULL before any journal operation, not just before the first application transaction.
-        using SqliteCommand command = writer.CreateCommand();
-        command.CommandText = "PRAGMA synchronous=FULL";
-        command.ExecuteNonQuery();
-        if (storage == ProfileStorageKind.LocalFixed)
+        try { return OpenConfigured(exclusiveRecovery: false, out mode); }
+        catch (SqliteException error) when (error.SqliteErrorCode is 8 or 14 // SQLITE_READONLY / SQLITE_CANTOPEN
+            || error.SqliteExtendedErrorCode is 4618 or 4874 or 5130 or 5386) // SQLITE_IOERR_SHM*
         {
-            command.CommandText = "PRAGMA journal_mode=WAL";
-            string? mode;
-            try { mode = command.ExecuteScalar() as string; }
-            catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6)
-            {
-                command.CommandText = "PRAGMA journal_mode";
-                mode = command.ExecuteScalar() as string;
-            }
-            if (string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase))
-            {
-                command.CommandText = "PRAGMA wal_autocheckpoint=1000; PRAGMA journal_size_limit=67108864";
-                command.ExecuteNonQuery();
-                return "wal";
-            }
+            // SQLite can persist the WAL mode before it tries to open the WAL index. A fresh connection can
+            // recover and checkpoint using a private index once it has the exclusive database file lock.
+            // If that fails, propagate the error and keep any uncheckpointed WAL intact.
+            return OpenConfigured(exclusiveRecovery: true, out mode);
         }
 
-        // A successful Open is not proof that WAL is safe. Never publish a writer on these volumes
-        // unless SQLite itself confirms that it left WAL (including when it inherited an old mode).
-        ProfileSqliteMaintenance.RequireRollbackJournal(writer);
-        return "delete";
+        SqliteConnection OpenConfigured(bool exclusiveRecovery, out string confirmedMode)
+        {
+            SqliteConnection writer = open();
+            try
+            {
+                using SqliteCommand command = writer.CreateCommand();
+                if (exclusiveRecovery)
+                {
+                    command.CommandText = "PRAGMA locking_mode=EXCLUSIVE";
+                    command.ExecuteNonQuery();
+                }
+                command.CommandText = "PRAGMA synchronous=FULL";
+                command.ExecuteNonQuery();
+
+                command.CommandText = "PRAGMA journal_mode";
+                string? currentMode = command.ExecuteScalar() as string;
+                bool wal = IsWal(currentMode);
+                if (wal) validateInherited?.Invoke(writer);
+
+                if (!exclusiveRecovery && storage != ProfileStorageKind.Network)
+                {
+                    if (!wal && validateInherited == null) wal = RequestWal(command);
+                    if (wal)
+                    {
+                        // A returned "wal" confirms the switch. Starting a write transaction also exercises WAL
+                        // opening and the shared-memory write lock before the connection is handed to the caller.
+                        using (SqliteTransaction probe = writer.BeginTransaction(deferred: false)) probe.Rollback();
+                        command.CommandText = "PRAGMA wal_autocheckpoint=1000; PRAGMA journal_size_limit=67108864";
+                        command.ExecuteNonQuery();
+                        confirmedMode = "wal";
+                        return writer;
+                    }
+                }
+
+                if (exclusiveRecovery || validateInherited == null || currentMode != "delete")
+                    ProfileSqliteMaintenance.RequireRollbackJournal(writer);
+                if (exclusiveRecovery)
+                {
+                    // SQLite releases the exclusive file lock on the next database access in NORMAL mode.
+                    command.CommandText = "PRAGMA locking_mode=NORMAL; PRAGMA user_version";
+                    command.ExecuteNonQuery();
+                }
+                confirmedMode = "delete";
+                return writer;
+            }
+            catch
+            {
+                writer.Dispose();
+                throw;
+            }
+        }
     }
+
+    private static bool RequestWal(SqliteCommand command)
+    {
+        command.CommandText = "PRAGMA journal_mode=WAL";
+        try { return IsWal(command.ExecuteScalar() as string); }
+        catch (SqliteException error) when (error.SqliteErrorCode is 5 or 6) // SQLITE_BUSY / SQLITE_LOCKED
+        {
+            command.CommandText = "PRAGMA journal_mode";
+            return IsWal(command.ExecuteScalar() as string);
+        }
+    }
+
+    private static bool IsWal(string? mode) => string.Equals(mode, "wal", StringComparison.OrdinalIgnoreCase);
 }

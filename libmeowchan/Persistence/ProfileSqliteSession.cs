@@ -7,7 +7,7 @@ namespace MeowChan.Persistence;
 
 /// <summary>
 /// The connections of one profile database for one lease lifetime (P53-PERF-3): one writer and one read-only reader,
-/// opened on first use and reused, instead of a new native connection per operation. Pooling stays off: the process-wide
+/// opened on demand and reused, instead of a new native connection per operation. Pooling stays off: the process-wide
 /// pool would keep handles beyond the lease. Once admission stops, reads may still use short-lived connections until
 /// the lease ends. Every use pins database admission until its handle has been returned.
 /// </summary>
@@ -39,7 +39,7 @@ internal sealed class ProfileSqliteSession
     /// <summary>The writer's journal mode ("wal" or "delete"); null while no writer is open.</summary>
     internal string? JournalMode { get; private set; }
 
-    /// <summary>The writer's synchronous level (1 NORMAL, 2 FULL); null while no writer is open.</summary>
+    /// <summary>The writer's synchronous level (2 FULL); null while no writer is open.</summary>
     internal long? Synchronous { get; private set; }
 
     internal (long WriterOpens, long ReaderOpens, long TransientOpens, long Quiesces) Counters =>
@@ -136,11 +136,12 @@ internal sealed class ProfileSqliteSession
     private SqliteConnection OpenWriter()
     {
         Interlocked.Increment(ref _writerOpens);
-        SqliteConnection writer = OpenConnection(_writerMode);
+        SqliteConnection writer = ProfileSqliteJournalPolicy.OpenWriter(() => OpenConnection(_writerMode),
+            _lease.StorageKind(), out string mode);
         try
         {
-            JournalMode = ProfileSqliteJournalPolicy.ConfigureWriter(writer, _lease.StorageKind());
             Synchronous = (long)Scalar(writer, "PRAGMA synchronous")!;
+            JournalMode = mode;
             return writer;
         }
         catch
