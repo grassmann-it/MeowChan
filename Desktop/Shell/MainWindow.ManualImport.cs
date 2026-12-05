@@ -166,7 +166,7 @@ public partial class MainWindow
             MediaLibrarySnapshot built = await MediaLibraryIndexBuilder.BuildAsync(_session.OpenArchiveReaderAsync, manifests,
                 previous, null, token, _session.ReadBooruCatalog, _session.ReadManualImportCatalog).ConfigureAwait(false);
             state.Last = built;
-            return ManualImportKnownMedia.From(built, _session.ReadLocalMediaBoundary());
+            return ManualImportKnownMedia.From(built);
         }
         catch (FileNotFoundException)
         {

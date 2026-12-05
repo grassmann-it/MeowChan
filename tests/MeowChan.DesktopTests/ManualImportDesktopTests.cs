@@ -371,12 +371,11 @@ public sealed class ManualImportDesktopTests : IDisposable
         Assert.DoesNotContain("after current file", Texts.T("import.cancel.run"));
     }
 
-    [Fact]
-    public async Task DedupeCheckExcludesBooruMediaWithheldByTheContentBoundary()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DedupeCheckExcludesBooruMediaWithheldByTheContentBoundary(bool blockedAfterFirstCheck)
     {
-        string sourceCode = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile())!, "../../Desktop/Shell/MainWindow.ManualImport.cs")));
-        Assert.Contains("ManualImportKnownMedia.From(built, _session.ReadLocalMediaBoundary())", sourceCode);
-
         using TempDirectory temp = new();
         string downloads = Path.Combine(temp.Path, "downloads");
         string source = Path.Combine(temp.Path, "incoming");
@@ -397,7 +396,9 @@ public sealed class ManualImportDesktopTests : IDisposable
                 content.SaveAdmitted(new(BooruPostClaimRating.General, "", []), content.Load().Revision, writer);
             BooruCatalogStore catalog = new(profile, lease);
             await SeedBooruOriginalAsync(catalog, downloads, "41", BooruPostClaimRating.General, "g", allowedBytes);
-            await SeedBooruOriginalAsync(catalog, downloads, "42", BooruPostClaimRating.Explicit, "e", blockedBytes);
+            await SeedBooruOriginalAsync(catalog, downloads, "42",
+                blockedAfterFirstCheck ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
+                blockedAfterFirstCheck ? "g" : "e", blockedBytes);
         }
 
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
@@ -405,10 +406,24 @@ public sealed class ManualImportDesktopTests : IDisposable
         host.ManualImportFreeSpaceForTests = _ => null;
         MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
             readBooruCatalog: host.ReadBooruCatalog, readImportCatalog: host.ReadManualImportCatalog);
-        ManualImportKnownMedia known = ManualImportKnownMedia.From(index, host.ReadLocalMediaBoundary());
-        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]),
-            _ => Task.FromResult(known), null, default);
+        int builds = 0;
+        using ManualImportKnownMediaSource known = new(_ =>
+        {
+            builds++;
+            return Task.FromResult(ManualImportKnownMedia.From(index));
+        });
+        if (blockedAfterFirstCheck)
+        {
+            ManualImportPlan first = await host.PlanManualImportAsync(new ManualImportRequest([Path.Combine(source, "blocked.png")]),
+                known.GetAsync, null, default);
+            Assert.Equal(ManualImportDisposition.AlreadyInLibrary, Assert.Single(first.Items).Disposition);
+            Assert.IsType<BooruCatalogStore>(host.LocalMediaCatalog).UpsertPost(
+                new("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+                DateTimeOffset.UnixEpoch.AddSeconds(1));
+        }
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]), known.GetAsync, null, default);
 
+        Assert.Equal(1, builds);
         Assert.Equal(ManualImportDisposition.AlreadyInLibrary,
             Assert.Single(plan.Items, item => item.Name == "allowed.png").Disposition);
         Assert.Equal(ManualImportDisposition.New,
