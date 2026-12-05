@@ -431,9 +431,12 @@ internal static class DanbooruParser
     {
         List<(string Text, BooruTagCategory Category)> sources = new();
         foreach ((string property, BooruTagCategory category) in TagFields)
-            if (element.TryGetProperty(property, out JsonElement value)) sources.Add((StringOrNull(value) ?? string.Empty, category));
-        if (sources.Count == 0 && element.TryGetProperty("tag_string", out JsonElement all))
-            sources.Add((StringOrNull(all) ?? string.Empty, BooruTagCategory.Unknown));
+            if (element.TryGetProperty(property, out JsonElement value) && StringOrNull(value) is string text)
+                sources.Add((text, category));
+        // Categories supply labels, not a reason to discard tags reported in the full list.
+        // A null property is not evidence that the post has no tags.
+        if (element.TryGetProperty("tag_string", out JsonElement all) && StringOrNull(all) is string full)
+            sources.Add((full, BooruTagCategory.Unknown));
         if (sources.Count == 0) return null;
         fields |= BooruFieldPresence.Tags;
         List<BooruTag> tags = new();
