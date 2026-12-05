@@ -7004,6 +7004,7 @@
     "media.albums.conflict": "Alba se změnila. Zkontrolujte aktuální obsah a zkuste to znovu.",
     "media.albums.galleryUnavailable": "V galerii nejsou dostupná žádná média z tohoto alba.",
     "media.albums.deleteConfirm": "Smazat album",
-    "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně."
+    "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně.",
+    "detail.panel.resize": "Přetažením změníte šířku panelu podrobností; šipkami také, když je na tomto okraji fokus"
   }
 }

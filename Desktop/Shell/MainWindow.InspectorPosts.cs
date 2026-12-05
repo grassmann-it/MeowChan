@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Archive;
@@ -55,6 +56,7 @@ public partial class MainWindow
         ReaderBodyTextBlock.SetFoldThresholdLines(InspectorPostText, ReaderDisplayLimits.FoldLinesMinimum);
         InspectorPostText.QuoteInvoked += OnInspectorQuoteInvoked;
         InspectorPostText.LinkInvoked += OnInspectorLinkInvoked;
+        InspectorPostScroll.KeyDown += OnInspectorPostScrollKeyDown;
         InspectorRecentList.UseDecodeGate(gate);
         InspectorRecentList.OpenRequested += (post, origin) =>
             OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
@@ -373,6 +375,8 @@ public partial class MainWindow
         InspectorPostText.Expanded = InspectorPostText.SpoilersRevealed = false;
         InspectorPostScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         InspectorPostScroll.MaxHeight = double.PositiveInfinity;
+        InspectorPostScroll.Focusable = false;
+        InspectorPostScroll.IsTabStop = false;
         InspectorPostScroll.Offset = default;
     }
 
@@ -398,7 +402,22 @@ public partial class MainWindow
         InspectorPostText.Expanded = !InspectorPostText.Expanded;
         InspectorPostScroll.VerticalScrollBarVisibility = InspectorPostText.Expanded ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         InspectorPostScroll.MaxHeight = InspectorPostText.Expanded ? InspectorExpandedTextMaxHeight : double.PositiveInfinity;
+        InspectorPostScroll.Focusable = InspectorPostScroll.IsTabStop = InspectorPostText.Expanded;
         if (!InspectorPostText.Expanded) InspectorPostScroll.Offset = default;
+    }
+
+    private void OnInspectorPostScrollKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || !InspectorPostText.Expanded) return;
+        switch (e.Key)
+        {
+            case Key.Up: InspectorPostScroll.LineUp(); e.Handled = true; break;
+            case Key.Down: InspectorPostScroll.LineDown(); e.Handled = true; break;
+            case Key.PageUp: InspectorPostScroll.PageUp(); e.Handled = true; break;
+            case Key.PageDown: InspectorPostScroll.PageDown(); e.Handled = true; break;
+            case Key.Home: InspectorPostScroll.ScrollToHome(); e.Handled = true; break;
+            case Key.End: InspectorPostScroll.ScrollToEnd(); e.Handled = true; break;
+        }
     }
 
     private bool CanActivateInspectorPost(InspectorPostStamp stamp) => InspectorPostBody.IsVisible

@@ -85,7 +85,8 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
     }
 
     // Takes an optional item off the row. Keyboard focus inside it moves to the next standing item after it (the "More" button that
-    // carries the action from now on) instead of being dropped; a focus the user moved elsewhere in the meantime wins.
+    // carries the action from now on) or, when none follows (e.g. a board hides "More"), to the nearest preceding standing item instead
+    // of being dropped; a focus the user moved elsewhere in the meantime wins.
     private void Park(Control item)
     {
         Control? successor = null;
@@ -93,17 +94,30 @@ public sealed class ActionLabelRow : Panel, ILabelFitHost
         {
             int index = Children.IndexOf(item);
             for (int next = index + 1; next < Children.Count && successor == null; next++)
-                if (Children[next] is { IsVisible: true, IsEffectivelyEnabled: true, Focusable: true } candidate && !GetOptional(candidate))
-                    successor = candidate;
+                successor = FindFocusableStanding(Children[next]);
+            for (int prev = index - 1; prev >= 0 && successor == null; prev--)
+                successor = FindFocusableStanding(Children[prev]);
         }
         item.IsVisible = false;
         if (successor == null) return;
         Dispatcher.UIThread.Post(() =>
         {
-            object? current = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            if ((current == null || ReferenceEquals(current, item)) && successor.IsEffectivelyVisible && successor.IsEffectivelyEnabled)
+            TopLevel? topLevel = TopLevel.GetTopLevel(this);
+            object? current = topLevel?.FocusManager?.GetFocusedElement();
+            if ((current == null || ReferenceEquals(current, item) || ReferenceEquals(current, topLevel))
+                && successor.IsEffectivelyVisible && successor.IsEffectivelyEnabled)
                 successor.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
+    }
+
+    private static Control? FindFocusableStanding(Control candidate)
+    {
+        if (!candidate.IsVisible || GetOptional(candidate)) return null;
+        if (candidate is { IsEffectivelyEnabled: true, Focusable: true }) return candidate;
+        if (candidate is Panel group)
+            for (int i = group.Children.Count - 1; i >= 0; i--)
+                if (FindFocusableStanding(group.Children[i]) is { } nested) return nested;
+        return null;
     }
 
     private readonly List<GalleryToolbarActionContent> _slots = new();

@@ -6937,6 +6937,7 @@
     "media.albums.conflict": "Los álbumes cambiaron. Revisa el contenido actual y vuelve a intentarlo.",
     "media.albums.galleryUnavailable": "No hay archivos de este álbum disponibles en la galería.",
     "media.albums.deleteConfirm": "Eliminar álbum",
-    "media.albums.deletePrompt": "¿Eliminar el álbum «{0}»? Los archivos multimedia se conservarán en la biblioteca."
+    "media.albums.deletePrompt": "¿Eliminar el álbum «{0}»? Los archivos multimedia se conservarán en la biblioteca.",
+    "detail.panel.resize": "Arrastre para cambiar el ancho del panel de detalles, o use las teclas de flecha cuando este borde tenga el foco"
   }
 }

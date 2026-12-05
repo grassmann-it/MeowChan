@@ -211,10 +211,10 @@
                                     wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
                                     IsVisible="False" VerticalAlignment="Center" Click="OnAdmissionStatusClick">
                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                    <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" />
+                                    <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                     <TextBlock x:Name="AdmissionStatusText" Grid.Column="1" Classes="workspace-meta"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    <ContentControl x:Name="AdmissionStatusChevron" Grid.Column="2" VerticalAlignment="Center" />
+                                    <ContentControl x:Name="AdmissionStatusChevron" Grid.Column="2" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                 </Grid>
                             </Button>
                         </TextBox.InnerRightContent>
@@ -229,7 +229,7 @@
                         Classes="workspace-status workspace-warning-surface" IsVisible="False">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto"
                           ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
-                        <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center" />
+                        <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                         <TextBlock x:Name="DownloadsDisabledSourceText" AutomationProperties.AutomationId="DownloadsDisabledSourceText"
                                    Grid.Column="1" Classes="workspace-status-warning" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <Button x:Name="DownloadsDisabledSourceActivate" AutomationProperties.AutomationId="DownloadsDisabledSourceActivate"
@@ -561,7 +561,7 @@
                                 </controls:ActionLabelRow>
                                 <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                        <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" />
+                                        <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                         <SelectableTextBlock x:Name="InspectorUrl" Grid.Column="1" Classes="workspace-meta"
                                                              TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <Button x:Name="InspectorCopyUrlButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
@@ -569,7 +569,7 @@
                                     <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
                                                IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                        <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" />
+                                        <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                         <SelectableTextBlock x:Name="InspectorDirectory" Grid.Column="1" Classes="workspace-meta"
                                                              TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
@@ -596,7 +596,7 @@
                                 </TabControl>
                                 <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square">
                                     <Button.Flyout>
-                                        <Flyout Opening="OnInspectorMediaSettingsOpening">
+                                        <Flyout Opening="OnInspectorMediaSettingsOpening" Opened="OnInspectorMediaSettingsOpened" Closed="OnInspectorMediaSettingsClosed">
                                             <StackPanel Spacing="{StaticResource Workspace.Space.8}" MinWidth="190">
                                                 <TextBlock x:Name="InspectorPostCountLabel" Classes="localized workspace-meta" Tag="detail.postLimit" />
                                                 <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
@@ -624,7 +624,8 @@
                                         <TextBlock x:Name="InspectorPostSubject" Classes="card-title" MaxLines="2"
                                                    TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                                         <TextBlock x:Name="InspectorPostMetadata" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
-                                        <ScrollViewer x:Name="InspectorPostScroll" Focusable="False"
+                                        <ScrollViewer x:Name="InspectorPostScroll" Classes="inspector-post-text" Focusable="False" IsTabStop="False"
+                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostMetadata}"
                                                       HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
                                             <desktop:ReaderBodyTextBlock x:Name="InspectorPostText" TextWrapping="Wrap" />
                                         </ScrollViewer>

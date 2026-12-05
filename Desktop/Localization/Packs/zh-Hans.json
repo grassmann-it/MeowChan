@@ -6809,6 +6809,7 @@
     "media.albums.conflict": "相册已更改。请检查当前内容后重试。",
     "media.albums.galleryUnavailable": "图库中没有此相册的可用媒体。",
     "media.albums.deleteConfirm": "删除相册",
-    "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。"
+    "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。",
+    "detail.panel.resize": "拖动可调整详情面板的宽度；焦点在此边缘时也可使用方向键"
   }
 }
