@@ -401,7 +401,7 @@ public sealed partial class MediaStore
             bool recordLocalOriginal = CanRecordLocalOriginal(item);
             RequireTargetVolume(directory, item);
             await using (FileStream temporaryStream = prefix == null
-                ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 81920,
+                ? OpenPublicationTemporary(temporaryPath, ref ownsTemporary, bufferSize: 4096,
                     captureIdentity: true)
                 : OpenDownloadPrefix(item, prefix))
             {
@@ -785,7 +785,7 @@ public sealed partial class MediaStore
     {
         if (!CanResumeDownload(item, prefix)) throw new ResumeMediaFromStartException();
         FileStream stream;
-        try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous); }
+        try { stream = new FileStream(prefix.Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 4096, FileOptions.Asynchronous); }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         { throw new ResumeMediaFromStartException(); }
         if (MatchesDownloadPrefix(prefix, RegularProfileFile.TryGetIdentity(stream))) return stream;
@@ -908,11 +908,13 @@ public sealed partial class MediaStore
     {
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(AdditionalDigests.All);
-        // Only pool a buffer handed to a known local stream. An idle timeout can detach
-        // an uncooperative network read that still owns the supplied memory after it returns.
-        bool poolSourceBuffer = source.GetType() == typeof(FileStream) || source.GetType() == typeof(MemoryStream);
-        const int networkChunkSize = 81920; // Keep the established network throttling granularity.
-        int bufferSize = poolSourceBuffer ? MediaBufferSize : networkChunkSize;
+        // Unknown stream implementations retain transfer-owned memory. The timed
+        // HTTP wrapper can tell us when one of its reads has detached.
+        IdleTimeoutReadStream? timedSource = source as IdleTimeoutReadStream;
+        bool poolSourceBuffer = timedSource != null || source.GetType() == typeof(FileStream)
+            || source.GetType() == typeof(MemoryStream);
+        const int otherStreamChunkSize = 80 * 1024;
+        int bufferSize = poolSourceBuffer ? MediaBufferSize : otherStreamChunkSize;
         byte[] buffer = poolSourceBuffer ? ArrayPool<byte>.Shared.Rent(bufferSize)
             : GC.AllocateUninitializedArray<byte>(bufferSize);
         byte[]? previousTail = null;
@@ -977,7 +979,8 @@ public sealed partial class MediaStore
         finally
         {
             if (previousTail != null) ArrayPool<byte>.Shared.Return(previousTail, clearArray: true);
-            if (poolSourceBuffer) ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            if (poolSourceBuffer && (timedSource?.CanReturnReadBuffer ?? true))
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
