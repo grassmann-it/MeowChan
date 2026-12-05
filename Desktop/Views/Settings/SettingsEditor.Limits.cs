@@ -48,6 +48,9 @@ public partial class SettingsEditor
             Config.CompletedMediaVerificationBacklogDefault, Config.CompletedMediaVerificationBacklogMinimum,
             Config.CompletedMediaVerificationBacklogMaximum,
             config => config.CompletedMediaVerificationBacklog, (config, value) => config.CompletedMediaVerificationBacklog = value);
+        AddCatalogLimitRow(nameof(Config.RestoreStartWindowSeconds), "budgets.restoreStartWindow",
+            Config.RestoreStartWindowSecondsDefault, Config.RestoreStartWindowSecondsMinimum, Config.RestoreStartWindowSecondsMaximum,
+            config => config.RestoreStartWindowSeconds, (config, value) => config.RestoreStartWindowSeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.CompletedMediaVerificationStartDelaySeconds), "budgets.verificationStartDelay",
             Config.CompletedMediaVerificationStartDelaySecondsDefault, Config.CompletedMediaVerificationStartDelaySecondsMinimum, Config.CompletedMediaVerificationStartDelaySecondsMaximum,
             config => config.CompletedMediaVerificationStartDelaySeconds, (config, value) => config.CompletedMediaVerificationStartDelaySeconds = value, "settings.unitSeconds");
