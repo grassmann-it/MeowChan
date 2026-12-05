@@ -135,6 +135,11 @@ internal static class TaglineTexts
         ("shell.tagline.quip.localsnow", "forecast: locally stored snow.", "Wetterbericht: lokal gespeicherter Schnee."),
         ("shell.tagline.quip.yearinreview", "year in review, sorted by file size.", "Jahresrückblick in der falschen Sortierung."),
         ("shell.tagline.quip.thumbnailcostume", "the thumbnail dressed up as the original.", "das Vorschaubild kam als Original verkleidet."),
+        // Performance numbers reflect the Alpha 2 measurement; verify before the final release.
+        ("shell.tagline.quip.lessjdownloader", "slightly less bloated than JDownloader", "etwas weniger aufgebläht als JDownloader"),
+        ("shell.tagline.quip.lessbloat", "now with 30% less bloat", "jetzt mit 30 % weniger Ballast"),
+        ("shell.tagline.quip.lessidlecpu", "up to 90% less idle CPU", "bis zu 90 % weniger Leerlauf-CPU"),
+        ("shell.tagline.quip.fewerreads", "55% fewer disk reads in the tray. your SSD approves", "55 % weniger Lesezugriffe im Tray. deine SSD freut sich"),
         ("settings.headerTagline.category.general", "General", "Allgemein"),
         ("settings.headerTagline.category.release", "By release", "Nach Version"),
         ("settings.headerTagline.category.seasonal", "Seasonal", "Saisonal"),

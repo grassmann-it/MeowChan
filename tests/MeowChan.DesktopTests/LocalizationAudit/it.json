@@ -22,6 +22,7 @@
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "command.navigation.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "command.navigation.tagging": {"text": "Tagging", "reason": "Existing tagging feature label in the Italian preview."},
+  "detail.browser": {"text": "Browser", "reason": "“Browser” is conventional Italian UI terminology."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.resource": {"text": "Thread / board", "reason": "Existing Italian diagnostics label for the imageboard resource."},
   "downloads.watcher.account": {"text": "Account…", "reason": "“Account” is conventional Italian UI terminology."},

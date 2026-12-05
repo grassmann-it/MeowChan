@@ -470,33 +470,73 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        Assert.Equal(121, pool.Count);
-        Assert.Equal(69, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(125, pool.Count);
+        Assert.Equal(73, pool.Count(entry => entry.Category == TaglineCategory.General));
         Assert.Equal(38, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
         Assert.Equal(10, pool.Count(entry => entry.Since == roundFour && entry.Category == TaglineCategory.General));
+        Version release120 = new(1, 2, 0);
+        Assert.Equal(22, pool.Count(entry => entry.Since == release120 && entry.Category == TaglineCategory.General));
         Assert.Contains(pool, entry => entry.Id == TaglineCatalog.DefaultId);
         Assert.Equal("now with 100% more cats", pool.Single(entry => entry.Id == "cats").Text);
         Assert.Equal("now with booru support", pool.Single(entry => entry.Id == "booru").Text);
         Assert.Equal("light mode now less flashbang", pool.Single(entry => entry.Id == "flashbang").Text);
         Assert.Equal("now with 600% more Booru", pool.Single(entry => entry.Id == "morebooru").Text);
         Assert.Equal("Dark Mode is now 20% darker", pool.Single(entry => entry.Id == "darkerdarkmode").Text);
+        Assert.Equal("slightly less bloated than JDownloader", pool.Single(entry => entry.Id == "lessjdownloader").Text);
+        Assert.Equal("now with 30% less bloat", pool.Single(entry => entry.Id == "lessbloat").Text);
+        Assert.Equal("up to 90% less idle CPU", pool.Single(entry => entry.Id == "lessidlecpu").Text);
+        Assert.Equal("55% fewer disk reads in the tray. your SSD approves", pool.Single(entry => entry.Id == "fewerreads").Text);
         Assert.Contains(pool, entry => entry.Tone == TaglineTone.Plain);
         Assert.NotEmpty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 1, 0), null));
     }
 
     [Fact]
+    public void ThePerformanceQuipsAreGeneral120EntriesLocalizedInAllTwelveLanguages()
+    {
+        (string Id, string English)[] expected =
+        [
+            ("lessjdownloader", "slightly less bloated than JDownloader"),
+            ("lessbloat", "now with 30% less bloat"),
+            ("lessidlecpu", "up to 90% less idle CPU"),
+            ("fewerreads", "55% fewer disk reads in the tray. your SSD approves")
+        ];
+        Version release120 = new(1, 2, 0);
+        foreach (string language in AllLanguages)
+        {
+            Texts.SetLanguage(language);
+            IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
+            foreach (var (id, english) in expected)
+            {
+                TaglineEntry entry = Assert.Single(pool, item => item.Id == id);
+                Assert.Equal(release120, entry.Since);
+                Assert.Equal(TaglineTone.Playful, entry.Tone);
+                Assert.Equal(TaglineCategory.General, entry.Category);
+                Assert.Null(entry.Season);
+                if (language == "en") Assert.Equal(english, entry.Text);
+                else Assert.NotEqual(english, entry.Text);
+            }
+        }
+    }
+
+    [Fact]
     public void ThePackKeysAreExactlyTheCatalogKeysAndNoPackHasAStrayTaglineKey()
     {
-        HashSet<string> expected = BuiltInTaglineProvider.Ids.Select(BuiltInTaglineProvider.KeyFor).ToHashSet(StringComparer.Ordinal);
+        string[] expected = BuiltInTaglineProvider.Ids.Select(BuiltInTaglineProvider.KeyFor).Order(StringComparer.Ordinal).ToArray();
+        string[] builtInKeys = TaglineTexts.Entries
+            .Select(entry => entry.Key)
+            .Where(key => key.StartsWith("shell.tagline.quip.", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(expected, builtInKeys);
         foreach (string language in Texts.BundledPackCodes())
         {
             using Stream stream = Texts.OpenBundledPack(language);
             using JsonDocument document = JsonDocument.Parse(stream);
-            HashSet<string> keys = document.RootElement.GetProperty("strings").EnumerateObject()
-                .Select(property => property.Name).Where(name => name.StartsWith("shell.tagline.quip.", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
-            Assert.Equal(expected.Order(StringComparer.Ordinal).ToArray(), keys.Order(StringComparer.Ordinal).ToArray());
+            string[] keys = document.RootElement.GetProperty("strings").EnumerateObject()
+                .Select(property => property.Name).Where(name => name.StartsWith("shell.tagline.quip.", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(expected, keys);
         }
     }
 

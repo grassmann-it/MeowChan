@@ -179,6 +179,11 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
         new("localsnow", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 1), (2, 29))),
         new("yearinreview", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((12, 30), (1, 2))),
         new("thumbnailcostume", TaglinePackVersion120, TaglineTone.Playful, TaglineCategory.Seasonal, new TaglineSeason((10, 24), (11, 1))),
+        // Performance quips: numbers reflect the Alpha 2 measurement; verify before the final release.
+        new("lessjdownloader", TaglinePackVersion120, TaglineTone.Playful),
+        new("lessbloat", TaglinePackVersion120, TaglineTone.Playful),
+        new("lessidlecpu", TaglinePackVersion120, TaglineTone.Playful),
+        new("fewerreads", TaglinePackVersion120, TaglineTone.Playful),
     ];
 
     private readonly Func<string, string?> _lookup;
