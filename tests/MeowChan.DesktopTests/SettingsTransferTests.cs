@@ -14,6 +14,7 @@ public sealed class SettingsTransferTests
         nameof(Config.BooruNewSearchTarget),
         nameof(Config.WindowWidth), nameof(Config.WindowHeight), nameof(Config.WindowPositionX), nameof(Config.WindowPositionY),
         nameof(Config.WindowMaximized), nameof(Config.FirstRunSetupPending), nameof(Config.FirstRunSetupVersion),
+        nameof(Config.BooruViewerPlacement),
         nameof(Config.WorkViewNoticePending), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
@@ -67,6 +68,7 @@ public sealed class SettingsTransferTests
             WindowPositionX = 17,
             WindowPositionY = 29,
             WindowMaximized = true,
+            BooruViewerPlacement = "1280 720 20 30",
             FirstRunSetupPending = true,
             FirstRunSetupVersion = 1,
             WorkViewNoticePending = true,
@@ -90,6 +92,7 @@ public sealed class SettingsTransferTests
         Assert.Equal("MeowChan 1.1.0", export["ExportedBy"]!.GetValue<string>());
         foreach (string key in ExcludedKeys)
             Assert.False(export.ContainsKey(key), $"{key} must not be portable");
+        Assert.Equal("1280 720 20 30", Serialize(source)[nameof(Config.BooruViewerPlacement)]!.GetValue<string>());
         Assert.True(export.ContainsKey(nameof(Config.QuickTagSuggestionCount)), "TP5 settings must remain exportable");
         Assert.True(export.ContainsKey(nameof(Config.QuickTagMarkedMediaLimit)), "TP5 settings must remain exportable");
     }

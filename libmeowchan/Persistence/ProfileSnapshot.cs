@@ -51,6 +51,7 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
     internal Func<string, ProfileDirectoryIdentity?>? CaptureEntryIdentity { get; init; }
     // Tests can exercise cross-volume restore without mounting filesystems.
     internal Func<string, string?>? ReadDownloadVolume { get; init; }
+    internal Action<string>? BeforeBackupDirectoryFlushForTests { get; init; }
 
     internal void Report(string path, long bytes = 0)
     {

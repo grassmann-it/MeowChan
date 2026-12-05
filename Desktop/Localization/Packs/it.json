@@ -4828,6 +4828,7 @@
     "settings.profileFolderOpen": "Apri cartella",
     "profile.backup.title": "Backup del profilo",
     "profile.backup.request": "Crea un backup al prossimo avvio",
+    "profile.backup.replaceRequest": "Sostituisci la richiesta di backup programmata",
     "profile.backup.mediaHint": "Il backup include le immagini gestite all’interno del profilo. Esegui un backup separato dei download e dei file nel cestino dell’unità originale. Il profilo ripristinato non può spostare, ripristinare o eliminare questi file nel cestino.",
     "profile.backup.pending": "Il backup è programmato per il prossimo avvio.",
     "profile.backup.startupTitle": "Creazione del backup del profilo…",

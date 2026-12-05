@@ -94,6 +94,7 @@ internal static class ProfileCatalog
         ("settings.profileFolderOpen", "Open folder", "Ordner öffnen"),
         ("profile.backup.title", "Profile backups", "Profilsicherungen"),
         ("profile.backup.request", "Create a backup on next startup", "Sicherung beim nächsten Start anlegen"),
+        ("profile.backup.replaceRequest", "Replace the scheduled backup request", "Geplanten Sicherungsauftrag ersetzen"),
         ("profile.backup.mediaHint",
             "The backup includes images managed inside the profile. Back up downloads and files in the trash on the original drive separately. A restored profile cannot move, restore or delete those parked files.",
             "Die Sicherung enthält die im Profil verwalteten Bilder. Sichere Downloads und Dateien im Papierkorb des ursprünglichen Datenträgers separat. Eine wiederhergestellte Profilkopie kann diese geparkten Dateien nicht verschieben, wiederherstellen oder löschen."),

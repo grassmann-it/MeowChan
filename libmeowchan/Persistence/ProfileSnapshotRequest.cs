@@ -33,8 +33,11 @@ internal static class ProfileSnapshotRequest
     {
         lease.EnsureDirectoryIdentity();
         string path = Path.Combine(lease.ProfileDirectory, RequestName);
-        if (ReadRequest(lease.ProfileDirectory) is null)
-            ProfileSnapshot.PublishJson(path, Guid.NewGuid(), Json);
+        // A startup can still retry its receipt, but an explicit new request must
+        // not be bound to an incomplete target or a failed publication forever.
+        // Validate the existing control file before replacing it; leave all copies alone.
+        _ = ReadRequest(lease.ProfileDirectory);
+        ProfileSnapshot.PublishJson(path, Guid.NewGuid(), Json);
         return true;
     });
 
@@ -57,7 +60,8 @@ internal static class ProfileSnapshotRequest
         profile = ProfileLease.NormalizeDirectory(profile);
         string root = BackupRoot(profile);
         List<ProfileSnapshotEntry> entries = ProfileManifest.Read(profile) is { } manifest
-            ? ManualSnapshots(profile, root, manifest).ToList() : [];
+            ? ManualSnapshots(profile, root, manifest)
+                .Select(entry => Describe(entry.Path, entry.Snapshot, beforeUpgrade: false)).ToList() : [];
         if (ProfileUpgrade.SnapshotFor(profile) is { } upgrade)
             entries.Add(Describe(upgrade, ProfileSnapshot.Read(upgrade), beforeUpgrade: true));
         return new(ReadRequest(profile).HasValue, ReadRetention(root),
@@ -103,6 +107,16 @@ internal static class ProfileSnapshotRequest
             ProfileSnapshot snapshot = TryReadManual(profile, destination, manifest)
                 ?? throw new InvalidDataException("The published manual backup does not match the profile.");
             snapshot.VerifyData(destination, operation);
+            // Older versions could publish a receipt before syncing its tree.
+            FlushSnapshotTree(destination, snapshot, operation);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // Commit the rename, and the backup root itself if it was just created,
+            // before retention can remove any older copy.
+            FlushDirectory(root, operation);
+            FlushDirectory(Path.GetDirectoryName(root)!, operation);
         }
 
         // The published directory doubles as the receipt across an interrupted startup.
@@ -117,9 +131,12 @@ internal static class ProfileSnapshotRequest
             }
         }
 
-        foreach (ProfileSnapshotEntry old in ManualSnapshots(profile, root, manifest)
+        // An incomplete receipt from an earlier request must not displace a
+        // usable predecessor. Leave unverifiable copies untouched.
+        foreach (var old in ManualSnapshots(profile, root, manifest)
             .Where(entry => !string.Equals(entry.Path, destination, PathComparison))
-            .OrderByDescending(entry => entry.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
+            .Where(entry => HasVerifiedData(entry.Path, entry.Snapshot, operation))
+            .OrderByDescending(entry => entry.Snapshot.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(retention - 1).ToArray())
         {
             operation.Token.ThrowIfCancellationRequested();
@@ -130,6 +147,28 @@ internal static class ProfileSnapshotRequest
         operation.Token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
         File.Delete(Path.Combine(profile, RequestName));
+    }
+
+    private static void FlushSnapshotTree(string directory, ProfileSnapshot snapshot, ProfileCopyOperation operation)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // Capture already flushed file contents (including the index). Sync their
+        // directory entries bottom-up before the staging name can be published.
+        string data = ProfileSnapshot.Child(directory, ProfileSnapshot.DataName);
+        foreach (string child in snapshot.Directories.OrderDescending(StringComparer.Ordinal))
+            FlushDirectory(ProfileSnapshot.Child(data, child), operation);
+        FlushDirectory(data, operation);
+        FlushDirectory(directory, operation);
+    }
+
+    private static void FlushDirectory(string path, ProfileCopyOperation operation)
+    {
+        operation.Token.ThrowIfCancellationRequested();
+        var identity = ProfileDirectoryIdentity.Capture(path);
+        using var handle = identity.OpenMatchingDirectory(path);
+        operation.BeforeBackupDirectoryFlushForTests?.Invoke(path);
+        ProfileDirectoryIdentity.FlushPosixDirectory(handle);
+        identity.EnsureMatches(path);
     }
 
     private static void Capture(ProfileLease lease, ProfileManifest manifest, string root, string stagingParent,
@@ -147,6 +186,7 @@ internal static class ProfileSnapshotRequest
             snapshot.Write(staging);
             beforePublish?.Invoke();
             snapshot.VerifyData(staging, operation);
+            FlushSnapshotTree(staging, snapshot, operation);
             operation.Token.ThrowIfCancellationRequested();
             lease.EnsureDirectoryIdentity();
             Directory.Move(staging, destination);
@@ -191,13 +231,21 @@ internal static class ProfileSnapshotRequest
         catch (JsonException error) { throw new InvalidDataException("The profile backup control file is damaged.", error); }
     }
 
-    private static IEnumerable<ProfileSnapshotEntry> ManualSnapshots(string profile, string root, ProfileManifest manifest)
+    private static IEnumerable<(string Path, ProfileSnapshot Snapshot)> ManualSnapshots(string profile, string root, ProfileManifest manifest)
     {
         if (!Directory.Exists(root)) yield break;
         foreach (string directory in Directory.EnumerateDirectories(root))
             if (Guid.TryParseExact(Path.GetFileName(directory), "N", out _)
                 && TryReadManual(profile, directory, manifest) is { } snapshot)
-                yield return Describe(directory, snapshot, beforeUpgrade: false);
+                yield return (directory, snapshot);
+    }
+
+    private static bool HasVerifiedData(string path, ProfileSnapshot snapshot, ProfileCopyOperation operation)
+    {
+        operation.Token.ThrowIfCancellationRequested();
+        try { snapshot.VerifyData(path, operation); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+        return true;
     }
 
     private static ProfileSnapshot? TryReadManual(string profile, string path, ProfileManifest manifest)
