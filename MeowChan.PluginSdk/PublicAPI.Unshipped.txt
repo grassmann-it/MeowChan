@@ -1,1 +1,3 @@
 #nullable enable
+MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.get -> System.Uri?
+MeowChan.PluginSdk.SourceAttachment.ThumbnailUrl.init -> void

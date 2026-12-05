@@ -89,6 +89,7 @@ public partial class DownloadQueue : IAsyncDisposable
             _activeDownloadsBySource.TrimExcess();
             _cleanupTransits.TrimExcess();
             _transitionItems.TrimExcess();
+            _hostBackoffs.TrimExcess();
         }
     }
     private readonly TimeSpan _bodyIdleTimeout;
@@ -863,6 +864,9 @@ public partial class DownloadQueue : IAsyncDisposable
             media.ExpectedSize, media.ExpectedMd5, media.OriginalFileName, media.LegacyPath, media.Variant)
         {
             ExpectedSha256 = media.ExpectedSha256, ExpectedSha1 = media.ExpectedSha1, ProviderSizeHint = media.ProviderSizeHint, AcquisitionRevisionKey = media.AcquisitionRevisionKey,
+            ThumbnailUri = Uri.TryCreate(media.ThumbnailUrl, UriKind.Absolute, out Uri? thumb) ? thumb : null,
+            PreviewOnly = media.PreviewOnly || ArchivePreviewMedia.IsPreviewVariant(media.Variant),
+            PreviewForRevisionKeys = media.PreviewForRevisionKeys,
             AttachmentReferences = media.AttachmentReferences,
             ContentProfileLease = _boundProfileLease ?? (_workStore as WorkStateStore)?.ProfileLease
         };
@@ -896,6 +900,7 @@ public partial class DownloadQueue : IAsyncDisposable
             Task? capacityChanged = null;
             TimeSpan? delay = null;
             List<ScheduledWork> expired = new();
+            List<QueuedDownload>? hostBackoffReady = null;
             bool profileBlocked = false;
             try
             {
@@ -982,8 +987,10 @@ public partial class DownloadQueue : IAsyncDisposable
                         for (int index = due.Length - 1; index >= 0; index--) due[index] = dueBatch.Dequeue();
                     }
                     else due = verificationDue is { } verification ? [verification] : [];
+                    hostBackoffReady = ScanHostBackoffsLocked(now, ref delay) ? ReserveWorkersLocked() : null;
                     changed = _scheduleChanged.Task;
                 }
+                if (hostBackoffReady is { Count: > 0 }) StartWorkers(hostBackoffReady);
                 foreach (ScheduledWork item in expired)
                 {
                     try
@@ -1457,6 +1464,7 @@ public partial class DownloadQueue : IAsyncDisposable
             ResourceUrl = owner.Url, Generation = owner.Generation, MediaIdentifier = item.MediaIdentifier, Variant = item.Variant,
             DestinationPath = item.DestinationPath, TargetVolume = volume, DownloadUrl = item.DownloadUri.AbsoluteUri,
             ExpectedSize = item.ExpectedSize, ExpectedMd5 = item.ExpectedMd5, ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
+            ThumbnailUrl = item.ThumbnailUri?.AbsoluteUri, PreviewOnly = item.PreviewOnly, PreviewForRevisionKeys = item.PreviewForRevisionKeys,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey, AttachmentReferences = item.AttachmentReferences,
             OriginalFileName = item.OriginalFileName, LegacyPath = item.LegacyPath,
             Status = MediaWorkStatus.Ready
@@ -1466,6 +1474,9 @@ public partial class DownloadQueue : IAsyncDisposable
             DownloadUrl = item.DownloadUri.AbsoluteUri,
             OriginalFileName = item.OriginalFileName,
             LegacyPath = item.LegacyPath,
+            ThumbnailUrl = item.ThumbnailUri?.AbsoluteUri ?? previous.ThumbnailUrl,
+            PreviewOnly = item.PreviewOnly || previous.PreviewOnly,
+            PreviewForRevisionKeys = item.PreviewForRevisionKeys ?? previous.PreviewForRevisionKeys,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentReferences = item.AttachmentReferences,
             Status = completedEvidenceUpgrade ? MediaWorkStatus.Ready : previous.Status,
@@ -2065,6 +2076,7 @@ public partial class DownloadQueue : IAsyncDisposable
             node = next;
         }
         List<QueuedDownload> ready = new List<QueuedDownload>();
+        DateTimeOffset dispatchNow = _timeProvider.GetUtcNow();
         while (!_stopping && !_paused && !_producerSuspended && _activeDownloads < EffectiveParallelDownloadsLocked && (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0))
         {
             DownloadPriority preferred = _preferManualDispatch ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
@@ -2079,6 +2091,7 @@ public partial class DownloadQueue : IAsyncDisposable
             {
                 QueuedDownload candidate = node.Value;
                 if (_activeDownloadsBySource.GetValueOrDefault(candidate.Identity.Thread.Source) >= _parallelDownloadsPerSource) continue;
+                if (candidate.Verification == null && IsHostBackedOffLocked(candidate.Item.DownloadUri, dispatchNow)) continue;
                 // Filter quota first: it is a field read, the target/cleanup checks are not.
                 if (candidate.Item.Filter != null && (_activeFilteredDownloads >= filterLimit || !candidate.Item.Filter.CanStart)) continue;
                 if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item, candidate.FullTransferDemand)) continue;
@@ -2406,8 +2419,18 @@ public partial class DownloadQueue : IAsyncDisposable
             {
                 Quarantine(job.Item, persistenceFailure);
             }
+            if (standalone && (exception as HttpRequestException)?.StatusCode == HttpStatusCode.TooManyRequests)
+                RecordHostRateLimit(worker?.TransferHost ?? job.Item.DownloadUri.IdnHost, _timeProvider.GetUtcNow(), worker?.RetryAfterDelay);
+            bool archivedPermanentMissing = result is { Status: MediaWorkStatus.Expired }
+                && (result.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing
+                    || (ArchivePreviewMedia.IsPreviewVariant(job.Item.Variant) && result.HttpStatus == 404));
             externalReported |= standalone || result != null;
-            if (externalReported)
+            if (archivedPermanentMissing)
+            {
+                if (result?.FailureReason == MediaWorkFailureReason.ArchivedOriginalMissing)
+                    await TryEnqueueArchivePreviewFallbackAsync(job, producerAdmission).ConfigureAwait(false);
+            }
+            else if (externalReported)
             {
                 downloadFailed = true;
                 ReportDownloadFailure(job.Item, exception);
@@ -2420,6 +2443,8 @@ public partial class DownloadQueue : IAsyncDisposable
             if (worker?.PartialDownload is { } partial && !(ReferenceEquals(initialPartial, partial)
                 && KeepInterruptedPartial(job, partial, interrupted || targetBlocked)))
                 _mediaStore.DiscardDownloadPartial(partial);
+            if (succeeded)
+                ClearHostRateLimit(worker?.TransferHost ?? job.Item.DownloadUri.IdnHost);
             if (succeeded && job.Item.Thread is IExternalMediaWorkOwner external)
             {
                 // The external owner holds its own durable admission; it never becomes a journal row.
@@ -2811,31 +2836,63 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         else
         {
-            bool transient = status == 404 || status is 429 or >= 500 and <= 599
-                || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException;
-            if (transient && status != 404 && worker?.PartialDownload is { } partial
-                && _mediaStore.CanResumeDownload(item, partial, ResolveExecutionProfileLease(item))) reusable = partial;
-            bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
-            int attempt = progressed ? previous.Attempts : previous.Attempts + 1;
-            bool intervention = !transient || !progressed && (status != 404 || resource.ArchiveOnce)
-                && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
-            TimeSpan wait = status == 404
-                ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
-                : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
-            DateTimeOffset? due = intervention ? null : now + wait;
-            bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
-            if (intervention || expired) reusable = null;
-            MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
-                or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
-            next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
-                    : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
-                Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
-                DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
-                FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
-                ManualAttempt = progressed && previous.ManualAttempt, VerificationReceipt = null };
+            bool archivedPermanentNotFound = status == 404 && resource.Source == ThreadSourceStateValue.Archived;
+            if (archivedPermanentNotFound)
+            {
+                reusable = null;
+                MediaWorkFailureReason? archivedReason = item.Variant == "original" && !item.PreviewOnly
+                    ? MediaWorkFailureReason.ArchivedOriginalMissing : null;
+                next = basis with
+                {
+                    Status = MediaWorkStatus.Expired,
+                    Attempts = previous.Attempts + 1,
+                    ConsecutiveNotFound = missing,
+                    LastAttemptAt = now,
+                    DueAt = null,
+                    Failure = null,
+                    FailureReason = archivedReason,
+                    ResumeReceipt = null,
+                    HttpStatus = 404,
+                    ManualAttempt = false,
+                    VerificationReceipt = null
+                };
+            }
+            else
+            {
+                bool transient = status == 404 || status is 429 or >= 500 and <= 599
+                    || failure is HttpRequestException { StatusCode: null } or HttpIOException or TimeoutException;
+                if (transient && status != 404 && worker?.PartialDownload is { } partial
+                    && _mediaStore.CanResumeDownload(item, partial, ResolveExecutionProfileLease(item))) reusable = partial;
+                bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
+                int attempt = progressed ? previous.Attempts : previous.Attempts + 1;
+                bool intervention = !transient || !progressed && (status != 404 || resource.ArchiveOnce)
+                    && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
+                TimeSpan wait = status == 404
+                    ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
+                    : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
+                if (status == 429)
+                {
+                    DateTimeOffset hostBackoffUntil = RecordHostRateLimit(worker?.TransferHost ?? item.DownloadUri.IdnHost, now, worker?.RetryAfterDelay);
+                    if (worker?.RetryAfterDelay is TimeSpan retryAfter && retryAfter > TimeSpan.Zero) wait = retryAfter;
+                    else if (hostBackoffUntil - now > wait) wait = hostBackoffUntil - now;
+                }
+                DateTimeOffset? due = intervention ? null : now + wait;
+                bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
+                if (intervention || expired) reusable = null;
+                MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
+                    or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;
+                next = basis with { Status = intervention ? MediaWorkStatus.NeedsIntervention
+                        : expired ? MediaWorkStatus.Expired : MediaWorkStatus.Waiting,
+                    Attempts = attempt, ConsecutiveNotFound = missing, LastAttemptAt = now,
+                    DueAt = expired ? null : due, Failure = reason == null ? failure.Message : null,
+                    FailureReason = reason, ResumeReceipt = reusable?.ToReceipt(), HttpStatus = status,
+                    ManualAttempt = progressed && previous.ManualAttempt, VerificationReceipt = null };
+            }
         }
         bool unchanged = WorkStateComparison.Equal(next, previous);
         if (!unchanged && !WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return null;
+        if (failure == null)
+            RetireArchivePreviewWorkLocked(store, owner, item, previous, admission);
         if (reusable == null && worker?.PartialDownload is { } discarded)
         {
             _mediaStore.DiscardDownloadPartial(discarded);

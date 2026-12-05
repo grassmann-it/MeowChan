@@ -6925,6 +6925,17 @@
     "budgets.sourceHeapHint": "ソースワーカープロセスごとの管理メモリ上限で、超えるとアイドル時に再起動されます（再起動後に適用）。巨大なカタログでメモリ上限に達する場合のみ上げ、低RAM環境では下げてください（128〜1024 MiB、既定 256 MiB）。",
     "budgets.filterHeapHint": "フィルターまたはタガーワーカープロセスごとの管理メモリ上限です（再起動後に適用）。重いフィルターやモデルを使う場合は上げ、システムRAMが少ない場合は下げてください（256〜2048 MiB、既定 512 MiB）。",
     "budgets.folderSourceReadBudget": "フォルダー: バックグラウンド読み取り上限 (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "すべてのメディアフォルダーのバックグラウンドハッシュ計算が1分あたりに読み取るデータ量の上限です（ギャラリー表示や手動操作は最大速度のまま）。HDDやNASで静かに動作させるには下げ、高速SSDで素早く索引付けを終えるには上げてください。既定: {0} MiB/min。範囲: {1}〜{2} MiB/min。"
+    "budgets.folderSourceReadBudgetHint": "すべてのメディアフォルダーのバックグラウンドハッシュ計算が1分あたりに読み取るデータ量の上限です（ギャラリー表示や手動操作は最大速度のまま）。HDDやNASで静かに動作させるには下げ、高速SSDで素早く索引付けを終えるには上げてください。既定: {0} MiB/min。範囲: {1}〜{2} MiB/min。",
+    "settings.downloads.archiveThumbnails": "アーカイブの原本がない場合にサムネイルを保存",
+    "settings.downloads.archiveThumbnailsHint": "既定でオン。アーカイブ済みスレッドの原本ファイルが HTTP 404 を返した場合、無制限の再試行を行わず、スレッドのサムネイルをプレビューとして明示して保存します。プレビューが原本として書き出されることはなく、後から原本を取得できた場合はプレビューを置き換えます。",
+    "archive.thumbnailsOnly": "アーカイブ済みスレッド – サムネイルのみ利用可能",
+    "archive.someThumbnailsOnly": "アーカイブ済みスレッド – 一部の原本はサムネイルのみ利用可能",
+    "media.badge.preview": "プレビュー",
+    "media.badge.previewOnly": "プレビューのみ",
+    "media.provenance.previewOnly": "プレビューのみ – アーカイブに原本が残っていません",
+    "work.archivedOriginalMissing": "アーカイブに原本が残っていません",
+    "work.guidance.archivedOriginalMissing": "このアーカイブ済みスレッドの原本ファイルはソース上に残っていません（HTTP 404）。自動再試行は予定されません。",
+    "diagnostics.observed.archivedOriginalMissing": "アーカイブに原本が残っていません（HTTP 404）。自動再試行は予定されません。",
+    "diagnostics.archivedOriginalMissingSummary": "アーカイブに原本が残っていません（{0:N0}）"
   }
 }

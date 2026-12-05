@@ -1121,6 +1121,11 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
         {
             AddVerifiedDestinationLocked((mediaIdentifier, variant), destinationKey);
             mediaChanged = AddCompletedLocked(mediaIdentifier, variant);
+            if (variant == "original")
+            {
+                _downloadedVariants.Remove((mediaIdentifier, ArchivePreviewMedia.Variant));
+                _verifiedDestinations.Remove((mediaIdentifier, ArchivePreviewMedia.Variant));
+            }
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
             if (failuresChanged) RefreshMediaFailureLocked(mediaIdentifier);

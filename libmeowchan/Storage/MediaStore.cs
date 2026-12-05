@@ -673,6 +673,7 @@ public sealed partial class MediaStore
                     MediaManifestEntry? previousAsset = verifiedManifest != null && manifestRead.Manifest.Assets.TryGetValue(assetId, out var savedAsset)
                         ? savedAsset.Entry with { } : null;
                     bool manifestChanged;
+                    List<string>? retiredPreviewFiles = null;
                     if (boundAssetId == null)
                     {
                         DetachWriterManifest(directory);
@@ -686,6 +687,16 @@ public sealed partial class MediaStore
                         {
                             DetachWriterManifest(directory);
                             AddBindings(manifestRead.Manifest, item, boundAssetId, digest, acceptanceLease?.Snapshot);
+                        }
+                    }
+                    if (!item.PreviewOnly && item.Variant == "original")
+                    {
+                        List<string> retired = RetireSupersededPreviews(manifestRead.Manifest, item);
+                        if (retired.Count > 0)
+                        {
+                            DetachWriterManifest(directory);
+                            retiredPreviewFiles = retired;
+                            manifestChanged = true;
                         }
                     }
                     // P-044: the index belongs to this parsed manifest and the identity it was last saved under.
@@ -719,6 +730,7 @@ public sealed partial class MediaStore
                         continue;
                     }
                     if (handoverIndex != null) handoverIndex.Identity = manifestIdentity;
+                    if (retiredPreviewFiles != null) DeleteRetiredPreviewFiles(directory, publishedPath, retiredPreviewFiles);
                     if (stagedFile != null) verifyLocalManifest!();
                     // A journalled download publishes its measured bytes now. If the rename invalidated
                     // the original proof, the next completed-media check can issue it under the read budget.
@@ -1444,7 +1456,9 @@ public sealed partial class MediaStore
             Md5 = Convert.ToBase64String(digest.Md5),
             Sha1 = Convert.ToBase64String(digest.Sha1),
             ExpectedMd5 = item.ExpectedMd5,
-            OriginalFileName = item.OriginalFileName
+            OriginalFileName = item.OriginalFileName,
+            PreviewOnly = item.PreviewOnly || ArchivePreviewMedia.IsPreviewVariant(item.Variant),
+            PreviewForRevisionKeys = item.PreviewForRevisionKeys
         };
         string id = GetAssetId(requestedName, entry);
         bool hasSameEntry = manifest.Entries.TryGetValue(requestedName, out MediaManifestEntry? current) && current == entry;
@@ -1461,6 +1475,58 @@ public sealed partial class MediaStore
     {
         manifest.Assets[id ?? GetAssetId(requestedName, entry)] = new MediaManifestAsset { RequestedFileName = requestedName, Entry = entry };
         manifest.AssetsByRequestedName = null;
+    }
+
+    private static List<string> RetireSupersededPreviews(MediaManifest manifest, DownloadItem originalItem)
+    {
+        string[] revisionKeys = originalItem.AttachmentReferences.Count == 0
+            ? Array.Empty<string>()
+            : System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(originalItem.AttachmentReferences, reference => reference.RevisionKey));
+        bool Matches(MediaManifestEntry entry) =>
+            (entry.PreviewOnly || ArchivePreviewMedia.IsPreviewVariant(entry.Variant))
+            && (string.Equals(entry.MediaIdentifier, originalItem.MediaIdentifier, StringComparison.Ordinal)
+                || (revisionKeys.Length > 0 && ArchivePreviewMedia.OverlapsRevisionKeys(entry.PreviewForRevisionKeys, revisionKeys)));
+
+        List<string> removedKeys = new();
+        List<string> candidateFiles = new();
+        foreach (KeyValuePair<string, MediaManifestEntry> pair in manifest.Entries)
+        {
+            if (!Matches(pair.Value)) continue;
+            removedKeys.Add(pair.Key);
+            candidateFiles.Add(pair.Value.FileName);
+        }
+        List<string> removedAssetIds = new();
+        foreach (KeyValuePair<string, MediaManifestAsset> pair in manifest.Assets)
+        {
+            if (!Matches(pair.Value.Entry)) continue;
+            removedAssetIds.Add(pair.Key);
+            candidateFiles.Add(pair.Value.Entry.FileName);
+        }
+        if (removedKeys.Count == 0 && removedAssetIds.Count == 0) return candidateFiles;
+        foreach (string key in removedKeys) manifest.Entries.Remove(key);
+        foreach (string id in removedAssetIds) manifest.Assets.Remove(id);
+        manifest.AssetsByRequestedName = null;
+        manifest.BoundOriginalsByFileNameCache = null;
+
+        HashSet<string> stillReferenced = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (MediaManifestAsset remaining in manifest.Assets.Values) stillReferenced.Add(remaining.Entry.FileName);
+        List<string> deletable = new();
+        foreach (string fileName in candidateFiles)
+        {
+            if (!stillReferenced.Contains(fileName) && !deletable.Contains(fileName)) deletable.Add(fileName);
+        }
+        return deletable;
+    }
+
+    private static void DeleteRetiredPreviewFiles(string directory, string publishedPath, List<string> fileNames)
+    {
+        foreach (string fileName in fileNames)
+        {
+            if (!TryGetEntryPath(directory, fileName, out string fullPath) || PathsEqual(fullPath, publishedPath)) continue;
+            try { if (File.Exists(fullPath)) File.Delete(fullPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static string GetAssetId(string requestedName, MediaManifestEntry entry)

@@ -32,8 +32,9 @@ public sealed class DvachPluginTests
             Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Thread && !r.IsCanonical && r.PathTemplate == "/{board}/arch/{date}/res/{thread}.html");
             Assert.Contains(source.Routes, r => r.Host == host && r.Kind == SourceResourceKind.Thread && !r.IsCanonical && r.PathTemplate == "/{board}/arch/res/{thread}.html");
         }
-        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.hk").Purpose);
-        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.su").Purpose);
+        Assert.True(source.Capabilities.HasFlag(SourceCapabilities.Previews));
+        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.hk").Purpose);
+        Assert.Equal(HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia, Assert.Single(source.HttpHosts, h => h.Host == "2ch.su").Purpose);
         Assert.DoesNotContain(source.HttpHosts, h => h.Host is "2ch.life" or "2ch.org");
         Assert.Single(typeof(DvachPlugin).Assembly.GetExportedTypes(), t => typeof(IPlugin).IsAssignableFrom(t));
         Assert.DoesNotContain(typeof(DvachPlugin).Assembly.GetReferencedAssemblies(), a => a.Name is "libmeowchan" or "MeowChan.PluginHost" or "Avalonia");
@@ -113,6 +114,7 @@ public sealed class DvachPluginTests
         Assert.Empty(SdkValidation.ValidateThreadResult(h.ThreadRequest, SdkJson.Deserialize<ThreadReadResult>(SdkJson.Serialize<ThreadReadResult>(result)), h.Source));
         var files = result.Snapshot.Posts[1].Attachments!; Assert.Equal(new[] { "124-0", "124-1" }, files.Select(a => a.MediaId));
         Assert.Equal("https://2ch.hk/stickers/pack0001/stk00001.png", files[0].Url!.AbsoluteUri); Assert.Equal(".png", files[0].Extension);
+        Assert.Equal("https://2ch.hk/stickers/pack0001/stk00001_thumb.png", files[0].ThumbnailUrl!.AbsoluteUri);
         Assert.Null(files[0].ExpectedMd5); Assert.Null(files[0].ExpectedSize);
         // Ordinary files next to a sticker carry no checksum expectation either.
         Assert.Null(files[1].ExpectedMd5);
@@ -181,6 +183,31 @@ public sealed class DvachPluginTests
     }
 
     [Theory]
+    [InlineData("//evil.test/a.jpg")][InlineData("/foreign/thumb/123/as.jpg")][InlineData("/demo/thumb/../as.jpg")]
+    [InlineData("/demo/thumb/123/%2e%2e")][InlineData("/demo/thumb/123/as.jpg?x=1")][InlineData("/demo/thumb/123/a%2fb.jpg")]
+    [InlineData("/demo/src/123/as.jpg")]
+    public async Task UntrustedThumbnailPathsFailTheWholeObservation(string thumbnail)
+    {
+        var root = JsonNode.Parse(Thread)!; root["threads"]![0]!["posts"]![0]!["files"]![0]!["thumbnail"] = thumbnail;
+        Assert.Equal("invalid_payload", Assert.IsType<ThreadFailure>(await Harness(root.ToJsonString()).ReadThread()).Failure.Code);
+    }
+
+    [Fact]
+    public async Task LiveThreadThumbnailPathsAreValidatedAndPreservedAcrossJsonRoundTrip()
+    {
+        var root = JsonNode.Parse(Thread)!;
+        root["threads"]![0]!["posts"]![0]!["files"]![0]!["thumbnail"] = "/demo/thumb/123/opaques.jpg";
+        var h = Harness(root.ToJsonString());
+        var result = Assert.IsType<ThreadSnapshot>(await h.ReadThread());
+        Assert.Empty(SdkValidation.ValidateThreadResult(h.ThreadRequest, result, h.Source));
+        Assert.Equal("https://2ch.hk/demo/thumb/123/opaques.jpg", result.Snapshot.Posts[0].Attachments![0].ThumbnailUrl!.AbsoluteUri);
+        Assert.Null(result.Snapshot.Posts[0].Attachments![1].ThumbnailUrl);
+        var copy = Assert.IsType<ThreadSnapshot>(SdkJson.Deserialize<ThreadReadResult>(SdkJson.Serialize<ThreadReadResult>(result)));
+        Assert.Equal("https://2ch.hk/demo/thumb/123/opaques.jpg", copy.Snapshot.Posts[0].Attachments![0].ThumbnailUrl!.AbsoluteUri);
+        Assert.Empty(SdkValidation.ValidateThreadResult(h.ThreadRequest, copy, h.Source));
+    }
+
+    [Theory]
     [InlineData("{bad")][InlineData("{\"threads\":[]}")][InlineData("{\"threads\":[{\"posts\":[{\"num\":123,\"parent\":999}]}]}")]
     [InlineData("{\"threads\":[{\"posts\":[{\"num\":123},{\"num\":123}]}]}")]
     public async Task InvalidShapeOrIdentityIsNotPartialSuccess(string body) => Assert.IsType<ThreadFailure>(await Harness(body).ReadThread());
@@ -241,10 +268,14 @@ public sealed class DvachPluginTests
         Assert.Equal(new[] { "471209", "471210", "471211", "471212" }, result.Snapshot.Posts.Select(p => p.PostId));
         var opFiles = result.Snapshot.Posts[0].Attachments!;
         Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000001230.jpg", opFiles[0].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/thumb/471209/16639000001230s.jpg", opFiles[0].ThumbnailUrl!.AbsoluteUri);
         Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000001231.mp4", opFiles[1].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/thumb/471209/16639000001231s.jpg", opFiles[1].ThumbnailUrl!.AbsoluteUri);
         var replyFiles = result.Snapshot.Posts[1].Attachments!;
         Assert.Equal("https://2ch.su/stickers/pack0001/stk00001.png", replyFiles[0].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/stickers/pack0001/stk00001_thumb.png", replyFiles[0].ThumbnailUrl!.AbsoluteUri);
         Assert.Equal("https://2ch.su/media/arch/2022-09-23/src/471209/16639000012340.png", replyFiles[1].Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2022-09-23/thumb/471209/16639000012340s.jpg", replyFiles[1].ThumbnailUrl!.AbsoluteUri);
         Assert.Null(result.Snapshot.Posts[2].Attachments);
         Assert.Empty(result.Snapshot.Posts[3].Attachments!);
         Assert.Equal(new[] { "https://2ch.hk/media/res/471209.json", "https://2ch.su/media/arch/res/471209.json" },
@@ -266,6 +297,7 @@ public sealed class DvachPluginTests
         Assert.Equal(SourceThreadState.Archived, result.Snapshot.SourceState);
         var file = Assert.Single(result.Snapshot.Posts[0].Attachments!);
         Assert.Equal("https://2ch.su/media/arch/2016-08-14/src/2239/1355677722606.gif", file.Url!.AbsoluteUri);
+        Assert.Equal("https://2ch.su/media/arch/2016-08-14/thumb/2239/1355677722606s.jpg", file.ThumbnailUrl!.AbsoluteUri);
         Assert.Equal("legacy.gif", file.OriginalFileName);
     }
 

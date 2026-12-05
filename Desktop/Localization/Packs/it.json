@@ -7060,6 +7060,17 @@
     "budgets.sourceHeapHint": "Tetto di memoria gestita per processo worker delle fonti prima del riciclo a riposo (si applica dopo il riavvio). Aumenta solo se cataloghi enormi raggiungono i limiti di memoria; riduci su computer con poca RAM (128–1024 MiB, predefinito 256 MiB).",
     "budgets.filterHeapHint": "Tetto di memoria gestita per processo worker di filtri o tagger (si applica dopo il riavvio). Aumenta per filtri o modelli pesanti; riduci se la RAM di sistema è limitata (256–2048 MiB, predefinito 512 MiB).",
     "budgets.folderSourceReadBudget": "Cartelle: budget di lettura in secondo piano (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Limita quanti dati al minuto legge l’hashing in secondo piano complessivamente su tutte le cartelle multimediali; galleria e azioni manuali continuano a leggere a piena velocità. Riduci su dischi fissi o NAS per mantenere letture silenziose; aumenta su SSD veloci per completare prima l’indicizzazione. Predefinito: {0} MiB/min. Intervallo: {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Limita quanti dati al minuto legge l’hashing in secondo piano complessivamente su tutte le cartelle multimediali; galleria e azioni manuali continuano a leggere a piena velocità. Riduci su dischi fissi o NAS per mantenere letture silenziose; aumenta su SSD veloci per completare prima l’indicizzazione. Predefinito: {0} MiB/min. Intervallo: {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Salva le miniature quando mancano gli originali archiviati",
+    "settings.downloads.archiveThumbnailsHint": "Attivo per impostazione predefinita. Quando un file originale di un thread archiviato restituisce HTTP 404, MeowChan salva la miniatura del thread contrassegnata chiaramente come anteprima invece di riprovare all’infinito. Le anteprime non vengono mai esportate come originali e, se l’originale torna disponibile in seguito, sostituisce l’anteprima.",
+    "archive.thumbnailsOnly": "Thread archiviato – disponibili solo miniature",
+    "archive.someThumbnailsOnly": "Thread archiviato – alcuni originali disponibili solo come miniature",
+    "media.badge.preview": "Anteprima",
+    "media.badge.previewOnly": "Solo anteprima",
+    "media.provenance.previewOnly": "Solo anteprima – originale non più disponibile nell’archivio",
+    "work.archivedOriginalMissing": "Originale non più disponibile nell’archivio",
+    "work.guidance.archivedOriginalMissing": "I file originali di questo thread archiviato non sono più disponibili sulla fonte (HTTP 404). Non sono pianificati nuovi tentativi automatici.",
+    "diagnostics.observed.archivedOriginalMissing": "Originale non più disponibile nell’archivio (HTTP 404); nessun nuovo tentativo automatico pianificato.",
+    "diagnostics.archivedOriginalMissingSummary": "Originale non più disponibile nell’archivio ({0:N0})"
   }
 }

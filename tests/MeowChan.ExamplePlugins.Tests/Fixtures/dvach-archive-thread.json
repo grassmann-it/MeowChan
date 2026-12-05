@@ -16,6 +16,7 @@
           "files": [
             {
               "path": "/media/src/471209/16639000001230.jpg",
+              "thumbnail": "/media/thumb/471209/16639000001230s.jpg",
               "name": "16639000001230.jpg",
               "fullname": "cover photo.jpg",
               "displayname": "cover.jpg",
@@ -24,6 +25,7 @@
             },
             {
               "path": "/media/src/471209/16639000001231.mp4",
+              "thumbnail": "/media/thumb/471209/16639000001231s.jpg",
               "name": "16639000001231.mp4",
               "fullname": "clip.mp4",
               "md5": "00000000000000000000000000000000",
@@ -47,12 +49,14 @@
               "name": "stk00001.png",
               "pack": "pack0001",
               "path": "/stickers/pack0001/stk00001.png",
+              "thumbnail": "/stickers/pack0001/stk00001_thumb.png",
               "size": 42,
               "sticker": "stk00001",
               "type": 100
             },
             {
               "path": "/media/src/471209/16639000012340.png",
+              "thumbnail": "/media/thumb/471209/16639000012340s.jpg",
               "name": "16639000012340.png",
               "fullname": "reply.png",
               "md5": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

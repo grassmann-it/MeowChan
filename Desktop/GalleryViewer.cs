@@ -1627,7 +1627,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     private void UpdateContext()
     {
         ++_contextGeneration; // Invalidate callbacks retained by controls from an older entry/revision/language.
-        _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding);
+        _provenance.Text = MediaProvenanceText.Summary(_entry?.AttachmentResolution?.Binding, _entry?.Asset);
         _provenance.IsVisible = !_mediaFocus && !string.IsNullOrEmpty(_provenance.Text);
         if (_entry == null) { ClearPostSections(); _contextDirty = false; return; }
         if (!PostContextVisible) { _contextDirty = true; RefreshTagPanelInfo(_entry); return; }
@@ -1782,7 +1782,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             facts.Add(Texts.T("media.fact.sourceHint"), Texts.T("media.fact.sizeHint", hint.RawValue, hint.UnitLabel, hint.Precision));
         facts.Add("SHA-256", entry.Asset.Sha256, "GalleryPostHash");
         panel.Children.Add(facts);
-        string provenance = MediaProvenanceText.Summary(binding);
+        string provenance = MediaProvenanceText.Summary(binding, entry.Asset);
         if (provenance.Length > 0) AddContext(panel, provenance, "workspace-meta");
         if (entry.Historical) AddContext(panel, Texts.T("gallery.viewer8"), "workspace-meta");
     }

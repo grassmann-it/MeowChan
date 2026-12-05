@@ -783,5 +783,9 @@ public sealed partial class MediaStore
         public string? Sha1 { get; set; }
         public string? ExpectedMd5 { get; set; }
         public string? OriginalFileName { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool PreviewOnly { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? PreviewForRevisionKeys { get; set; }
     }
 }

@@ -548,6 +548,7 @@ public partial class ArchivePage : UserControl
                 _mediaLoading = false;
                 _mediaProjectionPending = false;
                 attempt.Ready.TrySetResult(_assets);
+                UpdateReaderThumbnailsNotice();
                 RenderMedia();
             }
         }
@@ -602,6 +603,7 @@ public partial class ArchivePage : UserControl
         ReaderPostProjection? projection = _thread != null ? ResolveProjection(out _) : null;
         ValidateReaderReference();
         ArchiveReaderStatus.Text = status + ReaderViewStatus(projection);
+        UpdateReaderThumbnailsNotice();
         CancelInlineReplies();
         SwitchReplyCountSnapshot();
         BeginPostInteraction(threadId, replies);
@@ -848,7 +850,7 @@ public partial class ArchivePage : UserControl
             MediaReadAttempt attempt = read.Attempt;
             IReadOnlyList<ArchiveAssetRow> assets = await attempt.Ready.Task.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
+            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
             if (resolved != null)
                 return (assets.First(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset), resolved.Binding);
             if (attempt.Incomplete) throw new IOException(Texts.T("archive.previewMediaReadFailed"));
@@ -865,10 +867,11 @@ public partial class ArchivePage : UserControl
             using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
             (ArchiveAssetRow? match, MediaAttachmentBinding? binding) = await ResolveAsync(loading.Token);
             row.Binding = binding;
+            row.IsPreviewOnly = match?.Asset.PreviewOnly == true;
             if (match == null) throw new ArchiveAttachmentNotSavedException("archive.notSaved");
             // The normal-size previews are kept by their bytes (the large ones are about 3 MiB each and are not), so scrolling the
             // reader back shows them at once. The image size is the tile default, so the media page and the archive tiles share it.
-            bool video = SavedMediaTypes.Classify(match.Asset.OriginalFileName ?? match.Asset.Path) == SavedMediaKind.Video;
+            bool video = !match.Asset.PreviewOnly && SavedMediaTypes.Classify(match.Asset.OriginalFileName ?? match.Asset.Path) == SavedMediaKind.Video;
             // The strip's small previews (a few KiB each) are kept even in the large reader; its large decodes are not.
             string? key = large && !small || !keep ? null : MediaTileThumbnails.ByteKey(match.Asset,
                 video ? $"@poster{maximumWidth}x{maximumHeight}"
@@ -941,9 +944,9 @@ public partial class ArchivePage : UserControl
         row = row with
         {
             Compact = true,
-            LoadThumbnail = token => LoadListThumbnailAsync(summary, postId, candidates, (shown, binding) =>
+            LoadThumbnail = token => LoadListThumbnailAsync(summary, postId, candidates, (shown, binding, previewOnly) =>
             {
-                row.ShownAttachment = shown; row.Binding = binding;
+                row.ShownAttachment = shown; row.Binding = binding; row.IsPreviewOnly = previewOnly;
             }, token),
             OpenPreview = () => OpenActions.Start(() => OpenThreadGalleryAsync(summary.Id, null, this), "archive.attachment.preview")
         };
@@ -951,7 +954,7 @@ public partial class ArchivePage : UserControl
     }
 
     private Task<Bitmap?> LoadListThumbnailAsync(ArchiveThreadSummary summary, string? postId,
-        IReadOnlyList<CapturedAttachment> candidates, Action<CapturedAttachment, MediaAttachmentBinding?> setShown,
+        IReadOnlyList<CapturedAttachment> candidates, Action<CapturedAttachment, MediaAttachmentBinding?, bool> setShown,
         CancellationToken cancellationToken) => Task.Run(async () =>
     {
         var openReader = _openReader;
@@ -961,7 +964,7 @@ public partial class ArchivePage : UserControl
         ArchivedThreadView? thread = await reader.ReadThreadAsync(summary.Id, loading.Token);
         if (thread == null) return null;
         var chosen = await ReadListPreviewAsync(thread, postId, candidates, loading.Token);
-        setShown(chosen?.Attachment ?? candidates[0], chosen?.Resolved.Binding);
+        setShown(chosen?.Attachment ?? candidates[0], chosen?.Resolved.Binding, chosen?.Resolved.Asset.PreviewOnly == true);
         if (chosen is not { } selected) return null;
         ResolvedMediaAttachment resolved = selected.Resolved;
         loading.Token.ThrowIfCancellationRequested();
@@ -994,19 +997,43 @@ public partial class ArchivePage : UserControl
         foreach (CapturedAttachment candidate in candidates.OrderBy(item => item.Position))
         {
             if (candidate.IsDeleted) continue;
-            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(manifests, resource, postId, candidate);
+            ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(manifests, resource, postId, candidate);
             if (resolved == null) continue;
-            if (SavedMediaTypes.Classify(resolved.Asset.OriginalFileName ?? resolved.Asset.Path) is SavedMediaKind.Image or SavedMediaKind.Video)
+            string classifyPath = resolved.Asset.PreviewOnly ? resolved.Asset.Path : (resolved.Asset.OriginalFileName ?? resolved.Asset.Path);
+            if (SavedMediaTypes.Classify(classifyPath) is SavedMediaKind.Image or SavedMediaKind.Video)
                 return (candidate, resolved);
             firstSaved ??= (candidate, resolved);
         }
         return firstSaved;
     }
 
+    internal static string? FormatArchiveThumbnailsNotice(ThreadSourceState sourceState, IEnumerable<MediaAssetReference> assets)
+    {
+        if (sourceState != ThreadSourceState.Archived) return null;
+        bool hasPreviewOnly = false, hasOriginal = false;
+        foreach (MediaAssetReference asset in assets)
+        {
+            if (!asset.IsCurrent) continue;
+            if (asset.PreviewOnly) hasPreviewOnly = true;
+            else if (asset.Variant == "original") hasOriginal = true;
+        }
+        if (!hasPreviewOnly) return null;
+        return Texts.T(hasOriginal ? "archive.someThumbnailsOnly" : "archive.thumbnailsOnly");
+    }
+
+    private void UpdateReaderThumbnailsNotice()
+    {
+        string? notice = _thread == null ? null
+            : FormatArchiveThumbnailsNotice(_thread.Summary.SourceState, _assets.Select(row => row.Asset));
+        ReaderThumbnailsOnlyText.Text = notice ?? string.Empty;
+        ReaderThumbnailsOnlyNotice.IsVisible = !string.IsNullOrEmpty(notice);
+        ToolTip.SetTip(ReaderThumbnailsOnlyNotice, notice);
+    }
+
     internal static ArchiveAssetRow? FindMatchingAsset(ResourceId resource, string postId,
         CapturedAttachment attachment, IReadOnlyList<ArchiveAssetRow> assets)
     {
-        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
+        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(assets.Select(asset => asset.Manifest).Distinct(), resource, postId, attachment);
         return resolved == null ? null : assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
     }
 

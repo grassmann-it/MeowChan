@@ -125,7 +125,8 @@ public partial class ArchivePage
         if (!ticket.UpToDate && !ticket.SameMedium) sidebar.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true);
         sidebar.Describe(row.Version, row.Name, ticket.SameMedium ? _sidebarShownDetail : string.Empty, OpenMediaGallery != null, mediumKey: key);
         sidebar.SetSourceFacts($"{entry.Key.Thread.Source} /{entry.Key.Thread.Board}/ · {entry.Key.Thread.Thread}",
-            null, null, row.Asset.Length, null, null, hash: row.Asset.Sha256);
+            null, null, row.Asset.Length, null, null,
+            provenance: MediaProvenanceText.Summary(null, row.Asset), hash: row.Asset.Sha256, previewOnly: row.Asset.PreviewOnly);
         sidebar.SetTags(null, MediaMenuReasons.TagsUnknown);
         ConfigureSavedMediaSidebarDecisions(sidebar, thread, row);
         OfferSavedSidebarVideo(entry, key);

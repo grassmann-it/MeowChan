@@ -204,7 +204,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
 
     private sealed record ObservedCandidate(string MediaId, string Variant, Uri Url, string? OriginalFileName,
         long? ExpectedSize, string? ExpectedMd5, string? ExpectedSha256, string? ExpectedSha1,
-        MediaProviderSizeHint? ProviderSizeHint, string Destination, string? Legacy, string AcquisitionKey);
+        MediaProviderSizeHint? ProviderSizeHint, string Destination, string? Legacy, string AcquisitionKey,
+        Uri? ThumbnailUrl);
 
     private static bool SameArchivedMedia(Uri savedUrl, long? savedSize, string? savedMd5, string? savedSha256, string? savedSha1,
         Uri observedUrl, long? observedSize, string? observedMd5, string? observedSha256, string? observedSha1)
@@ -305,7 +306,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                             references[acquisitionKey] = acquisitionReferences = new();
                         acquisitionReferences.Add(new(resource, post.PostId, attachment.Position, attachmentRevisionKey!));
                         candidates[key] = new ObservedCandidate(mediaId, attachment.Variant, attachmentUrl, originalFileName,
-                            expectedSize, expectedMd5, expectedSha256, expectedSha1, providerSizeHint, destination, legacy, acquisitionKey);
+                            expectedSize, expectedMd5, expectedSha256, expectedSha1, providerSizeHint, destination, legacy, acquisitionKey,
+                            attachment.ThumbnailUrl);
                     }
                 }
                 attachments.Add(new CapturedAttachment(attachment.Position, attachment.MediaId, attachment.Variant,
@@ -330,6 +332,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                 item.ExpectedSize, item.ExpectedMd5, item.OriginalFileName, item.Legacy, item.Variant)
             {
                 ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
+                ThumbnailUri = item.ThumbnailUrl,
                 AcquisitionRevisionKey = item.AcquisitionKey,
                 AttachmentReferences = Array.AsReadOnly(references[item.AcquisitionKey].ToArray()),
                 MediaIntegrityPolicy = Source.MediaIntegrityPolicy

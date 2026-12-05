@@ -7054,6 +7054,17 @@
     "budgets.sourceHeapHint": "Techo de memoria administrada por proceso worker de fuentes antes de reciclarse en reposo (se aplica tras reiniciar). Súbelo solo si catálogos enormes alcanzan límites de memoria; bájalo en equipos con poca RAM (128–1024 MiB, predeterminado 256 MiB).",
     "budgets.filterHeapHint": "Techo de memoria administrada por proceso worker de filtros o etiquetadores (se aplica tras reiniciar). Súbelo para filtros o modelos pesados; bájalo si la RAM del sistema es justa (256–2048 MiB, predeterminado 512 MiB).",
     "budgets.folderSourceReadBudget": "Carpetas: presupuesto de lectura en segundo plano (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Limita cuántos datos por minuto lee el cálculo de hashes en segundo plano entre todas las carpetas multimedia; la galería y las acciones manuales siguen leyendo a máxima velocidad. Bájalo en discos duros o NAS para mantener lecturas silenciosas; súbelo en SSD rápidos para terminar antes la indexación. Predeterminado: {0} MiB/min. Rango: {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Limita cuántos datos por minuto lee el cálculo de hashes en segundo plano entre todas las carpetas multimedia; la galería y las acciones manuales siguen leyendo a máxima velocidad. Bájalo en discos duros o NAS para mantener lecturas silenciosas; súbelo en SSD rápidos para terminar antes la indexación. Predeterminado: {0} MiB/min. Rango: {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Guardar miniaturas cuando falten originales archivados",
+    "settings.downloads.archiveThumbnailsHint": "Activado de forma predeterminada. Cuando un archivo original de un hilo archivado devuelve HTTP 404, MeowChan guarda la miniatura del hilo claramente marcada como vista previa en lugar de reintentar sin fin. Las vistas previas nunca se exportan como originales y, si el original vuelve a estar disponible más tarde, sustituye a la vista previa.",
+    "archive.thumbnailsOnly": "Hilo archivado – solo miniaturas disponibles",
+    "archive.someThumbnailsOnly": "Hilo archivado – algunos originales solo están disponibles como miniaturas",
+    "media.badge.preview": "Vista previa",
+    "media.badge.previewOnly": "Solo vista previa",
+    "media.provenance.previewOnly": "Solo vista previa – el original ya no está disponible en el archivo",
+    "work.archivedOriginalMissing": "El original ya no está disponible en el archivo",
+    "work.guidance.archivedOriginalMissing": "Los archivos originales de este hilo archivado ya no están disponibles en la fuente (HTTP 404). No se programan reintentos automáticos.",
+    "diagnostics.observed.archivedOriginalMissing": "El original ya no está disponible en el archivo (HTTP 404); no se programó ningún reintento automático.",
+    "diagnostics.archivedOriginalMissingSummary": "El original ya no está disponible en el archivo ({0:N0})"
   }
 }

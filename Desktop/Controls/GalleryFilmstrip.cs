@@ -273,7 +273,7 @@ internal sealed class GalleryFilmstrip : Border
     /// <summary>The badge state of the tile at <paramref name="index"/> with the length known so far and the flags shown now (tests and smokes); default for the "more" tile.</summary>
     internal MediaBadgeState BadgeStateAt(int index) =>
         index < 0 || index >= _count || _entries == null ? default
-            : _flags.StateFor(_entries[index], BadgeStateOf(FileName(_entries[index]), DurationAt(index)));
+            : _flags.StateFor(_entries[index], BadgeStateOf(_entries[index], DurationAt(index)));
 
     /// <summary>Marks the shown medium and scrolls it into view (centred, or just into view when the strip itself asked for it).</summary>
     internal void SetCurrent(int index)
@@ -578,7 +578,7 @@ internal sealed class GalleryFilmstrip : Border
     {
         GalleryEntry entry = _entries![index];
         string name = FileName(entry);
-        MediaBadgeState badges = _flags.StateFor(entry, BadgeStateOf(name, DurationAt(index)));
+        MediaBadgeState badges = _flags.StateFor(entry, BadgeStateOf(entry, DurationAt(index)));
         MediaBadgeOptions options = _flags.Options;
         string label = _threadPositions is not { } positions ? TileName(index + 1, _count, name, badges, options)
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
@@ -677,6 +677,11 @@ internal sealed class GalleryFilmstrip : Border
     }
 
     /// <summary>The badges of a tile (MB1b): the kind from the file name and the length when known; a filmstrip tile has no other badge.</summary>
+    internal static MediaBadgeState BadgeStateOf(GalleryEntry entry, TimeSpan? duration = null) =>
+        entry.Asset.PreviewOnly
+            ? new MediaBadgeState(Kind: MediaBadgeKind.Image, PreviewOnly: true)
+            : BadgeStateOf(FileName(entry), duration);
+
     internal static MediaBadgeState BadgeStateOf(string fileName, TimeSpan? duration = null) => KindOf(fileName) switch
     {
         FilmstripTileKind.Video => new MediaBadgeState(Kind: MediaBadgeKind.Video, Duration: duration),

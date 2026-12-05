@@ -579,7 +579,7 @@ internal sealed class ThreadContentContext
             foreach ((DownloadItem Item, CandidateMetadata Metadata, CandidateDecision? Decision) slot in slots)
             {
                 CandidateDecision decision = slot.Decision!;
-                if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));
+                if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner, thumbnailUri: slot.Item.ThumbnailUri));
                 else if (decision.Selection.Outcome == MediaSelectionOutcome.Excluded) excluded++;
                 else filterFailure = new FailureInfo(FailureKind.Storage, decision.Selection.FilterReason ?? "Filter unavailable");
             }
@@ -603,12 +603,13 @@ internal sealed class ThreadContentContext
         }
     }
 
-    private DownloadItem ToItem(CandidateMetadata metadata, BaseThread owner, bool explicitRetry = false)
+    private DownloadItem ToItem(CandidateMetadata metadata, BaseThread owner, bool explicitRetry = false, Uri? thumbnailUri = null)
     {
         DownloadItem item = new DownloadItem(metadata.DownloadUri, metadata.DestinationPath, owner.Board.ImageBoard, owner,
             metadata.Key.MediaId, metadata.ExpectedSize, metadata.ExpectedMd5, metadata.OriginalFileName, metadata.LegacyPath, metadata.Key.Variant)
         {
             ExpectedSha256 = metadata.ExpectedSha256, ExpectedSha1 = metadata.ExpectedSha1, ProviderSizeHint = metadata.ProviderSizeHint, AcquisitionRevisionKey = metadata.AcquisitionRevisionKey,
+            ThumbnailUri = thumbnailUri,
             AttachmentReferences = metadata.AttachmentReferences,
             ContentProfileLease = _runtime.ProfileLease
         };

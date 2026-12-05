@@ -7122,6 +7122,17 @@
     "budgets.sourceHeapHint": "Strop spravované paměti na proces zdrojového workeru před recyklací v nečinnosti (platí po restartu). Zvyšte jen pokud obří katalogy narážejí na limit paměti; snižte na počítačích s malou RAM (128–1024 MiB, výchozí 256 MiB).",
     "budgets.filterHeapHint": "Strop spravované paměti na proces workeru filtrů nebo taggeru (platí po restartu). Zvyšte pro náročné filtry a modely; snižte při nedostatku systémové RAM (256–2048 MiB, výchozí 512 MiB).",
     "budgets.folderSourceReadBudget": "Složky: limit čtení na pozadí (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Omezuje objem dat, který hashování složek médií na pozadí přečte za minutu napříč všemi složkami; galerie a ruční akce čtou dál plnou rychlostí. Snižte na pevných discích či NAS pro tichý chod; zvyšte na rychlých SSD pro dřívější dokončení indexace. Výchozí: {0} MiB/min. Rozsah: {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Omezuje objem dat, který hashování složek médií na pozadí přečte za minutu napříč všemi složkami; galerie a ruční akce čtou dál plnou rychlostí. Snižte na pevných discích či NAS pro tichý chod; zvyšte na rychlých SSD pro dřívější dokončení indexace. Výchozí: {0} MiB/min. Rozsah: {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Ukládat náhledy při chybějících originálech v archivu",
+    "settings.downloads.archiveThumbnailsHint": "Ve výchozím nastavení zapnuto. Když původní soubor v archivovaném vlákně vrátí HTTP 404, MeowChan uloží jeho náhled z vlákna jasně označený jako náhled místo nekonečného opakování. Náhledy se nikdy neexportují jako originály, a pokud se originál později objeví, náhled nahradí.",
+    "archive.thumbnailsOnly": "Archivované vlákno – k dispozici jsou pouze náhledy",
+    "archive.someThumbnailsOnly": "Archivované vlákno – některé originály jsou k dispozici pouze jako náhledy",
+    "media.badge.preview": "Náhled",
+    "media.badge.previewOnly": "Pouze náhled",
+    "media.provenance.previewOnly": "Pouze náhled – originál už v archivu není dostupný",
+    "work.archivedOriginalMissing": "Originál už v archivu není dostupný",
+    "work.guidance.archivedOriginalMissing": "Původní soubory v tomto archivovaném vlákně už na zdroji nejsou dostupné (HTTP 404). Automatické opakování se neplánuje.",
+    "diagnostics.observed.archivedOriginalMissing": "Originál už v archivu není dostupný (HTTP 404); automatické opakování není naplánováno.",
+    "diagnostics.archivedOriginalMissingSummary": "Originál už v archivu není dostupný ({0:N0})"
   }
 }

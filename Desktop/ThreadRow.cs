@@ -44,7 +44,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string DownloadDirectory => Snapshot.DownloadDirectory;
     public int KnownMedia => Snapshot.KnownMedia;
     public int CompletedMedia => Snapshot.Work?.SavedMedia ?? Snapshot.CompletedMedia;
-    public int SelectedMedia => Snapshot.Work?.Media.Count ?? Snapshot.SelectedMedia;
+    public int SelectedMedia => Snapshot.Work?.ActiveMediaCount ?? Snapshot.SelectedMedia;
     public int ExcludedMedia => Snapshot.Content?.ExcludedMedia ?? 0;
     public int MissingMedia => Snapshot.Work?.MissingMedia ?? Math.Max(0, SelectedMedia - CompletedMedia);
     public int MediaErrorCount => Snapshot.Work?.ErrorMedia ?? Snapshot.MediaFailures.Count; // P-055: shared snapshot count

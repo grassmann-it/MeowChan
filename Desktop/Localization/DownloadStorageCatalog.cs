@@ -106,5 +106,16 @@ internal static class DownloadStorageCatalog
         ("downloadStorage.release", "Free verified old files…", "Geprüfte alte Dateien freigeben…"),
         ("downloadStorage.releaseRecorded", "Release of verified old files was requested.", "Die Freigabe geprüfter alter Dateien ist beauftragt."),
         ("downloadStorage.releaseConfirm", "Authorize removal of verified old files for the transfer to {0}? Files with unresolved references remain protected.", "Geprüfte alte Dateien für die Übernahme nach {0} zum Entfernen freigeben? Dateien mit ungeklärten Verweisen bleiben geschützt."),
+        ("settings.downloads.archiveThumbnails", "Save thumbnails when archived originals are missing", "Bei fehlenden Archiv-Originalen Vorschaubilder speichern"),
+        ("settings.downloads.archiveThumbnailsHint", "On by default. When an original file in an archived thread returns HTTP 404, MeowChan saves the thread's thumbnail as a clearly marked preview instead of retrying endlessly. Previews are never exported as originals, and if the original becomes available later, it replaces the preview.", "Standardmäßig an. Gibt ein Original in einem archivierten Thread HTTP 404 zurück, speichert MeowChan stattdessen das Vorschaubild aus dem Thread klar als Vorschau markiert, ohne endlose Wiederholungen. Vorschaubilder werden nie als Original ausgegeben; taucht das Original später doch noch auf, ersetzt es die Vorschau."),
+        ("archive.thumbnailsOnly", "Archived thread – only thumbnails available", "Archivierter Thread – nur Vorschaubilder verfügbar"),
+        ("archive.someThumbnailsOnly", "Archived thread – some originals available as thumbnails only", "Archivierter Thread – einige Originale nur als Vorschaubild verfügbar"),
+        ("media.badge.preview", "Preview", "Vorschau"),
+        ("media.badge.previewOnly", "Preview only", "Nur Vorschau"),
+        ("media.provenance.previewOnly", "Preview only – original no longer available in archive", "Nur Vorschau – Original im Archiv nicht mehr verfügbar"),
+        ("work.archivedOriginalMissing", "Original no longer available in archive", "Original im Archiv nicht mehr verfügbar"),
+        ("work.guidance.archivedOriginalMissing", "Original files in this archived thread are no longer available on the source (HTTP 404). No automatic retries are scheduled.", "Originaldateien in diesem archivierten Thread sind auf der Quelle nicht mehr verfügbar (HTTP 404). Automatische Wiederholungen werden nicht geplant."),
+        ("diagnostics.observed.archivedOriginalMissing", "Original no longer available in archive (HTTP 404); no automatic retry scheduled.", "Original im Archiv nicht mehr verfügbar (HTTP 404); keine automatische Wiederholung geplant."),
+        ("diagnostics.archivedOriginalMissingSummary", "Original no longer available in archive ({0:N0})", "Original im Archiv nicht mehr verfügbar ({0:N0})"),
     ];
 }

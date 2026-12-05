@@ -29,7 +29,8 @@ internal static class MediaLibraryBadges
             Queued: queued,
             Missing: row.Entry.Presence == MediaLibraryPresence.Missing,
             Booru: row.IsProviderMedium,
-            Label: row.State?.Label);
+            Label: row.State?.Label,
+            PreviewOnly: row.Entry.IsPreviewOnly);
     }
 
     /// <summary>
@@ -47,7 +48,7 @@ internal static class MediaLibraryBadges
     /// Video, animated image (GIF by the file ending, as <see cref="MediaLibraryFilterEngine.KindOf"/> decides it) or still. Nothing is allocated:
     /// a recycled tile asks on every refresh, and Path.GetExtension of a string would build a new one each time.
     /// </summary>
-    internal static MediaBadgeKind KindOf(MediaLibraryEntry entry) => entry.Kind switch
+    internal static MediaBadgeKind KindOf(MediaLibraryEntry entry) => entry.IsPreviewOnly ? MediaBadgeKind.Image : entry.Kind switch
     {
         SavedMediaKind.Video => MediaBadgeKind.Video,
         SavedMediaKind.Image when MemoryExtensions.Equals(Path.GetExtension(entry.Name.AsSpan()), ".gif", StringComparison.OrdinalIgnoreCase) => MediaBadgeKind.Gif,

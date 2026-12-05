@@ -6925,6 +6925,17 @@
     "budgets.sourceHeapHint": "每个来源工作进程在闲置回收前的托管内存上限（重启后生效）。仅在超大目录触及内存上限时调高；低内存电脑可调低（128–1024 MiB，默认 256 MiB）。",
     "budgets.filterHeapHint": "每个过滤器或打标器工作进程的托管内存上限（重启后生效）。运行重型过滤器或模型时可调高；系统内存紧张时可调低（256–2048 MiB，默认 512 MiB）。",
     "budgets.folderSourceReadBudget": "文件夹：后台读取预算 (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "限制所有媒体文件夹的后台哈希计算合计每分钟读取的数据量；画廊浏览和手动操作仍以全速读取。机械硬盘或 NAS 可调低以保持安静；高速 SSD 可调高以更快完成索引。默认：{0} MiB/min。范围：{1}–{2} MiB/min。"
+    "budgets.folderSourceReadBudgetHint": "限制所有媒体文件夹的后台哈希计算合计每分钟读取的数据量；画廊浏览和手动操作仍以全速读取。机械硬盘或 NAS 可调低以保持安静；高速 SSD 可调高以更快完成索引。默认：{0} MiB/min。范围：{1}–{2} MiB/min。",
+    "settings.downloads.archiveThumbnails": "归档原图缺失时保存缩略图",
+    "settings.downloads.archiveThumbnailsHint": "默认开启。当归档串中的原始文件返回 HTTP 404 时，MeowChan 会将串内的缩略图明确标记为预览保存，而不再无休止重试。预览绝不会作为原件导出；如果原件日后重新可用，将自动替换预览。",
+    "archive.thumbnailsOnly": "归档串 – 仅缩略图可用",
+    "archive.someThumbnailsOnly": "归档串 – 部分原件仅缩略图可用",
+    "media.badge.preview": "预览",
+    "media.badge.previewOnly": "仅预览",
+    "media.provenance.previewOnly": "仅预览 – 归档中已无法获取原件",
+    "work.archivedOriginalMissing": "归档中已无法获取原件",
+    "work.guidance.archivedOriginalMissing": "此归档串中的原始文件在来源站已不可用（HTTP 404），不再安排自动重试。",
+    "diagnostics.observed.archivedOriginalMissing": "归档中已无法获取原件（HTTP 404）；未安排自动重试。",
+    "diagnostics.archivedOriginalMissingSummary": "归档中已无法获取原件（{0:N0}）"
   }
 }

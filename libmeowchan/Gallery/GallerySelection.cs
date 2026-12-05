@@ -16,7 +16,7 @@ public sealed record GalleryEntry(GalleryAssetKey Key, MediaAssetSnapshot Manife
     MediaAssetReference Asset, CapturedPost? Post, CapturedAttachment? Attachment,
     bool Historical, bool Unassigned)
 {
-    public SavedMediaKind Kind => SavedMediaTypes.Classify(Asset.OriginalFileName ?? Asset.Path);
+    public SavedMediaKind Kind => SavedMediaTypes.Classify(Asset.PreviewOnly ? Asset.Path : (Asset.OriginalFileName ?? Asset.Path));
     public GalleryEntryKey EntryKey => new(Key, Post?.PostId, Attachment?.Position);
     public string ThreadUrl { get; init; } = string.Empty;
     public ResolvedMediaAttachment? AttachmentResolution { get; init; }
@@ -69,6 +69,8 @@ public static class GallerySelection
         MediaAttachmentResolver.SnapshotSet resolver = new(snapshots, token);
         List<GalleryEntry> entries = new();
         HashSet<GalleryAssetKey> represented = new();
+        HashSet<string> resolvedOriginalMediaIds = new(StringComparer.Ordinal);
+        HashSet<string> resolvedOriginalRevisionKeys = new(StringComparer.Ordinal);
         foreach (CapturedPost post in thread.GetPosts(0, Math.Min(500, Math.Max(1, thread.PostCount))))
             AppendPost(post);
         // The public post page contract is bounded, but the thread view is immutable. Walk every page.
@@ -81,6 +83,9 @@ public static class GallerySelection
             .ThenBy(pair => pair.Asset.AssetId, StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
+            if (asset.PreviewOnly && (resolvedOriginalMediaIds.Contains(asset.MediaIdentifier)
+                || ArchivePreviewMedia.OverlapsRevisionKeys(asset.PreviewForRevisionKeys, resolvedOriginalRevisionKeys)))
+                continue;
             GalleryAssetKey key = new(thread.Summary.Id, manifest.Directory, asset.AssetId);
             if (represented.Add(key)) entries.Add(new GalleryEntry(key, manifest, asset, null, null,
                 !asset.IsCurrent, true) { ThreadUrl = thread.Summary.Url });
@@ -126,6 +131,12 @@ public static class GallerySelection
             {
                 if (!ThreadMediaPositions.Includes(attachment)) continue;
                 ResolvedMediaAttachment? match = resolver.Resolve(thread.Summary.Id, post.PostId, attachment);
+                if (match != null)
+                {
+                    if (attachment.MediaId != null) resolvedOriginalMediaIds.Add(attachment.MediaId);
+                    if (attachment.AttachmentRevisionKey != null) resolvedOriginalRevisionKeys.Add(attachment.AttachmentRevisionKey);
+                }
+                else match = resolver.ResolvePreviewFallback(thread.Summary.Id, post.PostId, attachment);
                 if (match == null || !includeOtherMedia && !IsImage(match.Asset)) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
                 represented.Add(key);
@@ -140,7 +151,7 @@ public static class GallerySelection
     {
         // Content sniffing is performed by the bounded decoder after verification. A recognized
         // image suffix avoids presenting known videos/audio as failed images in navigation.
-        string extension = Path.GetExtension(asset.OriginalFileName ?? asset.Path);
+        string extension = Path.GetExtension(asset.PreviewOnly ? asset.Path : (asset.OriginalFileName ?? asset.Path));
         return ImageExtensions.Contains(extension) || !NonImageExtensions.Contains(extension);
     }
 }

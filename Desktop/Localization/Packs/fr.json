@@ -7054,6 +7054,17 @@
     "budgets.sourceHeapHint": "Plafond de mémoire gérée par processus worker de source avant recyclage au repos (s’applique après redémarrage). N’augmentez que si d’immenses catalogues atteignent la limite mémoire ; réduisez sur les machines à faible RAM (128–1024 MiB, défaut 256 MiB).",
     "budgets.filterHeapHint": "Plafond de mémoire gérée par processus worker de filtre ou d’étiqueteur (s’applique après redémarrage). Augmentez pour des filtres ou modèles gourmands ; réduisez si la RAM système est limitée (256–2048 MiB, défaut 512 MiB).",
     "budgets.folderSourceReadBudget": "Dossiers : budget de lecture en arrière-plan (MiB/min)",
-    "budgets.folderSourceReadBudgetHint": "Plafonne le volume de données lu par minute par le hachage en arrière-plan sur l’ensemble des dossiers de médias ; la galerie et les actions manuelles lisent toujours à pleine vitesse. Réduisez sur disque dur ou NAS pour garder un fonctionnement silencieux ; augmentez sur SSD rapide pour terminer l’indexation plus tôt. Défaut : {0} MiB/min. Plage : {1}–{2} MiB/min."
+    "budgets.folderSourceReadBudgetHint": "Plafonne le volume de données lu par minute par le hachage en arrière-plan sur l’ensemble des dossiers de médias ; la galerie et les actions manuelles lisent toujours à pleine vitesse. Réduisez sur disque dur ou NAS pour garder un fonctionnement silencieux ; augmentez sur SSD rapide pour terminer l’indexation plus tôt. Défaut : {0} MiB/min. Plage : {1}–{2} MiB/min.",
+    "settings.downloads.archiveThumbnails": "Enregistrer les miniatures lorsque les originaux archivés manquent",
+    "settings.downloads.archiveThumbnailsHint": "Activé par défaut. Lorsqu’un fichier original d’un fil archivé renvoie HTTP 404, MeowChan enregistre la miniature du fil clairement marquée comme aperçu au lieu de réessayer indéfiniment. Les aperçus ne sont jamais exportés comme originaux et, si l’original redevient disponible par la suite, il remplace l’aperçu.",
+    "archive.thumbnailsOnly": "Fil archivé – seules les miniatures sont disponibles",
+    "archive.someThumbnailsOnly": "Fil archivé – certains originaux ne sont disponibles qu’en miniature",
+    "media.badge.preview": "Aperçu",
+    "media.badge.previewOnly": "Aperçu uniquement",
+    "media.provenance.previewOnly": "Aperçu uniquement – l’original n’est plus disponible dans l’archive",
+    "work.archivedOriginalMissing": "L’original n’est plus disponible dans l’archive",
+    "work.guidance.archivedOriginalMissing": "Les fichiers originaux de ce fil archivé ne sont plus disponibles sur la source (HTTP 404). Aucune nouvelle tentative automatique n’est planifiée.",
+    "diagnostics.observed.archivedOriginalMissing": "L’original n’est plus disponible dans l’archive (HTTP 404) ; aucune nouvelle tentative automatique n’est planifiée.",
+    "diagnostics.archivedOriginalMissingSummary": "L’original n’est plus disponible dans l’archive ({0:N0})"
   }
 }

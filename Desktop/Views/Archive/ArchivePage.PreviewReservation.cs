@@ -112,7 +112,7 @@ public partial class ArchivePage
                 foreach (PendingSize item in pending)
                 {
                     token.ThrowIfCancellationRequested();
-                    ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(manifests, resource, item.PostId, item.Row.Attachment);
+                    ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(manifests, resource, item.PostId, item.Row.Attachment);
                     if (resolved == null
                         || ReaderPreviewHeaderProbe.TryReadAspect(resolved.Asset.Path, resolved.Asset.Length, token) is not { } aspect) continue;
                     ReaderPreviewAspectMemo.Shared.Remember(item.Key, aspect);

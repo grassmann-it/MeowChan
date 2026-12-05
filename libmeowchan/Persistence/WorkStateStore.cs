@@ -27,7 +27,7 @@ public interface IWorkStateStore
 public enum ThreadSourceStateValue { Active, Archived, NotFound }
 public enum WorkIntent { Watching, Suppressed, Completed, Repairing }
 public enum MediaWorkStatus { Ready, Waiting, Succeeded, NeedsIntervention, Expired, Excluded }
-internal enum MediaWorkFailureReason { ResponseEnded = 1 }
+internal enum MediaWorkFailureReason { ResponseEnded = 1, ArchivedOriginalMissing = 2 }
 
 public sealed record WorkResource
 {
@@ -74,6 +74,15 @@ public sealed partial record MediaWork
     public string? ExpectedSha256 { get; init; }
     public string? ExpectedSha1 { get; init; }
     public MeowChan.Storage.MediaProviderSizeHint? ProviderSizeHint { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal string? ThumbnailUrl { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool PreviewOnly { get; init; }
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal string? PreviewForRevisionKeys { get; init; }
     public string? AcquisitionRevisionKey { get; init; }
     private IReadOnlyList<AttachmentRevisionReference> _attachmentReferences = MediaAttachmentReferences.Empty;
     public IReadOnlyList<AttachmentRevisionReference> AttachmentReferences

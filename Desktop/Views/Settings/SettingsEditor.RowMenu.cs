@@ -108,6 +108,7 @@ public partial class SettingsEditor
             Number(AdaptiveRecheckMinimumSecondsInput, () => AdaptiveRecheckMinimumSeconds, value => AdaptiveRecheckMinimumSeconds = value, config => config.AdaptiveRecheckMinimumSeconds),
             Number(AdaptiveRecheckMaximumSecondsInput, () => AdaptiveRecheckMaximumSeconds, value => AdaptiveRecheckMaximumSeconds = value, config => config.AdaptiveRecheckMaximumSeconds),
             Flag(CheckInactiveMediaOnlyOnChangeInput, () => CheckInactiveMediaOnlyOnChange, value => CheckInactiveMediaOnlyOnChange = value, config => config.CheckInactiveMediaOnlyOnChange),
+            Flag(SaveArchiveThumbnailsWhenOriginalMissingInput, () => SaveArchiveThumbnailsWhenOriginalMissing, value => SaveArchiveThumbnailsWhenOriginalMissing = value, config => config.SaveArchiveThumbnailsWhenOriginalMissing),
             Number(CompletedMediaVerificationHoursInput, () => CompletedMediaVerificationHours, value => CompletedMediaVerificationHours = value, config => config.CompletedMediaVerificationHours),
             Number(CompletedMediaVerificationsPerMinuteInput, () => CompletedMediaVerificationsPerMinute, value => CompletedMediaVerificationsPerMinute = value, config => config.CompletedMediaVerificationsPerMinute),
             Number(BulkRetryConfirmTargetsInput, () => BulkRetryConfirmTargets, value => BulkRetryConfirmTargets = value, config => config.BulkRetryConfirmTargets),

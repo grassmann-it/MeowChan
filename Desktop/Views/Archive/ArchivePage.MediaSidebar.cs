@@ -820,7 +820,7 @@ public partial class ArchivePage
             || !ReferenceEquals(_thread, shown.Thread)) return;
         (ArchivedThreadView thread, ArchivePostRow post, ArchiveAttachmentRow row) = shown;
         ResourceId resource = thread.Summary.Id;
-        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.Resolve(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
+        ResolvedMediaAttachment? resolved = MediaAttachmentResolver.ResolveOrPreview(_assets.Select(asset => asset.Manifest).Distinct(), resource, post.Id, row.Attachment);
         ArchiveAssetRow? saved = resolved == null ? null
             : _assets.FirstOrDefault(asset => ReferenceEquals(asset.Manifest, resolved.Snapshot) && asset.Asset == resolved.Asset);
         if (saved != null)
@@ -856,7 +856,8 @@ public partial class ArchivePage
         sidebar.SetTags(tags, blocked ?? (subject == null ? MediaMenuReasons.NotSaved : null));
         sidebar.SetSourceFacts(resource.Source + " /" + resource.Board + "/ · " + resource.Thread, post.Author, post.Posted,
             saved?.Asset.Length, row.Attachment.ExpectedSize, row.Attachment.ProviderSizeHint,
-            MediaProvenanceText.Summary(resolved?.Binding), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256);
+            MediaProvenanceText.Summary(resolved?.Binding, saved?.Asset), saved?.Asset.IsCurrent == false, hash: saved?.Asset.Sha256,
+            previewOnly: saved?.Asset.PreviewOnly == true);
     }
 
     private void RefreshMediaSidebar()
