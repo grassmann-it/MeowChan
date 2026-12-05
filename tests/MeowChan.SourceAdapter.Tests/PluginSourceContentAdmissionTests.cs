@@ -393,7 +393,7 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             constructor, null, [path, file, manifest, row.CommittedAssetId, false], null)!;
         Assert.True(Assert.IsType<bool>(stamp.GetType().GetMethod("Matches", Hidden, Type.EmptyTypes)!.Invoke(stamp, null)));
         object receipt = Activator.CreateInstance(assembly.GetType("MeowChan.Storage.VerifiedMediaReceipt", throwOnError: true)!,
-            constructor, null, [stamp, row.TargetVolume, verifiedAt, provisionalUntil], null)!;
+            constructor, null, [stamp, Property(row, "TargetVolume"), verifiedAt, provisionalUntil], null)!;
         typeof(MediaWork).GetProperty("VerificationReceipt", Hidden)!.SetValue(row, receipt);
         Assert.True(store.CommitMedia(row));
         return row;
