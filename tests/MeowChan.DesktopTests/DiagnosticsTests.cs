@@ -106,7 +106,8 @@ public sealed class DiagnosticsTests
                 {
                     ["image2"] = new(FailureKind.Network, "") { DiagnosticCode = FailureDiagnostics.ResponseEndedCode },
                     ["image3"] = new(FailureKind.Network, "  "),
-                    ["image4"] = new(FailureKind.Http, "Original message", HttpStatusCode.NotFound)
+                    ["image4"] = new(FailureKind.Http, "Original message", HttpStatusCode.NotFound),
+                    ["image5"] = new(FailureKind.Network, "Unclassified message")
                 }
             }
         };
@@ -115,7 +116,10 @@ public sealed class DiagnosticsTests
         Assert.Equal(Texts.T("work.confirmLocation") + " · " + Texts.T("work.saved", 0, 1), confirmation.Summary);
         Assert.Equal(Texts.T("work.responseEnded"), Assert.Single(entries, row => row.Key.EndsWith(":image2")).Summary);
         Assert.Equal(Texts.T("failure.short.unknown"), Assert.Single(entries, row => row.Key.EndsWith(":image3")).Summary);
-        Assert.Equal("Original message", Assert.Single(entries, row => row.Key.EndsWith(":image4")).Summary);
+        DiagnosticEntry notFound = Assert.Single(entries, row => row.Key.EndsWith(":image4"));
+        Assert.Equal(Texts.T("failure.short.notFound"), notFound.Summary);
+        Assert.Contains("Original message", notFound.Details);
+        Assert.Equal("Unclassified message", Assert.Single(entries, row => row.Key.EndsWith(":image5")).Summary);
 
         DesktopThreadEntry suppressed = thread with { Snapshot = thread.Snapshot with { Work = work with { Intent = WorkIntent.Suppressed } } };
         Assert.DoesNotContain(DiagnosticsSnapshot.From(View([suppressed])).Entries, row => row.NeedsStorageConfirmation);

@@ -137,7 +137,7 @@ internal sealed record DiagnosticsSnapshot(long Queued, long Active, int Threads
     };
 
     private static string FailureSummary(FailureInfo failure, DiagnosticOperation operation) =>
-        string.IsNullOrWhiteSpace(failure.Message) ? DiagnosticFailurePresentation.Short(failure, operation) : failure.Message;
+        DiagnosticFailurePresentation.Summary(failure, operation);
 
     private static void AddResource(List<DiagnosticEntry> entries, DiagnosticTarget target, string url,
         string title, Http.RequestPolicyProgress? progress, FailureInfo? failure, ResourceId id)

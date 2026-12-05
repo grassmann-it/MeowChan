@@ -70,7 +70,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.Equal(new[] { "Thread:42:check", "thread:42:media:media-id", "Board:42:check" }, entries.Select(item => item.Key));
         Assert.Equal(new[] { DiagnosticKind.Check, DiagnosticKind.Media, DiagnosticKind.Check }, entries.Select(item => item.Kind));
         Assert.All(entries, item => Assert.True(item.IsProblem));
-        Assert.All(entries, item => Assert.Equal(notFound.Message, item.Summary));
+        Assert.All(entries, item => Assert.Equal(Texts.T("failure.short.notFound"), item.Summary));
+        Assert.All(entries, item => Assert.Contains(notFound.Message, item.Details));
         Assert.Equal(new DiagnosticTarget(DiagnosticTargetKind.Thread, 42), entries[0].Target);
         Assert.Equal(entries[0].Target, entries[1].Target);
         Assert.Equal(new DiagnosticTarget(DiagnosticTargetKind.Board, 42), entries[2].Target);
@@ -530,6 +531,7 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         DesktopSessionView view = View(Thread(failure));
         Texts.SetLanguage(language == "en" ? "de" : "en");
         DiagnosticEntry frozen = Assert.Single(DiagnosticsSnapshot.From(view).Entries);
+        string frozenSummary = frozen.Summary;
         string frozenDetails = frozen.Details;
         Texts.SetLanguage(language);
         Assert.Equal(language, Texts.Language);
@@ -541,6 +543,8 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
             Assert.Equal(catalog[key], Texts.T(key));
         }
         DiagnosticEntry refreshed = Assert.Single(DiagnosticsSnapshot.From(view).Entries);
+        Assert.Equal(catalog["failure.short.refused"], refreshed.Summary);
+        Assert.Contains(failure.Message, refreshed.Details);
         Assert.Contains(catalog["diagnostics.observed.watchUrl"] + ": " + WatchUrl, refreshed.Details);
         Assert.Contains(catalog["diagnostics.observed.operation"] + ": " + catalog["diagnostics.observed.thread"], refreshed.Details);
         Assert.Contains(catalog["diagnostics.observed.evidence"] + ":", refreshed.Details);
@@ -551,13 +555,63 @@ public sealed class DiagnosticFailurePresentationTests : IDisposable
         Assert.EndsWith(catalog["diagnostics.observed.next"] + ": "
             + string.Format(Texts.Culture, catalog["diagnostics.observed.checkSourceRetry"], catalog["check.action"]), refreshed.Details);
         Assert.Contains(catalog["failure.short.refused"], refreshed.Details);
+        Assert.NotEqual(frozenSummary, refreshed.Summary);
+        Assert.Equal(frozenSummary, frozen.Summary);
         Assert.NotEqual(frozenDetails, refreshed.Details);
         Assert.Equal(frozenDetails, frozen.Details);
         Assert.Equal(frozen.Key, refreshed.Key);
         Assert.Equal(frozen.Target, refreshed.Target);
         Assert.Equal(frozen.ResourceId, refreshed.ResourceId);
         Assert.Equal(frozen.Kind, refreshed.Kind);
-        Assert.Equal(frozen.Summary, refreshed.Summary);
+    }
+
+    [Theory]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.Forbidden, null, null, "failure.short.refused")]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.NotFound, null, null, "failure.short.notFound")]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.TooManyRequests, null, null, "failure.short.throttled")]
+    [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.NameResolution, null, "failure.short.dns")]
+    [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.Connection, null, "failure.short.connection")]
+    [InlineData("Thread", FailureKind.Network, null, FailureNetworkStage.SecureConnection, null, "failure.short.tls")]
+    [InlineData("Thread", FailureKind.Timeout, null, null, null, "failure.short.timeout")]
+    [InlineData("Thread", FailureKind.Unknown, null, null, "operation-cancelled", "failure.short.cancelled")]
+    [InlineData("Media", FailureKind.Storage, null, null, null, "failure.short.storage")]
+    [InlineData("Board", FailureKind.InvalidData, null, null, null, "failure.short.invalidData")]
+    [InlineData("Media", FailureKind.Network, null, null, FailureDiagnostics.ResponseEndedCode, "work.responseEnded")]
+    public void ClassifiedFailureUsesLocalizedShortSummaryWhileKeepingRedactedMessageInDetails(
+        string operationName, FailureKind kind, HttpStatusCode? status, FailureNetworkStage? stage,
+        string? code, string expectedKey)
+    {
+        DiagnosticOperation operation = Enum.Parse<DiagnosticOperation>(operationName);
+        const string secretUrl = "https://user:secret@danbooru.donmai.us/posts?api_key=classified-canary";
+        FailureInfo failure = new(kind, "provider detail for " + secretUrl, status)
+        {
+            NetworkStage = stage,
+            DiagnosticCode = code
+        };
+        Assert.Equal(Texts.T(expectedKey), DiagnosticFailurePresentation.Summary(failure, operation));
+        string details = DiagnosticFailurePresentation.Format(failure, operation);
+        Assert.Contains("provider detail for [Danbooru address]", details);
+        Assert.DoesNotContain("classified-canary", details);
+    }
+
+    [Theory]
+    [InlineData("Thread", FailureKind.Unknown, null)]
+    [InlineData("Thread", FailureKind.Network, null)]
+    [InlineData("Selection", FailureKind.Storage, null)]
+    [InlineData("Thread", FailureKind.Http, HttpStatusCode.BadGateway)]
+    public void UnclassifiedFailureRetainsRedactedOriginalMessageAsSummaryAndFallsBackWhenBlank(
+        string operationName, FailureKind kind, HttpStatusCode? status)
+    {
+        DiagnosticOperation operation = Enum.Parse<DiagnosticOperation>(operationName);
+        const string secretUrl = "https://user:secret@danbooru.donmai.us/posts?api_key=unclassified-canary";
+        FailureInfo withMessage = new(kind, "provider detail for " + secretUrl, status);
+        string summary = DiagnosticFailurePresentation.Summary(withMessage, operation);
+        Assert.Equal("provider detail for [Danbooru address]", summary);
+        Assert.DoesNotContain("unclassified-canary", summary);
+
+        FailureInfo blank = new(kind, "   ", status);
+        Assert.Equal(DiagnosticFailurePresentation.Short(blank, operation),
+            DiagnosticFailurePresentation.Summary(blank, operation));
     }
 
     private static readonly string[] StageKeys =
