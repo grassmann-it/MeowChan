@@ -2874,6 +2874,7 @@
     "plugins.worker.restartedNotice": "Proceso de complemento reiniciado: {0}",
     "plugins.worker.pausedNotice": "Complementos detenidos: {0}. Vuelve a intentarlo en la página de complementos.",
     "plugins.worker.crashIsolated": "Se ejecuta en un proceso propio tras fallos repetidos",
+    "plugins.worker.crashIsolationPending": "Se usará un proceso propio en el próximo inicio",
     "plugins.worker.retryFailed": "No se pudo reiniciar el proceso del complemento.",
     "plugins.worker.unknown": "Estado del proceso de trabajo desconocido",
     "plugins.workerHost.title": "Procesos worker",

@@ -2671,6 +2671,7 @@
     "plugins.worker.restartedNotice": "플러그인 프로세스를 다시 시작했습니다: {0}",
     "plugins.worker.pausedNotice": "중지된 플러그인: {0}. 플러그인 페이지에서 다시 시도하세요.",
     "plugins.worker.crashIsolated": "반복된 비정상 종료로 전용 프로세스에서 실행 중",
+    "plugins.worker.crashIsolationPending": "다음 시작 시 전용 프로세스에서 실행할 예정입니다",
     "plugins.worker.retryFailed": "플러그인 프로세스를 다시 시작하지 못했습니다.",
     "plugins.worker.unknown": "알 수 없는 워커 상태",
     "plugins.workerHost.title": "워커 프로세스",

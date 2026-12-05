@@ -2352,6 +2352,7 @@
     "plugins.worker.restartedNotice": "Processo del plugin riavviato: {0}",
     "plugins.worker.pausedNotice": "Plugin arrestati: {0}. Riprova dalla pagina dei plugin.",
     "plugins.worker.crashIsolated": "Eseguito in un processo dedicato dopo ripetuti arresti anomali",
+    "plugins.worker.crashIsolationPending": "Al prossimo avvio è previsto un processo dedicato",
     "plugins.worker.retryFailed": "Impossibile riavviare il processo del plugin.",
     "plugins.worker.unknown": "Stato del worker sconosciuto",
     "plugins.workerHost.title": "Processi worker",

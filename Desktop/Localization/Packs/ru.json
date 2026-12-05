@@ -2894,6 +2894,7 @@
     "plugins.worker.restartedNotice": "Процесс плагина перезапущен: {0}",
     "plugins.worker.pausedNotice": "Плагины остановлены: {0}. Повторите попытку на странице плагинов.",
     "plugins.worker.crashIsolated": "После повторных сбоев работает в отдельном процессе",
+    "plugins.worker.crashIsolationPending": "При следующем запуске предусмотрен отдельный процесс",
     "plugins.worker.retryFailed": "Не удалось перезапустить процесс плагина.",
     "plugins.worker.unknown": "Неизвестное состояние рабочего процесса",
     "plugins.workerHost.title": "Рабочие процессы",

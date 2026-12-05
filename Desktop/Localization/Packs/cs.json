@@ -2377,6 +2377,7 @@
     "plugins.worker.restartedNotice": "Proces pluginu byl restartován: {0}",
     "plugins.worker.pausedNotice": "Zastavené pluginy: {0}. Zkuste to znovu na stránce pluginů.",
     "plugins.worker.crashIsolated": "Po opakovaných pádech běží ve vlastním procesu",
+    "plugins.worker.crashIsolationPending": "Při příštím spuštění je naplánován vlastní proces",
     "plugins.worker.retryFailed": "Proces pluginu se nepodařilo restartovat.",
     "plugins.worker.unknown": "Neznámý stav workeru",
     "plugins.workerHost.title": "Procesy workeru",

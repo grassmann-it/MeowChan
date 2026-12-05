@@ -2352,6 +2352,7 @@
     "plugins.worker.restartedNotice": "Processo do plugin reiniciado: {0}",
     "plugins.worker.pausedNotice": "Plugins interrompidos: {0}. Tente novamente na página de plugins.",
     "plugins.worker.crashIsolated": "Executado em processo próprio após falhas repetidas",
+    "plugins.worker.crashIsolationPending": "Processo próprio previsto para a próxima inicialização",
     "plugins.worker.retryFailed": "Não foi possível reiniciar o processo do plugin.",
     "plugins.worker.unknown": "Status do worker desconhecido",
     "plugins.workerHost.title": "Processos worker",

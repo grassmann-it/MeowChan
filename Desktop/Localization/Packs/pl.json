@@ -2376,6 +2376,7 @@
     "plugins.worker.restartedNotice": "Ponownie uruchomiono proces wtyczki: {0}",
     "plugins.worker.pausedNotice": "Zatrzymane wtyczki: {0}. Spróbuj ponownie na stronie wtyczek.",
     "plugins.worker.crashIsolated": "Działa we własnym procesie po powtarzających się awariach",
+    "plugins.worker.crashIsolationPending": "Przy następnym uruchomieniu przewidziano osobny proces",
     "plugins.worker.retryFailed": "Nie udało się ponownie uruchomić procesu wtyczki.",
     "plugins.worker.unknown": "Nieznany stan procesu roboczego",
     "plugins.workerHost.title": "Procesy robocze",

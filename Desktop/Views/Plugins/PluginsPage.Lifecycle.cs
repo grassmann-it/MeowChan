@@ -145,9 +145,12 @@ public partial class PluginsPage
         C<TextBlock>("PluginStatusBuild").Text = BuildFactsText(entry, presentation);
         TextBlock workerLine = C<TextBlock>("PluginStatusWorker");
         string? workerSummary = presentation.IsActiveCandidate ? WorkerHostSummaryFor(entry) : null;
-        if (presentation.IsActiveCandidate && presentation.Worker?.IsCrashIsolated == true)
-            workerSummary = string.IsNullOrEmpty(workerSummary) ? Texts.T("plugins.worker.crashIsolated")
-                : workerSummary + " · " + Texts.T("plugins.worker.crashIsolated");
+        if (presentation.IsActiveCandidate && presentation.Worker is { IsCrashIsolated: true } worker)
+        {
+            string isolation = Texts.T(PluginWorkerHostPresentation.IsLiveProcess(worker)
+                ? "plugins.worker.crashIsolated" : "plugins.worker.crashIsolationPending");
+            workerSummary = string.IsNullOrEmpty(workerSummary) ? isolation : workerSummary + " · " + isolation;
+        }
         workerLine.Text = workerSummary ?? string.Empty;
         workerLine.IsVisible = !string.IsNullOrEmpty(workerSummary);
         AutomationProperties.SetName(workerLine, workerLine.Text);

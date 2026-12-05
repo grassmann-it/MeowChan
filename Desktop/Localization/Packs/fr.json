@@ -2874,6 +2874,7 @@
     "plugins.worker.restartedNotice": "Processus d’extension redémarré : {0}",
     "plugins.worker.pausedNotice": "Extensions arrêtées : {0}. Réessayez sur la page des extensions.",
     "plugins.worker.crashIsolated": "S’exécute dans son propre processus après des arrêts inattendus répétés",
+    "plugins.worker.crashIsolationPending": "Un processus dédié est prévu au prochain démarrage",
     "plugins.worker.retryFailed": "Impossible de redémarrer le processus de l’extension.",
     "plugins.worker.unknown": "État du processus de travail inconnu",
     "plugins.workerHost.title": "Processus worker",

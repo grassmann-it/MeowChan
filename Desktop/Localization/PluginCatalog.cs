@@ -327,6 +327,7 @@ internal static class PluginCatalog
         ("plugins.worker.restartedNotice", "Plugin process restarted: {0}", "Plugin-Prozess neu gestartet: {0}"),
         ("plugins.worker.pausedNotice", "Plugins stopped: {0}. Retry on the Plugins page.", "Plugins angehalten: {0}. Auf der Pluginseite erneut versuchen."),
         ("plugins.worker.crashIsolated", "Runs in its own process after repeated crashes", "Läuft nach wiederholten Abstürzen im eigenen Prozess"),
+        ("plugins.worker.crashIsolationPending", "Scheduled to use its own process at the next start", "Eigener Prozess für den nächsten Start vorgesehen"),
         ("plugins.worker.retryFailed", "The plugin process could not be restarted.", "Der Plugin-Prozess konnte nicht neu gestartet werden."),
         ("plugins.worker.unknown", "Unknown worker status", "Workerstatus unbekannt"),
         ("plugins.workerHost.title", "Worker processes", "Worker-Prozesse"),

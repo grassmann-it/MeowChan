@@ -2671,6 +2671,7 @@
     "plugins.worker.restartedNotice": "已重启插件进程：{0}",
     "plugins.worker.pausedNotice": "已停止的插件：{0}。请在插件页面重试。",
     "plugins.worker.crashIsolated": "多次崩溃后已改用独立进程运行",
+    "plugins.worker.crashIsolationPending": "计划在下次启动时使用独立进程",
     "plugins.worker.retryFailed": "无法重启插件进程。",
     "plugins.worker.unknown": "工作进程状态未知",
     "plugins.workerHost.title": "工作进程",

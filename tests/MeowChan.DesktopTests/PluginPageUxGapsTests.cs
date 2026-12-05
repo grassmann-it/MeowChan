@@ -127,6 +127,33 @@ public sealed class PluginPageUxGapsTests
         finally { Texts.SetLanguage(previous); }
     });
 
+    [Theory]
+    [InlineData("unavailable", null, "Scheduled to use its own process at the next start")]
+    [InlineData("unavailable", 4821, "Scheduled to use its own process at the next start")]
+    [InlineData("ready", 4821, "Runs in its own process after repeated crashes")]
+    public void CrashIsolationStatusDistinguishesPlannedAndLiveProcesses(string state, int? pid, string expected) => OnUi(() =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        try
+        {
+            using PluginsPage page = new();
+            const string execution = "aaaaaaaaaaaa";
+            PluginReleaseSnapshot release = Release(execution, "1.0.0", "cand-a");
+            PluginCatalogEntry entry = Entry("cand-a", release, Candidate(execution, "1.0.0", "cand-a"), enabled: true);
+            PluginWorkerSnapshot worker = new(new("slot-a", execution, release.Configuration.Revision),
+                state, pid, null, null, []) { IsCrashIsolated = true };
+            PluginEntryPresentation view = PluginEntryPresentation.Create(entry, [new(PluginId, worker)]);
+
+            page.RefreshPluginAttention(entry, view);
+            TextBlock workerLine = page.FindControl<TextBlock>("PluginStatusWorker")!;
+            Assert.True(workerLine.IsVisible);
+            Assert.Equal(expected, workerLine.Text);
+            Assert.Equal(expected, AutomationProperties.GetName(workerLine));
+        }
+        finally { Texts.SetLanguage(previous); }
+    });
+
     [Fact]
     public void OlderBuildsStartCollapsedResetOnReopenAndLabelPendingAndShownBuildsAccurately() => OnUiAsync(async () =>
     {

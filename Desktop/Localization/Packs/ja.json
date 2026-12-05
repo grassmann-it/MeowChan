@@ -2671,6 +2671,7 @@
     "plugins.worker.restartedNotice": "プラグインプロセスを再起動しました: {0}",
     "plugins.worker.pausedNotice": "停止したプラグイン: {0}。プラグインページから再試行してください。",
     "plugins.worker.crashIsolated": "繰り返しクラッシュしたため専用プロセスで動作しています",
+    "plugins.worker.crashIsolationPending": "次回起動時に専用プロセスを使用する予定です",
     "plugins.worker.retryFailed": "プラグインプロセスを再起動できませんでした。",
     "plugins.worker.unknown": "ワーカーの状態は不明",
     "plugins.workerHost.title": "ワーカープロセス",
