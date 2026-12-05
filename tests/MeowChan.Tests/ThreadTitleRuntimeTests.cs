@@ -211,6 +211,46 @@ public sealed class ThreadTitleRuntimeTests
         Assert.Empty(stored.GetPosts());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedSourceStateWriteDoesNotOverwriteNewerObservedSourceState(bool capture)
+    {
+        using TempDirectory profile = new();
+        using StubImageBoard source = OfflineSource();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        await runtime.InitializeAsync();
+        TitleThread thread = new(source.Board);
+        await runtime.BindAsync(thread, profile.Path, restored: !capture);
+        await thread.ObserveAsync(Observation(profile.Path, "Initial title",
+            new CapturedPost("123", 0, PostFieldPresence.Html, Html: "opening")));
+
+        using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+        {
+            DataSource = runtime.Catalog.DatabasePath, Pooling = false
+        }.ToString());
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "CREATE TRIGGER fail_source_state BEFORE UPDATE OF source_state ON archive_threads BEGIN SELECT RAISE(ABORT,'source state failure'); END";
+        command.ExecuteNonQuery();
+
+        await thread.RecordStateAsync(ThreadSourceState.NotFound);
+        Assert.NotNull(thread.GetSnapshot(new()).Content!.CaptureFailure);
+
+        command.CommandText = "DROP TRIGGER fail_source_state";
+        command.ExecuteNonQuery();
+
+        await thread.ObserveAsync(Observation(profile.Path, "Initial title",
+            new CapturedPost("123", 0, PostFieldPresence.Html, Html: "opening"),
+            new CapturedPost("124", 1, PostFieldPresence.Html, Html: "reply")) with { SourceState = ThreadSourceState.Archived });
+
+        Assert.Null(thread.GetSnapshot(new()).Content!.CaptureFailure);
+        await using ArchiveReader reader = await runtime.OpenReaderAsync();
+        ArchivedThreadView stored = (await reader.ReadThreadAsync(Id))!;
+        Assert.Equal(ThreadSourceState.Archived, stored.Summary.SourceState);
+    }
+
     private static StubImageBoard OfflineSource() => StubImageBoardFactory.Create((_, _) =>
         throw new InvalidOperationException("Title resolution must not access the network."));
 
