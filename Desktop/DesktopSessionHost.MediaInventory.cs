@@ -121,10 +121,10 @@ internal sealed partial class DesktopSessionHost
         {
             // Journal pruning retains only location receipts. Page the archived directories separately
             // so a thread remains visible to the inventory after its executable generation is gone.
-            await using var reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false);
+            var archive = _content.Catalog;
             if (cursor.Page == null)
             {
-                cursor.Page = await reader.ReadMediaIndexPageAsync(cursor.After, null, token).ConfigureAwait(false);
+                cursor.Page = await archive.ReadInventoryPageAsync(cursor.After, token).ConfigureAwait(false);
                 cursor.ArchiveThread = cursor.ArchiveDirectory = cursor.ArchiveAsset = 0;
             }
             MediaIndexPage page = cursor.Page;
@@ -138,7 +138,7 @@ internal sealed partial class DesktopSessionHost
             bool Allowed() => CanRunMediaInventory() && _registry.IsChanInventoryInactive(summary.Url);
             if (!Allowed()) { AdvanceThread(); return false; }
             var dirs = page.Directories?[cursor.ArchiveThread]
-                ?? await reader.GetMediaDirectoriesAsync(summary.Id, token).ConfigureAwait(false);
+                ?? await archive.ReadInventoryDirectoriesAsync(summary.Id, token).ConfigureAwait(false);
             if (cursor.ArchiveDirectory >= dirs.Count) { AdvanceThread(); return false; }
             string directory = dirs[cursor.ArchiveDirectory];
             try
@@ -177,7 +177,7 @@ internal sealed partial class DesktopSessionHost
                         if (claims.Any()) continue;
                         if (!readLegacyClaims)
                         {
-                            archived = await reader.ReadLocalFileCheckThreadAsync(summary.Id, token).ConfigureAwait(false);
+                            archived = await archive.ReadInventoryClaimsAsync(summary.Id, token).ConfigureAwait(false);
                             readLegacyClaims = true;
                         }
                         if (archived == null || !archived.Registrations.TryGetValue(directory, out var registration)

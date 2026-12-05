@@ -191,16 +191,8 @@ public sealed partial class ArchiveCatalog
     internal Task<ArchiveWatchBinding?> ReadWatchBindingAsync(ResourceId resource, CancellationToken cancellationToken)
     {
         ArchiveValidation.ValidateId(resource);
-        return ReadAsync(connection =>
-        {
-            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
-            ArchiveWatchBinding? result;
-            try { result = ArchiveSql.ReadWatchBinding(connection, transaction, resource, cancellationToken); }
-            catch (Exception) when (cancellationToken.IsCancellationRequested) { throw new OperationCanceledException(cancellationToken); }
-            cancellationToken.ThrowIfCancellationRequested();
-            transaction.Commit();
-            return result;
-        }, cancellationToken);
+        return ReadSnapshotAsync((connection, transaction) =>
+            ArchiveSql.ReadWatchBinding(connection, transaction, resource, cancellationToken), cancellationToken);
     }
 
     internal Task<CandidateDecision?> RecordFilterOmissionAsync(CandidateDecision expected, bool? noMatch,

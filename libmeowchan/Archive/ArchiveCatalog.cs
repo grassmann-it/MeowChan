@@ -441,6 +441,18 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             return result;
         }, cancellationToken);
 
+    private Task<T> ReadSnapshotAsync<T>(Func<SqliteConnection, SqliteTransaction, T> read, CancellationToken token) =>
+        ReadAsync(connection =>
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            T result;
+            try { result = read(connection, transaction); }
+            catch (Exception) when (token.IsCancellationRequested) { throw new OperationCanceledException(token); }
+            token.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return result;
+        }, token);
+
     public ValueTask DisposeAsync()
         => new ValueTask(Task.Run(() => _lease.RunExclusive(() =>
         {

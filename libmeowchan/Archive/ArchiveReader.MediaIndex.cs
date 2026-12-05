@@ -25,25 +25,29 @@ public sealed partial class ArchiveReader
         CancellationToken cancellationToken)
     {
         if (after is { } cursor) ArchiveValidation.ValidateId(cursor.Id);
-        return ReadAsync((connection, transaction) =>
+        return ReadAsync((connection, transaction) => ReadMediaIndexPage(connection, transaction, after, newerThan,
+            cancellationToken), cancellationToken);
+    }
+
+    internal static MediaIndexPage ReadMediaIndexPage(SqliteConnection connection, SqliteTransaction transaction,
+        ArchiveThreadCursor? after, string? newerThan, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)> rows =
+            ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize);
+        ArchiveThreadSummary[] items = new ArchiveThreadSummary[rows.Count];
+        ArchiveThreadCursor[] cursors = new ArchiveThreadCursor[rows.Count];
+        for (int index = 0; index < rows.Count; index++) (items[index], cursors[index]) = rows[index];
+        IReadOnlyList<string>[]? directories;
+        try
         {
-            IReadOnlyList<(ArchiveThreadSummary Summary, ArchiveThreadCursor Cursor)> rows =
-                ArchiveSql.ReadPageAfter(connection, transaction, after, newerThan, MediaIndexPageSize);
-            ArchiveThreadSummary[] items = new ArchiveThreadSummary[rows.Count];
-            ArchiveThreadCursor[] cursors = new ArchiveThreadCursor[rows.Count];
-            for (int index = 0; index < rows.Count; index++) (items[index], cursors[index]) = rows[index];
-            IReadOnlyList<string>[]? directories;
-            try
-            {
-                directories = ReadMediaIndexDirectories(connection, transaction, items, cancellationToken);
-            }
-            catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException)
-            {
-                // On a batch failure the caller can recover readable threads and report failures individually.
-                directories = null;
-            }
-            return new MediaIndexPage(Array.AsReadOnly(items), Array.AsReadOnly(cursors), directories);
-        }, cancellationToken);
+            directories = ReadMediaIndexDirectories(connection, transaction, items, cancellationToken);
+        }
+        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // On a batch failure the caller can recover readable threads and report failures individually.
+            directories = null;
+        }
+        return new MediaIndexPage(Array.AsReadOnly(items), Array.AsReadOnly(cursors), directories);
     }
 
     /// <summary>A thread read for media projections only: posts without subject, author or HTML (see <see cref="ArchiveSql.ReadThreadSnapshot"/>).</summary>
