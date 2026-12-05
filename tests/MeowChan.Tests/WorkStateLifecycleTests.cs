@@ -530,7 +530,6 @@ public sealed class WorkStateLifecycleTests
         MediaWork row = Assert.Single(work.LoadMedia(ThreadUrl, 1)) with { TargetVolume = null };
         Assert.True(work.CommitMedia(row));
         await using DownloadQueue queue = new(1, 1L << 30);
-        await queue.SetPausedAsync(true);
         using StubImageBoard provider = new();
         TaskCompletionSource stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -558,6 +557,8 @@ public sealed class WorkStateLifecycleTests
             provider.ThreadFactory = _ => retiring;
             Task<int> retry = registry.RetryCompletedMediaAsync(ThreadUrl);
             await stopping.Task.WaitAsync(TestWait.Timeout);
+            // A paused queue suppresses monitor starts; pause only once rollback is underway.
+            await queue.SetPausedAsync(true).WaitAsync(TestWait.Timeout);
             provider.ThreadFactory = uri =>
             {
                 // This resolve runs at publication, under both gates, after measurement.
