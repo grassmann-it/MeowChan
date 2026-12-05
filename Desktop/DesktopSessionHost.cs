@@ -234,6 +234,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "updates-done");
             upgradeCancellation.ThrowIfCancellationRequested();
             StartIoStats();
+            StartPerformanceMinutes();
         }
         catch
         {
@@ -243,6 +244,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.
                 TryCleanup("startup cancellation", _startupCancellation.Cancel);
+                TryCleanup("performance minutes", () => _performanceMinutesTask.GetAwaiter().GetResult());
                 TryCleanup("plugin session", () => Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("update session", () => Updates?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("registry", () => _registry?.DisposeAsync().AsTask().GetAwaiter().GetResult());
@@ -1041,6 +1043,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         async Task Drain(Task task)
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
+        await Drain(_performanceMinutesTask).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
         await Drain(_mediaInventoryTask).ConfigureAwait(false);
         if (_storageRelocation is { } relocation)
