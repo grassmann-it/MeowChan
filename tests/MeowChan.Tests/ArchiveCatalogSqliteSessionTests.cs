@@ -35,7 +35,7 @@ public sealed class ArchiveCatalogSqliteSessionTests
             Assert.Equal((1L, 1L), (counters.WriterOpens, counters.ReaderOpens));
             Assert.Equal(2, catalog.SchemaValidations); // the writer and the reader, once each
             Assert.Equal("wal", catalog.DatabaseSession.JournalMode);
-            Assert.Equal(1L, catalog.DatabaseSession.Synchronous);
+            Assert.Equal(2L, catalog.DatabaseSession.Synchronous);
             Assert.True(File.Exists(catalog.DatabasePath + "-wal"));
 
             await catalog.DisposeAsync();
@@ -107,7 +107,11 @@ public sealed class ArchiveCatalogSqliteSessionTests
         await using (ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path))
             Assert.Equal("First title", Assert.Single((await reader.ListThreadsAsync()).Items).Title);
 
-        lease.QuiesceDatabaseSessions(); // e.g. a backup: the next write reopens and validates its new connection
+        lease.RunExclusive(() =>
+        {
+            using IDisposable drain = lease.DrainDatabaseSessions();
+            return true;
+        }); // e.g. a backup: the next write reopens and validates its new connection
         await catalog.UpdateObservedTitleAsync(Thread, "Second title");
         Assert.Equal(validated + 1, catalog.SchemaValidations);
         await using (ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path))

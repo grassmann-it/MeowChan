@@ -718,6 +718,40 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task ArchiveReadersWaitAcrossTheDurableRelocationSwitch()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(f.Profile);
+        var deadline = TimeSpan.FromSeconds(10);
+        TaskCompletionSource marked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim finish = new();
+        f.Service.AfterSwitchMarkerForTests = () =>
+        {
+            marked.SetResult();
+            Assert.True(finish.Wait(deadline));
+        };
+        Task<StorageRelocationStatus> switchTask = Task.Run(() => f.Service.StartAsync(f.Select(First)));
+        Task<ArchiveThreadPage>? read = null;
+        try
+        {
+            await marked.Task.WaitAsync(deadline);
+            read = reader.ListThreadsAsync();
+            Assert.True(SpinWait.SpinUntil(() => f.Lease.DatabaseGate.WaitingReaders > 0, deadline));
+            Assert.False(read.IsCompleted);
+        }
+        finally { finish.Set(); }
+        StorageRelocationStatus status = await switchTask.WaitAsync(deadline);
+        Assert.Equal(StorageRelocationState.Completed, status.State);
+        Assert.True(status.SwitchedBytes > 0);
+        Assert.Single((await read!.WaitAsync(deadline)).Items);
+        Assert.NotEqual(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
     public async Task RestartFinishesDurableSwitchAndNeverImplicitlyReleases()
     {
         using TempDirectory temp = new();

@@ -145,12 +145,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // a partially published switch before the host can replay it.
             if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
+            using IDisposable databases = source.DrainDatabaseSessions();
             var cleanupMetadata = ArchiveCleanupJournal.CheckManualBackup(source.ProfileDirectory, operation.Token);
             ManagedMediaDatabase.PrepareProfileCopy(source.ProfileDirectory, recover: true);
             LegacyTrashStore.PrepareProfileCopy(source.ProfileDirectory);
-            // Open WAL sessions are checkpointed and closed: the copy sees single files with every commit. Store
-            // operations wait on this lease monitor, so nothing reopens them before the copy is taken.
-            ProfileSqliteMaintenance.PrepareProfileCopy(source.ProfileDirectory, recover: true, active: source);
             new StorageRelocationOwnership(source).RevokeForProfileCopy();
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
@@ -175,6 +173,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal static ProfileSnapshot CaptureUpgrade(string root, Action verifySource, string destination, ProfileManifest profile,
         string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation)
     {
+        using IDisposable drain = ProfileDatabaseGate.ForDirectory(root).Drain();
         verifySource();
         ManagedMediaDatabase.PrepareProfileCopy(root, recover: false);
         LegacyTrashStore.PrepareProfileCopy(root);

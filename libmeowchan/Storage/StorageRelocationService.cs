@@ -567,6 +567,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         string root = journal.Request.DestinationRoot;
         string target = stage.Target(root);
+        using IDisposable databases = _lease.DrainDatabaseSessions();
         updates = _references.Switch(admission, stage, target, () =>
         {
             markSwitching?.Invoke();

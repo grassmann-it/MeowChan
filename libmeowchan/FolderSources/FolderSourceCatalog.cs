@@ -815,7 +815,7 @@ internal sealed class FolderSourceCatalog
         ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
         lock (_io)
         {
-            ObjectDisposedException.ThrowIf(!_lease.IsHeld, _lease);
+            using IDisposable pin = _lease.PinDatabase();
             BeforeFileAccessForTests?.Invoke();
             return read();
         }
