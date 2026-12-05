@@ -133,6 +133,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
             }
             else start.Environment["TMPDIR"] = workingDirectory;
             start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+            start.Environment["DOTNET_GCConserveMemory"] = "7";
+            start.Environment["DOTNET_GCRetainVM"] = "0";
             start.Environment["DOTNET_EnableDiagnostics"] = "0";
             start.Environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
             token.ThrowIfCancellationRequested();

@@ -6,6 +6,8 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Threading;
@@ -17,7 +19,10 @@ namespace MeowChan.PluginWorker;
 
 internal sealed class WorkerServer : IDisposable
 {
+    internal static readonly TimeSpan DefaultIdleTrimDelay = TimeSpan.FromSeconds(15);
+    private static volatile bool s_nativeTrimUnavailable;
     private readonly FrameCodec _codec;
+    private readonly TimeSpan _idleTrimDelay;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<WireEnvelope>> _services = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _serviceSlots = new(8, 8);
@@ -25,6 +30,11 @@ internal sealed class WorkerServer : IDisposable
     private WireEnvelope? _active;
     private CancellationTokenSource? _activeCancellation;
     private Task? _activeTask;
+    private Task _idleTrimTask = Task.CompletedTask;
+    private long _trimGeneration;
+    private int _dirtySinceTrim;
+    private int _trimRunning;
+    private long _completedIdleTrims;
     private string? _completedRequestId;
     private IPlugin? _plugin;
     private PluginDescription? _description;
@@ -32,7 +42,13 @@ internal sealed class WorkerServer : IDisposable
     private Dictionary<string, string> _resources = new();
     private string? _sdkBindingProblem;
 
-    public WorkerServer(Stream input, Stream output) => _codec = new FrameCodec(input, output);
+    internal long CompletedIdleTrims => Interlocked.Read(ref _completedIdleTrims);
+
+    public WorkerServer(Stream input, Stream output, TimeSpan? idleTrimDelay = null)
+    {
+        _codec = new FrameCodec(input, output);
+        _idleTrimDelay = idleTrimDelay ?? DefaultIdleTrimDelay;
+    }
     public async Task<int> RunAsync()
     {
         try
@@ -66,6 +82,7 @@ internal sealed class WorkerServer : IDisposable
                 if (envelope.Direction != "request") throw new InvalidDataException("Unexpected frame direction.");
                 if (_active != null && _active.RequestId != Volatile.Read(ref _completedRequestId))
                     throw new InvalidDataException("Concurrent plugin calls are forbidden.");
+                Interlocked.Increment(ref _trimGeneration);
                 _activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
                 _active = envelope;
                 // Do not let synchronous plugin entrypoints block the private pipe reader/cancellation.
@@ -81,6 +98,7 @@ internal sealed class WorkerServer : IDisposable
                 response.TrySetException(new EndOfStreamException("Host disconnected."));
             // A malicious/noncooperative plugin is terminated by its owning host after grace.
             if (_activeTask != null) await Task.WhenAny(_activeTask, Task.Delay(100)).ConfigureAwait(false);
+            try { await _idleTrimTask.ConfigureAwait(false); } catch (Exception) { }
         }
     }
 
@@ -257,8 +275,65 @@ internal sealed class WorkerServer : IDisposable
         {
             await callCancellation.CancelAsync().ConfigureAwait(false);
             callCancellation.Dispose();
+            ScheduleIdleTrim();
         }
     }
+
+    private bool HasActiveCall => _active is { } active && active.RequestId != Volatile.Read(ref _completedRequestId);
+
+    private void ScheduleIdleTrim()
+    {
+        if (_idleTrimDelay <= TimeSpan.Zero || _shutdown.IsCancellationRequested) return;
+        Volatile.Write(ref _dirtySinceTrim, 1);
+        long generation = Interlocked.Increment(ref _trimGeneration);
+        _idleTrimTask = RunIdleTrimAfterDelayAsync(generation);
+    }
+
+    private async Task RunIdleTrimAfterDelayAsync(long generation)
+    {
+        try
+        {
+            await Task.Delay(_idleTrimDelay, _shutdown.Token).ConfigureAwait(false);
+            if (_shutdown.IsCancellationRequested || Interlocked.Read(ref _trimGeneration) != generation || HasActiveCall)
+                return;
+            if (Interlocked.CompareExchange(ref _dirtySinceTrim, 0, 1) != 1)
+                return;
+            if (Interlocked.CompareExchange(ref _trimRunning, 1, 0) != 0)
+            {
+                Volatile.Write(ref _dirtySinceTrim, 1);
+                return;
+            }
+            try
+            {
+                if (_shutdown.IsCancellationRequested || HasActiveCall)
+                {
+                    Volatile.Write(ref _dirtySinceTrim, 1);
+                    return;
+                }
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                if (OperatingSystem.IsLinux() && !s_nativeTrimUnavailable)
+                {
+                    try { _ = MallocTrim(0); }
+                    catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+                    {
+                        s_nativeTrimUnavailable = true;
+                    }
+                }
+                Interlocked.Increment(ref _completedIdleTrims);
+            }
+            finally
+            {
+                Volatile.Write(ref _trimRunning, 0);
+            }
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (_shutdown.IsCancellationRequested) { }
+    }
+
+    [DllImport("libc", EntryPoint = "malloc_trim", ExactSpelling = true)]
+    private static extern int MallocTrim(nuint pad);
 
     // ReplaceLineEndings keeps the length bound: every line ending becomes one space.
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
