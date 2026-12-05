@@ -190,15 +190,15 @@ internal sealed partial class DesktopSessionHost
             {
                 LoadFavoritesIfNeeded();
                 // A star or menu write must not admit a medium the current content boundary withholds.
-                if (BooruMediaIdentity.IsBooruThread(candidate.Key.Thread))
-                    _profileLease.RunExclusive(() =>
+                changed = BooruMediaIdentity.IsBooruThread(candidate.Key.Thread)
+                    ? _profileLease.RunExclusive(() =>
                     {
                         token.ThrowIfCancellationRequested();
                         if (!AllowsLocalMediaThread(candidate.Key.Thread))
                             throw new InvalidOperationException("The medium is outside the current content boundary.");
-                        return true;
-                    });
-                changed = _favoritesStore!.SetFavoriteAdmitted(candidate, favorite, admission, token);
+                        return _favoritesStore!.SetFavoriteAdmitted(candidate, favorite, admission, token);
+                    })
+                    : _favoritesStore!.SetFavoriteAdmitted(candidate, favorite, admission, token);
                 if (changed)
                 {
                     FavoriteEntry[] next = favorite

@@ -15,6 +15,7 @@ public partial class MainWindow
     private readonly HashSet<FavoriteAssetKey> _ratingChanges = new();
     private readonly Dictionary<FavoriteAssetKey, string> _ratingErrors = new();
     private bool _ratingManagerOpen;
+    private MediaRatingsManagerDialog? _ratingsManagerDialog;
     private Task SetMediaRatingAsync(FavoriteAssetKey key, int? value) =>
         SetMediaRatingAsync(key, value, confirmInStatusLine: true);
 
@@ -102,7 +103,9 @@ public partial class MainWindow
         try
         {
             using MediaRatingsManagerDialog dialog = new(_session);
-            await dialog.ShowDialog(this);
+            _ratingsManagerDialog = dialog;
+            try { await dialog.ShowDialog(this); }
+            finally { if (ReferenceEquals(_ratingsManagerDialog, dialog)) _ratingsManagerDialog = null; }
         }
         finally
         {

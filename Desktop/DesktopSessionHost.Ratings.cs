@@ -65,15 +65,15 @@ internal sealed partial class DesktopSessionHost
             {
                 LoadMediaRatingsIfNeeded();
                 // A colour label is a write on the medium and follows the same content boundary as ratings and tags.
-                if (BooruMediaIdentity.IsBooruThread(key.Thread))
-                    _profileLease.RunExclusive(() =>
+                commit = BooruMediaIdentity.IsBooruThread(key.Thread)
+                    ? _profileLease.RunExclusive(() =>
                     {
                         token.ThrowIfCancellationRequested();
                         if (!AllowsLocalMediaThread(key.Thread))
                             throw new InvalidOperationException("The medium is outside the current content boundary.");
-                        return true;
-                    });
-                commit = _ratingsStore!.SetLabel(key, color, token);
+                        return _ratingsStore!.SetLabel(key, color, token);
+                    })
+                    : _ratingsStore!.SetLabel(key, color, token);
                 if (commit.Changed) PublishMediaLabels(_ratingsStore.ListLabels());
             }
             if (commit.Changed) SignalChanged();
@@ -88,12 +88,10 @@ internal sealed partial class DesktopSessionHost
         Volatile.Write(ref _labelValues, snapshot.ToDictionary(entry => entry.Key, entry => entry.Color));
     }
 
-    internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default,
-        bool checkLocalContent = false)
-        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token, checkLocalContent));
+    internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default)
+        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token));
 
-    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token,
-        bool checkLocalContent)
+    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token)
     {
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
@@ -103,7 +101,8 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                commit = checkLocalContent && BooruMediaIdentity.IsBooruThread(key.Thread)
+                // Every rating write on a provider post follows the live content boundary under the same profile exclusion.
+                commit = BooruMediaIdentity.IsBooruThread(key.Thread)
                     ? _profileLease.RunExclusive(() =>
                     {
                         token.ThrowIfCancellationRequested();
