@@ -93,7 +93,7 @@ public sealed class ArchiveCleanupExecutionFilesTests
     [InlineData(true)]
     public async Task InterruptedDeletionAfterLinuxRemountRequiresTheRecordedFile(bool replaceRemaining)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using Fixture fixture = new();
         var row = await fixture.CreateAsync();
         const string binding = "remount-fixture";
@@ -189,6 +189,19 @@ public sealed class ArchiveCleanupExecutionFilesTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveCleanupExecutionFiles.PrepareAsync(row, fixture.Profile, default));
         Assert.False(Directory.Exists(missing));
         Assert.True(File.Exists(fixture.Asset));
+    }
+
+    [Fact]
+    public void CleanupDirectoryGuardRejectsCaseVariantProfileAndAncestorsOnCaseInsensitivePlatforms()
+    {
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.True(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Media", "", "/Users/tom/profile", '/', caseInsensitive: true));
+        Assert.False(ArchiveCleanupExecutionFiles.IsUnsafeCleanupDirectoryPath(
+            "/Users/Tom/Profile", "", "/Users/tom/profile", '/', caseInsensitive: false));
     }
 
     private sealed class Fixture : IDisposable

@@ -90,7 +90,7 @@ internal sealed record ArchiveCleanupJournal(int Version, string Binding, string
         // Rebase kernel device numbers only after proving both the filesystem and
         // directory. Downstream inventory, hash verification and private staging can
         // then use their normal exact comparisons (including inode and timestamps).
-        if (OperatingSystem.IsLinux() && journal.VolumeIdentity != null
+        if (ProfileDirectoryIdentity.UsesBootLocalDeviceNumber && journal.VolumeIdentity != null
             && ProfileDirectoryIdentity.TryCapture(directory) is { } current
             && current.RelocationToken != journal.DirectoryIdentity
             && journal.MatchesDirectory(current, DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true)))

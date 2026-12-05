@@ -386,6 +386,18 @@ public sealed class ProfileSnapshotCopyAccessTests
         }
     }
 
+    [WindowsProfileAclFact]
+    public void ExtendedPathNormalizesSeparatorsAndParentSegmentsBeforeAddingDevicePrefix()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal(@"\\?\C:\profile\settings.json",
+            WindowsProfileCopyAccess.ExtendedPath(@"C:/profile/sub/../settings.json"));
+        Assert.Equal(@"\\?\UNC\server\share\settings.json",
+            WindowsProfileCopyAccess.ExtendedPath(@"\\server\share\sub\..\settings.json"));
+        Assert.Equal(@"\\?\C:\already\extended.json",
+            WindowsProfileCopyAccess.ExtendedPath(@"\\?\C:\already\extended.json"));
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static byte[] ReadSecurity(string path) => new FileInfo(path)
         .GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group)
