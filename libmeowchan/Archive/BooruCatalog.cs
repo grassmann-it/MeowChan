@@ -565,10 +565,36 @@ internal sealed class BooruCatalogStore
         });
     }
 
-    private void PublishContentConfirmationChanged(BooruPostKey key)
+    private void PublishContentConfirmationChanged(BooruPostKey key) => Publish(() =>
     {
         _changes.PublishLocalRating();
         _changes.PublishWatcherFindings(key);
+    });
+
+    // Observers can reenter the catalog, the scheduler or the UI synchronously. A catalog write therefore
+    // queues its notifications and raises them only after both the profile lease and _sync were released.
+    [ThreadStatic] private static List<Action>? t_deferredPublications;
+    [ThreadStatic] private static int t_catalogWriteDepth;
+
+    private T RunCatalogWrite<T>(ProfileAdmissionToken admission, Func<T> operation)
+    {
+        t_catalogWriteDepth++;
+        try { return _lease.RunStoreWrite(admission, operation); }
+        finally
+        {
+            // A durable replacement stays published even if a later step of the same write failed.
+            if (--t_catalogWriteDepth == 0 && t_deferredPublications is { } pending)
+            {
+                t_deferredPublications = null;
+                foreach (Action publish in pending) publish();
+            }
+        }
+    }
+
+    private static void Publish(Action publish)
+    {
+        if (t_catalogWriteDepth > 0) (t_deferredPublications ??= new()).Add(publish);
+        else publish();
     }
 
     // This also covers pending originals and writes from another store for the same profile.
@@ -749,7 +775,7 @@ internal sealed class BooruCatalogStore
     {
         ArgumentNullException.ThrowIfNull(post);
         ValidatePostClaim(post);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -780,7 +806,7 @@ internal sealed class BooruCatalogStore
         CancellationToken cancellationToken = default)
     {
         ValidateFindingArguments(BooruPostKey.FromLegacy(sourceId, postId), kind, watcherId, query);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -820,7 +846,7 @@ internal sealed class BooruCatalogStore
         ValidatePostClaim(post);
         ValidateFindingArguments(post.Identity, kind, watcherId, query);
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -859,7 +885,7 @@ internal sealed class BooruCatalogStore
         ValidateIdentity(identity);
         DateTimeOffset observedAtUtc = observed.ToUniversalTime();
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -976,7 +1002,7 @@ internal sealed class BooruCatalogStore
         ValidateRequiredText(assetId, nameof(assetId), 512);
         ValidateOptionalText(localPath, nameof(localPath), 4096);
         string? normalizedRoot = NormalizeOutputRoot(outputRoot);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -1025,7 +1051,7 @@ internal sealed class BooruCatalogStore
         Action<BooruPostRecord>? authorizeUpdate = null)
     {
         ValidateIdentity(identity);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -1059,7 +1085,7 @@ internal sealed class BooruCatalogStore
     {
         ArgumentNullException.ThrowIfNull(watcher);
         ValidateWatcher(watcher);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -1085,7 +1111,7 @@ internal sealed class BooruCatalogStore
         CancellationToken cancellationToken = default)
     {
         ValidateRequiredText(watcherId, nameof(watcherId), 128);
-        return _lease.RunStoreWrite(admission, () =>
+        return RunCatalogWrite(admission, () =>
         {
             lock (_sync)
             {
@@ -1327,11 +1353,15 @@ internal sealed class BooruCatalogStore
 
     private void PublishPostChanges(BooruPostRecord? previous, BooruPostRecord next)
     {
-        if (next.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
-            && (previous is null || AffectsWatcherFindings(previous, next)))
-            _changes.PublishWatcherFindings(next.Identity);
-        if (previous is not null && ContentFieldsChanged(previous.Post, next.Post))
-            _changes.PublishLocalRating();
+        bool findings = next.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
+            && (previous is null || AffectsWatcherFindings(previous, next));
+        bool content = previous is not null && ContentFieldsChanged(previous.Post, next.Post);
+        if (!findings && !content) return;
+        Publish(() =>
+        {
+            if (findings) _changes.PublishWatcherFindings(next.Identity);
+            if (content) _changes.PublishLocalRating();
+        });
     }
 
     // A different catalog writer (or an unavailable file identity) can force a reparse of unchanged records.
@@ -1359,7 +1389,7 @@ internal sealed class BooruCatalogStore
         using ProfileAdmissionToken? entered = admission is null ? _lease.Admission.EnterStoreWriter(cancellationToken) : null;
         ProfileAdmissionToken writer = admission ?? entered!;
         (BooruPostRecord? Before, BooruPostRecord After)[]? published = null;
-        bool committed = _lease.RunStoreWrite(writer, () =>
+        bool committed = RunCatalogWrite(writer, () =>
         {
             lock (_sync)
             {
