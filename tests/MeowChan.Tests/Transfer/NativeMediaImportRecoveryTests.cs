@@ -396,7 +396,7 @@ public sealed class NativeMediaImportRecoveryTests
                     // The catalog keeps its connections for the lease (P53-PERF-3); close them as the end of a
                     // lease would, so the committed database is a single file. Preserve it, but make its known path
                     // unopenable for the connections the next reads open.
-                    catalog.DatabaseSession.Quiesce();
+                    catalog.DatabaseSession.Quiesce(strict: true);
                     File.Move(catalog.DatabasePath, parked);
                     unavailable = true;
                     Directory.CreateDirectory(catalog.DatabasePath);
@@ -413,7 +413,7 @@ public sealed class NativeMediaImportRecoveryTests
             {
                 if (unavailable)
                 {
-                    catalog.DatabaseSession.Quiesce();
+                    catalog.DatabaseSession.Quiesce(strict: true);
                     if (Directory.Exists(catalog.DatabasePath)) Directory.Delete(catalog.DatabasePath);
                     File.Move(parked, catalog.DatabasePath);
                 }

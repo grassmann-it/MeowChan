@@ -486,26 +486,41 @@ internal sealed class BooruCatalogStore
         }
     }
 
+    internal bool HasObservationsInProgress => !_changes.ObservingPage.IsEmpty;
+
     internal ImmutableList<BooruPostClaim> ObservationsInProgress(BooruPostKey key) =>
         _changes.ObservingPage.GetValueOrDefault(key) ?? ImmutableList<BooruPostClaim>.Empty;
 
-    internal IDisposable BeginContentRequest()
+    internal IDisposable BeginContentRequest(string sourceId, string instanceId = BooruPostKey.DefaultInstance, string? postId = null)
     {
         using var admission = _lease.Admission.EnterStoreWriter(CancellationToken.None);
         return _lease.RunStoreWrite(admission, () =>
         {
-            _changes.PendingContent.Begin(() => Read().Posts);
-            return new ContentRequest(this);
+            _changes.PendingContent.Begin(sourceId, instanceId, postId, () => ReadStorageRelocationSnapshot().Posts);
+            return new ContentRequest(this, sourceId, instanceId, postId);
         });
     }
 
-    private sealed class ContentRequest(BooruCatalogStore store) : IDisposable
+    private sealed class ContentRequest(BooruCatalogStore store, string sourceId, string instanceId, string? postId) : IDisposable
     {
-        public void Dispose() => store._lease.RunExclusive(() =>
+        private int _disposed;
+
+        public void Dispose()
         {
-            store._changes.PendingContent.End();
-            return true;
-        });
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            try
+            {
+                store._lease.RunExclusive(() =>
+                {
+                    store._changes.PendingContent.End(sourceId, instanceId, postId);
+                    return true;
+                });
+            }
+            catch (ObjectDisposedException)
+            {
+                // The profile lease is already closed; the request marker stays on disk fail-closed.
+            }
+        }
     }
 
     internal bool HasSavedTab(BooruPostKey key) => _lease.RunExclusive(() => _changes.PendingContent.HasSavedTab(key));
@@ -515,18 +530,11 @@ internal sealed class BooruCatalogStore
         if (!_lease.IsHeld || _changes.FailedContentWrites.ContainsKey(key)) return true;
         try
         {
-            if (!_changes.PendingContent.Interrupted && _changes.PendingContent.For(key) == 0) return false;
+            if (_changes.PendingContent.IsKnownClear(key)) return false;
             // A successful replacement holds the lease through removal of its temporary fence.
-            return _lease.RunExclusive(() => _changes.PendingContent.Interrupted || _changes.PendingContent.For(key) != 0);
+            return _lease.RunExclusive(() => _changes.PendingContent.For(key) != 0);
         }
         catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception)) { return true; }
-    }
-
-    internal BooruPendingContentStore.Session BeginObservationSession(string source, string instance)
-    {
-        using var admission = _lease.Admission.EnterStoreWriter();
-        return _lease.RunStoreWrite(admission, () => _changes.PendingContent.BeginSession(source, instance, () =>
-            ReadStorageRelocationSnapshot().Posts));
     }
 
     internal void MarkContentUnconfirmed(BooruPostKey key, BooruPostClaimPresence fields)
@@ -543,8 +551,10 @@ internal sealed class BooruCatalogStore
         _lease.RunStoreWrite(admission, () =>
         {
             var pending = _changes.PendingContent;
+            pending.MaterializeOrphans(key.SourceId, key.InstanceId, () => ReadStorageRelocationSnapshot().Posts);
             pending.Set(key, pending.For(key) | fields);
             pending.ConfirmDurability(key);
+            pending.ReleaseIdleMarker(key.SourceId, key.InstanceId);
             return true;
         });
     }
@@ -848,6 +858,7 @@ internal sealed class BooruCatalogStore
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, identity);
                 var pending = _changes.PendingContent;
+                pending.MaterializeOrphans(identity.SourceId, identity.InstanceId, () => cache.Snapshot.Posts);
                 var before = pending.For(identity);
                 // A failed withdrawal must retire the old original before a fresh affirmative response can admit it.
                 withdraw |= before.HasFlag(BooruPostClaimPresence.Media);
@@ -876,6 +887,7 @@ internal sealed class BooruCatalogStore
                 var remaining = required & ~confirmed;
                 pending.Set(identity, remaining);
                 pending.ConfirmDurability(identity);
+                pending.ReleaseIdleMarker(identity.SourceId, identity.InstanceId);
                 bool clearedFailure = remaining == 0 && _changes.FailedContentWrites.TryRemove(identity, out _);
                 if (clearedFailure || (before == 0) != (remaining == 0))
                     PublishContentConfirmationChanged(identity);

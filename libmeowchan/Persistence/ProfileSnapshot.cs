@@ -365,6 +365,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             LegacyTrashStore.PrepareProfileCopy(staging);
             // Snapshots hold single files; a log copied from elsewhere is folded in before anything opens the copy.
             ProfileSqliteMaintenance.PrepareProfileCopy(staging, recover: true);
+            WorkStateStore.PrepareProfileCopy(staging);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             if (pauses is not null) BooruWatcherPauseFile.BindRestored(stagedCatalog, pauses, operation.Token);
             if (forLegacy113 && OperatingSystem.IsWindows()) WindowsProfileCopyAccess.VerifyLegacyWriterReplacement(staging);
@@ -523,8 +524,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static bool IsLocalProfileResidue(string name) =>
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
         || name.Equals(".video-hardware-active", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("." + BooruPendingContentStore.ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
-        || name.Equals(BooruPendingContentStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
+        || BooruPendingContentStore.IsLocalMarkerResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)

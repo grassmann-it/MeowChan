@@ -414,22 +414,6 @@ public sealed partial class MediaStore
         finally { if (buffer != null) pool.Return(buffer, clearArray: true); }
     }
 
-    private static async Task<RegularProfileFileIdentity?> ReadPublishedManifestProofAsync(string path, string generation,
-        long length, CancellationToken token)
-    {
-        if (!OperatingSystem.IsWindows()) return null;
-        // A rename changes the USN. Hash the named file under the receipt's write/delete fence
-        // instead of transferring the staging stamp or buffering another copy of the JSON.
-        using FileStream? file = MediaReceiptFile.TryOpen(path);
-        if (file == null || MediaReceiptFile.Capture(file) is not { } before || before.Size != length) return null;
-        try
-        {
-            return await HashManifestAsync(file, token).ConfigureAwait(false) == generation
-                && MediaReceiptFile.StillNames(path, file, before) ? before : null;
-        }
-        catch (IOException) { return null; }
-    }
-
     private async Task SaveManifestEditAsync(string directory, ManifestRead read, Func<MediaManifest, bool> apply,
         LocalImportTargetVolume? target = null, DownloadItem? item = null)
     {

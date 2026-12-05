@@ -96,9 +96,18 @@ internal sealed class BooruContentProfileStore
 
     private readonly ProfileLease _lease;
     private readonly string _path;
+    private sealed class ProfileCache
+    {
+        internal RegularProfileFileIdentity? Identity;
+        internal BooruContentProfileSnapshot? Snapshot;
+        internal long FullReads;
+        internal long CachedReads;
+    }
+
     // Every tab reader and rule editor for this lease must finish the same cleanup before
     // using the cache or relaxing its rules. Accessed under the profile write lease.
     private static readonly ConditionalWeakTable<ProfileLease, BooruContentFilter> PendingTabRedactions = new();
+    private static readonly ConditionalWeakTable<ProfileLease, ProfileCache> DocumentCache = new();
 
     internal BooruContentProfileStore(ProfileLease lease)
     {
@@ -106,7 +115,35 @@ internal sealed class BooruContentProfileStore
         _path = Path.Combine(lease.ProfileDirectory, FileName);
     }
 
-    internal BooruContentProfileSnapshot Load() => _lease.RunExclusive(LoadCore);
+    internal static (long FullReads, long CachedReads) ReadCountersForTests(ProfileLease lease)
+    {
+        ProfileCache cache = DocumentCache.GetOrCreateValue(lease);
+        return (Interlocked.Read(ref cache.FullReads), Interlocked.Read(ref cache.CachedReads));
+    }
+
+    internal BooruContentProfileSnapshot Load() => _lease.RunExclusive(LoadCached);
+
+    private BooruContentProfileSnapshot LoadCached()
+    {
+        ProfileCache cache = DocumentCache.GetOrCreateValue(_lease);
+        RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(_path);
+        if (before is { } current && cache.Identity == current && cache.Snapshot is { } hit)
+        {
+            Interlocked.Increment(ref cache.CachedReads);
+            return hit;
+        }
+        cache.Identity = null;
+        cache.Snapshot = null;
+        Interlocked.Increment(ref cache.FullReads);
+        BooruContentProfileSnapshot loaded = LoadCore(_path);
+        if (loaded.State == BooruContentProfileState.Ready && before is { } stable
+            && RegularProfileFile.TryGetIdentity(_path) == stable)
+        {
+            cache.Identity = stable;
+            cache.Snapshot = loaded;
+        }
+        return loaded;
+    }
 
     // The snapshot operation already owns its source or reads an immutable backup.
     internal static BooruContentProfileSnapshot ReadForSnapshot(string profile) =>
@@ -242,6 +279,17 @@ internal sealed class BooruContentProfileStore
         _lease.EnsureDirectoryIdentity();
         // Commit the content rules first so a failed rule replace never strips tabs prematurely.
         AtomicJsonFile.ReplaceUnderLease(_path, data, _lease.EnsureDirectoryIdentity, cancellationToken);
+        ProfileCache cache = DocumentCache.GetOrCreateValue(_lease);
+        if (RegularProfileFile.TryGetIdentity(_path) is { } writtenIdentity)
+        {
+            cache.Identity = writtenIdentity;
+            cache.Snapshot = next;
+        }
+        else
+        {
+            cache.Identity = null;
+            cache.Snapshot = null;
+        }
         try
         {
             // The new rules are durable. Finish the cache step or defer it so the caller can publish this revision.

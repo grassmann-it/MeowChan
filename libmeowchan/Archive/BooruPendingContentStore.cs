@@ -20,15 +20,23 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         | BooruPostClaimPresence.Score | BooruPostClaimPresence.Media;
     // Only used in this journal. An interrupted observation may have changed the original.
     internal const BooruPostClaimPresence RecheckOriginal = (BooruPostClaimPresence)(1 << 16);
-    private const BooruPostClaimPresence LegacyUnknownMedia = (BooruPostClaimPresence)(1 << 29);
+    internal const BooruPostClaimPresence LegacyUnknownMedia = (BooruPostClaimPresence)(1 << 29);
     private const BooruPostClaimPresence ContentFields = Fields & ~BooruPostClaimPresence.Media;
+    // Legacy global marker from earlier builds; still recognized on startup and retired once materialized.
     internal const string ProcessingFile = "booru-content-processing.json";
-    private const string FileName = "booru-content-pending.json";
+    internal const string ObservationMarkerPrefix = ".booru-observations-";
+    internal const string FileName = "booru-content-pending.json";
     internal const string TemporaryFileName = "." + FileName + ".tmp";
     private const int MaximumBytes = 8 * 1024 * 1024;
+    private const int MarkerMaximumBytes = 4096;
+    private const int MaximumPostScopedMarkers = 32;
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private readonly string _processing = Path.Combine(lease.ProfileDirectory, ProcessingFile);
-    private int _requests;
+    private readonly Dictionary<(string Source, string Instance), ScopeTracker> _scopes = new();
+    private readonly ConcurrentDictionary<(string Source, string Instance), byte> _cleanScopes = new();
+    private readonly HashSet<BooruPostKey> _undurable = new();
+    private Dictionary<BooruPostKey, BooruPostClaimPresence>? _pending;
+    private int _legacyOrphan = -1;
     private HashSet<BooruPostKey>? _savedTabs;
     private RegularProfileFileIdentity? _tabsIdentity;
 
@@ -49,53 +57,134 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         }
         return _savedTabs.Contains(key);
     }
-    private int _orphan = -1;
-    private readonly HashSet<BooruPostKey> _undurable = new();
 
-    // Access under the profile lease. Before any new provider request, publish a durable indication
-    // that the next response may invalidate earlier evidence even if the disk subsequently fills.
-    internal bool Interrupted
+    internal static string MarkerPath(string profileDirectory, string source, string instance)
     {
-        get
-        {
-            int state = Volatile.Read(ref _orphan);
-            return state < 0 ? lease.RunExclusive(() =>
-            {
-                if (_orphan < 0) Volatile.Write(ref _orphan, RegularProfileFile.ReadBoundedText(_processing, 64) is null ? 0 : 1);
-                return _orphan != 0;
-            }) : state != 0;
-        }
+        string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source + "\0" + instance)));
+        return Path.Combine(profileDirectory, ObservationMarkerPrefix + id);
     }
 
-    internal void Begin(Func<IReadOnlyList<BooruPostRecord>> posts)
+    internal static bool IsLocalMarkerResidue(string name)
     {
-        if (Interrupted)
+        if (Path.GetFileName(name).Length != name.Length) return false;
+        if (name.Equals(ProcessingFile, StringComparison.OrdinalIgnoreCase)
+            || name.Equals("." + ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(TemporaryFileName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        ReadOnlySpan<char> candidate = name.AsSpan();
+        if (candidate.StartsWith("." + ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && candidate.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            candidate = candidate[1..^4];
+        return candidate.StartsWith(ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && IsSha256Hex(candidate[ObservationMarkerPrefix.Length..]);
+    }
+
+    private static bool IsSha256Hex(ReadOnlySpan<char> value)
+    {
+        if (value.Length != 64) return false;
+        foreach (char ch in value)
+            if (!Uri.IsHexDigit(ch)) return false;
+        return true;
+    }
+
+    // Lock-free fast path once both the legacy global marker and this scope's marker are known clear.
+    internal bool IsKnownClear(BooruPostKey key) =>
+        Volatile.Read(ref _legacyOrphan) == 0
+        && _cleanScopes.ContainsKey((key.SourceId, key.InstanceId))
+        && Volatile.Read(ref _pending) is { } known
+        && known.GetValueOrDefault(key) == 0;
+
+    // Arm a durable request marker before contacting a provider, scoped to the source/instance
+    // (or to the exact post for single-post reads). Idle startups and clean shutdowns leave no marker.
+    internal void Begin(string source, string instance, string? postId, Func<IReadOnlyList<BooruPostRecord>> posts)
+    {
+        var scope = (source, instance);
+        MaterializeOrphans(source, instance, posts);
+        ScopeTracker tracker = GetScopeLocked(scope);
+        MarkerScope desired = DesiredMarkerLocked(tracker, scope, addScopeRequest: postId is null, addPostId: postId);
+        if (!tracker.OnDisk.Covers(desired) || (tracker.OnDisk.AllPosts && !desired.AllPosts && tracker.ScopeRequests == 0))
         {
-            var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
-            foreach (var post in posts())
-                next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
-            foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
-                next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
-            Replace(next);
-            Volatile.Write(ref _orphan, 0);
-        }
-        if (_requests == 0)
-            AtomicJsonFile.ReplaceUnderLease(_processing, "1"u8.ToArray(), lease.EnsureDirectoryIdentity,
+            byte[] payload = EncodeMarker(desired, out desired);
+            AtomicJsonFile.ReplaceUnderLease(tracker.Marker, payload, lease.EnsureDirectoryIdentity,
                 CancellationToken.None, flushDirectory: true);
-        _requests++;
+            tracker.OnDisk = desired;
+        }
+        if (postId is null) tracker.ScopeRequests++;
+        else tracker.PostRequests[postId] = tracker.PostRequests.GetValueOrDefault(postId) + 1;
     }
 
-    internal void End()
+    internal void End(string source, string instance, string? postId)
     {
-        if (--_requests == 0 && _undurable.Count == 0)
+        var scope = (source, instance);
+        if (!_scopes.TryGetValue(scope, out ScopeTracker? tracker)) return;
+        if (postId is null)
         {
-            lease.EnsureDirectoryIdentity();
-            File.Delete(_processing);
+            if (tracker.ScopeRequests > 0) tracker.ScopeRequests--;
         }
+        else if (tracker.PostRequests.TryGetValue(postId, out int count))
+        {
+            if (count <= 1) tracker.PostRequests.Remove(postId);
+            else tracker.PostRequests[postId] = count - 1;
+        }
+        ReleaseIdleMarkerLocked(tracker, scope);
     }
 
     internal void RequireDurability(BooruPostKey key) => _undurable.Add(key);
-    internal void ConfirmDurability(BooruPostKey key) => _undurable.Remove(key);
+
+    internal void ConfirmDurability(BooruPostKey key)
+    {
+        if (!_undurable.Remove(key)) return;
+        var scope = (key.SourceId, key.InstanceId);
+        if (_scopes.TryGetValue(scope, out ScopeTracker? tracker))
+            ReleaseIdleMarkerLocked(tracker, scope);
+    }
+
+    internal void MaterializeOrphans(string source, string instance, Func<IReadOnlyList<BooruPostRecord>> posts)
+    {
+        var scope = (source, instance);
+        ScopeTracker tracker = GetScopeLocked(scope);
+        bool legacy = HasLegacyOrphanLocked();
+        MarkerScope orphan = ProbeOrphanLocked(tracker, scope);
+        if (!legacy && orphan.IsEmpty) return;
+
+        var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
+        if (legacy)
+        {
+            foreach (BooruPostRecord post in posts())
+                next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
+            foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
+                next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
+        }
+        else
+        {
+            foreach (BooruPostRecord post in posts())
+                if (post.Identity.SourceId == source && post.Identity.InstanceId == instance
+                    && orphan.Covers(post.Identity.PostId))
+                    next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
+            foreach (var (key, fields) in BooruTabDocument.CachedContent(lease.ProfileDirectory))
+                if (key.SourceId == source && key.InstanceId == instance && orphan.Covers(key.PostId))
+                    next[key] = next.GetValueOrDefault(key) | fields | BooruPostClaimPresence.Rating;
+        }
+        Replace(next);
+        if (legacy)
+        {
+            lease.EnsureDirectoryIdentity();
+            File.Delete(_processing);
+            Volatile.Write(ref _legacyOrphan, 0);
+        }
+        if (!orphan.IsEmpty)
+        {
+            tracker.Orphaned = MarkerScope.None;
+            _cleanScopes.TryAdd(scope, 0);
+        }
+    }
+
+    internal void ReleaseIdleMarker(string source, string instance)
+    {
+        var scope = (source, instance);
+        if (_scopes.TryGetValue(scope, out ScopeTracker? tracker))
+            ReleaseIdleMarkerLocked(tracker, scope);
+    }
 
     private static BooruPostClaimPresence FieldsToRecheck(BooruPostRecord post)
     {
@@ -106,91 +195,148 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     }
 
     private sealed record Entry(BooruPostKey Post, BooruPostClaimPresence Fields);
-    private Dictionary<BooruPostKey, BooruPostClaimPresence>? _pending;
+    private sealed record MarkerPayload(string[] Posts);
 
-    private readonly Dictionary<(string Source, string Instance), Session> _sessions = new();
-    private readonly ConcurrentDictionary<(string Source, string Instance), byte> _checkedScopes = new();
-    private bool _mapNeedsSave;
+    private sealed class MarkerScope
+    {
+        internal static readonly MarkerScope None = new(false, null);
+        internal static readonly MarkerScope All = new(true, null);
 
-    internal sealed class Session(ProfileLease owner, string marker)
+        private MarkerScope(bool allPosts, HashSet<string>? posts)
+        {
+            AllPosts = allPosts;
+            Posts = posts;
+        }
+
+        internal bool AllPosts { get; }
+        internal HashSet<string>? Posts { get; }
+        internal bool IsEmpty => !AllPosts && (Posts is null || Posts.Count == 0);
+
+        internal static MarkerScope ForPosts(IEnumerable<string> posts)
+        {
+            HashSet<string> set = new(posts, StringComparer.Ordinal);
+            return set.Count == 0 ? None : set.Count > MaximumPostScopedMarkers ? All : new(false, set);
+        }
+
+        internal bool Covers(string postId) => AllPosts || (Posts?.Contains(postId) == true);
+
+        internal bool Covers(MarkerScope other)
+        {
+            if (other.IsEmpty) return true;
+            if (AllPosts) return true;
+            if (other.AllPosts || Posts is null || other.Posts is null) return false;
+            return other.Posts.IsSubsetOf(Posts);
+        }
+    }
+
+    private sealed class ScopeTracker(string marker)
     {
         internal string Marker { get; } = marker;
-        private int _active;
-        internal bool HasObservations => Volatile.Read(ref _active) != 0;
-        internal void Enter() => owner.RunExclusive(() => Interlocked.Increment(ref _active));
-        internal void Leave() => Interlocked.Decrement(ref _active);
+        internal int ScopeRequests { get; set; }
+        internal Dictionary<string, int> PostRequests { get; } = new(StringComparer.Ordinal);
+        internal MarkerScope? Orphaned { get; set; }
+        internal MarkerScope OnDisk { get; set; } = MarkerScope.None;
     }
 
-    private string Marker(string source, string instance)
+    private ScopeTracker GetScopeLocked((string Source, string Instance) scope)
     {
-        string id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source + "\0" + instance)));
-        return Path.Combine(lease.ProfileDirectory, ".booru-observations-" + id);
+        if (!_scopes.TryGetValue(scope, out ScopeTracker? tracker))
+            _scopes[scope] = tracker = new(MarkerPath(lease.ProfileDirectory, scope.Source, scope.Instance));
+        return tracker;
     }
 
-    // Arm the scope before its provider can deliver a response. Even an ENOSPC on the
-    // first per-post write leaves evidence on disk. A passive reader also honors an
-    // interrupted scope before any provider queues have been constructed.
-    internal Session BeginSession(string source, string instance, Func<IReadOnlyList<BooruPostRecord>> storedPosts)
+    private bool HasLegacyOrphanLocked()
     {
-        var scope = (source, instance);
-        if (_sessions.TryGetValue(scope, out var active)) return active;
-        string marker = Marker(source, instance);
-        if (RegularProfileFile.ReadBoundedText(marker, 8) != null)
+        if (_legacyOrphan < 0)
+            Volatile.Write(ref _legacyOrphan, RegularProfileFile.ReadBoundedText(_processing, 64) is null ? 0 : 1);
+        return _legacyOrphan != 0;
+    }
+
+    private MarkerScope ProbeOrphanLocked(ScopeTracker tracker, (string Source, string Instance) scope)
+    {
+        if (tracker.Orphaned is null)
         {
-            var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(Load());
-            foreach (var post in storedPosts().Where(post => post.Identity.SourceId == source && post.Identity.InstanceId == instance))
-                next[post.Identity] = next.GetValueOrDefault(post.Identity) | FieldsToRecheck(post);
-            if (next.Count != 0)
-            {
-                try { Replace(next); }
-                catch (IOException)
-                {
-                    // The marker is already durable. Keep its expansion in memory
-                    // until a later confirmation can save the whole map.
-                    Volatile.Write(ref _pending, next);
-                    _mapNeedsSave = true;
-                }
-            }
+            MarkerScope found = ReadMarker(tracker.Marker);
+            tracker.Orphaned = found;
+            tracker.OnDisk = found;
+            if (found.IsEmpty) _cleanScopes.TryAdd(scope, 0);
         }
-        else AtomicJsonFile.ReplaceUnderLease(marker, "open"u8.ToArray(), lease.EnsureDirectoryIdentity,
-            CancellationToken.None, flushDirectory: true);
-        var session = new Session(lease, marker);
-        _sessions.Add(scope, session);
-        _checkedScopes.TryAdd(scope, 0);
-        if (_sessions.Count == 1) lease.Closing += CloseSessions;
-        return session;
+        return tracker.Orphaned;
     }
 
-    private void CloseSessions()
+    private MarkerScope DesiredMarkerLocked(ScopeTracker tracker, (string Source, string Instance) scope,
+        bool addScopeRequest = false, string? addPostId = null)
     {
-        foreach (var (scope, session) in _sessions)
+        if (addScopeRequest || tracker.ScopeRequests > 0) return MarkerScope.All;
+        HashSet<string>? ids = null;
+        if (addPostId is not null) (ids ??= new(StringComparer.Ordinal)).Add(addPostId);
+        foreach (string activeId in tracker.PostRequests.Keys)
+            (ids ??= new(StringComparer.Ordinal)).Add(activeId);
+        foreach (BooruPostKey pending in _undurable)
+            if (pending.SourceId == scope.Source && pending.InstanceId == scope.Instance)
+                (ids ??= new(StringComparer.Ordinal)).Add(pending.PostId);
+        return ids is null ? MarkerScope.None : MarkerScope.ForPosts(ids);
+    }
+
+    private static byte[] EncodeMarker(MarkerScope desired, out MarkerScope actual)
+    {
+        if (desired.AllPosts || desired.Posts is null)
         {
-            if (_mapNeedsSave || session.HasObservations
-                || _undurable.Any(post => post.SourceId == scope.Source && post.InstanceId == scope.Instance)) continue;
-            try
-            {
-                lease.EnsureDirectoryIdentity();
-                File.Delete(session.Marker);
-            }
-            catch (Exception error) when (BooruCatalogPersistenceException.IsStoreWriteFailure(error))
-            { /* An uncertain session stays fenced across restart. */ }
+            actual = MarkerScope.All;
+            return "open"u8.ToArray();
         }
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new MarkerPayload(
+            desired.Posts.OrderBy(id => id, StringComparer.Ordinal).ToArray()));
+        if (bytes.Length > MarkerMaximumBytes)
+        {
+            actual = MarkerScope.All;
+            return "open"u8.ToArray();
+        }
+        actual = desired;
+        return bytes;
+    }
+
+    private static MarkerScope ReadMarker(string path)
+    {
+        string? text;
+        try { text = RegularProfileFile.ReadBoundedText(path, MarkerMaximumBytes); }
+        catch (ProfileDocumentTooLargeException) { return MarkerScope.All; }
+        if (text is null) return MarkerScope.None;
+        if (string.Equals(text, "open", StringComparison.Ordinal)) return MarkerScope.All;
+        try
+        {
+            MarkerPayload? payload = JsonSerializer.Deserialize<MarkerPayload>(text);
+            if (payload?.Posts is { Length: > 0 } posts && posts.All(id => !string.IsNullOrWhiteSpace(id)))
+                return MarkerScope.ForPosts(posts);
+        }
+        catch (JsonException) { }
+        return MarkerScope.All;
+    }
+
+    private void ReleaseIdleMarkerLocked(ScopeTracker tracker, (string Source, string Instance) scope)
+    {
+        if (tracker.OnDisk.IsEmpty || tracker.Orphaned is not { IsEmpty: true }) return;
+        if (!DesiredMarkerLocked(tracker, scope).IsEmpty) return;
+        try
+        {
+            lease.EnsureDirectoryIdentity();
+            File.Delete(tracker.Marker);
+            tracker.OnDisk = MarkerScope.None;
+        }
+        catch (Exception error) when (BooruCatalogPersistenceException.IsStoreWriteFailure(error))
+        { /* An uncertain marker stays fenced across restart. */ }
     }
 
     internal BooruPostClaimPresence For(BooruPostKey key)
     {
-        var scope = (key.SourceId, key.InstanceId);
-        if (_checkedScopes.ContainsKey(scope) && Volatile.Read(ref _pending) is { } known)
-            return known.GetValueOrDefault(key);
+        if (IsKnownClear(key)) return BooruPostClaimPresence.None;
         return lease.RunExclusive(() =>
         {
-            if (!_checkedScopes.ContainsKey(scope))
-            {
-                if (RegularProfileFile.ReadBoundedText(Marker(scope.SourceId, scope.InstanceId), 8) != null)
-                    return Load().GetValueOrDefault(key) | ContentFields | RecheckOriginal;
-                _checkedScopes.TryAdd(scope, 0);
-            }
-            return Load().GetValueOrDefault(key);
+            var scope = (key.SourceId, key.InstanceId);
+            ScopeTracker tracker = GetScopeLocked(scope);
+            bool fenced = HasLegacyOrphanLocked() || ProbeOrphanLocked(tracker, scope).Covers(key.PostId);
+            BooruPostClaimPresence fields = Load().GetValueOrDefault(key);
+            return fenced ? fields | ContentFields | RecheckOriginal : fields;
         });
     }
 
@@ -198,7 +344,7 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     internal void Set(BooruPostKey key, BooruPostClaimPresence fields)
     {
         var current = Load();
-        if (!_mapNeedsSave && current.GetValueOrDefault(key) == fields) return;
+        if (current.GetValueOrDefault(key) == fields) return;
         RequireDurability(key);
         var next = new Dictionary<BooruPostKey, BooruPostClaimPresence>(current);
         if (fields == 0) next.Remove(key);
@@ -208,7 +354,11 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
 
     private void Replace(Dictionary<BooruPostKey, BooruPostClaimPresence> next)
     {
-        if (next.Count == 0) File.Delete(_path);
+        if (next.Count == 0)
+        {
+            lease.EnsureDirectoryIdentity();
+            File.Delete(_path);
+        }
         else
         {
             byte[] data = JsonSerializer.SerializeToUtf8Bytes(next.Select(pair => new Entry(pair.Key, pair.Value)));
@@ -216,7 +366,6 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             AtomicJsonFile.ReplaceUnderLease(_path, data, lease.EnsureDirectoryIdentity, CancellationToken.None, flushDirectory: true);
         }
         Volatile.Write(ref _pending, next);
-        _mapNeedsSave = false;
     }
 
     private Dictionary<BooruPostKey, BooruPostClaimPresence> Load()

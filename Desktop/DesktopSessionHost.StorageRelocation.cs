@@ -19,6 +19,18 @@ internal sealed partial class DesktopSessionHost
     internal StorageRelocationService? StorageRelocation => State == DesktopSessionState.Ready
         ? _storageRelocation : null;
 
+    private sealed record StorageBooruVisibilityCache(
+        IReadOnlyList<BooruPostRecord> Posts,
+        long LocalRatingRevision,
+        BooruContentProfileSnapshot Profile,
+        HashSet<string> CatalogHiddenDirectories,
+        Dictionary<BooruPostKey, bool> AllowedPosts);
+
+    private StorageBooruVisibilityCache? _storageBooruVisibilityCache;
+    private int _storageBooruVisibilityScans;
+
+    internal int StorageBooruVisibilityScansForTests => Volatile.Read(ref _storageBooruVisibilityScans);
+
     internal Task<(HashSet<string> HiddenDirectories, bool HiddenSelectedPost)?> ReadStorageBooruVisibilityAsync(
         IReadOnlyList<StorageRelocationBooruDirectory>? directories, IReadOnlyList<BooruPostKey> selected, CancellationToken token) =>
         Task.Run<(HashSet<string>, bool)?>(() =>
@@ -28,28 +40,58 @@ internal sealed partial class DesktopSessionHost
             {
                 return _profileLease.RunExclusive<(HashSet<string>, bool)?>(() =>
                 {
-                    if (ReadBooruCatalog() is not { } catalog) return null;
-                    MediaContentBoundary boundary = new(ReadLocalMediaContentProfile().Filter, () => catalog);
-                    Dictionary<BooruPostKey, bool> allowed = new();
-                    HashSet<string> hidden = new(StringComparer.OrdinalIgnoreCase);
-                    foreach (StorageRelocationBooruDirectory entry in directories)
-                        if (!Allows(entry.Post)) hidden.Add(entry.Directory);
-                    foreach (BooruPostRecord post in catalog.Posts)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        if (post.LocalPath is { } path && !Allows(post.Identity))
-                            hidden.Add(StorageRelocationInventory.MediaDirectory(path));
-                        if (post.HasPendingOriginal && post.OriginalOutputRoot != null && !Allows(post.Identity))
-                            hidden.Add(StorageRelocationInventory.BoundBooruDirectory(post));
-                    }
-                    return (hidden, selected.Any(post => !Allows(post)));
+                    if (_disposed || _registry.BooruCatalog is not { } store) return null;
+                    BooruCatalogSnapshot catalog = store.Read();
+                    BooruContentProfileSnapshot profile = ReadLocalMediaContentProfile();
+                    long ratingRevision = store.LocalRatingRevision;
+                    bool cacheable = !store.HasObservationsInProgress;
 
-                    bool Allows(BooruPostKey post)
+                    HashSet<string> catalogHidden;
+                    Dictionary<BooruPostKey, bool> allowed;
+                    if (cacheable && _storageBooruVisibilityCache is { } cached
+                        && ReferenceEquals(cached.Posts, catalog.Posts)
+                        && cached.LocalRatingRevision == ratingRevision
+                        && MediaContentBoundary.SameRules(cached.Profile, profile))
+                    {
+                        catalogHidden = cached.CatalogHiddenDirectories;
+                        allowed = cached.AllowedPosts;
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref _storageBooruVisibilityScans);
+                        MediaContentBoundary boundary = new(profile.Filter, () => catalog);
+                        allowed = new();
+                        catalogHidden = new(StringComparer.OrdinalIgnoreCase);
+                        foreach (BooruPostRecord post in catalog.Posts)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            bool hasPath = post.LocalPath is not null;
+                            bool hasPending = post.HasPendingOriginal && post.OriginalOutputRoot != null;
+                            if (!hasPath && !hasPending) continue;
+                            if (!Allows(post.Identity, catalog, boundary, allowed, token))
+                            {
+                                if (post.LocalPath is { } path)
+                                    catalogHidden.Add(StorageRelocationInventory.MediaDirectory(path));
+                                if (hasPending)
+                                    catalogHidden.Add(StorageRelocationInventory.BoundBooruDirectory(post));
+                            }
+                        }
+                        _storageBooruVisibilityCache = cacheable
+                            ? new(catalog.Posts, ratingRevision, profile, catalogHidden, allowed) : null;
+                    }
+
+                    MediaContentBoundary? fallbackBoundary = null;
+                    HashSet<string> hidden = new(catalogHidden, StringComparer.OrdinalIgnoreCase);
+                    foreach (StorageRelocationBooruDirectory entry in directories)
+                        if (!AllowsCached(entry.Post)) hidden.Add(entry.Directory);
+                    return (hidden, selected.Any(post => !AllowsCached(post)));
+
+                    bool AllowsCached(BooruPostKey post)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!allowed.TryGetValue(post, out bool visible))
-                            allowed[post] = visible = catalog.TryGetPost(post) != null && boundary.ReasonFor(post) == BooruContentReason.Allowed;
-                        return visible;
+                        if (allowed.TryGetValue(post, out bool visible)) return visible;
+                        fallbackBoundary ??= new(profile.Filter, () => catalog);
+                        return catalog.TryGetPost(post) != null && fallbackBoundary.ReasonFor(post) == BooruContentReason.Allowed;
                     }
                 });
             }
@@ -58,6 +100,15 @@ internal sealed partial class DesktopSessionHost
                 return null;
             }
         }, token);
+
+    private static bool Allows(BooruPostKey post, BooruCatalogSnapshot catalog, MediaContentBoundary boundary,
+        Dictionary<BooruPostKey, bool> allowed, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!allowed.TryGetValue(post, out bool visible))
+            allowed[post] = visible = catalog.TryGetPost(post) != null && boundary.ReasonFor(post) == BooruContentReason.Allowed;
+        return visible;
+    }
 
     private async Task PrepareStorageRelocationAsync(ProfileAdmissionToken admission, CancellationToken token)
     {

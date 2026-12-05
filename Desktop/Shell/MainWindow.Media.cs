@@ -29,9 +29,12 @@ public partial class MainWindow
     private MediaPage? _mediaPage;
     private volatile bool _mediaWorkspaceSelected;
     private int _mediaRefreshPending;
+    private int _boundaryRefreshState;
+    private int _boundaryRefreshRuns;
     private volatile MediaPersonSnapshot? _mediaPeopleSeen;
     private volatile object? _mediaQueueSeen;
     internal MediaPage? MediaPageForTests => _mediaPage;
+    internal int LocalMediaBoundaryRefreshRunsForTests => Volatile.Read(ref _boundaryRefreshRuns);
 
     private void RegisterMediaSidebarInfoCommands()
     {
@@ -238,12 +241,17 @@ public partial class MainWindow
     private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged)
     {
         Interlocked.Increment(ref _galleryContentGeneration);
+        int flag = localRatingsChanged ? 3 : 1;
+        if ((Interlocked.Or(ref _boundaryRefreshState, flag) & 1) != 0) return;
         Dispatcher.UIThread.Post(() =>
         {
+            int pending = Interlocked.Exchange(ref _boundaryRefreshState, 0);
             if (_isClosing) return;
+            Interlocked.Increment(ref _boundaryRefreshRuns);
+            bool ratingsChanged = (pending & 2) != 0;
             BooruDetailsWindow?.RefreshContentBoundary();
             RefreshInspectorContentBoundary();
-            _mediaPage?.RefreshContentBoundary(localRatingsChanged);
+            _mediaPage?.RefreshContentBoundary(ratingsChanged);
             _mediaPage?.RefreshTagQueue();
             _archivePage?.RefreshFavoriteContentBoundary();
             _legacyTrashDialog?.RefreshContentBoundary();
