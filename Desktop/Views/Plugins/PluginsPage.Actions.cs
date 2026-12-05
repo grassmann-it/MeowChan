@@ -139,6 +139,18 @@ public partial class PluginsPage
         PluginEntryPresentation.Create(entry).DescriptionMetadata is { } description &&
         (description.Settings.Fields.Count > 0 || description.Sources.Any(source => source.Settings.Fields.Count > 0));
 
+    internal bool HasPendingBundledRepairs() => _groups.Any(group =>
+    {
+        PluginCatalogEntry[] members = group.ToArray();
+        if (members.Length == 0) return false;
+        PluginCatalogEntry representative = members.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.StartupCandidateId)
+            ?? members.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.Pending?.CandidateId)
+            ?? members.FirstOrDefault(member => member.CandidateId != null && member.CandidateId == member.Activation?.Active?.CandidateId)
+            ?? members.FirstOrDefault(member => member.Candidate?.IsPresent == true)
+            ?? members[0];
+        return ListPresentation(representative).NeedsRepairReview;
+    });
+
     private void RefreshPluginActions()
     {
         if (PluginActionMenu != null && (_pluginMenuTarget == null || _catalog == null
@@ -148,6 +160,7 @@ public partial class PluginsPage
             || !_busy && !IsCurrentActionTarget(_pluginMenuTarget, _pluginMenuListContext)))
             ClosePluginActionMenu();
 
+        C<Button>("PluginsReviewRepairs").Classes.Set("primary", HasPendingBundledRepairs());
         UpdateAddAction();
         PluginActionTarget? target = CaptureSelectedPluginActionTarget();
         foreach (string name in new[] { "PluginMoreActions" })
@@ -165,8 +178,11 @@ public partial class PluginsPage
         BindAction("PluginWatches", "plugins.watches");
         if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
         PluginEntryPresentation view = ListPresentation(entry);
-        // One primary action at a time: the repair review or SDK transition outranks a plain build choice.
-        C<Button>("PluginSelectCandidate").IsVisible = view.CandidateChoiceRequired && !view.NeedsRepairReview && !view.HasAutomaticSdkTransition;
+        // One primary action at a time: the repair review or SDK transition outranks a plain build choice,
+        // and a disabled plugin already pointing at this build asks for Enable rather than a redundant build selection.
+        Button selectCandidate = C<Button>("PluginSelectCandidate");
+        selectCandidate.IsVisible = view.CandidateChoiceRequired && !view.NeedsRepairReview && !view.HasAutomaticSdkTransition
+            && (entry.Activation?.Enabled == true || !view.IsSelectedCandidate || entry.SavedBuildDraft != null || view.IsRollbackPinned);
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
         CommandBindings.EnsureIconBeforeText(sdkTransition, "check"); // The same icon the Sources page gives its copy of this action.
@@ -188,9 +204,10 @@ public partial class PluginsPage
         AutomationProperties.SetHelpText(reviewRepair, !view.NeedsRepairReview ? string.Empty
             : view.HasBundledChangeReview ? Texts.T("plugins.step.next.review", Texts.T("plugins.repair.review"))
             : view.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : view.ActivationProblem ?? string.Empty);
+        C<WrapPanel>("PluginStatusActions").IsVisible = reviewRepair.IsVisible || sdkTransition.IsVisible || selectCandidate.IsVisible;
         // Watches: under the plugin's More actions in Barebones (the menu lists them in every view).
         WorkViewGate.Apply(C<Button>("PluginWatches"), _workView, view.Sources.Count > 0);
-        if (view.CandidateChoiceRequired) ShowReasons("PluginActivationReasons", "PluginEnabled", "PluginSelectCandidate");
+        if (selectCandidate.IsVisible) ShowReasons("PluginActivationReasons", "PluginEnabled", "PluginSelectCandidate");
         else ShowReasons("PluginActivationReasons", "PluginEnabled");
         if (this.FindControl<SelectableTextBlock>("PluginRecoveryReasons") != null)
             ShowReasons("PluginRecoveryReasons", "PluginRollback");

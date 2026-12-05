@@ -3160,6 +3160,11 @@
         <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
     </Style>
+    <!-- Reading measure inside wide plugin/source cards: cards and expanders fill the window width, prose stays readable. -->
+    <Style Selector="TextBlock.plugin-prose, SelectableTextBlock.plugin-prose">
+        <Setter Property="MaxWidth" Value="820" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
     <Style Selector="Border.plugin-status-error">
         <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />

@@ -1,0 +1,451 @@
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Activation;
+using MeowChan.PluginHost.Compilation;
+using MeowChan.PluginHost.Configuration;
+using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Installation;
+using MeowChan.PluginSdk;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class PluginPageUxGapsTests
+{
+    private const string PluginId = "fixture.ux.gaps";
+
+    [Fact]
+    public void StatusCardUsesTruthfulBuildFactsAndOriginsForActiveOlderDisabledAndMarketplaceBuilds() => OnUi(() =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        try
+        {
+            using PluginsPage page = new();
+
+            // 1. Healthy active build: shows "Current build", success tone, no error surface.
+            PluginCatalogEntry activeEntry = Entry("cand-active", Release("aaaaaaaaaaaa", "1.2.0", "cand-active"),
+                Candidate("aaaaaaaaaaaa", "1.2.0", "cand-active"), enabled: true);
+            PluginEntryPresentation activeView = PluginEntryPresentation.Create(activeEntry);
+            page.RenderLifecycle(activeEntry, activeView);
+            page.RefreshPluginAttention(activeEntry, activeView);
+            Assert.Equal(Texts.T("plugins.state.active"), page.FindControl<TextBlock>("PluginStatusTitle")!.Text);
+            Assert.Contains("workspace-status-success", page.FindControl<TextBlock>("PluginStatusTitle")!.Classes);
+            Assert.DoesNotContain("plugin-status-error", page.FindControl<Border>("PluginStatusCard")!.Classes);
+            Assert.Equal(
+                Texts.T("plugins.build.currentFacts", "aaaaaaaaaa", "1.2.0", Texts.T("plugins.build.dateUnknown"), Texts.T("plugins.build.origin.bundled")),
+                page.FindControl<TextBlock>("PluginStatusBuild")!.Text);
+
+            // 2. Inspecting an older local .cs candidate while another build is active: shows the inspected candidate's own build & Local origin.
+            PluginCatalogEntry olderEntry = Entry("cand-older", Release("aaaaaaaaaaaa", "1.2.0", "cand-active"),
+                Candidate("bbbbbbbbbbbb", "1.1.0", "cand-older", "/local/older.cs"), enabled: true, sourcePath: "/local/older.cs");
+            PluginEntryPresentation olderView = PluginEntryPresentation.Create(olderEntry);
+            page.RenderLifecycle(olderEntry, olderView);
+            page.RefreshPluginAttention(olderEntry, olderView);
+            Assert.Equal(Texts.T("plugins.list.chooseBuild"), page.FindControl<TextBlock>("PluginStatusTitle")!.Text);
+            Assert.DoesNotContain("workspace-status-success", page.FindControl<TextBlock>("PluginStatusTitle")!.Classes);
+            Assert.Equal(
+                Texts.T("plugins.build.facts", "bbbbbbbbbb", "1.1.0", Texts.T("plugins.build.dateUnknown"), Texts.T("plugins.build.origin.local")),
+                page.FindControl<TextBlock>("PluginStatusBuild")!.Text);
+
+            // 3. Disabled plugin that never ran: never calls its candidate "Current build".
+            PluginCatalogEntry disabledEntry = Entry("cand-disabled", null,
+                Candidate("cccccccccccc", "1.0.0", "cand-disabled"), enabled: false);
+            PluginEntryPresentation disabledView = PluginEntryPresentation.Create(disabledEntry);
+            page.RenderLifecycle(disabledEntry, disabledView);
+            page.RefreshPluginAttention(disabledEntry, disabledView);
+            Assert.Equal(Texts.T("plugins.state.disabled"), page.FindControl<TextBlock>("PluginStatusTitle")!.Text);
+            Assert.DoesNotContain("workspace-status-success", page.FindControl<TextBlock>("PluginStatusTitle")!.Classes);
+            Assert.DoesNotContain("workspace-error", page.FindControl<TextBlock>("PluginStatusTitle")!.Classes);
+            Assert.Equal(
+                Texts.T("plugins.build.facts", "cccccccccc", "1.0.0", Texts.T("plugins.build.dateUnknown"), Texts.T("plugins.build.origin.bundled")),
+                page.FindControl<TextBlock>("PluginStatusBuild")!.Text);
+
+            // 4. Marketplace package reports Marketplace origin instead of Bundled.
+            PluginArtifact marketplaceArtifact = Artifact("dddddddddddd") with { MarketplacePackageId = "pkg.demo" };
+            PluginCandidateSnapshot marketplaceCandidate = new("cand-mp", PluginId, marketplaceArtifact, Description("2.0.0"), true, null, "/marketplace/demo.plugin.json");
+            PluginReleaseSnapshot marketplaceRelease = new("cand-mp", marketplaceArtifact, Description("2.0.0"),
+                new("active-config", new("1", []), new Dictionary<string, SettingsSnapshot>()));
+            PluginCatalogEntry marketplaceEntry = Entry("cand-mp", marketplaceRelease, marketplaceCandidate, enabled: true);
+            PluginEntryPresentation marketplaceView = PluginEntryPresentation.Create(marketplaceEntry);
+            Assert.Equal(
+                Texts.T("plugins.build.currentFacts", "dddddddddd", "2.0.0", Texts.T("plugins.build.dateUnknown"), Texts.T("marketplace.title")),
+                page.BuildFactsText(marketplaceEntry, marketplaceView));
+        }
+        finally { Texts.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void StatusCardDistinguishesPendingSettingsFromBuildUpdatesAndSuppressesDuplicateHints() => OnUi(() =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        try
+        {
+            using PluginsPage page = new();
+            PluginReleaseSnapshot active = Release("samebuild001", "1.0.0", "cand-a");
+            PluginReleaseSnapshot pendingConfig = Release("samebuild001", "1.0.0", "cand-a", configuration: "next-config");
+            PluginCatalogEntry entry = Entry("cand-a", active, Candidate("samebuild001", "1.0.0", "cand-a"), pending: pendingConfig, enabled: true);
+            PluginEntryPresentation view = PluginEntryPresentation.Create(entry);
+            page.RenderLifecycle(entry, view);
+            page.RefreshPluginAttention(entry, view);
+
+            TextBlock title = page.FindControl<TextBlock>("PluginStatusTitle")!;
+            Assert.Equal(PluginContentPresentation.DescribePending(PluginPendingKind.Configuration), title.Text);
+            Assert.DoesNotContain("workspace-status-success", title.Classes);
+            Assert.DoesNotContain("workspace-error", title.Classes);
+            Assert.DoesNotContain("plugin-status-error", page.FindControl<Border>("PluginStatusCard")!.Classes);
+
+            // Duplicate sdk-mismatch / generic problemHint lines are suppressed when already shown in PluginAttention.
+            PluginCatalogEntry broken = Entry("cand-b", active,
+                new("cand-b", PluginId, null, null, true, "Build failed.", "/plugins/broken.cs"), enabled: true);
+            PluginEntryPresentation brokenView = PluginEntryPresentation.Create(broken);
+            string filtered = PluginsPage.FilterStatusHint(brokenView, "Build failed.", Texts.T("plugins.step.next.fix"));
+            Assert.DoesNotContain(Texts.T("plugins.problemHint"), filtered, StringComparison.Ordinal);
+            Assert.Contains(Texts.T("plugins.activeVersionHint", "1.0.0"), filtered, StringComparison.Ordinal);
+
+            // The outer Grid inside PluginStatusCard has no RowSpacing that would add ghost padding above hidden PluginStepChips.
+            XDocument markup = XDocument.Parse(File.ReadAllText(Root("Desktop/Views/Plugins/PluginsPage.axaml")));
+            XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+            XElement card = Assert.Single(markup.Descendants(), e => (string?)e.Attribute(x + "Name") == "PluginStatusCard");
+            XElement grid = Assert.Single(card.Elements());
+            Assert.Null(grid.Attribute("RowSpacing"));
+        }
+        finally { Texts.SetLanguage(previous); }
+    });
+
+    [Fact]
+    public void OlderBuildsStartCollapsedResetOnReopenAndLabelPendingAndShownBuildsAccurately() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        PluginCandidateObservation current = Observation("cand-current", "111111111111", "1.2.0", Path.Combine(temp.Path, "current.cs"));
+        PluginCandidateObservation pending = Observation("cand-pending", "222222222222", "1.3.0", Path.Combine(temp.Path, "pending.cs"));
+        PluginCandidateObservation older = Observation("cand-older", "333333333333", "1.0.0", Path.Combine(temp.Path, "older.cs"));
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([current], 0);
+        state = await store.ObserveCandidateAsync(pending, state.Revision);
+        state = await store.ObserveCandidateAsync(older, state.Revision);
+        await store.SelectCandidateAsync(PluginId, pending.CandidateId, state.Revision);
+
+        PluginInstallationCandidate[] files =
+        [
+            new(current.CandidateId, current.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new(pending.CandidateId, pending.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new(older.CandidateId, older.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>())
+        ];
+        PluginManagementServices services = CreatePassiveServices(store, temp.Path, files);
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1414);
+        try
+        {
+            page.Attach(services);
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            await page.ActivateAsync();
+            page.Select(current.CandidateId);
+            window.UpdateLayout();
+
+            Assert.True(page.FindControl<StackPanel>("PluginFilesPanel")!.IsVisible);
+            Assert.Equal(Texts.T("plugins.files", 3), page.FindControl<TextBlock>("PluginFilesHeading")!.Text);
+            Expander olderExpander = page.FindControl<Expander>("PluginOlderBuildsExpander")!;
+            Assert.True(olderExpander.IsVisible);
+            Assert.False(olderExpander.IsExpanded);
+            Assert.Equal(Texts.T("plugins.build.older", 1), page.FindControl<TextBlock>("PluginOlderBuildsHeading")!.Text);
+
+            Button[] topButtons = page.FindControl<StackPanel>("PluginFileChoices")!.Children.OfType<Button>().ToArray();
+            Button[] olderButtons = page.FindControl<StackPanel>("PluginOlderBuilds")!.Children.OfType<Button>().ToArray();
+            Assert.Equal(2, topButtons.Length);
+            Assert.Single(olderButtons);
+
+            // Current build is marked as shown; the pending build says "Saved for next start" rather than "Selected file".
+            string currentName = AutomationProperties.GetName(topButtons[0])!;
+            string pendingName = AutomationProperties.GetName(topButtons[1])!;
+            string olderName = AutomationProperties.GetName(olderButtons[0])!;
+            Assert.Contains(Texts.T("plugins.candidate.current"), currentName, StringComparison.Ordinal);
+            Assert.EndsWith(" · " + Texts.T("plugins.fileShown"), currentName, StringComparison.Ordinal);
+            Assert.Contains(Texts.T("plugins.pending"), pendingName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.candidate.selected"), pendingName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.candidate.selected"), olderName, StringComparison.Ordinal);
+            Assert.DoesNotContain(Texts.T("plugins.fileShown"), olderName, StringComparison.Ordinal);
+
+            // Fixed 16-dip icon column aligns every build row cleanly.
+            foreach (Button choice in topButtons.Concat(olderButtons))
+            {
+                Grid row = Assert.IsType<Grid>(choice.Content);
+                Assert.Equal(16, row.ColumnDefinitions[0].Width.Value);
+            }
+
+            // Re-opening after closing detail starts collapsed again.
+            olderExpander.IsExpanded = true;
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            page.Select(current.CandidateId);
+            Assert.False(olderExpander.IsExpanded);
+
+            // Opening directly onto an older build reveals the older builds expander and displays that build's facts.
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            page.Select(older.CandidateId);
+            Assert.True(olderExpander.IsExpanded);
+            Assert.Contains("3333333333", page.FindControl<TextBlock>("PluginStatusBuild")!.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("1111111111", page.FindControl<TextBlock>("PluginStatusBuild")!.Text, StringComparison.Ordinal);
+            Button shownOlder = Assert.Single(page.FindControl<StackPanel>("PluginOlderBuilds")!.Children.OfType<Button>());
+            Assert.EndsWith(" · " + Texts.T("plugins.fileShown"), AutomationProperties.GetName(shownOlder), StringComparison.Ordinal);
+            TextBlock shownOlderLabel = Assert.IsType<Grid>(shownOlder.Content).Children.OfType<TextBlock>().Single();
+            Assert.Equal(FontWeight.SemiBold, shownOlderLabel.FontWeight);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
+    [Fact]
+    public void PrimaryActionsAppearOnlyWhenNeededInHeaderStatusCardAndDisabledBuilds() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        // Start with one healthy active plugin and one never-activated disabled plugin.
+        PluginProfileStore store = new(temp.Path, id => id == PluginId);
+        const string disabledPluginId = "fixture.ux.disabled";
+        PluginCandidateObservation activeObs = Observation("cand-healthy", "444444444444", "1.0.0", Path.Combine(temp.Path, "healthy.cs"));
+        PluginCandidateObservation disabledObs = Observation("cand-off", "555555555555", "1.0.0", Path.Combine(temp.Path, "off.cs"), disabledPluginId);
+        PluginCandidateObservation olderObs = Observation("cand-old-healthy", "666666666666", "0.9.0", Path.Combine(temp.Path, "old.cs"));
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([activeObs, disabledObs], 0);
+        await store.ObserveCandidateAsync(olderObs, state.Revision);
+
+        bool simulateSdkMismatch = false;
+        PluginManagementServices services = new(store, new PassiveCompiler(), new PassiveInventory(
+            new PluginInstallationCandidate(activeObs.CandidateId, activeObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new PluginInstallationCandidate(olderObs.CandidateId, olderObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new PluginInstallationCandidate(disabledObs.CandidateId, disabledObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>())),
+            temp.Path,
+            (_, _) => throw new InvalidOperationException("Passive UX test described a worker."),
+            (_, _, _) => throw new InvalidOperationException("Passive UX test started a worker."),
+            (_, _, _, _, _) => throw new InvalidOperationException("Passive UX test probed a source."))
+        {
+            HasSdkMismatch = (id, _) => simulateSdkMismatch && id == PluginId
+        };
+
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1414);
+        try
+        {
+            page.Attach(services);
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            await page.ActivateAsync();
+
+            Button headerRepair = page.FindControl<Button>("PluginsReviewRepairs")!;
+            WrapPanel statusActions = page.FindControl<WrapPanel>("PluginStatusActions")!;
+            Button selectCandidate = page.FindControl<Button>("PluginSelectCandidate")!;
+            Button reviewRepair = page.FindControl<Button>("PluginReviewRepair")!;
+            Button sdkButton = page.FindControl<Button>("PluginApproveSdkTransition")!;
+
+            // Healthy profile: header repair button stays reachable without primary emphasis.
+            Assert.False(page.HasPendingBundledRepairs());
+            Assert.DoesNotContain("primary", headerRepair.Classes);
+
+            // Healthy active build: zero primary buttons in status card; status action row collapses.
+            page.Select(activeObs.CandidateId);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(reviewRepair.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.False(statusActions.IsVisible);
+
+            // Disabled never-activated plugin already pointing at its selected build: no redundant "Use this version" button.
+            page.Select(disabledObs.CandidateId);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(statusActions.IsVisible);
+
+            // Selecting an older alternative build exposes exactly one primary action ("Use this version next start").
+            page.Select(olderObs.CandidateId);
+            Assert.True(selectCandidate.IsVisible);
+            Assert.False(reviewRepair.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.True(statusActions.IsVisible);
+
+            // When a plugin needs repair review (e.g. sdk-mismatch), header repair lights up as primary and detail shows only Review.
+            simulateSdkMismatch = true;
+            await page.RefreshAsync();
+            page.Select(activeObs.CandidateId);
+            Assert.True(page.HasPendingBundledRepairs());
+            Assert.Contains("primary", headerRepair.Classes);
+            Assert.True(reviewRepair.IsVisible);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.True(statusActions.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
+    [Fact]
+    public void WidthAndReadingMeasureSpanEmptyStatesKeepScrollBoundedAndStackNarrowOverviewRows() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        PluginProfileStore store = new(temp.Path);
+        PluginCandidateObservation sourceObs = Observation("cand-source", "777777777777", "1.0.0", Path.Combine(temp.Path, "source.cs"));
+        await store.ApplyStartupAsync([sourceObs], 0);
+        PluginManagementServices services = CreatePassiveServices(store, temp.Path,
+            new PluginInstallationCandidate(sourceObs.CandidateId, sourceObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()));
+
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        Window window = Show(sources, width: 1414);
+        try
+        {
+            plugins.Attach(services);
+            await sources.ActivateAsync();
+            DesktopSessionView session = new([], [], [], DesktopSessionState.Ready, null);
+            ProviderDescriptor healthy = new("healthy-width", "Healthy Source", new Uri("https://healthy-width.example.test/"),
+                ProviderCapabilities.ThreadWatch, ["healthy-width.example.test"], null, true);
+            sources.Refresh([healthy], session, true);
+            window.UpdateLayout();
+
+            // Detail scroll viewer disables horizontal scrollbar so prose wraps inside the pane.
+            Assert.Equal(ScrollBarVisibility.Disabled, plugins.FindControl<ScrollViewer>("PluginDetailsPane")!.HorizontalScrollBarVisibility);
+
+            // Empty ImageFilters category in wide mode spans both columns instead of cramping into 360 dip.
+            plugins.SetFilter(SourcesPluginsFilter.ImageFilters);
+            window.UpdateLayout();
+            Grid listPane = plugins.FindControl<Grid>("PluginListPane")!;
+            Assert.True(plugins.FindControl<MeowChan.Desktop.Controls.WorkspaceEmptyState>("PluginsEmptyState")!.IsVisible);
+            Assert.Equal(2, Grid.GetColumnSpan(listPane));
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            window.UpdateLayout();
+            Assert.Equal(1, Grid.GetColumnSpan(listPane));
+
+            // Wide overview uses the available pane width (> 820 dip at 1414 px).
+            plugins.SetFilter(SourcesPluginsFilter.Sources);
+            window.UpdateLayout();
+            Border overviewPanel = sources.FindControl<Border>("SourceOverviewPanel")!;
+            Assert.True(overviewPanel.IsEffectivelyVisible);
+            Assert.True(overviewPanel.Bounds.Width > 820);
+
+            // Narrow healthy summary announces the all-good sentence instead of a blank triangle.
+            window.Width = 800;
+            Layout(window);
+            ToggleButton disclosure = sources.FindControl<ToggleButton>("SourceOverviewDisclosure")!;
+            TextBlock summary = sources.FindControl<TextBlock>("SourceOverviewSummary")!;
+            Assert.True(disclosure.IsEffectivelyVisible);
+            string expectedAllGood = Texts.T("sources.overview.allGood", 2, 2);
+            Assert.Equal(expectedAllGood, AutomationProperties.GetName(disclosure));
+            Assert.EndsWith(expectedAllGood, summary.Text, StringComparison.Ordinal);
+
+            // WorkspaceStyles defines the 820-dip reading measure for prose blocks.
+            string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+            Assert.Contains("TextBlock.plugin-prose, SelectableTextBlock.plugin-prose", styles, StringComparison.Ordinal);
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+            Texts.SetLanguage(previous);
+        }
+    });
+
+    private static void OnUi(Action test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        test();
+    });
+
+    private static void OnUiAsync(Func<Task> test) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(test());
+    });
+
+    private static Window Show(Control content, double width = 1414, double height = 850)
+    {
+        Window window = new() { Width = width, Height = height, Content = content, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        Layout(window);
+        return window;
+    }
+
+    private static void Layout(TopLevel root)
+    {
+        Dispatcher.UIThread.RunJobs();
+        root.UpdateLayout();
+    }
+
+    private static PluginCandidateObservation Observation(string candidateId, string execution, string version, string path, string? pluginId = null) =>
+        new(candidateId, pluginId ?? PluginId, Artifact(execution), Description(version, pluginId), CandidatePath: path);
+
+    private static PluginManagementServices CreatePassiveServices(PluginProfileStore store, string directory,
+        params PluginInstallationCandidate[] files) =>
+        new(store, new PassiveCompiler(), new PassiveInventory(files), directory,
+            (_, _) => throw new InvalidOperationException("Passive UX test described a worker."),
+            (_, _, _) => throw new InvalidOperationException("Passive UX test started a worker."),
+            (_, _, _, _, _) => throw new InvalidOperationException("Passive UX test probed a source."));
+
+    private static SourceDescription Source(string id = "ux-fixture-source", string name = "UX Fixture Source")
+    {
+        string host = id + ".example.test";
+        return new(id, name, new Uri("https://" + host + "/"),
+            SourceCapabilities.ThreadRead | SourceCapabilities.OriginalMedia,
+            [new UrlRoute(SourceResourceKind.Thread, host, "/{board}/thread/{thread}", IsCanonical: true)],
+            [new HttpHostDeclaration(host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+            new("1", []));
+    }
+
+    private static PluginDescription Description(string version = "1.0.0", string? pluginId = null) =>
+        new(pluginId ?? PluginId, "UX gaps fixture", version, SdkContract.Version, "Reads a fixture source.",
+            [Source((pluginId ?? PluginId).Replace('.', '-') + "-site", "UX Fixture Source")], [], new("1", []), []);
+
+    private sealed class PassiveInventory(params PluginInstallationCandidate[] candidates) : IPluginInstallationInventory
+    {
+        public Task<PluginInventory> ScanAsync(string directory, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PluginInventory(candidates, false, Array.Empty<PluginBuildDiagnostic>()));
+    }
+
+    private sealed class PassiveCompiler : IPluginCompilationService
+    {
+        private static InvalidOperationException Fail() => new("Passive UX test invoked compilation.");
+        public Task<PluginBuildResult> BuildAsync(string sourcePath, IReadOnlyList<PluginResourceInput>? resources = null,
+            CancellationToken cancellationToken = default) => throw Fail();
+        public Task<PluginArtifact?> FindArtifactAsync(string executionRevision, CancellationToken cancellationToken = default) => throw Fail();
+        public Task<PluginCacheCleanupResult> CleanupAsync(IReadOnlySet<string> retainedExecutionRevisions,
+            IReadOnlySet<string> retainedCompilationFingerprints, TimeSpan minimumAge,
+            CancellationToken cancellationToken = default) => throw Fail();
+    }
+
+    private static PluginArtifact Artifact(string execution) =>
+        new("compile-" + execution, execution, "/fixture/" + execution + ".dll", "assembly-hash", "sdk-hash", "compiler-hash", []);
+
+    private static PluginReleaseSnapshot Release(string execution, string version, string candidateId, string configuration = "active-config") =>
+        new(candidateId, Artifact(execution), Description(version), new(configuration, new("1", []), new Dictionary<string, SettingsSnapshot>()));
+
+    private static PluginCandidateSnapshot Candidate(string execution, string version, string candidateId, string? path = null) =>
+        new(candidateId, PluginId, Artifact(execution), Description(version), true, null, path ?? "/bundled/" + candidateId + ".plugin.json");
+
+    private static PluginCatalogEntry Entry(string key, PluginReleaseSnapshot? active, PluginCandidateSnapshot candidate,
+        PluginReleaseSnapshot? pending = null, bool enabled = true, string? sourcePath = null)
+    {
+        PluginActivationSnapshot state = new(PluginId, enabled, 1, active?.CandidateId ?? candidate.CandidateId,
+            active, pending, null, null, [candidate], null);
+        return new(key, PluginId, candidate.CandidateId, sourcePath,
+            candidate.Description ?? active?.Description, state, candidate, Array.Empty<PluginBuildDiagnostic>());
+    }
+
+    private static string Root(string path, [CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "../..", path));
+}

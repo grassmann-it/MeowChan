@@ -71,6 +71,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal IPluginCompilationService CompilationService { get; }
     internal IPluginInstallationInventory Inventory { get; }
     internal PluginWorkerManager Runtime { get; }
+    /// <summary>Effective per-worker slot sharing limit applied when this session's runtime started.</summary>
+    internal int SharedPluginsPerWorkerLimit { get; }
     internal LocalTaggerModelStore LocalTaggerModels { get; }
     internal MarketplaceSession Marketplace { get; }
     internal string PluginDirectory { get; }
@@ -124,10 +126,12 @@ internal sealed partial class PluginSession : IAsyncDisposable
             CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
         };
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
+        SharedPluginsPerWorkerLimit = Math.Clamp(config.PluginSourcesPerWorker,
+            Config.PluginSourcesPerWorkerMinimum, Config.PluginSourcesPerWorkerMaximum);
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
-            MaximumSharedPluginsPerWorker = config.PluginSourcesPerWorker,
+            MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),

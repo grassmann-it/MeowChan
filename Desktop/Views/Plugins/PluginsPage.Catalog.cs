@@ -28,9 +28,11 @@ public partial class PluginsPage
     private long? _catalogReadFailedAt;
     private Task? _catalogRead;
     private bool CatalogInvalidated => Volatile.Read(ref _catalogInvalidation) != _catalogReadAt;
+    private IReadOnlyList<PluginProductionWorkerSnapshot> _allWorkers = Array.Empty<PluginProductionWorkerSnapshot>();
     private ILookup<string, PluginProductionWorkerSnapshot> _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
-    private Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message)> _workerStates = new();
+    private Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity)> _workerStates = new();
     private HashSet<string> _sdkProblems = new(StringComparer.Ordinal);
+    private string? _pluginOverviewWorkersSignature;
     private readonly Dictionary<string, PluginEntryPresentation> _listPresentations = new(StringComparer.Ordinal);
     internal event EventHandler? RowStatusChanged;
 
@@ -53,11 +55,13 @@ public partial class PluginsPage
         C<WrapPanel>("PluginAccounts").Children.Clear();
         _accountSignature = null;
         _pluginExpansionStates.Clear(); _pluginToolStates.Clear(); _pluginToolKey = null; _tested = null; _editorOptionsLoaded = false;
-        _selectedKey = _renderedKey = _settingsEntryKey = _renderedGrantsKey = _savedNoticeKey = null;
+        _selectedKey = _renderedKey = _settingsEntryKey = _renderedGrantsKey = _savedNoticeKey = _filesSignature = _olderBuildsGroup = null;
         _bulkMarks.Clear(); _bulkMode = false; _listSelection.Clear(); _selectionGroup = null;
         _pluginRows = null;
         _listPresentations.Clear(); _workerStates.Clear(); _sdkProblems.Clear();
+        _allWorkers = Array.Empty<PluginProductionWorkerSnapshot>();
         _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
+        _pluginOverviewWorkersSignature = null;
         _showDetails = false;
         Error(null); SetTestStatus(null);
         ResetListFilters();
@@ -270,20 +274,45 @@ public partial class PluginsPage
         return view;
     }
 
+    internal int EffectiveSharedPluginsPerWorker =>
+        _services?.GetSharedPluginsPerWorker?.Invoke() ?? PluginWorkerOptions.SharedPluginsPerWorkerDefault;
+
+    internal IReadOnlyList<PluginWorkerHostGroup> CurrentWorkerHostGroups() =>
+        PluginWorkerHostPresentation.Group(_allWorkers, CatalogEntries, _services?.GetSourceSiteEnabled);
+
+    internal string? WorkerHostSummaryFor(PluginCatalogEntry entry) =>
+        PluginWorkerHostPresentation.DescribeForPlugin(CurrentWorkerHostGroups(), entry.PluginId);
+
+    internal string? WorkerHostSummaryForSource(string? pluginId, string sourceId) =>
+        PluginWorkerHostPresentation.DescribeForSource(CurrentWorkerHostGroups(), pluginId, sourceId);
+
     private void UpdateLiveStatus(bool project = true)
     {
+        var previousWorkers = _allWorkers;
         var snapshot = _services?.GetProductionWorkerSnapshots?.Invoke() ?? Array.Empty<PluginProductionWorkerSnapshot>();
-        var states = new Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message)>();
-        foreach (var (owner, worker) in snapshot) states[(owner, worker.Identity)] = (worker.State, worker.FailureCode, worker.FailureMessage);
+        var states = new Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity)>();
+        foreach (var (owner, worker) in snapshot)
+            states[(owner, worker.Identity)] = (worker.State, worker.FailureCode, worker.FailureMessage, worker.ProcessId, worker.SharingGroup, worker.SlotCapacity);
         var sdk = _groups.Select(group => group.First()).Where(entry => entry.PluginId != null && entry.Activation is { Enabled: true, Active: { } active }
             && _services?.HasSdkMismatch?.Invoke(entry.PluginId, active.ExecutionRevision) == true).Select(entry => entry.PluginId!).ToHashSet(StringComparer.Ordinal);
         var changed = _workerStates.Where(pair => !states.TryGetValue(pair.Key, out var state) || state != pair.Value).Select(pair => pair.Key.Owner)
             .Concat(states.Where(pair => !_workerStates.TryGetValue(pair.Key, out var state) || state != pair.Value).Select(pair => pair.Key.Owner))
             .Concat(_sdkProblems.Except(sdk)).Concat(sdk.Except(_sdkProblems)).ToHashSet(StringComparer.Ordinal);
-        _workers = snapshot.ToLookup(worker => worker.PluginId, StringComparer.Ordinal);
+        _allWorkers = snapshot.ToArray();
+        _workers = _allWorkers.ToLookup(worker => worker.PluginId, StringComparer.Ordinal);
         _workerStates = states;
         _sdkProblems = sdk;
         if (changed.Count == 0) return;
+        // Any plugin sharing a worker PID with a changed slot also gets its peer list refreshed.
+        HashSet<int> affectedPids = previousWorkers.Concat(_allWorkers)
+            .Where(item => changed.Contains(item.PluginId) && item.Worker.ProcessId is > 0)
+            .Select(item => item.Worker.ProcessId!.Value)
+            .ToHashSet();
+        if (affectedPids.Count > 0)
+        {
+            foreach (var item in previousWorkers.Concat(_allWorkers))
+                if (item.Worker.ProcessId is int pid && affectedPids.Contains(pid)) changed.Add(item.PluginId);
+        }
         foreach (string owner in changed)
             foreach (var entry in _groups["plugin:" + owner]) _listPresentations.Remove(entry.Key);
         if (!project) return;
@@ -294,6 +323,11 @@ public partial class PluginsPage
             _technicalEntry = null;
             RenderDetails();
         }
+        else if (C<Border>("PluginOverviewPanel").IsVisible)
+        {
+            RenderPluginOverviewWorkers();
+        }
         RowStatusChanged?.Invoke(this, EventArgs.Empty);
+        PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
 }

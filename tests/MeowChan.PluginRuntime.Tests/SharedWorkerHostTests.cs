@@ -71,6 +71,12 @@ public sealed class SharedWorkerHostTests
         int sharedPid = Assert.IsType<int>(chan.Snapshot.ProcessId);
         Assert.Equal(sharedPid, booru.Snapshot.ProcessId);
         Assert.Equal(sharedPid, fixture.Snapshot.ProcessId);
+        Assert.Equal("bundled-sources", chan.Snapshot.SharingGroup);
+        Assert.Equal(8, chan.Snapshot.SlotCapacity);
+        Assert.Equal("bundled-sources", booru.Snapshot.SharingGroup);
+        Assert.Equal(8, booru.Snapshot.SlotCapacity);
+        Assert.Equal("bundled-sources", fixture.Snapshot.SharingGroup);
+        Assert.Equal(8, fixture.Snapshot.SlotCapacity);
         Assert.Equal(3, new[] { chan.Identity.InstanceId, booru.Identity.InstanceId, fixture.Identity.InstanceId }.Distinct().Count());
         Assert.Single(Directory.GetDirectories(workspace.Path));
 
@@ -119,6 +125,10 @@ public sealed class SharedWorkerHostTests
             await using IPluginWorkerClient second = await singlePerWorker.StartAsync(launch, ArtifactFromPath(fixtureDll, "fixture-ded"),
                 ConfigFor("cfg-2", "fixture", "danbooru"), services, sharingGroup: "bundled-sources");
             Assert.NotEqual(first.Snapshot.ProcessId, second.Snapshot.ProcessId);
+            Assert.Null(first.Snapshot.SharingGroup);
+            Assert.Equal(1, first.Snapshot.SlotCapacity);
+            Assert.Null(second.Snapshot.SharingGroup);
+            Assert.Equal(1, second.Snapshot.SlotCapacity);
         }
 
         await using (PluginWorkerManager mixed = new(new() { MaximumSharedPluginsPerWorker = 8 }))
@@ -133,6 +143,12 @@ public sealed class SharedWorkerHostTests
             Assert.NotEqual(sharedSource.Snapshot.ProcessId, dedicatedFilter.Snapshot.ProcessId);
             Assert.NotEqual(sharedSource.Snapshot.ProcessId, dedicatedLocal.Snapshot.ProcessId);
             Assert.NotEqual(dedicatedFilter.Snapshot.ProcessId, dedicatedLocal.Snapshot.ProcessId);
+            Assert.Equal("bundled-sources", sharedSource.Snapshot.SharingGroup);
+            Assert.Equal(8, sharedSource.Snapshot.SlotCapacity);
+            Assert.Null(dedicatedFilter.Snapshot.SharingGroup);
+            Assert.Equal(1, dedicatedFilter.Snapshot.SlotCapacity);
+            Assert.Null(dedicatedLocal.Snapshot.SharingGroup);
+            Assert.Equal(1, dedicatedLocal.Snapshot.SlotCapacity);
         }
     }
 

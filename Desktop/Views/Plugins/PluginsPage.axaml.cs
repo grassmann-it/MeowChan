@@ -205,6 +205,7 @@ public partial class PluginsPage : UserControl, IDisposable
             ClosePluginActionMenu();
             _listPresentations.Clear();
             _pluginRows = null;
+            _pluginOverviewWorkersSignature = null;
             Localize(); RenderError(); RenderList(); RenderDetails(); RenderPluginProbeResult();
             RowStatusChanged?.Invoke(this, EventArgs.Empty);
         });
@@ -214,6 +215,7 @@ public partial class PluginsPage : UserControl, IDisposable
         foreach ((string name, string key) in new[]
         {
             ("PluginsTitle","nav.sources"),("PluginsSubtitle","sources.subtitle"),("PluginsEmpty","plugins.empty"),
+            ("PluginOverviewWorkersTitle","plugins.workerHost.title"),("PluginOverviewHint","plugins.choosePlugin"),
             ("PluginTestHint","plugins.testHint"),("PluginEditorHint","plugins.editorHint"),
             ("PluginSourceToolsHeading","plugins.sourceTools")
         }) C<TextBlock>(name).Text = name == "PluginEditorHint" ? Texts.T(key, string.Empty) : Texts.T(key);
@@ -339,14 +341,18 @@ public partial class PluginsPage : UserControl, IDisposable
             string.Join(" · ", presentation.Filters.Select(filter => filter.Name)) }.Where(value => !string.IsNullOrEmpty(value)));
         C<TextBlock>("PluginCapabilities").Text = functions;
         C<TextBlock>("PluginCapabilities").IsVisible = functions.Length > 0;
-        C<TextBlock>("PluginStatus").Text = PluginContentPresentation.DescribeStatus(presentation);
+        TextBlock statusLine = C<TextBlock>("PluginStatus");
+        statusLine.Text = PluginContentPresentation.DescribeStatus(presentation);
+        // The status card carries the primary state; show the secondary badge line only for extra states it does not name.
+        statusLine.IsVisible = presentation.IsRollbackPinned || presentation.HasExplicitlyReviewedSdkTransition
+            || (presentation.PendingKind != PluginPendingKind.None && !presentation.IsPendingCandidateBuild);
         RenderLifecycle(entry, presentation);
         RenderFileChoices(entry);
         C<Desktop.Controls.StatFooterRow>("PluginStats").Update(PluginCardStats.Items(presentation, GroupMembers(entry).Count(Included),
             PluginActivityTracker.IsBusy(presentation)));
         RenderPluginAccounts(entry, presentation);
         RefreshPluginAttention(entry, presentation);
-        string hint = PluginContentPresentation.DescribeStatusHint(presentation);
+        string hint = FilterStatusHint(presentation, C<TextBlock>("PluginAttention").Text, C<TextBlock>("PluginLifecycleNext").Text);
         C<TextBlock>("PluginStatusHint").Text = hint;
         C<TextBlock>("PluginStatusHint").IsVisible = hint.Length > 0;
         C<StackPanel>("PluginSourceExpander").IsVisible = entry.SourcePath != null;
@@ -374,6 +380,7 @@ public partial class PluginsPage : UserControl, IDisposable
         draftSummary.IsVisible = hasDraft;
         draftSummary.Classes.Set("workspace-error", stale);
         SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
+        C<Button>("PluginSave").Classes.Set("primary", draft?.Dirty == true && !stale);
         SetAction("PluginDiscard", "plugins.reason.noDraft", draft != null);
         ShowReasons("PluginDraftReasons", "PluginSave", "PluginDiscard");
         RefreshPluginActions();
@@ -443,6 +450,7 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ContentControl>("SourceContentHost").IsVisible = sources && (!_narrow || !showingSourcePlugin);
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
+        UpdateListEmptySpan();
         FitHeaderActions();
         C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
         if (showingSourcePlugin) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
@@ -491,6 +499,7 @@ public partial class PluginsPage : UserControl, IDisposable
         if (!C<Button>("PluginBack").IsEffectivelyVisible || IsDiscardConfirmationOpen) return false;
         if (ShowingSourcePluginDetails) return ReturnToSourceOverview();
         _showDetails = false;
+        _olderBuildsGroup = null;
         ApplyPaneVisibility();
         PluginList.SelectId(CardKey(Selected?.Key), reveal: true);
         FocusListOrFilter();
@@ -499,7 +508,7 @@ public partial class PluginsPage : UserControl, IDisposable
     private void OnCategoryChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_refreshing) return;
-        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false;
+        ClosePluginActionMenu(); CancelDiscardConfirmation(); _showDetails = false; _olderBuildsGroup = null;
         _bulkMarks.Clear();
         _pluginRows = null;
         RenderList();
