@@ -12,7 +12,7 @@ public sealed class HiddenMemoryTrimTests
     {
         long now = 0;
         int returns = 0;
-        PixelBufferRelease release = new(() => now, () => returns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => returns++);
         release.Configure(30);
 
         release.Check();
@@ -50,7 +50,7 @@ public sealed class HiddenMemoryTrimTests
     {
         long now = 0;
         List<string> order = new();
-        PixelBufferRelease release = new(() => now, () => order.Add("return"));
+        PixelBufferRelease release = CreateRelease(() => now, () => order.Add("return"));
         release.Configure(30);
         using IDisposable registration = release.Register(() => 0, () => { order.Add("release"); return 1; });
 
@@ -65,7 +65,7 @@ public sealed class HiddenMemoryTrimTests
     public void ADelayOfZeroReturnsMemoryWhenTheWindowIsHidden()
     {
         int returns = 0;
-        PixelBufferRelease release = new(() => 0, () => returns++);
+        PixelBufferRelease release = CreateRelease(() => 0, () => returns++);
         release.Configure(0);
         release.SetWindowHidden(true);
         Assert.Equal(1, returns);
@@ -79,7 +79,7 @@ public sealed class HiddenMemoryTrimTests
         long now = 0;
         int returns = 0;
         (int Active, long Finished) downloads = (0, 100);
-        PixelBufferRelease release = new(() => now, () => returns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => returns++);
         release.Configure(30, downloadTrimAfterJobs: 4);
         release.SetWindowHidden(true, () => downloads);
 
@@ -92,7 +92,9 @@ public sealed class HiddenMemoryTrimTests
         // A short additional download can finish between timer checks.
         downloads = (0, 105);
         Check(80, expected: 1);
-        Check(110, expected: 2);
+        Check(110, expected: 1);
+        Check(149, expected: 1);
+        Check(150, expected: 2);
         Check(160, expected: 2);
 
         downloads = (0, 108);
@@ -100,8 +102,9 @@ public sealed class HiddenMemoryTrimTests
         Check(200, expected: 2);
         downloads = (0, 109);
         Check(210, expected: 2);
-        release.SetWindowHidden(false);
-        Check(250, expected: 2);
+        Check(269, expected: 2);
+        Check(270, expected: 3);
+        Check(400, expected: 3);
 
         void Check(int seconds, int expected)
         {
@@ -112,41 +115,98 @@ public sealed class HiddenMemoryTrimTests
     }
 
     [Fact]
-    public void FirstHiddenTrimWaitsForRunningDownloadsAndRepeatTrimsCanBeDisabled()
+    public void FirstHiddenTrimRunsDuringDownloadsAndRepeatTrimsCanBeDisabled()
     {
         long now = 0;
         int returns = 0;
         (int Active, long Finished) downloads = (2, 0);
-        PixelBufferRelease release = new(() => now, () => returns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => returns++);
         release.Configure(30, downloadTrimAfterJobs: 0);
         release.SetWindowHidden(true, () => downloads);
         now = 30_000;
-        release.Check();
-        Assert.Equal(0, returns);
-
-        downloads = (0, 2);
-        release.Check();
-        now = 60_000;
         release.Check();
         Assert.Equal(1, returns);
 
         downloads = (0, 100);
         release.Check();
-        now = 90_000;
+        now = 200_000;
         release.Check();
         Assert.Equal(1, returns);
     }
 
     [Fact]
-    public void TheTrimCompletesAndLeavesTheProcessUsable()
+    public void ShowingAndHidingAgainInvalidatesTheQueuedWorker()
     {
-        long before = HiddenMemoryTrim.Runs;
+        Queue<Action> workers = new();
+        int returns = 0;
+        PixelBufferRelease release = CreateRelease(() => 0, () => returns++, workers.Enqueue);
+        release.Configure(0);
+        release.SetWindowHidden(true);
+        release.Check();
+        Assert.Single(workers);
+
+        release.SetWindowHidden(false);
+        release.SetWindowHidden(true);
+        workers.Dequeue()();
+        Assert.Equal(0, returns);
+
+        release.Check();
+        workers.Dequeue()();
+        Assert.Equal(1, returns);
+    }
+
+    [Fact]
+    public void ANewDownloadCancelsAQueuedWaveTrimAndZeroDelayStillRequiresQuiet()
+    {
+        Queue<Action> workers = new();
+        long now = 0;
+        int returns = 0;
+        (int Active, long Finished) downloads = (0, 0);
+        PixelBufferRelease release = CreateRelease(() => now, () => returns++, workers.Enqueue);
+        release.Configure(0, downloadTrimAfterJobs: 1);
+        release.SetWindowHidden(true, () => downloads);
+        workers.Dequeue()();
+
+        now = 120_000;
+        downloads = (0, 1);
+        release.Check();
+        now = 134_999;
+        release.Check();
+        Assert.Empty(workers);
+        now = 135_000;
+        release.Check();
+        Assert.Single(workers);
+
+        downloads = (1, 1);
+        workers.Dequeue()();
+        Assert.Equal(1, returns);
+
+        downloads = (0, 2);
+        release.Check();
+        now = 150_000;
+        release.Check();
+        workers.Dequeue()();
+        Assert.Equal(2, returns);
+        release.Check();
+        Assert.Empty(workers);
+    }
+
+    [Fact]
+    public void TheTrimWorkerChecksEligibilityBeforeDoingAnyWork()
+    {
+        Assert.False(HiddenMemoryTrim.Run(() => false));
         byte[] kept = new byte[256 * 1024];
         kept[^1] = 7;
 
-        HiddenMemoryTrim.Run();
-
-        Assert.Equal(before + 1, HiddenMemoryTrim.Runs);
+        Assert.True(HiddenMemoryTrim.Run(() => true));
         Assert.Equal(7, kept[^1]);
     }
+
+    private static PixelBufferRelease CreateRelease(Func<long> now, Action returned, Action<Action>? queue = null)
+        => new(now, queue ?? (work => work()), canTrim =>
+        {
+            if (!canTrim()) return false;
+            returned();
+            return true;
+        });
 }

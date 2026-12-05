@@ -410,10 +410,16 @@ internal sealed class PixelBufferRelease
     private readonly object _gate = new();
     private readonly List<Target> _targets = new();
     private readonly Func<long> _now;
-    private readonly Action? _afterHiddenRelease;
+    private readonly Action<Action>? _queueTrim;
+    private readonly Func<Func<bool>, bool> _returnMemory;
+    private const long MinimumDownloadQuietMilliseconds = 15_000;
+    private const long DownloadTrimCooldownMilliseconds = 120_000;
     private long _delayMilliseconds = Config.PixelBufferReleaseSecondsDefault * 1000L;
     private long? _hiddenSince;
+    private long _visibilityVersion;
     private bool _hiddenReleaseDone;
+    private bool _trimQueued;
+    private long _lastTrimAt;
     private int _downloadTrimAfterJobs = Config.DownloadTrimAfterJobsDefault;
     private Func<(int Active, long Finished)>? _downloadProgress;
     private long _downloadJobsAtLastTrim;
@@ -422,19 +428,20 @@ internal sealed class PixelBufferRelease
     private static Timer? _timer;
 
     /// <param name="now">Milliseconds of a monotonic clock. Only the shared instance starts the periodic timer.</param>
-    /// <param name="afterHiddenRelease">
-    /// Called after preview release for a sufficiently long hide, and again after enough download jobs drain.
-    /// The shared instance uses <see cref="HiddenMemoryTrim"/> to return memory to the operating system.
-    /// </param>
-    internal PixelBufferRelease(Func<long>? now = null, Action? afterHiddenRelease = null)
+    /// <param name="queueTrim">Dispatches a memory return after preview release.</param>
+    /// <param name="returnMemory">Performs the memory return only while its eligibility check passes.</param>
+    internal PixelBufferRelease(Func<long>? now = null, Action<Action>? queueTrim = null,
+        Func<Func<bool>, bool>? returnMemory = null)
     {
         _now = now ?? (() => Environment.TickCount64);
-        _afterHiddenRelease = afterHiddenRelease;
+        _queueTrim = queueTrim;
+        _returnMemory = returnMemory ?? HiddenMemoryTrim.Run;
     }
 
     private static PixelBufferRelease CreateShared()
     {
-        PixelBufferRelease release = new(afterHiddenRelease: HiddenMemoryTrim.Request);
+        PixelBufferRelease release = new(queueTrim: static work =>
+            ThreadPool.UnsafeQueueUserWorkItem(static callback => callback(), work, preferLocal: false));
         release._targets.Add(new Target(() => MediaTileThumbnails.Cache.OpenLeases, MediaTileThumbnails.Cache.ReleaseUnused));
         release._targets.Add(new Target(() => GalleryImageCache.Shared.OpenLeases, GalleryImageCache.Shared.ReleaseUnused));
         return release;
@@ -468,7 +475,7 @@ internal sealed class PixelBufferRelease
         return new Registration(this, target);
     }
 
-    /// <summary>The main window was hidden (tray, minimized) or shown again; with a delay of 0 a hide releases at once.</summary>
+    /// <summary>The main window was hidden (tray, minimized) or shown again.</summary>
     internal void SetWindowHidden(bool hidden, Func<(int Active, long Finished)>? downloadProgress = null)
     {
         bool now;
@@ -476,12 +483,13 @@ internal sealed class PixelBufferRelease
         {
             if (hidden == _hiddenSince.HasValue) return;
             _hiddenSince = hidden ? _now() : null;
+            _visibilityVersion++;
             _hiddenReleaseDone = false;
             _downloadProgress = hidden ? downloadProgress : null;
             (int active, long finished) = _downloadProgress?.Invoke() ?? default;
             _downloadJobsAtLastTrim = _lastObservedDownloadJobs = finished;
             _downloadsQuietSince = active == 0 ? _hiddenSince : null;
-            now = hidden && _delayMilliseconds == 0;
+            now = hidden && _delayMilliseconds == 0 && !ReferenceEquals(this, Shared);
         }
         if (now) Check();
     }
@@ -514,26 +522,68 @@ internal sealed class PixelBufferRelease
             catch (Exception) { } // A failing set must not stop the others; it is tried again after its next use.
         }
         // After the release, so that what was just dropped is part of what goes back to the system.
-        if (_afterHiddenRelease != null && TryClaimMemoryReturn()) _afterHiddenRelease();
+        if (_queueTrim != null) QueueMemoryReturnIfDue();
         return released;
     }
 
-    private bool TryClaimMemoryReturn()
+    private void QueueMemoryReturnIfDue()
     {
+        long visibility, finished;
+        bool afterDownloads;
         lock (_gate)
         {
             long now = _now();
-            if (_hiddenSince is not { } hidden || now - hidden < _delayMilliseconds) return false;
-            (int active, long finished) = _downloadProgress?.Invoke() ?? default;
-            if (active > 0) _downloadsQuietSince = null;
-            else if (_downloadsQuietSince == null || finished != _lastObservedDownloadJobs) _downloadsQuietSince = now;
-            _lastObservedDownloadJobs = finished;
-            if (_downloadsQuietSince is not { } quiet || now - quiet < _delayMilliseconds) return false;
-            if (_hiddenReleaseDone && (_downloadTrimAfterJobs == 0 || finished - _downloadJobsAtLastTrim < _downloadTrimAfterJobs))
-                return false;
-            _hiddenReleaseDone = true;
-            _downloadJobsAtLastTrim = finished;
-            return true;
+            if (_hiddenSince is not { } hidden) return;
+            ObserveDownloadProgressLocked(now);
+            if (_trimQueued || now - hidden < _delayMilliseconds) return;
+            afterDownloads = _hiddenReleaseDone;
+            if (afterDownloads && !IsDownloadTrimDueLocked(now)) return;
+            visibility = _visibilityVersion;
+            finished = _lastObservedDownloadJobs;
+            _trimQueued = true;
+        }
+
+        _queueTrim!(() =>
+        {
+            try
+            {
+                if (!_returnMemory(CanTrim)) return;
+                lock (_gate)
+                {
+                    if (visibility != _visibilityVersion) return;
+                    _hiddenReleaseDone = true;
+                    if (afterDownloads) _downloadJobsAtLastTrim = finished;
+                    _lastTrimAt = _now();
+                }
+            }
+            catch (Exception) { } // Memory return is best-effort.
+            finally { lock (_gate) _trimQueued = false; }
+        });
+
+        bool CanTrim()
+        {
+            lock (_gate)
+            {
+                long now = _now();
+                if (visibility != _visibilityVersion || _hiddenSince is not { } hidden || now - hidden < _delayMilliseconds)
+                    return false;
+                if (!afterDownloads) return true;
+                ObserveDownloadProgressLocked(now);
+                return _lastObservedDownloadJobs == finished && IsDownloadTrimDueLocked(now);
+            }
         }
     }
+
+    private void ObserveDownloadProgressLocked(long now)
+    {
+        (int active, long finished) = _downloadProgress?.Invoke() ?? default;
+        if (active > 0) _downloadsQuietSince = null;
+        else if (_downloadsQuietSince == null || finished != _lastObservedDownloadJobs) _downloadsQuietSince = now;
+        _lastObservedDownloadJobs = finished;
+    }
+
+    private bool IsDownloadTrimDueLocked(long now) =>
+        _downloadTrimAfterJobs > 0 && _lastObservedDownloadJobs - _downloadJobsAtLastTrim >= _downloadTrimAfterJobs
+        && _downloadsQuietSince is { } quiet && now - quiet >= Math.Max(_delayMilliseconds, MinimumDownloadQuietMilliseconds)
+        && now - _lastTrimAt >= DownloadTrimCooldownMilliseconds;
 }

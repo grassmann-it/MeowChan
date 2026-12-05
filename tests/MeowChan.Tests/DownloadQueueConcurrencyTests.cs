@@ -7,6 +7,45 @@ namespace MeowChan.Tests;
 public sealed partial class DownloadQueueTests
 {
     [Fact]
+    public async Task TrayProgressDoesNotWaitForTheQueueStateLock()
+    {
+        using TempDirectory directory = new();
+        using GatedMediaHandler handler = new();
+        using StubImageBoard board = new(handler);
+        await using DownloadQueue queue = new(1, UnthrottledBandwidth);
+        Assert.True(queue.TryEnqueue(CreateItem(board, Thread(board, 1), directory, "media.bin", "media")));
+        await handler.WaitForStartsAsync(1);
+
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object stateLock = typeof(DownloadQueue).GetField("_stateLock", flags)!.GetValue(queue)!;
+        TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim unlock = new();
+        Task holder = Task.Run(() =>
+        {
+            lock (stateLock)
+            {
+                locked.SetResult();
+                unlock.Wait(TestWait.Timeout);
+            }
+        });
+        try
+        {
+            await locked.Task.WaitAsync(TestWait.Timeout);
+            var progress = await Task.Run(queue.GetMemoryTrimProgress).WaitAsync(TestWait.Timeout);
+            Assert.False(holder.IsCompleted);
+            Assert.Equal((1, 0L), progress);
+        }
+        finally
+        {
+            unlock.Set();
+            await holder.WaitAsync(TestWait.Timeout);
+        }
+        handler.Release(1);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        Assert.Equal((0, 1L), queue.GetMemoryTrimProgress());
+    }
+
+    [Fact]
     public async Task SourceLimitDrainsExistingReservationsAndLeavesGlobalSlotsForOtherSources()
     {
         using TempDirectory directory = new();

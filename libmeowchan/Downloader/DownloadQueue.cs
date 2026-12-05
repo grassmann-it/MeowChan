@@ -89,6 +89,7 @@ public partial class DownloadQueue : IAsyncDisposable
     private int _maxParallelDownloads;
     private int _activeDownloads;
     private int _activeDownloadJobs;
+    private int _publishedActiveDownloadJobs;
     private long _finishedDownloadJobs;
     private long _receivedMediaBytes;
     private bool _stopping;
@@ -1005,9 +1006,7 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     internal (int Active, long Finished) GetMemoryTrimProgress()
-    {
-        lock (_stateLock) return (_activeDownloadJobs, _finishedDownloadJobs);
-    }
+        => (Volatile.Read(ref _publishedActiveDownloadJobs), Interlocked.Read(ref _finishedDownloadJobs));
 
     /// <summary>
     /// Atomically reserves a job. Returns false for a duplicate, a stopped queue,
@@ -1933,6 +1932,8 @@ public partial class DownloadQueue : IAsyncDisposable
             _activeDownloadsBySource[source] = _activeDownloadsBySource.GetValueOrDefault(source) + 1;
             ready.Add(job);
         }
+        // Publish after dispatch so a replacement worker does not appear as a momentary idle period.
+        Volatile.Write(ref _publishedActiveDownloadJobs, _activeDownloadJobs);
         PulseCapacityLocked();
         return ready;
     }
@@ -2219,11 +2220,7 @@ public partial class DownloadQueue : IAsyncDisposable
             lock (_stateLock)
             {
                 _activeDownloads--;
-                if (job.Verification == null)
-                {
-                    _activeDownloadJobs--;
-                    _finishedDownloadJobs++;
-                }
+                if (job.Verification == null) _activeDownloadJobs--;
                 string source = job.Identity.Thread.Source;
                 int remainingForSource = _activeDownloadsBySource[source] - 1;
                 if (remainingForSource == 0) _activeDownloadsBySource.Remove(source);
@@ -2258,6 +2255,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 }
                 else
                 {
+                    if (job.Verification == null) Interlocked.Increment(ref _finishedDownloadJobs);
                     _jobs.Remove(job.Identity);
                     DetachFilter(job);
                     job.ThreadState.OutstandingJobs--;
