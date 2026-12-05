@@ -119,8 +119,10 @@ public partial class PluginsPage
         BuildChoice? startup = currentMember != null && !ReferenceEquals(startupMember, currentMember)
             ? new(startupMember.Key, BuildRowText(view.Pending, startupMember, false, true), startupMember.LoaderPath, startupMember, false)
             : null;
+        // The startup choice is labelled above; an older build is never the selected file just because it is the page's
+        // current detail key, otherwise a clicked older build and the startup row both say "selected".
         BuildChoice[] older = members.Where(member => !ReferenceEquals(member, topMember) && member.Key != startup?.Key)
-            .Select(member => new BuildChoice(member.Key, BuildRowText(null, member, false, member.Key == entry.Key), member.LoaderPath, member, false))
+            .Select(member => new BuildChoice(member.Key, BuildRowText(null, member, false, false), member.LoaderPath, member, false))
             .OrderByDescending(choice => BuildTimestamp(choice.Entry))
             .ThenBy(choice => choice.Label, StringComparer.CurrentCulture)
             .ToArray();
