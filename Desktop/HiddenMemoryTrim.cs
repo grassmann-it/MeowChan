@@ -8,7 +8,7 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class HiddenMemoryTrim
 {
-    private static int _postBurstRunning;
+    private static int _running;
     private static long _runs;
     private static long _postBurstRuns;
     private static volatile bool _nativeTrimUnavailable;
@@ -18,11 +18,16 @@ internal static class HiddenMemoryTrim
 
     internal static bool Run(Func<bool> canTrim)
     {
-        if (!canTrim()) return false;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
-        if (canTrim()) TrimNativeHeap();
-        Interlocked.Increment(ref _runs);
-        return true;
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return false;
+        try
+        {
+            if (!canTrim()) return false;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
+            if (canTrim()) TrimNativeHeap();
+            Interlocked.Increment(ref _runs);
+            return true;
+        }
+        finally { Volatile.Write(ref _running, 0); }
     }
 
     /// <summary>
@@ -30,20 +35,28 @@ internal static class HiddenMemoryTrim
     /// </summary>
     internal static void RequestPostBurstTrim()
     {
-        if (Interlocked.CompareExchange(ref _postBurstRunning, 1, 0) != 0) return;
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         ThreadPool.UnsafeQueueUserWorkItem(static _ =>
         {
             try { RunPostBurstTrim(); }
             catch (Exception) { }
-            finally { Volatile.Write(ref _postBurstRunning, 0); }
+            finally { Volatile.Write(ref _running, 0); }
         }, null);
     }
 
     internal static void RunPostBurstTrim()
     {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        TrimNativeHeap();
+        CollectAndTrim();
         Interlocked.Increment(ref _postBurstRuns);
+    }
+
+    private static void CollectAndTrim()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        // Native buffers owned by finalized HTTP/TLS, SQLite or preview handles are freed here before trimming arenas.
+        GC.WaitForPendingFinalizers();
+        TrimNativeHeap();
     }
 
     private static void TrimNativeHeap()

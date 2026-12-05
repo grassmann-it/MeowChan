@@ -7039,6 +7039,10 @@
     "media.albums.conflict": "Alba se změnila. Zkontrolujte aktuální obsah a zkuste to znovu.",
     "media.albums.galleryUnavailable": "V galerii nejsou dostupná žádná média z tohoto alba.",
     "media.albums.deleteConfirm": "Smazat album",
-    "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně."
+    "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně.",
+    "budgets.downloadWaveTrimThresholdMiB": "Vrátit paměť po vlnách stahování (MiB)",
+    "budgets.downloadWaveTrimThresholdMiBHint": "Je-li okno viditelné, po dokončení stahování uvolní manifesty v mezipaměti a vrátí nevyužitou paměť systému, jakmile se zpracuje alespoň tolik MiB (nebo nastavený počet úloh). 0 vypne uvolňování po stahování při viditelném okně. Výchozí: {0} MiB. Rozsah: {1}–{2} MiB.",
+    "budgets.downloadWaveTrimDelaySeconds": "Klidová prodleva před vrácením paměti po stahování (sekundy)",
+    "budgets.downloadWaveTrimDelaySecondsHint": "Jak dlouho musí být stahování při viditelném okně zcela nečinné, než se paměť zkompaktuje a vrátí systému. Nové stahování čekání zruší. 0 proběhne hned po skončení vlny. Výchozí: {0} s. Rozsah: {1}–{2} s."
   }
 }

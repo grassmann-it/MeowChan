@@ -425,6 +425,7 @@ internal sealed class PixelBufferRelease
     private long _downloadJobsAtLastTrim;
     private long _lastObservedDownloadJobs;
     private long? _downloadsQuietSince;
+    private long? _hiddenWaveFinishedAt;
     private static Timer? _timer;
 
     /// <param name="now">Milliseconds of a monotonic clock. Only the shared instance starts the periodic timer.</param>
@@ -485,6 +486,7 @@ internal sealed class PixelBufferRelease
             _hiddenSince = hidden ? _now() : null;
             _visibilityVersion++;
             _hiddenReleaseDone = false;
+            _hiddenWaveFinishedAt = null;
             _downloadProgress = hidden ? downloadProgress : null;
             (int active, long finished) = _downloadProgress?.Invoke() ?? default;
             _downloadJobsAtLastTrim = _lastObservedDownloadJobs = finished;
@@ -500,15 +502,10 @@ internal sealed class PixelBufferRelease
     /// </summary>
     internal void RearmHiddenMemoryReturn()
     {
-        bool now;
         lock (_gate)
         {
-            if (!_hiddenSince.HasValue) return;
-            _hiddenSince = _now();
-            _hiddenReleaseDone = false;
-            now = _delayMilliseconds == 0;
+            if (_hiddenSince.HasValue) _hiddenWaveFinishedAt = _now();
         }
-        if (now) Check();
     }
 
     /// <summary>One check (the timer calls it; tests call it with their clock). Returns the previews released.</summary>
@@ -546,6 +543,7 @@ internal sealed class PixelBufferRelease
     private void QueueMemoryReturnIfDue()
     {
         long visibility, finished;
+        long? waveFinishedAt;
         bool afterDownloads;
         lock (_gate)
         {
@@ -557,6 +555,7 @@ internal sealed class PixelBufferRelease
             if (afterDownloads && !IsDownloadTrimDueLocked(now)) return;
             visibility = _visibilityVersion;
             finished = _lastObservedDownloadJobs;
+            waveFinishedAt = _hiddenWaveFinishedAt;
             _trimQueued = true;
         }
 
@@ -569,7 +568,11 @@ internal sealed class PixelBufferRelease
                 {
                     if (visibility != _visibilityVersion) return;
                     _hiddenReleaseDone = true;
-                    if (afterDownloads) _downloadJobsAtLastTrim = finished;
+                    if (afterDownloads)
+                    {
+                        _downloadJobsAtLastTrim = finished;
+                        if (_hiddenWaveFinishedAt == waveFinishedAt) _hiddenWaveFinishedAt = null;
+                    }
                     _lastTrimAt = _now();
                 }
             }
@@ -586,7 +589,8 @@ internal sealed class PixelBufferRelease
                     return false;
                 if (!afterDownloads) return true;
                 ObserveDownloadProgressLocked(now);
-                return _lastObservedDownloadJobs == finished && IsDownloadTrimDueLocked(now);
+                return _lastObservedDownloadJobs == finished && _hiddenWaveFinishedAt == waveFinishedAt
+                    && IsDownloadTrimDueLocked(now);
             }
         }
     }
@@ -600,7 +604,9 @@ internal sealed class PixelBufferRelease
     }
 
     private bool IsDownloadTrimDueLocked(long now) =>
-        _downloadTrimAfterJobs > 0 && _lastObservedDownloadJobs - _downloadJobsAtLastTrim >= _downloadTrimAfterJobs
-        && _downloadsQuietSince is { } quiet && now - quiet >= Math.Max(_delayMilliseconds, MinimumDownloadQuietMilliseconds)
+        (_downloadTrimAfterJobs > 0 && _lastObservedDownloadJobs - _downloadJobsAtLastTrim >= _downloadTrimAfterJobs
+            || _hiddenWaveFinishedAt.HasValue)
+        && _downloadsQuietSince is { } quiet
+        && now - Math.Max(quiet, _hiddenWaveFinishedAt ?? quiet) >= Math.Max(_delayMilliseconds, MinimumDownloadQuietMilliseconds)
         && now - _lastTrimAt >= DownloadTrimCooldownMilliseconds;
 }

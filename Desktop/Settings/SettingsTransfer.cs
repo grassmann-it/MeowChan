@@ -155,6 +155,8 @@ public static class SettingsTransfer
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs,
+            DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB,
+            DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds,
             SlashTagSuggestionCount = source.SlashTagSuggestionCount,
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,

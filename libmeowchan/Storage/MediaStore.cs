@@ -459,13 +459,18 @@ public sealed partial class MediaStore
                 RegularProfileFileIdentity? publishedStamp = null;
                 RegularProfileFileIdentity? originalProof = null;
                 MediaActualIntegrity actual = Actual(digest);
-                var bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
+                Dictionary<string, List<MediaAttachmentBinding>> bindingsByFileName = BoundOriginalsByFileName(manifestRead.Manifest);
 
-                bool HasConflictingBinding(string path) => System.Linq.Enumerable.Any(bindingsByFileName[Path.GetFileName(path)],
-                    binding => !MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual));
+                bool HasConflictingBinding(string path)
+                {
+                    if (!bindingsByFileName.TryGetValue(Path.GetFileName(path), out List<MediaAttachmentBinding>? bound)) return false;
+                    foreach (MediaAttachmentBinding binding in bound)
+                        if (!MediaIntegrityValidation.MatchesMeasured(binding.Actual, actual)) return true;
+                    return false;
+                }
 
                 // New revisions may share verified bytes. A missing original still owns its name.
-                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.Contains(Path.GetFileName(path))
+                bool IsReservedForBoundOriginal(string path) => bindingsByFileName.ContainsKey(Path.GetFileName(path))
                     && (!File.Exists(path) || HasConflictingBinding(path));
 
                 bool destinationReserved = IsReservedForBoundOriginal(destination);
@@ -1188,22 +1193,66 @@ public sealed partial class MediaStore
         }
     }
 
+    internal int VerifiedFileCacheCount
+    {
+        get
+        {
+            lock (_verificationCacheSync) return _verifiedFiles.Count;
+        }
+    }
+
+    internal void PruneExpiredVerifiedFiles()
+    {
+        lock (_verificationCacheSync)
+        {
+            if (_verifiedFiles.Count == 0)
+            {
+                _verifiedFiles.TrimExcess();
+                return;
+            }
+            PruneExpiredVerifiedFilesLocked();
+            _verifiedFiles.TrimExcess();
+        }
+    }
+
+    private void PruneExpiredVerifiedFilesLocked()
+    {
+        List<string>? expired = null;
+        foreach (KeyValuePair<string, VerifiedFile> entry in _verifiedFiles)
+        {
+            TimeSpan age = _timeProvider.GetElapsedTime(entry.Value.VerifiedAtTimestamp);
+            if (age < TimeSpan.Zero || age >= VerificationCacheLifetime)
+            {
+                expired ??= new List<string>();
+                expired.Add(entry.Key);
+            }
+        }
+        if (expired != null)
+        {
+            foreach (string key in expired) _verifiedFiles.Remove(key);
+        }
+    }
+
     private void RememberVerifiedFile(string key, VerificationFingerprint fingerprint, FileDigest digest)
     {
         lock (_verificationCacheSync)
         {
             if (!_verifiedFiles.ContainsKey(key) && _verifiedFiles.Count >= _verificationCacheCapacity)
             {
-                string? evicted = null;
-                foreach (string existing in _verifiedFiles.Keys)
+                PruneExpiredVerifiedFilesLocked();
+                if (_verifiedFiles.Count >= _verificationCacheCapacity)
                 {
-                    evicted = existing;
-                    break;
-                }
+                    string? evicted = null;
+                    foreach (string existing in _verifiedFiles.Keys)
+                    {
+                        evicted = existing;
+                        break;
+                    }
 
-                if (evicted != null)
-                {
-                    _verifiedFiles.Remove(evicted);
+                    if (evicted != null)
+                    {
+                        _verifiedFiles.Remove(evicted);
+                    }
                 }
             }
 
@@ -1394,7 +1443,7 @@ public sealed partial class MediaStore
         };
         string id = GetAssetId(requestedName, entry);
         bool hasSameEntry = manifest.Entries.TryGetValue(requestedName, out MediaManifestEntry? current) && current == entry;
-        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy);
+        bool bindingsChanged = AddBindings(manifest, item, id, digest, policy, entry.FileName);
         if (!hasSameEntry)
         {
             manifest.Entries[requestedName] = entry;

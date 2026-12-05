@@ -142,13 +142,26 @@ internal static class DesktopLog
 
     private sealed class AddressRedactingFormatter(string template) : ITextFormatter
     {
+        private const int MaxRetainedBuilderCapacity = 4096;
+        [ThreadStatic] private static StringBuilder? t_builder;
         private readonly MessageTemplateTextFormatter _inner = new(template, null);
 
         public void Format(LogEvent logEvent, TextWriter output)
         {
-            using StringWriter rendered = new(output.FormatProvider);
-            _inner.Format(logEvent, rendered);
-            output.Write(RedactText(rendered.ToString()));
+            StringBuilder? builder = t_builder;
+            t_builder = null;
+            builder ??= new StringBuilder(256);
+            try
+            {
+                using StringWriter rendered = new(builder, output.FormatProvider);
+                _inner.Format(logEvent, rendered);
+                output.Write(RedactText(builder.ToString()));
+            }
+            finally
+            {
+                builder.Clear();
+                if (builder.Capacity <= MaxRetainedBuilderCapacity) t_builder = builder;
+            }
         }
     }
 

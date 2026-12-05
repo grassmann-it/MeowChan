@@ -7039,6 +7039,10 @@
     "media.albums.conflict": "Albumy uległy zmianie. Sprawdź bieżącą zawartość i spróbuj ponownie.",
     "media.albums.galleryUnavailable": "W galerii brakuje dostępnych multimediów z tego albumu.",
     "media.albums.deleteConfirm": "Usuń album",
-    "media.albums.deletePrompt": "Usunąć album „{0}”? Pliki multimedialne pozostaną w bibliotece."
+    "media.albums.deletePrompt": "Usunąć album „{0}”? Pliki multimedialne pozostaną w bibliotece.",
+    "budgets.downloadWaveTrimThresholdMiB": "Zwróć pamięć po falach pobierania (MiB)",
+    "budgets.downloadWaveTrimThresholdMiBHint": "Gdy okno jest widoczne, zwalnia manifesty w pamięci podręcznej i zwraca nieużywaną pamięć systemowi po zakończeniu pobierania, gdy przetworzono co najmniej tyle MiB (lub skonfigurowaną liczbę zadań). 0 wyłącza zwalnianie po pobieraniu przy widocznym oknie. Domyślnie: {0} MiB. Zakres: {1}–{2} MiB.",
+    "budgets.downloadWaveTrimDelaySeconds": "Czas spokoju przed zwrotem pamięci po pobieraniu (sekundy)",
+    "budgets.downloadWaveTrimDelaySecondsHint": "Jak długo pobieranie musi pozostać całkowicie bezczynne przy widocznym oknie, zanim pamięć zostanie skompaktowana i zwrócona systemowi. Nowe pobierania anulują oczekiwanie. 0 uruchamia zwrot natychmiast po zakończeniu fali. Domyślnie: {0} s. Zakres: {1}–{2} s."
   }
 }

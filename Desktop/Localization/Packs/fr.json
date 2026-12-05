@@ -6972,6 +6972,10 @@
     "media.albums.conflict": "Les albums ont changé. Vérifie leur contenu actuel et réessaie.",
     "media.albums.galleryUnavailable": "Aucun média de cet album n’est disponible dans la galerie.",
     "media.albums.deleteConfirm": "Supprimer l’album",
-    "media.albums.deletePrompt": "Supprimer l’album « {0} » ? Les fichiers multimédias restent dans la bibliothèque."
+    "media.albums.deletePrompt": "Supprimer l’album « {0} » ? Les fichiers multimédias restent dans la bibliothèque.",
+    "budgets.downloadWaveTrimThresholdMiB": "Restituer la mémoire après les vagues de téléchargement (MiB)",
+    "budgets.downloadWaveTrimThresholdMiBHint": "Lorsque la fenêtre est visible, libère les manifestes en cache et restitue la mémoire inutilisée au système une fois les téléchargements terminés dès qu’au moins autant de MiB (ou le nombre de tâches configuré) ont été traités. 0 désactive cette restitution visible après téléchargement. Par défaut : {0} MiB. Plage : {1}–{2} MiB.",
+    "budgets.downloadWaveTrimDelaySeconds": "Délai de calme avant la restitution mémoire après téléchargement (secondes)",
+    "budgets.downloadWaveTrimDelaySecondsHint": "Durée pendant laquelle les téléchargements doivent rester totalement inactifs lorsque la fenêtre est visible avant de compacter la mémoire et de la restituer au système. De nouveaux téléchargements annulent l’attente. 0 s’exécute dès la fin de la vague. Par défaut : {0} s. Plage : {1}–{2} s."
   }
 }

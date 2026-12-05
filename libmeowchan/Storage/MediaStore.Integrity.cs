@@ -138,7 +138,7 @@ public sealed partial class MediaStore
     }
 
     private static bool AddBindings(MediaManifest manifest, DownloadItem item, string assetId, FileDigest digest,
-        SourceMediaIntegrityPolicySnapshot? policy)
+        SourceMediaIntegrityPolicySnapshot? policy, string? publishedFileName = null)
     {
         MediaActualIntegrity actual = Actual(digest);
         ValidateBindingCollisions(manifest, item, assetId, actual);
@@ -169,6 +169,18 @@ public sealed partial class MediaStore
             MediaAttachmentBinding binding = new(reference, MediaIntegrityValidation.Acquisition(item), assetId, provider, actual, acceptance);
             MediaIntegrityValidation.ValidateBinding(reference.RevisionKey, binding);
             manifest.AttachmentBindings.Add(reference.RevisionKey, binding);
+            if (manifest.BoundOriginalsByFileNameCache is { } boundByFileName)
+            {
+                string? fileName = publishedFileName
+                    ?? (manifest.Assets.TryGetValue(assetId, out MediaManifestAsset? boundAsset) ? boundAsset.Entry.FileName : null);
+                if (fileName == null) manifest.BoundOriginalsByFileNameCache = null;
+                else
+                {
+                    if (!boundByFileName.TryGetValue(fileName, out List<MediaAttachmentBinding>? list))
+                        boundByFileName[fileName] = list = new List<MediaAttachmentBinding>(1);
+                    list.Add(binding);
+                }
+            }
             changed = true;
         }
         return changed;
@@ -177,9 +189,21 @@ public sealed partial class MediaStore
     private static string? FindBoundAssetId(MediaManifest manifest, DownloadItem item) => item.AttachmentReferences
         .Select(reference => manifest.AttachmentBindings.GetValueOrDefault(reference.RevisionKey)?.AssetId).FirstOrDefault(id => id != null);
 
-    private static ILookup<string, MediaAttachmentBinding> BoundOriginalsByFileName(MediaManifest manifest) => manifest.AttachmentBindings.Values
-        .ToLookup(binding => manifest.Assets[binding.AssetId].Entry.FileName,
+    private static Dictionary<string, List<MediaAttachmentBinding>> BoundOriginalsByFileName(MediaManifest manifest)
+    {
+        if (manifest.BoundOriginalsByFileNameCache is { } cached) return cached;
+        Dictionary<string, List<MediaAttachmentBinding>> index = new(
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (MediaAttachmentBinding binding in manifest.AttachmentBindings.Values)
+        {
+            string fileName = manifest.Assets[binding.AssetId].Entry.FileName;
+            if (!index.TryGetValue(fileName, out List<MediaAttachmentBinding>? list))
+                index[fileName] = list = new List<MediaAttachmentBinding>(1);
+            list.Add(binding);
+        }
+        manifest.BoundOriginalsByFileNameCache = index;
+        return index;
+    }
 
     private static string? BoundPathForCommit(MediaManifest manifest, DownloadItem item, FileDigest digest, string directory)
     {

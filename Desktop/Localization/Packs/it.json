@@ -6978,6 +6978,10 @@
     "media.albums.conflict": "Gli album sono cambiati. Controlla il contenuto attuale e riprova.",
     "media.albums.galleryUnavailable": "Nessun media di questo album è disponibile nella galleria.",
     "media.albums.deleteConfirm": "Elimina album",
-    "media.albums.deletePrompt": "Eliminare l’album «{0}»? I file multimediali restano nella libreria."
+    "media.albums.deletePrompt": "Eliminare l’album «{0}»? I file multimediali restano nella libreria.",
+    "budgets.downloadWaveTrimThresholdMiB": "Restituisci memoria dopo le ondate di download (MiB)",
+    "budgets.downloadWaveTrimThresholdMiBHint": "Quando la finestra è visibile, rilascia i manifest nella cache e restituisce al sistema la memoria inutilizzata al termine dei download, non appena sono stati elaborati almeno questi MiB (o il numero di attività configurato). 0 disattiva il rilascio visibile dopo i download. Predefinito: {0} MiB. Intervallo: {1}–{2} MiB.",
+    "budgets.downloadWaveTrimDelaySeconds": "Attesa di inattività prima del rilascio memoria dopo i download (secondi)",
+    "budgets.downloadWaveTrimDelaySecondsHint": "Per quanto tempo i download devono restare completamente inattivi a finestra visibile prima di compattare la memoria e restituirla al sistema. Nuovi download annullano l’attesa. 0 esegue subito al termine dell’ondata. Predefinito: {0} s. Intervallo: {1}–{2} s."
   }
 }

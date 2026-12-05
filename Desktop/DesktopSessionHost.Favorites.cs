@@ -91,6 +91,7 @@ internal sealed partial class DesktopSessionHost
         GalleryImageCache.Configure(Config.GalleryImageCacheMiB, Config.GalleryPreloadAhead, Config.GalleryPreloadBehind);
         ImageTileDiskCache.Configure(Config.ImageTileDiskCacheMiB); // P-042: 0 turns the persisted image tiles off
         PixelBufferRelease.Shared.Configure(Config.PixelBufferReleaseSeconds, Config.DownloadTrimAfterJobs);
+        EnsureDownloadWaveMemory().Configure(Config.DownloadWaveTrimThresholdMiB, Config.DownloadWaveTrimDelaySeconds, Config.DownloadTrimAfterJobs);
     }
 
     /// <summary>The write limits the profile's private lists currently enforce (tests, diagnostics).</summary>
