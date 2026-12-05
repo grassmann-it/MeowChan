@@ -63,7 +63,7 @@ public sealed class PageCacheAdviceTests
         MethodInfo hash = typeof(MediaStore).GetMethod("HashFile", Hidden)!;
         Type digests = typeof(MediaStore).GetNestedType("AdditionalDigests", BindingFlags.NonPublic)!;
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-        object digest = hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(digests, 0), null, releaseCache, null])!;
+        object digest = hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(digests, 0), null, releaseCache])!;
         return (long)digest.GetType().GetProperty("Length")!.GetValue(digest)!;
     }
 }

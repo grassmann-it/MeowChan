@@ -82,6 +82,6 @@ public sealed class CompletedMediaVerificationBacklogTests
         };
         object prepared = typeof(DownloadQueue).GetMethod("Prepare", Hidden, [typeof(DownloadItem)])!.Invoke(null, [item])!;
         object job = prepared.GetType().GetProperty("Job")!.GetValue(prepared)!;
-        typeof(DownloadQueue).GetMethod("ScheduleCompletedMediaVerification", Hidden)!.Invoke(queue, [item, owner, row, job]);
+        typeof(DownloadQueue).GetMethod("ScheduleCompletedMediaVerification", Hidden)!.Invoke(queue, [item, owner, row, job, false]);
     }
 }

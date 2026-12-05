@@ -43,12 +43,13 @@ public sealed partial class DownloadRoutingTests
             }
         }
 
+        // Keep one monotonic clock across simulated restarts so persisted CheckedAt timestamps never lie in the future.
+        BudgetTime clock = new();
         for (int start = 0; start < 2; start++)
         {
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             WorkStateStore work = new(profile.Path, lease);
             int hashes = 0;
-            BudgetTime clock = new();
             await using DownloadQueue queue = new(1, 1L << 30,
                 new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)), timeProvider: clock);
             await queue.SetPausedAsync(true);
