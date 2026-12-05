@@ -14,6 +14,7 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
     private const string TextPrefix = "booru.ui.watcher.checkReport.";
     private BooruWatcherCheckReportView? _report;
     private string? _language;
+    private string? _query;
 
     protected override Type StyleKeyOverride => typeof(Expander);
 
@@ -49,6 +50,11 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
             string title = Texts.T(TextPrefix + "title");
             Header = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetName(this, title);
+        }
+        if (!string.Equals(_query, watcher.Query, StringComparison.Ordinal))
+        {
+            _query = watcher.Query;
+            AutomationProperties.SetHelpText(this, watcher.Query);
         }
         IsVisible = true;
         if (refreshDetails) RefreshDetails();
@@ -88,6 +94,7 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
         IsVisible = false;
         IsExpanded = false;
         Content = null;
+        _query = null;
         _report = null;
     }
 

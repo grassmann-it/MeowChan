@@ -702,7 +702,7 @@
                                     <StackPanel x:Name="DownloadsWatcherVisitSummary" IsVisible="False">
                                         <ToggleButton x:Name="DownloadsWatcherNewFindings" Classes="surface-toggle" Padding="6,2" MinHeight="24" IsVisible="False">
                                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                                                <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" />
+                                                <ContentControl x:Name="DownloadsWatcherNewFindingsIcon" VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                                                 <TextBlock x:Name="DownloadsWatcherNewFindingsText" Grid.Column="1" AutomationProperties.LiveSetting="Polite" />
                                             </Grid>
                                         </ToggleButton>

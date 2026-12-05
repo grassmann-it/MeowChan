@@ -143,6 +143,11 @@ public partial class MainWindow
             }
             return content;
         });
+        DownloadsWatcherList.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container.DataContext is WatcherRow row)
+                AutomationProperties.SetName(e.Container, DownloadsWatcherRowAccessibleName(row));
+        };
         AttachDownloadsWatcherMenu();
         _downloadsWatcherDetailsMenu = new ContextMenuHost(DownloadsWatcherMore,
             () => SelectedDownloadsWatcher is { } target ? ComposeDownloadsWatcherMenu(target, fromDetails: true) : null,
@@ -321,6 +326,14 @@ public partial class MainWindow
         ToolTip.SetTip(block, text);
         return block;
     }
+
+    private static string DownloadsWatcherRowAccessibleName(WatcherRow row) =>
+        FormatDownloadsWatcherRowName(row.Query, row.Source, row.Status, row.Next);
+
+    internal static string FormatDownloadsWatcherRowName(string query, string source, string status, string? next) =>
+        string.IsNullOrWhiteSpace(next)
+            ? $"{query} · {source} · {status}"
+            : $"{query} · {source} · {status} · {next}";
 
     private void LocalizeDownloadsWatchers()
     {
@@ -580,11 +593,14 @@ public partial class MainWindow
         for (int i = 0; i < rows.Count; i++)
         {
             if (string.Equals(_downloadsWatcherRows[i].Next, rows[i].Next, StringComparison.Ordinal)) continue;
-            if (DownloadsWatcherList.ContainerFromIndex(i) is Control container
-                && container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(block => ReferenceEquals(block.Tag, DownloadsWatcherNextTextTag)) is { } time)
+            if (DownloadsWatcherList.ContainerFromIndex(i) is Control container)
             {
-                time.Text = rows[i].Next;
-                ToolTip.SetTip(time, rows[i].Next);
+                if (container.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(block => ReferenceEquals(block.Tag, DownloadsWatcherNextTextTag)) is { } time)
+                {
+                    time.Text = rows[i].Next;
+                    ToolTip.SetTip(time, rows[i].Next);
+                }
+                AutomationProperties.SetName(container, DownloadsWatcherRowAccessibleName(rows[i]));
             }
             // An unrealized card reads the replaced row when it is realized.
             _downloadsWatcherRows[i] = rows[i];
@@ -778,9 +794,10 @@ public partial class MainWindow
         ToolTip.SetTip(DownloadsWatcherMore, unavailable ?? more);
         DownloadsWatcherRemoval.IsVisible = row.ConfirmingRemoval && _downloadsWatcherRemovalTarget?.Key == selected.Key && unavailable is null;
         DownloadsWatcherRemovePrompt.Text = Texts.T("booru.ui.watcher.removeAsk", watcher.Query);
-        AutomationProperties.SetHelpText(DownloadsWatcherRemoveCancel,
-            DownloadsWatcherRemovePrompt.Text + " " + Texts.T("booru.ui.watchers.removeNote"));
+        string removeHelp = DownloadsWatcherRemovePrompt.Text + " " + Texts.T("booru.ui.watchers.removeNote");
+        AutomationProperties.SetHelpText(DownloadsWatcherRemoveCancel, removeHelp);
         AutomationProperties.SetName(DownloadsWatcherRemoveConfirm, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
+        AutomationProperties.SetHelpText(DownloadsWatcherRemoveConfirm, removeHelp);
         DownloadsWatcherRemoveConfirm.IsEnabled = unavailable is null && source.Model.RemoveBlock(row) == BooruWatcherBlock.None;
         SetDownloadsWatcherButton(DownloadsWatcherOpenLatestLocal, DownloadsWatcherActionLabelKey(WatcherAction.OpenLatestLocal), null,
             unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.OpenLatestLocal));
@@ -1138,6 +1155,14 @@ public partial class MainWindow
                 ShowDownloadsWatcherDetails();
                 DownloadsWatcherRemoveCancel.Focus();
                 DownloadsWatcherRemoveCancel.BringIntoView();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_isClosing && DownloadsWatcherRemoval.IsEffectivelyVisible && !DownloadsWatcherRemoval.IsKeyboardFocusWithin)
+                    {
+                        DownloadsWatcherRemoveCancel.Focus();
+                        DownloadsWatcherRemoveCancel.BringIntoView();
+                    }
+                }, DispatcherPriority.Loaded);
                 break;
             case WatcherAction.OpenBooru:
                 OpenActions.Start(() => OpenDownloadsWatcherInBooruAsync(target), "downloads.watcher.open");
