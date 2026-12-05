@@ -188,7 +188,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                     PluginDescription description = await existing.AttachSlotAsync(slotIdentity, prepared, resources, configuration, services, token).ConfigureAwait(false);
                     lock (_sync) entry.ActiveSlots++;
                     attached = true;
-                    return new WorkerSlotLease(existing, slotIdentity, description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
+                    return new WorkerSlotLease(existing, slotIdentity, description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id),
+                        sharingGroup, options.MaximumSharedPluginsPerWorker);
                 }
 
                 WorkerConnection started = await StartConnectionAsync(owner, launch, artifact, configuration, services, options, testWorker: false, onProcessStartAttempt, token).ConfigureAwait(false);
@@ -205,7 +206,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
                         entry.ActiveSlots = 1;
                     }
                     attached = true;
-                    return new WorkerSlotLease(started, started.Identity, started.Description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id));
+                    return new WorkerSlotLease(started, started.Identity, started.Description, (conn, id) => ReleaseSharedSlotAsync(entry, conn, id),
+                        sharingGroup, options.MaximumSharedPluginsPerWorker);
                 }
                 catch
                 {

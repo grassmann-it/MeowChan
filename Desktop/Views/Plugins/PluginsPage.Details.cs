@@ -292,7 +292,7 @@ public partial class PluginsPage
     }
 
     private IReadOnlyList<PluginTechnicalDetail> TechnicalDetails(PluginCatalogEntry entry) => PluginTechnicalDetails.Create(entry,
-        ListPresentation(entry).Worker);
+        ListPresentation(entry).Worker, WorkerHostSummaryFor(entry));
 
     private async void OnCopyTechnicalDetailsClick(object? sender, RoutedEventArgs args)
     {

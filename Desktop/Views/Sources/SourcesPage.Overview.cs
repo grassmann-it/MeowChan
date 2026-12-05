@@ -23,6 +23,7 @@ public partial class SourcesPage
     private SourceOverviewAction[] _overviewInactive = [];
     private bool _overviewActiveNarrow;
     private bool _overviewInactiveNarrow;
+    private string? _overviewWorkersSignature;
 
     private void RenderSourceOverview()
     {
@@ -81,6 +82,7 @@ public partial class SourcesPage
 
         RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewActions")!, active, ref _overviewActive, ref _overviewActiveNarrow);
         RenderOverviewActions(this.FindControl<StackPanel>("SourceOverviewInactiveActions")!, inactive, ref _overviewInactive, ref _overviewInactiveNarrow);
+        RenderSourceOverviewWorkers();
         if (overviewHadFocus && focused?.IsEffectivelyVisible == false)
         {
             if (_narrow) FocusSourceControlAfterLayout(disclosure);
@@ -89,6 +91,22 @@ public partial class SourcesPage
     }
 
     private void OnOverviewDisclosureChanged(object? sender, RoutedEventArgs e) => RenderSourceOverview();
+
+    private void RenderSourceOverviewWorkers()
+    {
+        Border workersPanel = this.FindControl<Border>("SourceOverviewWorkersPanel")!;
+        bool show = SourcePluginManagement.HasPluginInventory;
+        workersPanel.IsVisible = show;
+        if (!show) return;
+        this.FindControl<TextBlock>("SourceOverviewWorkersTitle")!.Text = Texts.T("plugins.workerHost.title");
+        IReadOnlyList<PluginWorkerHostGroup> groups = SourcePluginManagement.CurrentWorkerHostGroups();
+        int limit = SourcePluginManagement.EffectiveSharedPluginsPerWorker;
+        string signature = Texts.Language + "|" + limit + "|" + string.Join("|",
+            groups.Select(group => group.ProcessId + ":" + group.EffectiveCapacity + ":" + group.IsSharedHost + ":" + string.Join(",", group.MemberLabels)));
+        if (signature == _overviewWorkersSignature) return;
+        _overviewWorkersSignature = signature;
+        PluginsPage.RenderWorkerHostRows(this.FindControl<StackPanel>("SourceOverviewWorkers")!, groups, limit);
+    }
 
     private SourceOverviewAction DescribeAttention(SourceListRow row)
     {

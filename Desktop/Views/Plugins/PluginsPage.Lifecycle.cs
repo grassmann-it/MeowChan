@@ -113,7 +113,50 @@ public partial class PluginsPage
         iconHost.Children.Add(icon);
 
         C<TextBlock>("PluginStatusBuild").Text = BuildFactsText(entry, presentation);
-        AutomationProperties.SetName(card, title + " · " + C<TextBlock>("PluginStatusBuild").Text + (nextText is null ? string.Empty : " · " + nextText));
+        TextBlock workerLine = C<TextBlock>("PluginStatusWorker");
+        string? workerSummary = presentation.IsActiveCandidate ? WorkerHostSummaryFor(entry) : null;
+        workerLine.Text = workerSummary ?? string.Empty;
+        workerLine.IsVisible = !string.IsNullOrEmpty(workerSummary);
+        AutomationProperties.SetName(workerLine, workerLine.Text);
+        AutomationProperties.SetName(card, string.Join(" · ", new[] { title, C<TextBlock>("PluginStatusBuild").Text, workerSummary, nextText }
+            .Where(part => !string.IsNullOrEmpty(part))));
+    }
+
+    internal static void RenderWorkerHostRows(StackPanel panel, System.Collections.Generic.IReadOnlyList<PluginWorkerHostGroup> groups, int sharedLimit)
+    {
+        panel.Children.Clear();
+        if (groups.Count == 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = PluginWorkerHostPresentation.DescribeIdlePolicy(sharedLimit),
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                Classes = { "workspace-help", "plugin-prose" }
+            });
+            return;
+        }
+        foreach (PluginWorkerHostGroup group in groups)
+        {
+            TextBlock row = new()
+            {
+                Text = PluginWorkerHostPresentation.DescribeOverviewRow(group),
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                Classes = { "workspace-meta", "plugin-prose" }
+            };
+            AutomationProperties.SetName(row, row.Text);
+            panel.Children.Add(row);
+        }
+    }
+
+    private void RenderPluginOverviewWorkers()
+    {
+        System.Collections.Generic.IReadOnlyList<PluginWorkerHostGroup> groups = CurrentWorkerHostGroups();
+        int limit = EffectiveSharedPluginsPerWorker;
+        string signature = Texts.Language + "|" + limit + "|" + string.Join("|",
+            groups.Select(group => group.ProcessId + ":" + group.EffectiveCapacity + ":" + group.IsSharedHost + ":" + string.Join(",", group.MemberLabels)));
+        if (signature == _pluginOverviewWorkersSignature) return;
+        _pluginOverviewWorkersSignature = signature;
+        RenderWorkerHostRows(C<StackPanel>("PluginOverviewWorkers"), groups, limit);
     }
 
     internal string BuildFactsText(PluginCatalogEntry entry, PluginEntryPresentation presentation)

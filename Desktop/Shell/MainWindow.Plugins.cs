@@ -89,6 +89,7 @@ public partial class MainWindow
             LocalTaggerModels = DesktopFeatureFlags.LocalTaggerEnabled ? plugins.LocalTaggerModels : null,
             GetWorkerSnapshots = plugins.Runtime.GetSnapshots,
             GetProductionWorkerSnapshots = plugins.GetProductionWorkerSnapshots,
+            GetSharedPluginsPerWorker = () => plugins.SharedPluginsPerWorkerLimit,
             HasSdkMismatch = plugins.SdkMismatches.Has,
             SetPluginEnabledAsync = plugins.SetPluginEnabledAsync,
             SetSourceEnabledAsync = _session.SetSourceEnabledAtRevisionAsync,

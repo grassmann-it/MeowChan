@@ -69,6 +69,16 @@
         </controls:WorkspaceEmptyState>
       </Grid>
       <ContentControl x:Name="SourceContentHost" Grid.ColumnSpan="2" />
+      <!-- Wide Plugins/Filters view without a selection: show running worker hosts instead of an empty pane. -->
+      <Border x:Name="PluginOverviewPanel" Grid.Column="1" Classes="workspace-section" VerticalAlignment="Top" IsVisible="False">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+            <TextBlock x:Name="PluginOverviewWorkersTitle" Classes="section-title" TextWrapping="Wrap" />
+            <StackPanel x:Name="PluginOverviewWorkers" Spacing="{StaticResource Workspace.Space.4}" />
+            <TextBlock x:Name="PluginOverviewHint" Classes="workspace-help plugin-prose" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
       <!-- One detail card with a scrolling body and a pinned draft footer; in a short card the reasons give up height first. -->
       <Border x:Name="PluginDetailCard" Grid.Column="1" Classes="workspace-section" IsVisible="False">
         <Grid x:Name="PluginDetailLayout" RowDefinitions="*,Auto" RowSpacing="{StaticResource Workspace.Space.8}">
@@ -95,6 +105,7 @@
                           <TextBlock x:Name="PluginStatusTitle" Grid.Column="1" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </Grid>
                         <TextBlock x:Name="PluginStatusBuild" Classes="workspace-meta" TextWrapping="Wrap" />
+                        <TextBlock x:Name="PluginStatusWorker" Classes="workspace-meta plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                         <TextBlock x:Name="PluginAttention" Classes="plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock x:Name="PluginLifecycleNext" Classes="workspace-help plugin-prose" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <WrapPanel x:Name="PluginStatusActions" Classes="workspace-toolbar" IsVisible="False">

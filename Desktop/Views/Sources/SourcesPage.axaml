@@ -39,6 +39,12 @@
                                 </Expander.Header>
                                 <StackPanel x:Name="SourceOverviewInactiveActions" />
                             </Expander>
+                            <Border x:Name="SourceOverviewWorkersPanel" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="0,8,0,0" IsVisible="False">
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Name="SourceOverviewWorkersTitle" Classes="section-title" TextWrapping="Wrap" />
+                                    <StackPanel x:Name="SourceOverviewWorkers" Spacing="4" />
+                                </StackPanel>
+                            </Border>
                             <TextBlock Tag="sources.overview.pick" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
                             <TextBlock Tag="sources.overview.session" Classes="workspace-help localized plugin-prose" TextWrapping="Wrap" />
                             <Button x:Name="SourcesMediaFoldersLink" Classes="bar-flat" HorizontalAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
@@ -135,6 +141,7 @@
                             <WrapPanel x:Name="SourcePluginSteps" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" />
                             <TextBlock x:Name="SourcePluginNext" Classes="workspace-help" TextWrapping="Wrap" />
                             <TextBlock x:Name="SourcePluginShared" Classes="workspace-help" TextWrapping="Wrap" />
+                            <TextBlock x:Name="SourcePluginWorker" Classes="workspace-help plugin-prose" TextWrapping="Wrap" IsVisible="False" />
                             <WrapPanel Classes="workspace-toolbar">
                                 <Button x:Name="SourcePluginEnabled" Click="OnSourcePluginEnabledClick" />
                                 <Button x:Name="SourcePluginCandidate" Click="OnSourcePluginCandidateClick" />

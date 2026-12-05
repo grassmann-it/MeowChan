@@ -205,6 +205,7 @@ public partial class PluginsPage : UserControl, IDisposable
             ClosePluginActionMenu();
             _listPresentations.Clear();
             _pluginRows = null;
+            _pluginOverviewWorkersSignature = null;
             Localize(); RenderError(); RenderList(); RenderDetails(); RenderPluginProbeResult();
             RowStatusChanged?.Invoke(this, EventArgs.Empty);
         });
@@ -214,6 +215,7 @@ public partial class PluginsPage : UserControl, IDisposable
         foreach ((string name, string key) in new[]
         {
             ("PluginsTitle","nav.sources"),("PluginsSubtitle","sources.subtitle"),("PluginsEmpty","plugins.empty"),
+            ("PluginOverviewWorkersTitle","plugins.workerHost.title"),("PluginOverviewHint","plugins.choosePlugin"),
             ("PluginTestHint","plugins.testHint"),("PluginEditorHint","plugins.editorHint"),
             ("PluginSourceToolsHeading","plugins.sourceTools")
         }) C<TextBlock>(name).Text = name == "PluginEditorHint" ? Texts.T(key, string.Empty) : Texts.T(key);

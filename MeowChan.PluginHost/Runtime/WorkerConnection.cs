@@ -861,7 +861,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
 }
 
 internal sealed class WorkerSlotLease(WorkerConnection connection, PluginWorkerIdentity identity,
-    PluginDescription description, Func<WorkerConnection, PluginWorkerIdentity, Task> releaseAsync) : IAsyncDisposable
+    PluginDescription description, Func<WorkerConnection, PluginWorkerIdentity, Task> releaseAsync,
+    string? sharingGroup = null, int slotCapacity = 1) : IAsyncDisposable
 {
     private int _disposed;
     private Task? _disposeTask;
@@ -870,7 +871,11 @@ internal sealed class WorkerSlotLease(WorkerConnection connection, PluginWorkerI
     public PluginWorkerIdentity Identity { get; } = identity;
     public PluginDescription Description { get; } = description;
     public bool IsAlive => Volatile.Read(ref _disposed) == 0 && Connection.IsSlotAlive(Identity.InstanceId);
-    public PluginWorkerSnapshot Snapshot => Connection.GetSlotSnapshot(Identity);
+    public PluginWorkerSnapshot Snapshot => Connection.GetSlotSnapshot(Identity) with
+    {
+        SharingGroup = sharingGroup,
+        SlotCapacity = slotCapacity
+    };
     public long GetTemporaryBytes() => Connection.GetTemporaryBytes();
     public Task<TResponse> InvokeAsync<TRequest, TResponse>(string operation, TRequest request,
         PluginOperationContext? context, TimeSpan timeout, CancellationToken cancellationToken) =>

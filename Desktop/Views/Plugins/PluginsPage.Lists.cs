@@ -279,9 +279,13 @@ public partial class PluginsPage
     private void UpdateListEmptySpan()
     {
         Grid list = C<Grid>("PluginListPane");
-        bool spanAll = list.IsVisible && C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible
-            && !_narrow && !C<Border>("PluginDetailCard").IsVisible;
+        bool empty = C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible;
+        bool detailVisible = C<Border>("PluginDetailCard").IsVisible;
+        bool spanAll = list.IsVisible && empty && !_narrow && !detailVisible;
         Grid.SetColumnSpan(list, spanAll ? 2 : 1);
+        bool showOverview = list.IsVisible && !empty && !_narrow && !detailVisible && _catalog != null;
+        C<Border>("PluginOverviewPanel").IsVisible = showOverview;
+        if (showOverview) RenderPluginOverviewWorkers();
     }
 
     private void OnListSearchChanged(object? sender, TextChangedEventArgs e) => ProjectActiveList();

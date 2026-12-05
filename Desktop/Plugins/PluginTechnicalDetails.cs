@@ -12,7 +12,7 @@ internal sealed record PluginTechnicalDetail(string Key, string Label, string Va
 /// <summary>Metadata only. Never reads settings, editor arguments, probe content or the filesystem.</summary>
 internal static class PluginTechnicalDetails
 {
-    internal static IReadOnlyList<PluginTechnicalDetail> Create(PluginCatalogEntry entry, PluginWorkerSnapshot? worker = null)
+    internal static IReadOnlyList<PluginTechnicalDetail> Create(PluginCatalogEntry entry, PluginWorkerSnapshot? worker = null, string? workerHost = null)
     {
         List<PluginTechnicalDetail> rows = new();
         string Value(string? value) => string.IsNullOrEmpty(value) ? Texts.T("plugins.detail.unavailable") : value;
@@ -42,8 +42,8 @@ internal static class PluginTechnicalDetails
         Row("artifactPath", entry.Candidate?.Artifact?.AssemblyPath);
         Row("activationProblem", entry.Activation?.Problem);
         Row("candidateProblem", entry.Candidate?.Problem);
-        Row("worker", worker == null ? null : string.Join(Environment.NewLine,
-            new[] { worker.State, worker.FailureCode, worker.FailureMessage }.Where(value => !string.IsNullOrEmpty(value))));
+        Row("worker", worker == null && string.IsNullOrEmpty(workerHost) ? null : string.Join(Environment.NewLine,
+            new[] { worker?.State, workerHost, worker?.FailureCode, worker?.FailureMessage }.Where(value => !string.IsNullOrEmpty(value))));
         return rows;
     }
 

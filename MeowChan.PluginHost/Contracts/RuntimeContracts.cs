@@ -43,7 +43,13 @@ internal sealed record BooruCallBinding(object Request, CancellationToken Lifeti
 public sealed record PluginWorkerIdentity(string InstanceId, string ExecutionRevision, string ConfigurationRevision);
 public sealed record PluginWorkerLaunch(string ExecutablePath, IReadOnlyList<string> Arguments, string WorkingDirectory);
 public sealed record PluginWorkerSnapshot(PluginWorkerIdentity Identity, string State, int? ProcessId,
-    string? FailureCode, string? FailureMessage, IReadOnlyList<string> Logs);
+    string? FailureCode, string? FailureMessage, IReadOnlyList<string> Logs)
+{
+    /// <summary>Multiplexed sharing group when this slot runs in a shared worker host; null for a dedicated process.</summary>
+    public string? SharingGroup { get; init; }
+    /// <summary>Maximum plugins that may share this worker process (1 for a dedicated process).</summary>
+    public int SlotCapacity { get; init; } = 1;
+}
 
 public sealed record PluginWorkerOptions
 {
