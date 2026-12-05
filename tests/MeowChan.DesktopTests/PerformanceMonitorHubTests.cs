@@ -127,16 +127,16 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Theory]
-    [InlineData(true, true, true, false, PerformanceMonitorMode.None)]
-    [InlineData(false, false, true, false, PerformanceMonitorMode.None)]
-    [InlineData(false, false, false, true, PerformanceMonitorMode.None)]
-    [InlineData(false, true, true, false, PerformanceMonitorMode.Visible)]
-    [InlineData(false, true, false, true, PerformanceMonitorMode.Hidden)]
-    [InlineData(false, true, false, false, PerformanceMonitorMode.None)]
+    [InlineData(true, true, true, false, (int)PerformanceMonitorMode.None)]
+    [InlineData(false, false, true, false, (int)PerformanceMonitorMode.None)]
+    [InlineData(false, false, false, true, (int)PerformanceMonitorMode.None)]
+    [InlineData(false, true, true, false, (int)PerformanceMonitorMode.Visible)]
+    [InlineData(false, true, false, true, (int)PerformanceMonitorMode.Hidden)]
+    [InlineData(false, true, false, false, (int)PerformanceMonitorMode.None)]
     public void ResolveModeFollowsZeroCostAndTrayRecordingMatrix(
-        bool closing, bool segmentSelected, bool windowShown, bool shellHidden, PerformanceMonitorMode expected)
+        bool closing, bool segmentSelected, bool windowShown, bool shellHidden, int expected)
     {
-        Assert.Equal(expected, PerformanceMonitorHub.ResolveMode(closing, segmentSelected, windowShown, shellHidden));
+        Assert.Equal((PerformanceMonitorMode)expected, PerformanceMonitorHub.ResolveMode(closing, segmentSelected, windowShown, shellHidden));
     }
 
     [Fact]
