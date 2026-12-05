@@ -302,6 +302,15 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException) { return null; }
     }
 
+    internal static void ConfigureCompilerEnvironment(IDictionary<string, string?> environment)
+    {
+        environment["DOTNET_GCHeapHardLimit"] = "10000000"; // 256 MiB of managed heap; process memory remains an OS concern.
+        environment["DOTNET_GCConserveMemory"] = "9";
+        // One-shot compiler processes do not expose diagnostics pipes and exit before Dynamic PGO can amortize.
+        environment["DOTNET_EnableDiagnostics"] = "0";
+        environment["DOTNET_TieredPGO"] = "0";
+    }
+
     private async Task<CompilerResponse> RunCompilerAsync(CompilerRequest request, CancellationToken cancellationToken)
     {
         ProcessStartInfo start = new(_options.CompilerExecutablePath)
@@ -312,8 +321,7 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         if (_options.EntryArgument is { } entryArgument) start.ArgumentList.Add(entryArgument);
         start.ArgumentList.Add("--compile");
         start.ArgumentList.Add(_options.ToolchainDirectory);
-        start.Environment["DOTNET_GCHeapHardLimit"] = "10000000"; // 256 MiB of managed heap; process memory remains an OS concern.
-        start.Environment["DOTNET_GCConserveMemory"] = "9";
+        ConfigureCompilerEnvironment(start.Environment);
         using Process process = new() { StartInfo = start };
         if (!process.Start()) throw new CompilerProcessException("The compiler process could not start.");
         using CancellationTokenSource timeout = new(_options.BuildTimeout);

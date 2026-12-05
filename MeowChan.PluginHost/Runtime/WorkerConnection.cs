@@ -81,6 +81,30 @@ internal sealed class WorkerConnection : IAsyncDisposable
         return default;
     }
 
+    internal static void ConfigureProcessEnvironment(IDictionary<string, string?> environment, PluginWorkerOptions options,
+        long workspaceQuota, string workingDirectory, bool describeOnly)
+    {
+        environment.Clear();
+        // Framework-dependent apphosts may need the installed runtime location.
+        string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
+        foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
+            if (Environment.GetEnvironmentVariable(name) is { } value) environment[name] = value;
+        if (OperatingSystem.IsWindows())
+        {
+            environment["TEMP"] = workingDirectory;
+            environment["TMP"] = workingDirectory;
+        }
+        else environment["TMPDIR"] = workingDirectory;
+        environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
+        environment["DOTNET_GCConserveMemory"] = "7";
+        environment["DOTNET_GCRetainVM"] = "0";
+        environment["DOTNET_EnableDiagnostics"] = "0";
+        // One-shot describe workers exit right after returning PluginDescription, so Dynamic PGO
+        // instrumentation and Tier1 recompilation only burn cold-start CPU without amortizing.
+        if (describeOnly) environment["DOTNET_TieredPGO"] = "0";
+        environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private WorkerConnection(Process process, PluginWorkerIdentity identity, PluginWorkerOptions options,
         IPluginHostServices services, IDisposable processLease, string workingDirectory, Func<long>? temporaryBytes, FilterTemporaryBudget? sharedBudget, long workspaceQuota)
     {
@@ -127,22 +151,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 WorkingDirectory = workingDirectory
             };
             foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
-            start.Environment.Clear();
-            // Framework-dependent apphosts may need the installed runtime location.
-            string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
-            foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
-                if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
-            if (OperatingSystem.IsWindows())
-            {
-                start.Environment["TEMP"] = workingDirectory;
-                start.Environment["TMP"] = workingDirectory;
-            }
-            else start.Environment["TMPDIR"] = workingDirectory;
-            start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
-            start.Environment["DOTNET_GCConserveMemory"] = "7";
-            start.Environment["DOTNET_GCRetainVM"] = "0";
-            start.Environment["DOTNET_EnableDiagnostics"] = "0";
-            start.Environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ConfigureProcessEnvironment(start.Environment, options, workspaceQuota, workingDirectory, describeOnly);
             token.ThrowIfCancellationRequested();
             span = PerformanceDiagnostics.Measure("plugin.worker.spawn", asset: artifact.ExecutionRevision);
             onProcessStartAttempt?.Invoke();
