@@ -125,6 +125,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 ArchiveSql.EnsureThreadCaptureOrderIndex(connection, transaction, cancellationToken);
                 ArchiveSql.EnsureCurrentQuoteIndex(connection, transaction, rebuild: version > 1, cancellationToken);
                 EnsureStorageRelocationSchema(connection, transaction);
+                ArchiveSql.EnsureCaptureObservationSchema(connection, transaction);
                 EnsureWatchValidatorSchema(connection, transaction);
                 ArchiveSql.EnsureExportMediaRegistrationSchema(connection, transaction);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -289,34 +290,32 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
         bool CaptureLocked(SqliteConnection connection, SqliteTransaction transaction, PreloadedProof? proof)
         {
-            ArchiveThreadSummary? before = ArchiveSql.ReadSummary(connection, transaction, captured.Id);
-            bool urlChanged = before != null && before.Url != captured.Url;
+            string? beforeUrl = ArchiveSql.ReadCaptureUrl(connection, transaction, captured.Id);
+            bool urlChanged = beforeUrl != null && beforeUrl != captured.Url;
             Register(connection, transaction, new ArchiveThreadRegistration(captured.Id, captured.Url,
                 captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, proof,
                 cancellationToken, observedContent: true);
             ArchiveSql.WritePostOrder(connection, transaction, captured.Id, captured.DecimalPostOrder);
-            ArchivedThreadView current = ArchiveSql.ReadThread(connection, transaction, captured.Id)!;
-            Dictionary<string, CapturedPost> prior = current.Posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
+            using var delta = new ArchiveSql.CaptureDelta(connection, transaction, captured.Id, cancellationToken);
+            Span<byte> digest = stackalloc byte[32];
             foreach (CapturedPost next in captured.Posts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                CapturedPost merged = prior.TryGetValue(next.PostId, out CapturedPost? previous)
+                delta.Digest(next, digest);
+                if (delta.Matches(next.PostId, digest)) continue;
+                BeforeCapturePostReadForTests?.Invoke(next.PostId);
+                CapturedPost? previous = delta.ReadPost(next.PostId, cancellationToken);
+                CapturedPost merged = previous != null
                     ? ArchiveCaptureMerge.MergePost(previous, KeepRelocatedAttachmentPaths(connection, transaction, captured.Id, previous, next)) : next;
                 if (previous == null || !SamePostFields(previous, merged))
                     WritePost(connection, transaction, captured.Id, merged);
                 WriteChangedAttachments(connection, transaction, captured.Id, previous, merged);
-                if (previous == null || previous.Html != merged.Html || urlChanged)
-                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, merged);
+                if (!urlChanged && (previous == null || previous.Html != merged.Html))
+                    ArchiveSql.WriteQuotes(connection, transaction, captured.Id, captured.Url, merged);
+                delta.Record(next.PostId, digest);
             }
             if (urlChanged)
-            {
-                HashSet<string> observed = new HashSet<string>(captured.Posts.Select(post => post.PostId), StringComparer.Ordinal);
-                foreach (CapturedPost retained in current.Posts.Where(post => !observed.Contains(post.PostId)))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    ArchiveSql.WriteQuotes(connection, transaction, current.Summary, retained);
-                }
-            }
+                ArchiveSql.RebuildCaptureQuotes(connection, transaction, captured.Id, captured.Url, cancellationToken);
             using SqliteCommand update = ArchiveSql.Command(connection, transaction,
                 "UPDATE archive_threads SET last_captured_at=$captured, revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread");
             ArchiveSql.AddId(update, captured.Id);
@@ -338,6 +337,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     // Observation seams for deterministic scheduling/commit lifetime tests; no authority.
     internal Action<ProfileAdmissionToken>? BeforeWriteDispatchForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterWriteCommitForTests { get; set; }
+    internal Action<string>? BeforeCapturePostReadForTests { get; set; }
 
     internal Task<T> WriteAdmittedAsync<T>(ProfileAdmissionToken admission,
         Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken cancellationToken = default)

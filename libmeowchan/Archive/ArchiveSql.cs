@@ -316,20 +316,23 @@ internal static partial class ArchiveSql
         {
             cancellationToken.ThrowIfCancellationRequested();
             string post = postsReader.GetString(0);
-            PostFieldPresence fields = (PostFieldPresence)postsReader.GetInt32(2);
-            if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
-            bool hasAttachments = attachments.TryGetValue(post, out List<CapturedAttachment>? list);
-            bool attachmentsWereNull = ReadPostAttachmentPresence(postsReader, 8, fields, hasAttachments);
-            posts.Add(new CapturedPost(post, postsReader.GetInt64(1), fields,
-                postsReader.IsDBNull(3) ? null : ParseDate(postsReader.GetString(3)), NullableString(postsReader, 4),
-                NullableString(postsReader, 5), NullableString(postsReader, 6), postsReader.GetInt32(7) == 1,
-                attachmentsWereNull ? null : hasAttachments
-                    ? Array.AsReadOnly(list!.ToArray()) : Array.Empty<CapturedAttachment>()));
+            posts.Add(ReadCapturedPost(postsReader, post, attachments.GetValueOrDefault(post)));
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id),
             ReadPostOrder(connection, transaction, id),
             Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);
+    }
+
+    private static CapturedPost ReadCapturedPost(SqliteDataReader row, string post, List<CapturedAttachment>? attachments)
+    {
+        PostFieldPresence fields = (PostFieldPresence)row.GetInt32(2);
+        if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
+        bool attachmentsWereNull = ReadPostAttachmentPresence(row, 8, fields, attachments is { Count: > 0 });
+        return new CapturedPost(post, row.GetInt64(1), fields,
+            row.IsDBNull(3) ? null : ParseDate(row.GetString(3)), NullableString(row, 4), NullableString(row, 5),
+            NullableString(row, 6), row.GetInt32(7) == 1,
+            attachmentsWereNull ? null : attachments?.AsReadOnly() ?? (IReadOnlyList<CapturedAttachment>)Array.Empty<CapturedAttachment>());
     }
 
     private static Dictionary<string, List<CapturedAttachment>> ReadAttachmentsByPost(SqliteConnection connection,
@@ -351,17 +354,22 @@ internal static partial class ArchiveSql
                 string post = reader.GetString(0);
                 if (!attachments.TryGetValue(post, out List<CapturedAttachment>? list))
                     attachments.Add(post, list = new List<CapturedAttachment>());
-                list.Add(new CapturedAttachment(reader.GetInt32(1), NullableString(reader, 2), reader.GetString(3),
-                    NullableString(reader, 4), NullableString(reader, 5), NullableString(reader, 6),
-                    reader.IsDBNull(7) ? null : reader.GetInt64(7), NullableString(reader, 8), reader.GetInt32(11) == 1)
-                    { Width = reader.IsDBNull(9) ? null : reader.GetInt32(9),
-                        Height = reader.IsDBNull(10) ? null : reader.GetInt32(10),
-                        ExpectedSha256 = NullableString(reader, 12), AttachmentRevisionKey = NullableString(reader, 13),
-                        ExpectedSha1 = NullableString(reader, 14), ProviderSizeHint = ReadSizeHint(NullableString(reader, 15)) });
+                list.Add(ReadCapturedAttachment(reader));
             }
         }
         return attachments;
     }
+
+    private static CapturedAttachment ReadCapturedAttachment(SqliteDataReader row) =>
+        new(row.GetInt32(1), NullableString(row, 2), row.GetString(3),
+            NullableString(row, 4), NullableString(row, 5), NullableString(row, 6),
+            row.IsDBNull(7) ? null : row.GetInt64(7), NullableString(row, 8), row.GetInt32(11) == 1)
+        {
+            Width = row.IsDBNull(9) ? null : row.GetInt32(9),
+            Height = row.IsDBNull(10) ? null : row.GetInt32(10),
+            ExpectedSha256 = NullableString(row, 12), AttachmentRevisionKey = NullableString(row, 13),
+            ExpectedSha1 = NullableString(row, 14), ProviderSizeHint = ReadSizeHint(NullableString(row, 15))
+        };
 
     /// <summary>
     /// P-018: narrow watch-binding read. Only the opening post's HTML, the attachment rows and the post order
