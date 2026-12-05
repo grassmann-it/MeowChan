@@ -659,7 +659,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!_workOwners.TryGetValue(thread, out WorkResource? found) || _stopping) return 0;
             owner = found;
         }
-        int count = 0;
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates = new();
         foreach (MediaWork media in store.LoadMedia(owner.Url, owner.Generation))
         {
             if (mediaIdentifier != null)
@@ -673,14 +673,113 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!media.CanRequestRetry) continue;
             string? confirmedVolume = confirmedTargets?.GetValueOrDefault(media);
             if (media.RequiresTargetConfirmation && string.IsNullOrWhiteSpace(confirmedVolume)) continue;
-            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume)) count++;
+            candidates.Add((media, confirmedVolume));
         }
+        if (candidates.Count == 0) return 0;
+        int count = store is WorkStateStore
+            ? RequestMediaRetryBatch(thread, owner, store, candidates, admission)
+            : RequestMediaRetryFallback(thread, owner, store, candidates, admission);
         if (count > 0) _changes.Signal();
         return count;
     }
 
+    private int RequestMediaRetryBatch(IThread thread, WorkResource owner, IWorkStateStore store,
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+    {
+        List<Transition> itemTransitions = new(candidates.Count);
+        try
+        {
+            using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
+            Dictionary<MediaWorkKey, MediaWork> currentRows = new(candidates.Count);
+            foreach (MediaWork row in store.LoadMedia(owner.Url, owner.Generation))
+                currentRows[MediaWorkKey.Of(row)] = row;
+            Dictionary<string, string?> probedVolumes = new(
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            List<(MediaWork Expected, MediaWork Manual, DownloadItem Item, PreparedDownload Prepared)> ready = new(candidates.Count);
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            foreach (var (media, confirmedVolume) in candidates)
+            {
+                if (!currentRows.TryGetValue(MediaWorkKey.Of(media), out MediaWork? current)
+                    || !WorkStateComparison.Equal(current, media) || !current.CanRequestRetry) continue;
+                DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
+                if (GetQueueProfileError(item, admission, out ProfileLease? lease, requireToken: true) != null
+                    || _mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, item) != null) continue;
+                itemTransitions.Add(BeginTransition(item, admission));
+                PreparedDownload prepared = Prepare(item);
+                if (current.RequiresTargetConfirmation)
+                {
+                    // Confirm the exact saved row and the volume seen before consent; never bind a different
+                    // volume if the mount changed while the prompt was open.
+                    string target = TargetPath(item);
+                    if (!probedVolumes.TryGetValue(target, out string? observedVolume))
+                        probedVolumes[target] = observedVolume = _targets.ReadVolume(target);
+                    if (string.IsNullOrWhiteSpace(confirmedVolume) || observedVolume != confirmedVolume) continue;
+                    item = item.WithTargetVolume(confirmedVolume);
+                }
+                MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
+                    ManualAttempt = true, DueAt = now, Status = MediaWorkStatus.Ready };
+                if (current.RequiresTargetConfirmation)
+                    manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
+                ready.Add((current, manual, item, prepared));
+            }
+            if (ready.Count == 0) return 0;
+
+            List<(MediaWork Expected, MediaWork Manual, DownloadItem Item, PreparedDownload Prepared)> eligible = new(ready.Count);
+            lock (_stateLock)
+            {
+                foreach (var entry in ready)
+                {
+                    if (!ItemOwnerCurrentLocked(entry.Item, owner) || CleanupWaitLocked(entry.Item) != null
+                        || _jobs.ContainsKey(entry.Prepared.Job)) continue;
+                    eligible.Add(entry);
+                }
+            }
+            if (eligible.Count == 0) return 0;
+
+            var updates = new (MediaWork Next, MediaWork Expected)[eligible.Count];
+            for (int index = 0; index < eligible.Count; index++)
+                updates[index] = (eligible[index].Manual, eligible[index].Expected);
+            List<MediaWork> committed = WorkStateAccess.For(store).TryCommitMediaBatch(
+                owner.Url, owner.Generation, updates, admission);
+            if (committed.Count == 0) return 0;
+
+            HashSet<MediaWorkKey> committedKeys = committed.Select(MediaWorkKey.Of).ToHashSet();
+            int count = 0;
+            lock (_stateLock)
+            {
+                foreach (var entry in eligible)
+                {
+                    if (!committedKeys.Contains(MediaWorkKey.Of(entry.Manual)) || !ItemOwnerCurrentLocked(entry.Item, owner))
+                        continue;
+                    _quarantined.Remove(entry.Prepared.Job);
+                    _scheduled[entry.Prepared.Job] = new ScheduledWork(entry.Item, entry.Manual);
+                    count++;
+                }
+                if (count > 0) SignalScheduleLocked();
+            }
+            return count;
+        }
+        finally
+        {
+            foreach (Transition transition in itemTransitions) transition.Dispose();
+        }
+    }
+
+    private int RequestMediaRetryFallback(IThread thread, WorkResource owner, IWorkStateStore store,
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+    {
+        int count = 0;
+        foreach (var (media, confirmedVolume) in candidates)
+            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume, signalSchedule: false)) count++;
+        if (count > 0)
+        {
+            lock (_stateLock) SignalScheduleLocked();
+        }
+        return count;
+    }
+
     private bool RequestMediaRetryItem(IThread thread, WorkResource owner, IWorkStateStore store, MediaWork media,
-        ProfileAdmissionToken? admission, string? confirmedVolume)
+        ProfileAdmissionToken? admission, string? confirmedVolume, bool signalSchedule = true)
     {
         using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
@@ -712,7 +811,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
             _quarantined.Remove(prepared.Job);
             _scheduled[prepared.Job] = new ScheduledWork(item, manual);
-            SignalScheduleLocked();
+            if (signalSchedule) SignalScheduleLocked();
         }
         return true;
     }
@@ -869,7 +968,7 @@ public partial class DownloadQueue : IAsyncDisposable
                         {
                             if (BeforeScheduledAdmission is { } beforeAdmission)
                                 await beforeAdmission(work.Item).ConfigureAwait(false);
-                            if (work.VerifyCompleted) TryStartCompletedMediaVerification(work);
+                            if (work.VerifyCompleted) await TryStartCompletedMediaVerificationAsync(work).ConfigureAwait(false);
                             else
                             {
                                 // Admission rechecks the exact scheduled row under its own resource fence.
@@ -1090,7 +1189,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     }
                     if (cleanup == null)
                     {
-                        using Transition transition = EnterDurable(item);
+                        using Transition transition = await EnterDurableAsync(item, cancellationToken: cancellationToken).ConfigureAwait(false);
                         // Store I/O happens outside the state lock; ownership is re-validated before publication.
                         if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route,
                             allowVerifiedReceipt: parkBlocked && expected == null)) return false;
@@ -1162,7 +1261,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     // waiter cannot overwrite a newer admitted descriptor while awaiting target/capacity.
                     try
                     {
-                        bool accepted = TryAdmitWaiter(ref item, prepared, waiter, expected, out bool full, ref changed);
+                        (bool accepted, bool full, item, changed) = await TryAdmitWaiterAsync(item, prepared, waiter, expected, changed, linked.Token).ConfigureAwait(false);
                         if (!full) return accepted;
                     }
                     catch (ProducerSuspendedException) { continue; }
@@ -1179,13 +1278,15 @@ public partial class DownloadQueue : IAsyncDisposable
         }
     }
 
-    private bool TryAdmitWaiter(ref DownloadItem item, PreparedDownload prepared, AdmissionWaiter waiter, MediaWork? expected,
-        out bool full, ref Task changed)
+    private async ValueTask<(bool Accepted, bool Full, DownloadItem Item, Task Changed)> TryAdmitWaiterAsync(
+        DownloadItem item, PreparedDownload prepared, AdmissionWaiter waiter, MediaWork? expected,
+        Task changed, CancellationToken cancellationToken)
     {
-        full = false;
-        using Transition transition = EnterDurable(item);
-        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: expected != null)) return false;
-        if (item.QueueProfileFailure == null && !CanRunDurableLocked(item, transition.Admission, expected)) return false;
+        using Transition transition = await EnterDurableAsync(item, cancellationToken: cancellationToken).ConfigureAwait(false);
+        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: expected != null))
+            return (false, false, item, changed);
+        if (item.QueueProfileFailure == null && !CanRunDurableLocked(item, transition.Admission, expected))
+            return (false, false, item, changed);
         lock (_stateLock)
         {
             if (!ReferenceEquals(waiter.Item, item)) { waiter.Item = item; PulseCapacityLocked(); }
@@ -1193,12 +1294,12 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         // A target change may have completed the previous signal. Recheck before a full queue can send us to sleep.
         if (item.QueueProfileFailure == null) RequireCurrentAdmissionTarget(item);
-        bool accepted = TryEnqueuePrepared(item, prepared, out full, fromWaiter: true, expectedWaiter: waiter, admission: transition.Admission);
+        bool accepted = TryEnqueuePrepared(item, prepared, out bool full, fromWaiter: true, expectedWaiter: waiter, admission: transition.Admission);
         if (!full)
         {
             lock (_stateLock) _preferManualAdmission = GetPriorityLocked(waiter.Thread) != DownloadPriority.Manual;
         }
-        return accepted;
+        return (accepted, full, item, changed);
     }
 
     private static PreparedDownload Prepare(DownloadItem item)
@@ -2021,7 +2122,7 @@ public partial class DownloadQueue : IAsyncDisposable
             if (expectedLease != null)
                 job.Item.WithProfileWriteAdmission(producerAdmission!, expectedLease)
                     .RequireProfileWriteAdmission(expectedLease);
-            using (EnterDurable(job.Item, producerAdmission, continuation: true))
+            using (await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false))
                 if (!CanRunDurableLocked(job.Item, producerAdmission, job.Verification?.Work)) return;
             // The source may retire or become unavailable after the renewal was scheduled.
             if (job.Verification != null && !CanRenewCompletedMedia(job.Item.Thread)) return;
@@ -2061,7 +2162,7 @@ public partial class DownloadQueue : IAsyncDisposable
                     cancellation.Token).ConfigureAwait(false));
                 if (RegularProfileFile.TryGetIdentity(input) != legacy.Identity) throw new StaleMediaWorkException();
                 var upgraded = legacy with { PrefixSha256 = sha };
-                using var transition = EnterDurable(job.Item, producerAdmission, continuation: true);
+                using var transition = await EnterDurableAsync(job.Item, producerAdmission, continuation: true, cancellationToken: cancellation.Token).ConfigureAwait(false);
                 var access = WorkStateAccess.For(JournalFor(job.Item)!);
                 var saved = access.FindMedia(new(ResourceUrl(job.Item), legacy.Item.WorkGeneration!.Value,
                     job.Item.MediaIdentifier, job.Item.Variant, job.Item.DestinationPath));
@@ -2105,7 +2206,7 @@ public partial class DownloadQueue : IAsyncDisposable
             externalReported = true;
             try
             {
-                if (RecordFilterOmission(job.Item, omission, producerAdmission))
+                if (await RecordFilterOmissionAsync(job.Item, omission, producerAdmission).ConfigureAwait(false))
                 {
                     if (job.Item.Thread is Boards.Base.BaseThread thread)
                         thread.PublishMediaFilterOmission(job.Item.MediaIdentifier, job.Item.DestinationPath, omission.IsNoMatch, omission.ReasonCode, job.Item.Variant);
@@ -2127,7 +2228,7 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             bool standalone = JournalFor(job.Item) == null;
             MediaWork? result = null;
-            try { result = RecordDurableResult(job.Item, exception, admission: producerAdmission, worker: worker); }
+            try { result = await RecordDurableResultAsync(job.Item, exception, admission: producerAdmission, worker: worker).ConfigureAwait(false); }
             catch (Exception persistenceFailure)
             {
                 Quarantine(job.Item, persistenceFailure);
@@ -2155,7 +2256,7 @@ public partial class DownloadQueue : IAsyncDisposable
             {
                 try
                 {
-                    if (RecordDurableResult(job.Item, null, committed, admission: producerAdmission) != null)
+                    if (await RecordDurableResultAsync(job.Item, null, committed, admission: producerAdmission).ConfigureAwait(false) != null)
                     {
                         if (job.Item.Thread is Boards.Base.BaseThread thread)
                             thread.MarkMediaAsDownloaded(job.Item.MediaIdentifier, job.Item.DestinationPath, job.Item.Variant);
@@ -2171,7 +2272,8 @@ public partial class DownloadQueue : IAsyncDisposable
             Cleanup cleanup = new Cleanup();
             List<QueuedDownload> ready;
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.
-            MediaWork? preservedDeadline = targetBlocked && job.Verification == null ? LoadBlockedDeadline(job.Item, producerAdmission) : null;
+            MediaWork? preservedDeadline = targetBlocked && job.Verification == null
+                ? await LoadBlockedDeadlineAsync(job.Item, producerAdmission).ConfigureAwait(false) : null;
             ExternalMediaCancellation? externalEnd = null;
             lock (_stateLock)
             {
@@ -2337,7 +2439,7 @@ public partial class DownloadQueue : IAsyncDisposable
         }
     }
 
-    private MediaWork? LoadBlockedDeadline(DownloadItem item, ProfileAdmissionToken? admission = null)
+    private async ValueTask<MediaWork?> LoadBlockedDeadlineAsync(DownloadItem item, ProfileAdmissionToken? admission = null)
     {
         IWorkStateStore? store = JournalFor(item);
         WorkResource owner;
@@ -2348,7 +2450,7 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         try
         {
-            using (EnterDurable(item, admission, continuation: true))
+            using (await EnterDurableAsync(item, admission, continuation: true).ConfigureAwait(false))
             {
                 MediaWork? work = FindMedia(store, owner, item);
                 return work is { HttpStatus: 404, ManualAttempt: false } && SameRetrieval(work, item) ? work : null;
@@ -2365,9 +2467,9 @@ public partial class DownloadQueue : IAsyncDisposable
         SignalScheduleLocked();
     }
 
-    private bool RecordFilterOmission(DownloadItem item, MediaFilterOmissionException omission, ProfileAdmissionToken? admission = null)
+    private async ValueTask<bool> RecordFilterOmissionAsync(DownloadItem item, MediaFilterOmissionException omission, ProfileAdmissionToken? admission = null)
     {
-        using (EnterDurable(item, admission, continuation: true))
+        using (await EnterDurableAsync(item, admission, continuation: true).ConfigureAwait(false))
         {
             IWorkStateStore? store = JournalFor(item);
             if (store == null) return true;
@@ -2442,13 +2544,13 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return false;
             owner = found;
         }
-        WorkResource? current = WorkStateAccess.For(store).FindResource(owner.Url);
-        if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed) return false;
+        WorkResourceSummary? current = WorkStateAccess.For(store).FindOwnerSummary(owner.Url);
+        if (current == null || current.Value.Generation != owner.Generation || current.Value.Intent == WorkIntent.Suppressed) return false;
         MediaWork? media = FindMedia(store, owner, item);
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (!media.ManualAttempt && media.HttpStatus == 404 && current.EndObservedAt is DateTimeOffset end
+        if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))
         {
             WorkStateAccess.For(store).TryCommitMedia(media with { Status = MediaWorkStatus.Expired, DueAt = null }, media, admission);
@@ -2468,6 +2570,13 @@ public partial class DownloadQueue : IAsyncDisposable
         using (EnterDurable(item, admission, continuation: true)) return RecordDurableResultLocked(item, failure, committed, admission, worker);
     }
 
+    private async ValueTask<MediaWork?> RecordDurableResultAsync(DownloadItem item, Exception? failure, MediaCommitResult? committed = null,
+        ProfileAdmissionToken? admission = null, DownloadWorker? worker = null)
+    {
+        using (await EnterDurableAsync(item, admission, continuation: true).ConfigureAwait(false))
+            return RecordDurableResultLocked(item, failure, committed, admission, worker);
+    }
+
     private MediaWork? RecordDurableResultLocked(DownloadItem item, Exception? failure, MediaCommitResult? committed,
         ProfileAdmissionToken? admission, DownloadWorker? worker)
     {
@@ -2479,8 +2588,8 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return null;
             owner = found;
         }
-        WorkResource? resource = WorkStateAccess.For(store).FindResource(owner.Url);
-        if (resource == null || resource.Generation != owner.Generation || resource.Intent == WorkIntent.Suppressed) return null;
+        WorkResourceSummary? resource = WorkStateAccess.For(store).FindOwnerSummary(owner.Url);
+        if (resource == null || resource.Value.Generation != owner.Generation || resource.Value.Intent == WorkIntent.Suppressed) return null;
         MediaWork? previous = FindMedia(store, owner, item);
         if (previous == null || !SameRetrieval(previous, item)) return null;
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -2510,13 +2619,13 @@ public partial class DownloadQueue : IAsyncDisposable
                 && _mediaStore.CanResumeDownload(item, partial, ResolveExecutionProfileLease(item))) reusable = partial;
             bool progressed = reusable != null && reusable.Offset > worker!.InitialPartialOffset;
             int attempt = progressed ? previous.Attempts : previous.Attempts + 1;
-            bool intervention = !transient || !progressed && (status != 404 || resource.ArchiveOnce)
+            bool intervention = !transient || !progressed && (status != 404 || resource.Value.ArchiveOnce)
                 && (attempt >= MaximumMediaAttempts || previous.ManualAttempt);
             TimeSpan wait = status == 404
                 ? TimeSpan.FromMinutes(15 * (1 << Math.Min(4, missing - 1)))
                 : attempt <= 1 ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(5);
             DateTimeOffset? due = intervention ? null : now + wait;
-            bool expired = status == 404 && resource.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
+            bool expired = status == 404 && resource.Value.EndObservedAt is DateTimeOffset end && now >= end.AddHours(12);
             if (intervention || expired) reusable = null;
             MediaWorkFailureReason? reason = failure is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
                 or HttpRequestException { HttpRequestError: HttpRequestError.ResponseEnded } ? MediaWorkFailureReason.ResponseEnded : null;

@@ -471,6 +471,40 @@ public sealed class WorkStateSqliteSessionTests
         Assert.Equal("not a database", File.ReadAllText(DatabasePath(temp.Path)));
     }
 
+    [Fact]
+    public async Task WalReaderDoesNotBlockBehindAnOpenWriterConnection()
+    {
+        using TempDirectory temp = new();
+        using StorageOverride local = new(temp.Path, ProfileStorageKind.LocalFixed);
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        WorkStateStore store = new(temp.Path, lease);
+        store.CommitIntent(Resource(temp.Path));
+        Assert.True(store.CommitMedia(Media(temp.Path, "media", attempts: 2)));
+        Assert.Equal("wal", store.DatabaseSession.JournalMode);
+
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+        TaskCompletionSource writerHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseWriter = new();
+        Task writerTask = Task.Run(() =>
+        {
+            using var writer = store.DatabaseSession.Write();
+            writerHeld.SetResult();
+            Assert.True(releaseWriter.Wait(deadline));
+        });
+        try
+        {
+            await writerHeld.Task.WaitAsync(deadline);
+            Task<IReadOnlyList<MediaWork>> readTask = Task.Run(() => store.LoadMedia(Url, 1));
+            IReadOnlyList<MediaWork> rows = await readTask.WaitAsync(deadline);
+            Assert.Equal(2, Assert.Single(rows).Attempts);
+        }
+        finally
+        {
+            releaseWriter.Set();
+            await writerTask.WaitAsync(deadline);
+        }
+    }
+
     private sealed class StorageOverride : IDisposable
     {
         private readonly string _directory;

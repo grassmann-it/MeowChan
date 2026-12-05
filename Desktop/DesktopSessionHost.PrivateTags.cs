@@ -349,15 +349,33 @@ internal sealed partial class DesktopSessionHost
         });
     }
 
+    private int _privateTagsRefreshState; // 0 = idle, 1 = running, 2 = rerun pending
+
     /// <summary>
     /// The download queue wrote a media-tag carry-over straight to the tag file (read-modify-write under the
     /// lease, so it cannot overwrite or be overwritten by a host write). Refresh the published view from disk so
-    /// the UI shows the carried tags without a restart. A host write from an older view still fails safe: the
-    /// revision it expected is stale.
+    /// the UI shows the carried tags without a restart. Concurrent completions coalesce into one active worker
+    /// instead of fanning out ThreadPool tasks that contend on the profile lease.
     /// </summary>
-    private void OnMediaTagsCarriedOver() => _ = RefreshPublishedPrivateTagsAsync();
+    private void OnMediaTagsCarriedOver()
+    {
+        if (Interlocked.Exchange(ref _privateTagsRefreshState, 2) != 0) return;
+        _ = Task.Run(RunCoalescedPrivateTagRefresh);
+    }
 
-    internal Task RefreshPublishedPrivateTagsAsync() => Task.Run(() =>
+    private void RunCoalescedPrivateTagRefresh()
+    {
+        while (true)
+        {
+            Interlocked.Exchange(ref _privateTagsRefreshState, 1);
+            RefreshPublishedPrivateTagsCore();
+            if (Interlocked.CompareExchange(ref _privateTagsRefreshState, 0, 1) == 1) return;
+        }
+    }
+
+    internal Task RefreshPublishedPrivateTagsAsync() => Task.Run(RefreshPublishedPrivateTagsCore);
+
+    private void RefreshPublishedPrivateTagsCore()
     {
         try
         {
@@ -368,7 +386,7 @@ internal sealed partial class DesktopSessionHost
         }
         catch (ObjectDisposedException) { /* Stopped meanwhile. */ }
         catch (Exception error) { _logger.Debug(error, "Could not refresh the private tag view."); }
-    });
+    }
 
     internal ProfileLease ProfileLeaseForTests => _profileLease;
 

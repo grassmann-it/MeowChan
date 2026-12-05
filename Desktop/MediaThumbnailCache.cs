@@ -486,6 +486,23 @@ internal sealed class PixelBufferRelease
         if (now) Check();
     }
 
+    /// <summary>
+    /// Re-arms the hidden memory return after substantial background work finishes while the window stays hidden
+    /// in the tray, restarting the configured release delay from now. No-op while the window is visible.
+    /// </summary>
+    internal void RearmHiddenMemoryReturn()
+    {
+        bool now;
+        lock (_gate)
+        {
+            if (!_hiddenSince.HasValue) return;
+            _hiddenSince = _now();
+            _hiddenReleaseDone = false;
+            now = _delayMilliseconds == 0;
+        }
+        if (now) Check();
+    }
+
     /// <summary>One check (the timer calls it; tests call it with their clock). Returns the previews released.</summary>
     internal int Check()
     {

@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Boards.Base;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -119,10 +120,10 @@ public partial class DownloadQueue
             / _completedMediaVerificationsPerMinute) - _timeProvider.GetElapsedTime(last)
         : TimeSpan.Zero;
 
-    private void TryStartCompletedMediaVerification(ScheduledWork scheduled)
+    private async Task TryStartCompletedMediaVerificationAsync(ScheduledWork scheduled)
     {
         DownloadItem item = scheduled.Item;
-        using Transition transition = EnterDurable(item);
+        using Transition transition = await EnterDurableAsync(item, cancellationToken: StoppingToken).ConfigureAwait(false);
         if (!CanRenewCompletedMedia(item.Thread)
             || !PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: true)
             || !CanRunDurableLocked(item, transition.Admission, scheduled.Work))

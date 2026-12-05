@@ -149,4 +149,49 @@ public sealed class HiddenMemoryTrimTests
         Assert.Equal(before + 1, HiddenMemoryTrim.Runs);
         Assert.Equal(7, kept[^1]);
     }
+
+    [Fact]
+    public void RearmingAfterBackgroundWorkAllowsAnotherHiddenMemoryReturnAfterDelay()
+    {
+        long now = 0;
+        int returns = 0;
+        PixelBufferRelease release = new(() => now, () => returns++);
+        release.Configure(30);
+
+        // Rearming while visible does nothing.
+        release.RearmHiddenMemoryReturn();
+        now = 60_000;
+        release.Check();
+        Assert.Equal(0, returns);
+
+        release.SetWindowHidden(true);
+        now = 91_000;
+        release.Check();
+        Assert.Equal(1, returns);
+
+        // Background download burst finishes while still hidden: wait one fresh delay, then trim once more.
+        now = 200_000;
+        release.RearmHiddenMemoryReturn();
+        now = 220_000;
+        release.Check();
+        Assert.Equal(1, returns);
+        now = 231_000;
+        release.Check();
+        Assert.Equal(2, returns);
+        now = 300_000;
+        release.Check();
+        Assert.Equal(2, returns);
+    }
+
+    [Fact]
+    public void PostBurstTrimRunsWithoutChangingHiddenTrimRuns()
+    {
+        long hiddenBefore = HiddenMemoryTrim.Runs;
+        long postBurstBefore = HiddenMemoryTrim.PostBurstRuns;
+
+        HiddenMemoryTrim.RunPostBurstTrim();
+
+        Assert.Equal(hiddenBefore, HiddenMemoryTrim.Runs);
+        Assert.Equal(postBurstBefore + 1, HiddenMemoryTrim.PostBurstRuns);
+    }
 }

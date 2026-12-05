@@ -35,6 +35,20 @@ internal readonly record struct WorkCacheChange(string Url, MediaWorkKey[]? Medi
 /// </summary>
 internal readonly record struct WorkOwner(long Generation, WorkIntent Intent);
 
+/// <summary>
+/// Scalar watch metadata read in place from SQLite without materializing a finished thread's
+/// <see cref="WorkResource.FinalSnapshotJson"/> blob on admission, execution, result commits or cache rebuilds.
+/// </summary>
+internal readonly record struct WorkResourceSummary(string Url, long Generation, WorkIntent Intent,
+    ThreadSourceStateValue Source, bool IsThread, DateTimeOffset? EndObservedAt, bool CapturePending, bool ArchiveOnce)
+{
+    internal WorkOwner Owner => new(Generation, Intent);
+
+    internal static WorkResourceSummary From(WorkResource resource) => new(
+        resource.Url, resource.Generation, resource.Intent, resource.Source, resource.IsThread,
+        resource.EndObservedAt, resource.CapturePending, resource.ArchiveOnce);
+}
+
 internal static class WorkStateComparison
 {
     // MediaAttachmentReferences supplies immutable value equality, including JSON roundtrips.
@@ -109,17 +123,23 @@ internal sealed class WorkStateAccess
     /// Generation and intent of the watch row for an owner check. The built-in journal reads them in place, without
     /// materializing the row; other stores answer from their ordinary point read.
     /// </summary>
-    internal WorkOwner? FindOwner(string url)
+    internal WorkOwner? FindOwner(string url) => FindOwnerSummary(url)?.Owner;
+
+    /// <summary>
+    /// Scalar watch facts (generation, intent, source, thread flag, end deadline, capture and archive-once flags)
+    /// without materializing <see cref="WorkResource.FinalSnapshotJson"/>. The built-in journal reads them in place;
+    /// other stores answer from their ordinary point read.
+    /// </summary>
+    internal WorkResourceSummary? FindOwnerSummary(string url)
     {
         if (_store is not WorkStateStore sqlite)
         {
             WorkResource? resource = FindResource(url);
-            if (resource == null) return null;
-            return new WorkOwner(resource.Generation, resource.Intent);
+            return resource == null ? null : WorkResourceSummary.From(resource);
         }
         Interlocked.Increment(ref _resourcePoints);
         PerformanceDiagnostics.Record("work.query", "resource-point", watch: url, value: 1);
-        return sqlite.FindOwner(url);
+        return sqlite.FindOwnerSummary(url);
     }
 
     // Only restore and the presentation cache tolerate unreadable rows. Foreign stores keep their strict API.
@@ -174,8 +194,8 @@ internal sealed class WorkStateAccess
             bool confirmed = false;
             try
             {
-                WorkResource? owner = FindResource(next.ResourceUrl);
-                confirmed = owner != null && owner.Generation == next.Generation && owner.Intent != WorkIntent.Suppressed
+                WorkOwner? owner = FindOwner(next.ResourceUrl);
+                confirmed = owner != null && owner.Value.Generation == next.Generation && owner.Value.Intent != WorkIntent.Suppressed
                     && WorkStateComparison.Equal(FindMedia(MediaWorkKey.Of(next)), next);
             }
             catch { /* Keep the original persistence failure when recovery cannot establish authority. */ }
@@ -188,6 +208,55 @@ internal sealed class WorkStateAccess
             if (SupportsPointReads) MarkMediaDirty(MediaWorkKey.Of(next));
             else MarkDirty(next.ResourceUrl);
         }
+        return committed;
+    }
+
+    // Caller owns the URL fence. Commits all matching rows in one FULL-sync transaction on SQLite.
+    internal List<MediaWork> TryCommitMediaBatch(string url, long generation,
+        IReadOnlyList<(MediaWork Next, MediaWork Expected)> updates, ProfileAdmissionToken? admission = null)
+    {
+        if (updates.Count == 0) return new();
+        if (_store is not WorkStateStore sqlite)
+        {
+            List<MediaWork> fallback = new(updates.Count);
+            foreach (var (next, expected) in updates)
+                if (TryCommitMedia(next, expected, admission)) fallback.Add(next);
+            return fallback;
+        }
+        if (admission != null) return sqlite.RunAdmitted(admission, () => TryCommitMediaBatchCore(sqlite, url, generation, updates));
+        using ProfileAdmissionToken local = sqlite.ProfileLease.Admission.EnterStoreWriter();
+        return sqlite.RunAdmitted(local, () => TryCommitMediaBatchCore(sqlite, url, generation, updates));
+    }
+
+    private List<MediaWork> TryCommitMediaBatchCore(WorkStateStore sqlite, string url, long generation,
+        IReadOnlyList<(MediaWork Next, MediaWork Expected)> updates)
+    {
+        Interlocked.Increment(ref _conditionalWrites);
+        List<MediaWork> committed;
+        try
+        {
+            using (PerformanceDiagnostics.Measure("work.conditional", watch: url, epoch: generation))
+                committed = sqlite.TryCommitMediaBatchCore(url, generation, updates);
+        }
+        catch (Exception error) when (error is not InvalidOperationException)
+        {
+            // A write can throw after adopting its transaction. Confirm committed rows before reporting success.
+            List<MediaWork> confirmed = new();
+            try
+            {
+                WorkOwner? owner = FindOwner(url);
+                if (owner != null && owner.Value.Generation == generation && owner.Value.Intent != WorkIntent.Suppressed)
+                {
+                    foreach (var (next, _) in updates)
+                        if (WorkStateComparison.Equal(FindMedia(MediaWorkKey.Of(next)), next)) confirmed.Add(next);
+                }
+            }
+            catch { /* Keep the original persistence failure when recovery cannot establish authority. */ }
+            if (confirmed.Count == 0) throw;
+            PerformanceDiagnostics.Record("work.conditional", "confirmed-after-error", watch: url, epoch: generation, value: confirmed.Count);
+            committed = confirmed;
+        }
+        foreach (MediaWork row in committed) MarkMediaDirty(MediaWorkKey.Of(row));
         return committed;
     }
 

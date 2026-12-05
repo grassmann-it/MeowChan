@@ -18,31 +18,56 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
     internal sealed record Original(string Directory, string? Name, string AssetId, string? Path,
         string? MediaId, string Variant, VerifiedOriginalStamp? Receipt = null, LocalOriginalReceipt? LocalReceipt = null);
 
-    // A work slice may need the actual conflict filenames of several receiptless rows.
+    // A pass may need the actual conflict filenames of several receiptless rows.
     // Share only the immutable path lookup. Byte verification always resolves a fresh pinned manifest.
     internal sealed class ManifestPaths
     {
-        private MediaAssetSnapshot? _last;
-        private RegularProfileFileIdentity? _identity;
+        private sealed record CachedManifest(MediaAssetSnapshot Snapshot, string DirectoryToken, string Name,
+            RegularProfileFileIdentity File);
+        private CachedManifest? _last;
+        private long _reads;
 
-        internal async Task<MediaAssetSnapshot> ReadAsync(string directory, CancellationToken token)
+        internal long Reads => Interlocked.Read(ref _reads);
+        internal void Clear() => _last = null;
+
+        internal async Task<MediaAssetSnapshot> ReadAsync(string directory, CancellationToken token,
+            ProfileDirectoryIdentity? rootIdentity = null, bool useCache = true)
         {
             token.ThrowIfCancellationRequested();
-            var rootIdentity = ProfileDirectoryIdentity.Capture(directory);
+            rootIdentity ??= ProfileDirectoryIdentity.Capture(directory);
             using var root = rootIdentity.OpenMatchingDirectory(directory);
-            if (_last is { } cached && cached.Directory == directory && _identity is { } identity
-                && (identity.Inode != 0 || identity.InodeHigh != 0))
+            string directoryToken = rootIdentity.RelocationToken;
+            if (useCache && _last is { } cached && SamePath(cached.Snapshot.Directory, directory)
+                && cached.DirectoryToken == directoryToken)
             {
                 try
                 {
                     using var file = RegularProfileFile.OpenReadRelative(root, MediaStore.ManifestFileName, allowRecall: false);
-                    if (RegularProfileFile.TryGetIdentity(file) == identity) return cached;
+                    if (cached.Name == MediaStore.ManifestFileName && RegularProfileFile.TryGetIdentity(file) == cached.File)
+                        return cached.Snapshot;
                 }
-                catch (FileNotFoundException) { } // The legacy name may now be current.
+                catch (FileNotFoundException)
+                {
+                    if (cached.Name == MediaStore.LegacyManifestFileName)
+                    {
+                        try
+                        {
+                            using var file = RegularProfileFile.OpenReadRelative(root, cached.Name, allowRecall: false);
+                            if (RegularProfileFile.TryGetIdentity(file) == cached.File) return cached.Snapshot;
+                        }
+                        catch (FileNotFoundException) { }
+                    }
+                }
             }
-            _identity = null;
-            return _last = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
-                onCurrentManifestRead: value => _identity = value).ConfigureAwait(false);
+
+            (string Name, RegularProfileFileIdentity File)? stamp = null;
+            var manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false,
+                onManifestRead: useCache ? (name, file) => stamp = (name, file) : null).ConfigureAwait(false);
+            Interlocked.Increment(ref _reads);
+            if (useCache)
+                _last = stamp is { } read && (read.File.Inode != 0 || read.File.InodeHigh != 0)
+                    ? new(manifest, directoryToken, read.Name, read.File) : null;
+            return manifest;
         }
     }
 
@@ -53,12 +78,19 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
     private static readonly TimeSpan MinimumSampleInterval = TimeSpan.FromHours(6);
     private readonly Dictionary<Key, Observation> _observations = new();
     private readonly Queue<Key> _order = new();
+    private readonly ManifestPaths _paths = new();
     private const int MaximumObservations = 65_536;
+
+    /// <summary>Total manifest disk reads performed by this sweep (diagnostics, tests).</summary>
+    internal long ManifestReads => _paths.Reads;
+
+    /// <summary>Drops the short-lived 1-directory pass cache so no manifest stays resident between sweeps.</summary>
+    internal void ClearPassCache() => _paths.Clear();
 
     // Returns true if this item spent the pass's one full-verification slot. A missing file is
     // diagnosed through the same lane; a vanished/offline volume is filtered by the caller.
     internal async Task<bool> ObserveAsync(Original original, Func<bool> allowed, Func<bool> periodicAllowed,
-        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token, ManifestPaths? paths = null)
+        bool verificationSlot, TimeSpan period, DateTimeOffset now, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!allowed()) return false;
@@ -72,8 +104,7 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         {
             if (path == null)
             {
-                path = paths == null ? (await ResolveAsync(original, token).ConfigureAwait(false)).Asset?.Path
-                    : FindOriginal(original, await paths.ReadAsync(original.Directory, token).ConfigureAwait(false))?.Path;
+                path = FindOriginal(original, await _paths.ReadAsync(original.Directory, token).ConfigureAwait(false))?.Path;
                 if (path == null || !allowed()) return false;
             }
             if (LegacyTrashMediaAccess.IsReserved(profile, path) || !TrySample(path, out var observed)) return false;
@@ -100,7 +131,9 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
 
             bool CanVerify() => (changed || periodicAllowed()) && allowed();
             attempted = true;
-            var (resolved, directory) = await ResolveAsync(original, token).ConfigureAwait(false);
+            var directory = ProfileDirectoryIdentity.Capture(original.Directory);
+            var manifest = await _paths.ReadAsync(original.Directory, token, directory, useCache: false).ConfigureAwait(false);
+            var resolved = FindOriginal(original, manifest);
             if (!CanVerify()) return true;
             if (resolved == null || !SamePath(resolved.Path, path))
             {
@@ -156,9 +189,15 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
         sample = default;
         if (!TryFileIdentity(path, out var file)) return false;
         string directory = Path.GetDirectoryName(path)!;
-        if (!TryFileIdentity(Path.Combine(directory, MediaStore.ManifestFileName), out var manifest)
-            || manifest == null && !TryFileIdentity(Path.Combine(directory, MediaStore.LegacyManifestFileName), out manifest)) return false;
+        if (!TryManifestIdentity(directory, out var manifest)) return false;
         sample = new(file, manifest);
+        return true;
+    }
+
+    private static bool TryManifestIdentity(string directory, out RegularProfileFileIdentity? manifest)
+    {
+        if (!TryFileIdentity(Path.Combine(directory, MediaStore.ManifestFileName), out manifest)) return false;
+        if (manifest == null && !TryFileIdentity(Path.Combine(directory, MediaStore.LegacyManifestFileName), out manifest)) return false;
         return true;
     }
 
@@ -174,14 +213,6 @@ internal sealed class MediaInventorySweep(string profile, Action<string, string>
             return file != null;
         }
         catch (FileNotFoundException) { return true; }
-    }
-
-    private static async Task<(MediaAssetReference? Asset, ProfileDirectoryIdentity Directory)> ResolveAsync(Original original, CancellationToken token)
-    {
-        var identity = ProfileDirectoryIdentity.Capture(original.Directory);
-        using var root = identity.OpenMatchingDirectory(original.Directory);
-        var manifest = await MediaAssetReader.OpenInDirectoryAsync(original.Directory, root, token, allowRecall: false).ConfigureAwait(false);
-        return (FindOriginal(original, manifest), identity);
     }
 
     private static MediaAssetReference? FindOriginal(Original original, MediaAssetSnapshot manifest)

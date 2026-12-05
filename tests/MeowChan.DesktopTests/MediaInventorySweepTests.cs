@@ -14,7 +14,7 @@ public sealed class MediaInventorySweepTests
     private static readonly TimeSpan Period = TimeSpan.FromHours(72);
 
     [Fact]
-    public async Task WorkSliceSharesCurrentManifestPathsAndReloadsAfterReplacement()
+    public async Task PassSharesCurrentAndLegacyManifestPathsAndReloadsAfterReplacement()
     {
         using TempDirectory temp = new();
         var ct = CancellationToken.None;
@@ -25,14 +25,24 @@ public sealed class MediaInventorySweepTests
         Assert.Same(first, await paths.ReadAsync(temp.Path, ct));
 
         string current = Path.Combine(temp.Path, MediaStore.ManifestFileName);
-        File.Move(current, Path.Combine(temp.Path, MediaStore.LegacyManifestFileName));
+        string legacyPath = Path.Combine(temp.Path, MediaStore.LegacyManifestFileName);
+        File.Move(current, legacyPath);
         var legacy = await paths.ReadAsync(temp.Path, ct);
         Assert.NotSame(first, legacy);
-        Assert.NotSame(legacy, await paths.ReadAsync(temp.Path, ct));
+        Assert.Same(legacy, await paths.ReadAsync(temp.Path, ct));
         Assert.NotNull(legacy.FindById(item.AssetId));
+
+        var legacyReplacement = await SeedAsync(temp.Path, "legacy-replacement");
+        File.Move(current, legacyPath, overwrite: true);
+        var updatedLegacy = await paths.ReadAsync(temp.Path, ct);
+        Assert.NotSame(legacy, updatedLegacy);
+        Assert.Null(updatedLegacy.FindById(item.AssetId));
+        Assert.NotNull(updatedLegacy.FindById(legacyReplacement.AssetId));
+
         var replaced = await SeedAsync(temp.Path, "replacement");
         var next = await paths.ReadAsync(temp.Path, ct);
         Assert.Null(next.FindById(item.AssetId));
+        Assert.Null(next.FindById(legacyReplacement.AssetId));
         Assert.NotNull(next.FindById(replaced.AssetId));
     }
 
@@ -191,6 +201,92 @@ public sealed class MediaInventorySweepTests
         post = post with { Findings = [new("3", BooruFindingKind.Watcher, "active", "cat", Now)] };
         Assert.True(DesktopSessionHost.HasReachableOriginalWatcher(post, Reachable));
         Assert.False(DesktopSessionHost.HasReachableOriginalWatcher(post with { InstanceId = "other" }, Reachable));
+    }
+
+    [Fact]
+    public async Task ReceiptlessOriginalsInSameDirectoryShareOnePassManifestReadAndDetectManifestUpdates()
+    {
+        using TempDirectory temp = new();
+        var ct = CancellationToken.None;
+        Dictionary<string, object> entries = new(StringComparer.Ordinal);
+        for (int i = 1; i <= 5; i++)
+        {
+            string name = $"img-{i}.png";
+            byte[] bytes = [(byte)i, (byte)(i + 1), (byte)(i + 2), (byte)(i + 3)];
+            await File.WriteAllBytesAsync(Path.Combine(temp.Path, name), bytes, ct);
+            entries[name] = new
+            {
+                MediaIdentifier = $"m{i}",
+                Variant = "original",
+                SourceUrl = $"https://cdn.example.test/{name}",
+                FileName = name,
+                Length = bytes.Length,
+                Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+            };
+        }
+        string manifestPath = Path.Combine(temp.Path, MediaStore.ManifestFileName);
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new { Version = 1, Entries = entries }), ct);
+        var assets = (await MediaAssetReader.OpenAsync(temp.Path, ct)).GetPage();
+        Assert.Equal(5, assets.Count);
+
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => Assert.Fail(reason));
+        foreach (var asset in assets)
+        {
+            var receiptless = new MediaInventorySweep.Original(temp.Path, asset.RequestedFileName, asset.AssetId,
+                null, asset.MediaIdentifier, asset.Variant);
+            Assert.False(await sweep.ObserveAsync(receiptless, () => true, () => false, true, Period, Now, ct));
+        }
+        Assert.Equal(1, sweep.ManifestReads);
+
+        // Appending a 6th entry changes the manifest file identity; the pass cache must re-read automatically.
+        byte[] extraBytes = [9, 8, 7, 6];
+        await File.WriteAllBytesAsync(Path.Combine(temp.Path, "img-6.png"), extraBytes, ct);
+        entries["img-6.png"] = new
+        {
+            MediaIdentifier = "m6",
+            Variant = "original",
+            SourceUrl = "https://cdn.example.test/img-6.png",
+            FileName = "img-6.png",
+            Length = extraBytes.Length,
+            Sha256 = Convert.ToHexStringLower(SHA256.HashData(extraBytes)),
+            Md5 = Convert.ToBase64String(MD5.HashData(extraBytes))
+        };
+        await File.WriteAllTextAsync(manifestPath, JsonSerializer.Serialize(new { Version = 1, Entries = entries }), ct);
+        var extraAsset = Assert.Single((await MediaAssetReader.OpenAsync(temp.Path, ct)).GetPage(), a => a.MediaIdentifier == "m6");
+        var extraOriginal = new MediaInventorySweep.Original(temp.Path, extraAsset.RequestedFileName, extraAsset.AssetId,
+            null, extraAsset.MediaIdentifier, extraAsset.Variant);
+        Assert.False(await sweep.ObserveAsync(extraOriginal, () => true, () => false, true, Period, Now, ct));
+        Assert.Equal(2, sweep.ManifestReads);
+
+        sweep.ClearPassCache();
+        var missing = new MediaInventorySweep.Original(temp.Path, "missing.png", "asset-missing", null, "m99", "original");
+        Assert.False(await sweep.ObserveAsync(missing, () => true, () => false, true, Period, Now, ct));
+        Assert.Equal(3, sweep.ManifestReads);
+    }
+
+    [Fact]
+    public void TryMatchKnownManifestPathRequiresMatchingAssetVariantNameAndMediaId()
+    {
+        var asset = new MediaAssetReference("asset-1", "123", "original", "original.png",
+            "/tmp/thread/original.png", 4, "abcd", "https://cdn.example.test/original.png", null, true);
+        var media = new MediaWork
+        {
+            ResourceUrl = "https://example.test/thread/1",
+            Generation = 1,
+            MediaIdentifier = "123",
+            Variant = "original",
+            DestinationPath = "/tmp/thread/original.png",
+            DownloadUrl = "https://cdn.example.test/original.png",
+            CommittedAssetId = "asset-1",
+            Status = MediaWorkStatus.Succeeded
+        };
+
+        Assert.Equal(asset.Path, DesktopSessionHost.TryMatchKnownManifestPath(media, asset));
+        Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { CommittedAssetId = "asset-2" }, asset));
+        Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { Variant = "thumbnail" }, asset));
+        Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { DestinationPath = "/tmp/thread/other.png" }, asset));
+        Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { MediaIdentifier = "999" }, asset));
     }
 
     private static async Task<MediaInventorySweep.Original> SeedAsync(string directory, string mediaId = "123")

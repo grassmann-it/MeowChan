@@ -18,6 +18,16 @@ public partial class DownloadQueue
         }
     }
 
+    /// <summary>True when no media transfer is active, pending or waiting for admission.</summary>
+    internal bool IsTransferIdle
+    {
+        get
+        {
+            lock (_stateLock)
+                return _activeDownloads == 0 && _pendingDownloads.Count == 0 && _admissionWaiters.Count == 0;
+        }
+    }
+
     internal bool CheckInactiveMediaOnlyOnChange
     {
         get => _checkInactiveMediaOnlyOnChange;

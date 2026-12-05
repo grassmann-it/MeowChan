@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
 
@@ -105,6 +106,82 @@ public sealed class WorkOwnerReadTests
         Assert.Equal((WorkOwner?)new WorkOwner(1, WorkIntent.Watching), WorkStateAccess.For(work).FindOwner(Url));
         Assert.True(work.CommitMedia(Media(profile.Path, "a")));
         Assert.Equal(0, work.OwnerFactReads - facts);
+    }
+
+    [Fact]
+    public void OwnerSummaryReadsScalarFieldsWithoutMaterializingFinalSnapshot()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        DateTimeOffset endedAt = new(2026, 12, 5, 3, 0, 0, TimeSpan.Zero);
+        work.CommitIntent(Watch(profile.Path, 1) with { ArchiveOnce = true });
+        Assert.NotNull(work.CommitEnd(Url, 1, ThreadSourceStateValue.Archived, endedAt,
+            JsonSerializer.Serialize(new string('x', 300_000))));
+
+        long parses = work.PayloadParses, facts = work.OwnerFactReads;
+        WorkResourceSummary? summary = WorkStateAccess.For(work).FindOwnerSummary(Url);
+
+        Assert.Equal((WorkResourceSummary?)new WorkResourceSummary(Url, 1, WorkIntent.Watching, ThreadSourceStateValue.Archived,
+            IsThread: true, endedAt, CapturePending: true, ArchiveOnce: true), summary);
+        Assert.Equal(1, work.OwnerFactReads - facts);
+        Assert.Equal(0, work.PayloadParses - parses);
+    }
+
+    [Theory]
+    [InlineData("endObservedAt")]
+    [InlineData("archiveOnce")]
+    [InlineData("capturePending")]
+    [InlineData("finalSnapshotJson")]
+    public void MalformedSummaryFieldsFallBackToStrictRead(string field)
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        work.CommitIntent(Watch(profile.Path, 1));
+        string payload = $$"""{"url":{{JsonSerializer.Serialize(Url)}},"outputRoot":{{JsonSerializer.Serialize(profile.Path)}},"generation":1,"intent":0,"isThread":true,"source":0,"{{field}}":123}""";
+        SetPayload(profile.Path, payload);
+
+        long facts = work.OwnerFactReads;
+        Assert.ThrowsAny<Exception>(() => WorkStateAccess.For(work).FindOwnerSummary(Url));
+        Assert.Equal(0, work.OwnerFactReads - facts);
+    }
+
+    [Fact]
+    public async Task DownloadExecutionAndResultCommitUseOwnerSummaryWithoutMaterializingFinalSnapshot()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        DateTimeOffset endedAt = new(2026, 12, 5, 3, 0, 0, TimeSpan.Zero);
+        WorkResource owner = work.CommitIntent(Watch(profile.Path, 1));
+        owner = Assert.IsType<WorkResource>(work.CommitEnd(Url, 1, ThreadSourceStateValue.Archived, endedAt,
+            JsonSerializer.Serialize(new string('x', 300_000))));
+
+        using StubImageBoard board = new();
+        ProbeThread thread = new(board.Board, new Uri(Url));
+        await using DownloadQueue queue = new(1, 1L << 30);
+        lease.Admission.CompleteStartup();
+        queue.ConfigureWorkState(work);
+        queue.BindWork(thread, owner);
+
+        WorkStoreQueryCounts beforeCounts = work.QueryCounts;
+        long beforeFacts = work.OwnerFactReads;
+        try
+        {
+            DownloadItem item = new(new Uri("https://stub.test/a.bin"), Path.Combine(profile.Path, "media", "a.bin"),
+                board, thread, "a", expectedSize: 3);
+            Assert.True(queue.TryEnqueue(item));
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        }
+        finally { await queue.StopAllAsync(); }
+
+        WorkStoreQueryCounts afterCounts = work.QueryCounts;
+        long factDelta = work.OwnerFactReads - beforeFacts;
+        long resourceReadDelta = afterCounts.ResourcePointReads - beforeCounts.ResourcePointReads;
+        Assert.True(factDelta >= 4, $"Expected owner-fact reads across admission, worker check, publication and result commit, got {factDelta}.");
+        Assert.Equal(resourceReadDelta, factDelta);
+        Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(Url, 1)).Status);
     }
 
     private static WorkResource Watch(string root, long generation) => new()

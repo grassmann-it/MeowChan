@@ -25,6 +25,8 @@ public sealed partial class MediaPage
         _progress = null;
         _mediaCountRequest?.Cancel();
         _mediaCountRequest = null;
+        _tagCounting?.Cancel();
+        _tagCounting = null;
         if (deferAudioProbe) DeferAudioProbe();
         _audioUnknown = 0;
 
@@ -34,6 +36,12 @@ public sealed partial class MediaPage
         _manifests.Clear();
         _snapshot = null;
         _presentIndex = null;
+        _lastPresent = null;
+        _tagCountIndex = null;
+        TagCounts = null;
+        _tagSidebar.SetCounts(null, counting: false);
+        _sourceTagCache.Clear();
+        ReleaseHandover();
         _shown = Array.Empty<MediaLibraryEntry>();
         _tiles = Array.Empty<MediaLibraryTile>();
         PresentPositions = Array.Empty<int>();
@@ -63,4 +71,7 @@ public sealed partial class MediaPage
         _grid.ItemsSource = null;
         UpdateStatus();
     }
+
+    internal bool HasRetainedPresentationCacheForTests =>
+        _lastPresent != null || _tagCountIndex != null || TagCounts != null || _sourceTagCache.HasCachedIndex;
 }

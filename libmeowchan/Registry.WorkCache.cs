@@ -44,6 +44,10 @@ public sealed partial class Registry
 
     private static WorkCacheEntry CreateWorkCacheEntry(WorkResource resource, IReadOnlyList<MediaWork> media,
         CompletionMediaCounts counts)
+        => CreateWorkCacheEntry(WorkResourceSummary.From(resource), media, counts);
+
+    private static WorkCacheEntry CreateWorkCacheEntry(WorkResourceSummary resource, IReadOnlyList<MediaWork> media,
+        CompletionMediaCounts counts)
         => new(resource.Generation, new ThreadWorkSnapshot(resource.Url, resource.Intent, resource.Source,
             resource.EndObservedAt, resource.CapturePending, media) { ArchiveOnce = resource.ArchiveOnce }, counts);
 
@@ -80,13 +84,13 @@ public sealed partial class Registry
                         incremental++;
                         continue;
                     }
-                    WorkResource? resource = access.FindResource(url);
-                    if (resource == null || !resource.IsThread) next.Remove(url);
+                    WorkResourceSummary? resource = access.FindOwnerSummary(url);
+                    if (resource == null || !resource.Value.IsThread) next.Remove(url);
                     else
                     {
-                        IReadOnlyList<MediaWork> rows = _workStore.LoadMedia(url, resource.Generation);
+                        IReadOnlyList<MediaWork> rows = _workStore.LoadMedia(url, resource.Value.Generation);
                         IReadOnlyList<MediaWork> published = sqlite != null ? rows.ToImmutableList() : Array.AsReadOnly(rows.ToArray());
-                        next[url] = CreateWorkCacheEntry(resource, published, CompletionMediaCounts.From(rows));
+                        next[url] = CreateWorkCacheEntry(resource.Value, published, CompletionMediaCounts.From(rows));
                     }
                 }
                 catch (Exception exception) when (exception is InvalidDataException or JsonException)

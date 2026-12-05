@@ -120,7 +120,7 @@ public sealed partial class WorkStateStore
     {
         using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
         using SqliteTransaction read = db.BeginTransaction(deferred: true);
-        return FindResource(db, read, candidate.ResourceUrl) is { IsThread: true, Intent: not WorkIntent.Suppressed } owner
+        return FindOwnerSummary(db, read, candidate.ResourceUrl) is { IsThread: true, Intent: not WorkIntent.Suppressed } owner
             && owner.Generation == candidate.Generation
             && WorkStateComparison.Equal(FindMedia(db, read, MediaWorkKey.Of(candidate)), candidate);
     });
