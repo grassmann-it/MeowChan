@@ -1239,6 +1239,12 @@ public partial class DownloadQueue : IAsyncDisposable
         // next observation. The same provider retrieval keeps its retry budget.
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
             && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
+        // A completed row takes the evidence in place and stays saved with its committed asset. Its first receipt
+        // under that evidence is measured like a renewal: by the background lane at its file rate and read budget
+        // while downloads are idle, not by a download slot next to real transfers. The lane's job restores the
+        // saved original under the new evidence (one hash, which also yields the receipt); only a missing or
+        // changed original takes the repair path.
+        bool completedEvidenceUpgrade = legacyEvidenceUpgrade && previous!.Status == MediaWorkStatus.Succeeded;
         bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
         if (previous is { CanRecoverLegacyTarget: true })
         {
@@ -1285,8 +1291,8 @@ public partial class DownloadQueue : IAsyncDisposable
             LegacyPath = item.LegacyPath,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey,
             AttachmentReferences = item.AttachmentReferences,
-            Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
-            CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId,
+            Status = previous.Status,
+            CommittedAssetId = legacyEvidenceUpgrade && !completedEvidenceUpgrade ? null : previous.CommittedAssetId,
             ResumeReceipt = legacyEvidenceUpgrade ? null : previous.ResumeReceipt,
             VerificationReceipt = !legacyEvidenceUpgrade && previous.TargetVolume == volume
                 && Equals(previous.AttachmentReferences, item.AttachmentReferences)
