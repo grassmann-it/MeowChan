@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Lifecycle;
 using MeowChan.Persistence;
@@ -881,6 +883,79 @@ public sealed class ProfileSnapshotRequestTests
         released.CheckAndEditNonTabData(restored, downloads, name, edit: false);
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, name)));
         Assert.Equal(1L << 30, new FileInfo(large).Length);
+    }
+
+    [Fact]
+    public void BooruRequestMarkersAreExcludedFromSnapshotsAndStrippedOnRestoreWhilePendingEvidenceTravels()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        BooruPostKey pendingKey = BooruPostKey.FromLegacy("e621", "42");
+        BooruPostKey cleanKey = BooruPostKey.FromLegacy("e621", "99");
+        string markerPath = BooruPendingContentStore.MarkerPath(profile, pendingKey.SourceId, pendingKey.InstanceId);
+        string markerName = Path.GetFileName(markerPath);
+        string markerTempName = "." + markerName + ".tmp";
+        string processingName = BooruPendingContentStore.ProcessingFile;
+        string processingTempName = "." + processingName + ".tmp";
+        string pendingTempName = BooruPendingContentStore.TemporaryFileName;
+
+        File.WriteAllText(Path.Combine(profile, BooruPendingContentStore.FileName),
+            JsonSerializer.Serialize(new[] { new { Post = pendingKey, Fields = BooruPostClaimPresence.Rating } }));
+        File.WriteAllText(markerPath, "open");
+        File.WriteAllText(Path.Combine(profile, markerTempName), "open");
+        File.WriteAllText(Path.Combine(profile, processingName), "1");
+        File.WriteAllText(Path.Combine(profile, processingTempName), "1");
+        File.WriteAllText(Path.Combine(profile, pendingTempName), "[]");
+
+        string backup = Path.Combine(root.Path, "backup");
+        ProfileSnapshot snapshot;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            ProfileManifest manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+            snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
+        }
+
+        string[] transientNames = [markerName, markerTempName, processingName, processingTempName, pendingTempName];
+        Assert.Contains(snapshot.Files, file => file.Name == BooruPendingContentStore.FileName);
+        foreach (string name in transientNames)
+            Assert.DoesNotContain(snapshot.Files, file => file.Name == name);
+
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.RestoreData(backup, restored, default);
+        Assert.True(File.Exists(Path.Combine(restored, BooruPendingContentStore.FileName)));
+        foreach (string name in transientNames)
+            Assert.False(File.Exists(Path.Combine(restored, name)));
+        using (ProfileLease restoredLease = ProfileLease.Acquire(restored))
+        {
+            BooruCatalogStore catalog = new(restored, restoredLease);
+            Assert.True(catalog.NeedsContentConfirmation(pendingKey));
+            Assert.False(catalog.NeedsContentConfirmation(cleanKey));
+        }
+
+        // An older snapshot that still captured transient markers must drop them on restore.
+        string dataDir = Path.Combine(backup, ProfileSnapshot.DataName);
+        byte[] markerBytes = "open"u8.ToArray();
+        byte[] processingBytes = "1"u8.ToArray();
+        File.WriteAllBytes(Path.Combine(dataDir, markerName), markerBytes);
+        File.WriteAllBytes(Path.Combine(dataDir, processingName), processingBytes);
+        ProfileSnapshot older = snapshot with
+        {
+            Files = snapshot.Files
+                .Append(new ProfileSnapshotFile(markerName, markerBytes.LongLength, Convert.ToHexString(SHA256.HashData(markerBytes))))
+                .Append(new ProfileSnapshotFile(processingName, processingBytes.LongLength, Convert.ToHexString(SHA256.HashData(processingBytes))))
+                .OrderBy(file => file.Name, StringComparer.Ordinal).ToArray()
+        };
+        string restoredOlder = Path.Combine(root.Path, "restored-older");
+        older.RestoreData(backup, restoredOlder, default);
+        Assert.True(File.Exists(Path.Combine(restoredOlder, BooruPendingContentStore.FileName)));
+        Assert.False(File.Exists(Path.Combine(restoredOlder, markerName)));
+        Assert.False(File.Exists(Path.Combine(restoredOlder, processingName)));
+        using (ProfileLease olderLease = ProfileLease.Acquire(restoredOlder))
+        {
+            BooruCatalogStore catalog = new(restoredOlder, olderLease);
+            Assert.True(catalog.NeedsContentConfirmation(pendingKey));
+            Assert.False(catalog.NeedsContentConfirmation(cleanKey));
+        }
     }
 
     private static byte[] CompressibleBmp()

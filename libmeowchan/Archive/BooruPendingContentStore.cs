@@ -64,6 +64,29 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
         return Path.Combine(profileDirectory, ObservationMarkerPrefix + id);
     }
 
+    internal static bool IsLocalMarkerResidue(string name)
+    {
+        if (Path.GetFileName(name).Length != name.Length) return false;
+        if (name.Equals(ProcessingFile, StringComparison.OrdinalIgnoreCase)
+            || name.Equals("." + ProcessingFile + ".tmp", StringComparison.OrdinalIgnoreCase)
+            || name.Equals(TemporaryFileName, StringComparison.OrdinalIgnoreCase))
+            return true;
+        ReadOnlySpan<char> candidate = name.AsSpan();
+        if (candidate.StartsWith("." + ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && candidate.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            candidate = candidate[1..^4];
+        return candidate.StartsWith(ObservationMarkerPrefix, StringComparison.OrdinalIgnoreCase)
+            && IsSha256Hex(candidate[ObservationMarkerPrefix.Length..]);
+    }
+
+    private static bool IsSha256Hex(ReadOnlySpan<char> value)
+    {
+        if (value.Length != 64) return false;
+        foreach (char ch in value)
+            if (!Uri.IsHexDigit(ch)) return false;
+        return true;
+    }
+
     // Lock-free fast path once both the legacy global marker and this scope's marker are known clear.
     internal bool IsKnownClear(BooruPostKey key) =>
         Volatile.Read(ref _legacyOrphan) == 0
