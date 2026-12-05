@@ -1482,6 +1482,8 @@
     "settings.minimizeToTray": "最小化時にトレイへ格納",
     "settings.shutdownTimeLimit": "終了の制限時間（秒）",
     "settings.shutdownTimeLimitHint": "アプリの終了にかけられる時間です：ダウンロードと監視の停止、最後の設定の保存、動画プレーヤーの解放。この時間を過ぎても実行中の手順があると、アプリは自ら終了し、その手順をログに記録します。保存済みのデータはすでに完全です。既定値 30、許容範囲 5～600。",
+    "settings.bulkRetryConfirmTargets": "一括再試行の前に確認する（スレッド／対象）",
+    "settings.bulkRetryConfirmTargetsHint": "この数以上のスレッドまたは診断対象をまとめて再試行する前に確認を求め、再試行される内容と変更されないファイルを表示します。既定値: {0}。範囲: {1}～{2}。",
     "settings.save": "保存",
     "settings.saved": "設定を保存しました。",
     "settings.languagePacksTitle": "言語パック",

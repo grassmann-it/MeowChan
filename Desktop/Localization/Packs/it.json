@@ -1276,6 +1276,8 @@
     "settings.minimizeToTray": "Riduci nell’area di notifica",
     "settings.shutdownTimeLimit": "Tempo massimo di chiusura (secondi)",
     "settings.shutdownTimeLimitHint": "Quanto può durare la chiusura dell’app: arresto dei download e del monitoraggio, salvataggio delle ultime impostazioni, rilascio dei lettori video. Se dopo questo tempo un passaggio è ancora in corso, l’app si chiude da sola e indica il passaggio nel registro; i dati salvati sono già completi. Predefinito 30; consentito da 5 a 600.",
+    "settings.bulkRetryConfirmTargets": "Chiedi prima di un nuovo tentativo multiplo (thread/obiettivi)",
+    "settings.bulkRetryConfirmTargetsHint": "Chiede conferma quando riprovi almeno questo numero di thread o obiettivi diagnostici insieme, mostrando cosa verrà riprovato e cosa resta invariato. Predefinito: {0}. Intervallo: {1}–{2}.",
     "settings.save": "Salva",
     "settings.saved": "Impostazioni salvate.",
     "settings.languagePacksTitle": "Pacchetti di lingua",

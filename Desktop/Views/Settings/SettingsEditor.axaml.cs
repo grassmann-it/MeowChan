@@ -315,6 +315,7 @@ namespace MeowChan
             LoadLimitsDraft(config);
             LoadWorkViewSwitchNoticeDraft(config);
             LoadShutdownLimitDraft(config);
+            LoadBulkRetryDraft(config);
             LoadAdaptiveRecheckDraft(config);
             LoadMediaVerificationDraft(config);
             LoadFooterDraft(config);
@@ -938,6 +939,7 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
+            LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
             LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);
@@ -1098,6 +1100,7 @@ namespace MeowChan
                 RaiseLimitsTextsChanged();
                 RaiseWorkViewNoticeTextsChanged();
                 RaiseShutdownLimitTextsChanged();
+                RaiseBulkRetryTextsChanged();
                 RaiseAdaptiveRecheckTextsChanged();
                 RaiseMediaVerificationTextsChanged();
                 RaiseFooterTextsChanged();
@@ -1388,6 +1391,7 @@ namespace MeowChan
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
                 ApplyShutdownLimitDraft(candidate);
+                ApplyBulkRetryDraft(candidate);
                 candidate.ShowWarningNotifications = ShowWarningNotifications;
                 candidate.ShowErrorNotifications = ShowErrorNotifications;
                 candidate.IncludePrereleaseUpdates = IncludePrereleaseUpdates;
@@ -1555,6 +1559,7 @@ namespace MeowChan
             LoadLimitsDraft(_config);
             LoadWorkViewSwitchNoticeDraft(_config);
             LoadShutdownLimitDraft(_config);
+            LoadBulkRetryDraft(_config);
             LoadAdaptiveRecheckDraft(_config);
             LoadMediaVerificationDraft(_config);
             LoadFooterDraft(_config);

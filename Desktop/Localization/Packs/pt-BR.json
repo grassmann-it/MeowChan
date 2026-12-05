@@ -1276,6 +1276,8 @@
     "settings.minimizeToTray": "Minimizar para a bandeja",
     "settings.shutdownTimeLimit": "Tempo limite para fechar (segundos)",
     "settings.shutdownTimeLimitHint": "Quanto tempo o fechamento do aplicativo pode levar: parar os downloads e o acompanhamento, salvar as últimas configurações e liberar os players de vídeo. Se uma etapa ainda estiver em execução após esse tempo, o aplicativo se encerra sozinho e registra a etapa no log; os dados salvos já estão completos. Padrão: 30; permitido: de 5 a 600.",
+    "settings.bulkRetryConfirmTargets": "Perguntar antes de tentar novamente em massa (tópicos/alvos)",
+    "settings.bulkRetryConfirmTargetsHint": "Pede confirmação ao tentar novamente pelo menos essa quantidade de tópicos ou alvos de diagnóstico de uma vez, mostrando o que será tentado e o que permanece intacto. Padrão: {0}. Faixa: {1}–{2}.",
     "settings.save": "Salvar",
     "settings.saved": "Configurações salvas.",
     "settings.languagePacksTitle": "Pacotes de idioma",

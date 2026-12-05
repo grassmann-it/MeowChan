@@ -1293,6 +1293,8 @@
     "settings.minimizeToTray": "Minimalizuj do zasobnika",
     "settings.shutdownTimeLimit": "Limit czasu zamykania (sekundy)",
     "settings.shutdownTimeLimitHint": "Jak długo może trwać zamykanie aplikacji: zatrzymanie pobierania i obserwacji, zapisanie ostatnich ustawień, zwolnienie odtwarzaczy wideo. Jeśli po tym czasie jakiś krok nadal trwa, aplikacja zamyka się sama i podaje ten krok w dzienniku; zapisane dane są już kompletne. Domyślnie 30; dozwolone 5–600.",
+    "settings.bulkRetryConfirmTargets": "Pytaj przed zbiorczym ponowieniem (wątki/cele)",
+    "settings.bulkRetryConfirmTargetsHint": "Prosi o potwierdzenie przy jednoczesnym ponawianiu co najmniej tej liczby wątków lub celów diagnostycznych, pokazując zakres oraz nienaruszone pliki. Domyślnie: {0}. Zakres: {1}–{2}.",
     "settings.save": "Zapisz",
     "settings.saved": "Zapisano ustawienia.",
     "settings.languagePacksTitle": "Pakiety językowe",
