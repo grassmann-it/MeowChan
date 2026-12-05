@@ -458,15 +458,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // GL5d (S2 stage 4): below GalleryChromePlan.TinyWidth the 1:1 button of the bar is this row of "More" (the key 1 works everywhere).
         _actualRow = Command(_overflowPanel, "GalleryActualMenu", "1:1", ActualPixels, overflow: true, keepOpen: true);
         _actualRow.IsVisible = false;
+        AddOverflowSeparator();
         _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
         InitializeSavedRotationMenu();
         InitializeAppearanceMenu();
+        AddOverflowSeparator(_spreadSingle);
         InitializeSpreadMenu();
         AddOverflowSeparator();
         CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
         _manageRatingsButton.Click += (_, _) => { PauseSlideshow(); ManageRatingsRequested?.Invoke(); };
         AddOverflowItem(_manageRatingsButton, "media.rating.manage", label: () => CommandCatalog.Label("media.rating.manage"));
         CreateTagsButton(_overflowPanel);
+        AddOverflowSeparator();
         _exportOriginal = Command(_overflowPanel, "GalleryExportOriginal", Texts.T("viewer.menu.exportOriginal"), () =>
         { if (_entry != null) ExportOriginalRequested?.Invoke(_entry); }, overflow: true);
         AddOverflowItem(_importSidecar, "media.sidecar.import",

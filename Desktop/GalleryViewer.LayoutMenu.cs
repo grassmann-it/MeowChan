@@ -99,11 +99,7 @@ internal sealed partial class GalleryViewer
         // The section of "More" for the placements without the button (UX spec S4 GL3+a): a caption line, the same rows, the same apply.
         _layoutSectionPanel = new LayoutMenuPanel("GalleryLayoutSectionRows", LayoutMenuNow, ApplyLayoutRow);
         _layoutSectionPanel.CloseRequested += () => _overflowFlyout.Hide();
-        _layoutSection.Children.Add(new Border
-        {
-            Height = 1, Margin = new Thickness(8, 4), IsHitTestVisible = false,
-            [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
-        });
+        _layoutSection.Children.Add(OverflowSeparator());
         _layoutSection.Children.Add(_layoutSectionPanel);
         _overflowPanel.Children.Add(_layoutSection);
         _overflowFlyout.Opening += (_, _) => { if (_layoutSection.IsVisible) _layoutSectionPanel.Refresh(); };

@@ -784,6 +784,8 @@
         <x:Double x:Key="MenuFlyoutMaxWidth">416</x:Double>
         <Thickness x:Key="MenuItemInputGestureTextMargin">24,0,0,0</Thickness>
         <Thickness x:Key="Workspace.Inset.MenuItem">15,3</Thickness>
+        <Thickness x:Key="Workspace.Inset.MenuIconGap">0,0,8,0</Thickness>
+        <Thickness x:Key="Workspace.Inset.MenuSeparator">16,4</Thickness>
         <CornerRadius x:Key="FlyoutCornerRadius">8</CornerRadius>
         <CornerRadius x:Key="ToolTipCornerRadius">8</CornerRadius>
         <!-- HB1: no tooltip is wider than 360 dip: longer text wraps (style "ToolTip TextBlock" below). Help popovers have their own,
@@ -1756,6 +1758,11 @@
         <Setter Property="Padding" Value="0" /><Setter Property="MinWidth" Value="0" /><Setter Property="MaxWidth" Value="400" />
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+    </Style>
+    <Style Selector="Border.gallery-menu-separator">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="{StaticResource Workspace.Inset.MenuSeparator}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />
     </Style>
     <Style Selector="Button.gallery-overflow-item, ToggleButton.gallery-overflow-item">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="BorderThickness" Value="1" />

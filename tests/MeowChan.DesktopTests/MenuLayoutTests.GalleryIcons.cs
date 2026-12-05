@@ -230,9 +230,17 @@ public sealed partial class MenuIconLayoutTests
                 };
                 Assert.Equal(expected, entry.IconKey);
                 var icon = Assert.IsType<Border>(entry.Icon.Content);
-                AssertMask(row, icon, expected);
+                if (entry.Icon.ShowIcon)
+                {
+                    AssertMask(row, icon, expected);
+                    AssertBefore(icon, entry.Label, row, 8);
+                }
+                else
+                {
+                    Assert.False(icon.IsEffectivelyVisible);
+                    Assert.Equal(entry.Icon.IsChecked, Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
+                }
                 Assert.Equal(new PixelSize(48, 48), CommandBindings.IconMask(expected).PixelSize);
-                AssertBefore(icon, entry.Label, row, 8);
                 Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(row)), entry.Id);
                 Assert.InRange(RelativeBounds(entry.Label, viewport).Right, 0, viewport.Bounds.Width + 1);
                 if (!string.IsNullOrEmpty(entry.Gesture.Text))

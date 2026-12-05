@@ -8,7 +8,6 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
-using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -78,9 +77,10 @@ public sealed class GalleryVideoPlayerMenuTests
                 foreach (MenuItem rate in rates)
                 {
                     MenuStateChip chip = AssertChipLayout(rate);
-                    Assert.Equal(rate.IsChecked, chip.Background != null);
-                    Assert.NotNull(chip.BorderBrush);
-                    Assert.Equal(rate.IsChecked, Assert.Single(chip.GetVisualDescendants().OfType<Ellipse>()).IsEffectivelyVisible);
+                    Assert.Null(chip.Background);
+                    Assert.Null(chip.BorderBrush);
+                    Border mark = Assert.Single(chip.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_CheckBar");
+                    Assert.Equal(rate.IsChecked, mark.IsEffectivelyVisible);
                 }
                 SendKey(Assert.IsType<MenuItem>(rows[0].Items[0]), Key.Left);
                 Assert.False(rows[0].IsSubMenuOpen);

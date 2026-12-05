@@ -50,10 +50,10 @@ public sealed class ReaderThreadMenuTests : IDisposable
             "post-bookmarks.open-manager", "thread.details", "thread.show-in-media", "location.open-folder", "archive.check-local-files", "location.open-source", "selection.copy-links", "watch.remove"
         ];
         Assert.Equal(expected, ArchivePage.ReaderThreadMenuIds);
-        // The builder adds exactly those entries, in that order (separators after the media rules and before the watch).
+        // The builder adds exactly those entries, in that order (separators between thread management, reading, locations and removal).
         string source = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
         Assert.Equal(expected, AddedCommandIds(source, "internal ContextMenu BuildReaderThreadMenu()"));
-        Assert.Equal(2, Regex.Matches(source, "new Separator\\(\\)").Count);
+        Assert.Equal(3, Regex.Matches(source, @"builder\.Section\(\)").Count);
         // Deleting a thread permanently stays in the lists.
         Assert.DoesNotContain("archive.delete-permanently", source);
     }

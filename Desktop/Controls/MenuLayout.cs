@@ -90,8 +90,8 @@ internal sealed class MenuLayout : AvaloniaObject
     /// <summary>The smallest room between a label and the shortcut column, in dip (the design asks for at least three 8-dip steps).</summary>
     internal const double MinimumShortcutGap = 24;
     internal const double ChipColumn = 24;
-    internal const double ColumnGap = 8;
-    internal const double RowInset = 16;
+    internal const double ColumnGap = WorkspaceMetrics.Space8;
+    internal const double RowInset = WorkspaceMetrics.SectionInset;
     internal const double SettingHeight = 40;
     internal const double SettingControlWidth = 144;
 

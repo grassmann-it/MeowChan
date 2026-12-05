@@ -8,7 +8,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media;
-using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -257,10 +256,15 @@ public sealed partial class MenuIconLayoutTests
     private static Border AssertFlyout(ToggleButton row, string key, bool isChecked)
     {
         Assert.Equal(isChecked, row.IsChecked);
-        MenuStateChip chip = AssertChip(row, isChecked, hasIcon: true);
+        MenuStateChip chip = AssertChip(row, isChecked);
         Border icon = Assert.IsType<Border>(chip.Content);
-        AssertMask(row, icon, key);
-        AssertAt(20, icon, row);
+        Assert.Equal(key, MenuIcons.KeyOf(icon));
+        if (chip.ToggleType == MenuItemToggleType.None)
+        {
+            AssertMask(row, icon, key);
+            AssertAt(20, icon, row);
+        }
+        else Assert.False(icon.IsEffectivelyVisible);
         return icon;
     }
 
@@ -272,24 +276,14 @@ public sealed partial class MenuIconLayoutTests
         Assert.Equal(kind, row.ToggleType);
         Assert.Equal(isChecked, row.IsChecked);
         Assert.Equal(key, MenuIcons.KeyOf(row));
-        var chip = AssertChip(row, isChecked, key != null);
-        if (key != null)
-        {
-            var icon = Assert.IsType<Border>(row.Icon);
-            Assert.Contains(icon, row.GetVisualDescendants());
-            AssertMask(row, icon, key);
-            AssertAt(20, icon, row);
-        }
+        AssertChip(row, isChecked, key != null);
+        if (row.Icon is Border icon) Assert.False(icon.IsEffectivelyVisible);
         AssertAt(48, LabelOf(row), row);
-        Assert.Equal(isChecked && kind == MenuItemToggleType.Radio,
-            Assert.Single(chip.GetVisualDescendants().OfType<Ellipse>()).IsEffectivelyVisible);
-        Assert.Equal(isChecked && kind == MenuItemToggleType.CheckBox && key == null,
-            Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
         var peer = Assert.IsAssignableFrom<AutomationPeer>(ControlAutomationPeer.CreatePeerForElement(row));
         Assert.Equal(isChecked ? ToggleState.On : ToggleState.Off, peer.GetProvider<IToggleProvider>()!.ToggleState);
     }
 
-    private static MenuStateChip AssertChip(Control row, bool isChecked, bool hasIcon)
+    private static MenuStateChip AssertChip(Control row, bool isChecked, bool hasIcon = true)
     {
         var chip = IconSlot(row);
         Assert.True(chip.IsEffectivelyVisible);
@@ -297,29 +291,10 @@ public sealed partial class MenuIconLayoutTests
         Assert.InRange(chip.Bounds.Width, 23.25, 24.75);
         Assert.InRange(chip.Bounds.Height, 23.25, 24.75);
         Assert.Equal(isChecked, chip.IsChecked);
-        if (isChecked)
-        {
-            Assert.IsAssignableFrom<ISolidColorBrush>(chip.Background);
-            if (row.IsEffectivelyEnabled)
-                Assert.Equal(ResourceBrush(row, "Workspace.AccentSurface"), BrushColor(chip.Background));
-            else
-            {
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.BorderBrush));
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.Background));
-                Assert.Equal(ResourceBrush(row, "Workspace.Muted"), BrushColor(chip.Foreground));
-            }
-        }
-        else
-        {
-            Assert.Null(chip.Background);
-            if (hasIcon) Assert.Null(chip.BorderBrush);
-            else
-            {
-                string outline = row is MenuItem { ToggleType: MenuItemToggleType.CheckBox, IsEffectivelyEnabled: true }
-                    ? "Workspace.ControlBorder" : "Workspace.Muted";
-                Assert.Equal(ResourceBrush(row, outline), BrushColor(chip.BorderBrush));
-            }
-        }
+        Assert.Equal(hasIcon && chip.ToggleType == MenuItemToggleType.None, chip.ShowIcon);
+        Assert.Equal(isChecked && chip.ToggleType != MenuItemToggleType.None, Part<Border>(row, "PART_CheckBar").IsEffectivelyVisible);
+        Assert.Null(chip.Background);
+        Assert.Null(chip.BorderBrush);
         return chip;
     }
 
