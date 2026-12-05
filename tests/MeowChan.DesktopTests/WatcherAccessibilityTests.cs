@@ -1,6 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
@@ -65,7 +68,26 @@ public sealed class WatcherAccessibilityTests : IDisposable
     });
 
     [Fact]
-    public void WatcherTabsWireContainerNamesRemovalHelpTextLiveRegionsAndDecorativeIcon()
+    public void BooruWatcherPanelHasALocalizedNameAfterEveryLanguageChange() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        using BooruPage page = new(harness.Services);
+        page.View.ShowWatchers();
+        StackPanel panel = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<StackPanel>(),
+            control => control.Name == BooruWorkbenchView.WatchersName);
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            Dispatcher.UIThread.RunJobs();
+            string? expected = Texts.Own("downloads.watcher.tab");
+            Assert.False(string.IsNullOrWhiteSpace(expected));
+            Assert.Equal(expected, AutomationProperties.GetName(panel));
+        }
+    });
+
+    [Fact]
+    public void WatcherTabsWireRowNamesRemovalHelpTextLiveRegionsAndDecorativeIcon()
     {
         XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
         XElement findingsIcon = Assert.Single(window.Descendants(A + "ContentControl"),
@@ -80,7 +102,6 @@ public sealed class WatcherAccessibilityTests : IDisposable
         Assert.Contains("DispatcherPriority.Loaded", downloadsWatchers);
 
         string booruView = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
-        Assert.Contains("AutomationProperties.SetName(_watchers, Texts.T(\"booru.ui.watchers.tab\"));", booruView);
         Assert.Contains("AutomationProperties.SetLiveSetting(_watchersState,", booruView);
         Assert.Contains("AutomationProperties.SetHelpText(yes, removeHelp);", booruView);
     }
