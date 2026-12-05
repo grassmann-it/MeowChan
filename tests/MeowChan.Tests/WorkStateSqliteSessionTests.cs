@@ -92,33 +92,183 @@ public sealed class WorkStateSqliteSessionTests
     }
 
     [Theory]
-    [InlineData("work-state.sqlite", 1)]
-    [InlineData("archive.db", 13)]
-    public void OpeningAReadyProfileDirectlyRecoversCommittedWalFramesBeforeInspection(string name, int version)
+    [InlineData("work-state.sqlite", 1, false, false)]
+    [InlineData("work-state.sqlite", 1, false, true)]
+    [InlineData("work-state.sqlite", 1, true, false)]
+    [InlineData("work-state.sqlite", 1, true, true)]
+    [InlineData("archive.db", 13, false, false)]
+    [InlineData("archive.db", 13, false, true)]
+    [InlineData("archive.db", 13, true, false)]
+    [InlineData("archive.db", 13, true, true)]
+    public void NativeAndUpgradeStartupRecoverCommittedWalBeforeInspection(string name, int version, bool upgraded, bool blockedShm)
     {
         using TempDirectory temp = new();
-        string profile = Path.Combine(temp.Path, "working");
-        using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
-        string live = Path.Combine(temp.Path, "writer.sqlite");
-        string copied = Path.Combine(profile, name);
-        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = live, Pooling = false }.ToString()))
+        string source = Path.Combine(temp.Path, "source");
+        string media = Path.Combine(temp.Path, "downloads");
+        if (upgraded)
         {
-            db.Open();
-            using SqliteCommand write = db.CreateCommand();
-            write.CommandText = $"PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version={version};" +
-                "CREATE TABLE saved(v); INSERT INTO saved VALUES('committed');";
-            write.ExecuteNonQuery();
-            File.Copy(live, copied);
-            File.Copy(live + "-wal", copied + "-wal");
+            Directory.CreateDirectory(source);
+            File.WriteAllText(Path.Combine(source, "settings.json"), "{}");
         }
+        string profile;
+        using (ProfileLease first = ProfileUpgrade.Open(source, media))
+        {
+            profile = first.ProfileDirectory;
+            Assert.Equal(upgraded, ProfileUpgrade.HasPublishedGeneration(source));
+            ProfileUpgrade.Complete(first, []);
+        }
+        string copied = Path.Combine(profile, name);
+        CopyCrashWal(temp.Path, copied, version);
+        // A directory makes the shared index unusable even as root. Recovery must not delete it.
+        if (blockedShm) Directory.CreateDirectory(copied + "-shm");
         for (int start = 0; start < 2; start++)
         {
-            using ProfileLease reopened = ProfileUpgrade.Open(profile, Path.Combine(temp.Path, "downloads"));
+            using ProfileLease reopened = ProfileUpgrade.Open(source, media);
             Assert.Equal(profile, reopened.ProfileDirectory);
             Assert.False(File.Exists(copied + "-wal"));
+            Assert.Equal(blockedShm, Directory.Exists(copied + "-shm"));
             Assert.Equal("delete", Pragma(copied, "journal_mode"));
             Assert.Equal("committed", Scalar(copied, "SELECT v FROM saved"));
         }
+    }
+
+    [Fact]
+    public async Task TemporaryStartupWaitsForDatabaseAdmissionBeforeRecoveringItsManifestlessWal()
+    {
+        using TempDirectory temp = new();
+        string profile = Directory.CreateDirectory(Path.Combine(temp.Path, "temporary")).FullName;
+        string copied = DatabasePath(profile);
+        CopyCrashWal(temp.Path, copied, 1);
+        TimeSpan deadline = TimeSpan.FromSeconds(10);
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource pinned = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ProfileDatabaseGate gate = ProfileDatabaseGate.ForDirectory(profile);
+        Task active = Task.Run(() =>
+        {
+            using IDisposable pin = gate.Pin();
+            pinned.SetResult();
+            Assert.True(release.Wait(deadline));
+        });
+        Task startup = Task.CompletedTask;
+        try
+        {
+            await pinned.Task.WaitAsync(deadline);
+            startup = Task.Run(() =>
+            {
+                using ProfileLease lease = ProfileUpgrade.Open(profile, temp.Path, temporary: true);
+                Assert.Equal("committed", Scalar(copied, "SELECT v FROM saved"));
+            });
+            Assert.True(SpinWait.SpinUntil(() => gate.WaitingDrains > 0, deadline));
+            Assert.False(startup.IsCompleted);
+            Assert.True(new FileInfo(copied + "-wal").Length > 0);
+            IOException conflict = Assert.Throws<IOException>(() => ProfileLease.Acquire(profile).Dispose());
+            Assert.True(ProfileLease.IsLockConflict(conflict));
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(active, startup).WaitAsync(deadline);
+        }
+        Assert.False(File.Exists(copied + "-wal"));
+        Assert.Null(ProfileManifest.Read(profile));
+    }
+
+    [Fact]
+    public void StartupDoesNotDiscardWalWhenAForeignReadTransactionPreventsCheckpoint()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
+        string path = DatabasePath(profile);
+        using (SqliteConnection foreign = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            foreign.Open();
+            using SqliteCommand write = foreign.CreateCommand();
+            write.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version=1;" +
+                "CREATE TABLE saved(v); INSERT INTO saved VALUES('first');";
+            write.ExecuteNonQuery();
+            using (SqliteConnection reader = new(new SqliteConnectionStringBuilder
+                   { DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly }.ToString()))
+            {
+                reader.Open();
+                using SqliteTransaction snapshot = reader.BeginTransaction(deferred: true);
+                using SqliteCommand read = reader.CreateCommand();
+                read.Transaction = snapshot;
+                read.CommandText = "SELECT count(*) FROM saved";
+                Assert.Equal(1L, read.ExecuteScalar());
+                write.CommandText = "INSERT INTO saved VALUES('second')";
+                write.ExecuteNonQuery();
+                byte[] committedWal = File.ReadAllBytes(path + "-wal");
+                Assert.NotEmpty(committedWal);
+                Assert.Throws<IOException>(() => ProfileUpgrade.Open(profile, temp.Path).Dispose());
+                Assert.Equal(committedWal, File.ReadAllBytes(path + "-wal"));
+                Assert.Equal(1L, read.ExecuteScalar());
+                snapshot.Commit();
+            }
+        }
+        using ProfileLease reopened = ProfileUpgrade.Open(profile, temp.Path);
+        Assert.Equal("2", Scalar(path, "SELECT count(*) FROM saved"));
+        Assert.Equal("delete", Pragma(path, "journal_mode"));
+    }
+
+    [Fact]
+    public void StartupNormalizesWalHeaderEvenWithoutSidecars()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
+        string path = DatabasePath(profile);
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using SqliteCommand create = db.CreateCommand();
+            create.CommandText = "PRAGMA journal_mode=WAL; CREATE TABLE saved(v); INSERT INTO saved VALUES('committed')";
+            create.ExecuteNonQuery();
+        }
+        Assert.False(File.Exists(path + "-wal"));
+        Assert.False(File.Exists(path + "-shm"));
+        Assert.Equal(2, File.ReadAllBytes(path)[18]);
+        using ProfileLease reopened = ProfileUpgrade.Open(profile, temp.Path);
+        Assert.Equal("delete", Pragma(path, "journal_mode"));
+        Assert.Equal("committed", Scalar(path, "SELECT v FROM saved"));
+    }
+
+    [Fact]
+    public void StartupPreservesUnexpectedWalBesideARollbackModeDatabase()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using (ProfileLease first = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(first, []);
+        string path = DatabasePath(profile);
+        CopyCrashWal(temp.Path, path, 1);
+        byte[] wal = File.ReadAllBytes(path + "-wal");
+        string rollback = Path.Combine(temp.Path, "rollback.sqlite");
+        using (SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = rollback, Pooling = false }.ToString()))
+        {
+            db.Open();
+            using SqliteCommand create = db.CreateCommand();
+            create.CommandText = "CREATE TABLE unrelated(v)";
+            create.ExecuteNonQuery();
+        }
+        File.Copy(rollback, path, overwrite: true);
+        Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(profile, temp.Path).Dispose());
+        using ProfileLease direct = ProfileLease.Acquire(profile);
+        Assert.Throws<InvalidDataException>(() => new WorkStateStore(profile, direct));
+        Assert.Equal(wal, File.ReadAllBytes(path + "-wal"));
+        Assert.Equal(File.ReadAllBytes(rollback), File.ReadAllBytes(path));
+    }
+
+    private static void CopyCrashWal(string temp, string copied, int version)
+    {
+        string live = Path.Combine(temp, "writer.sqlite");
+        using SqliteConnection db = new(new SqliteConnectionStringBuilder { DataSource = live, Pooling = false }.ToString());
+        db.Open();
+        using SqliteCommand write = db.CreateCommand();
+        write.CommandText = $"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=0; PRAGMA user_version={version};" +
+            "CREATE TABLE saved(v); INSERT INTO saved VALUES('committed');";
+        write.ExecuteNonQuery();
+        File.Copy(live, copied);
+        File.Copy(live + "-wal", copied + "-wal");
     }
 
     [Fact]

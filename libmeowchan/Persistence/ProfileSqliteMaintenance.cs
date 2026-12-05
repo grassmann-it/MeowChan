@@ -19,7 +19,7 @@ internal static class ProfileSqliteMaintenance
     /// </summary>
     internal static void PrepareProfileCopy(string profile, bool recover, bool preserveRollbackJournal = false)
     {
-        if (recover) RecoverAfterCrashIfNeeded(profile, requireRollback: true);
+        if (recover) RecoverAfterCrashIfNeeded(profile);
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
@@ -32,38 +32,64 @@ internal static class ProfileSqliteMaintenance
     }
 
     /// <summary>
-    /// Checkpoints a WAL or lets SQLite replay a hot rollback journal before inspection. Explicit maintenance
-    /// also converts an existing WAL-mode database whose sidecar was removed on last close. Links are refused.
+    /// Checkpoints an inherited WAL or lets SQLite replay a hot rollback journal before inspection. A WAL-mode
+    /// header alone also needs recovery: the first read-only open might otherwise need to create a WAL index.
+    /// The caller owns the profile and holds its database drain, or is operating on an unpublished private copy.
     /// </summary>
-    internal static void RecoverAfterCrashIfNeeded(string profile, bool requireRollback = false)
+    internal static void RecoverAfterCrashIfNeeded(string profile)
     {
         foreach (string name in WalDatabases)
         {
             string path = Path.Combine(profile, name);
+            ProfileSnapshot.CheckProfileEntry(path);
             bool hasLog = HasEntry(path + "-wal");
             bool hotRollback = !hasLog && HasRollbackHeader(path + "-journal");
-            if (!hasLog && !hotRollback && !requireRollback) continue;
-            foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
-                ProfileSnapshot.CheckProfileEntry(path + suffix);
             var (sqlite, walHeader) = ReadHeader(path);
             if (!sqlite && (hasLog || hotRollback))
                 throw new InvalidDataException($"'{name}' has a recovery journal but is not a SQLite database.");
+            if (hasLog) RequireWalHeader(path, walHeader);
             if (!hasLog && !hotRollback && !walHeader) continue;
-            using (SqliteConnection db = new(new SqliteConnectionStringBuilder
-                   { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 5 }.ToString()))
-            {
-                db.Open();
-                if (hotRollback && !walHeader)
-                {
-                    // Force SQLite to replay the rollback journal on this owned copy before inspection.
-                    using SqliteCommand command = db.CreateCommand();
-                    command.CommandText = "PRAGMA schema_version";
-                    _ = command.ExecuteScalar();
-                }
-                RequireRollbackJournal(db);
-            }
-            if (HasEntry(path + "-wal") || HasEntry(path + "-shm"))
-                throw new IOException($"The write-ahead log or shared memory of '{name}' is still present.");
+            foreach (string suffix in new[] { "-journal", "-wal", "-shm" })
+                ProfileSnapshot.CheckProfileEntry(path + suffix);
+            ProfileSqliteJournalPolicy.RecoverToRollback(() => OpenRecoveryConnection(path));
+            // Do not delete sidecars ourselves. A remaining WAL is ambiguous, but a left-behind index
+            // alone is not used by SQLite after verified DELETE mode. Copy still refuses any sidecar.
+            if (HasEntry(path + "-wal") || hotRollback && HasRollbackHeader(path + "-journal"))
+                throw new IOException($"A recovery journal of '{name}' is still present.");
+        }
+    }
+
+    // Before bootstrap opens an owned file, reject a sidecar SQLite cannot safely associate with it.
+    internal static void CheckInheritedWal(string path)
+    {
+        if (HasEntry(path + "-wal"))
+        {
+            foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
+                ProfileSnapshot.CheckProfileEntry(path + suffix);
+            RequireWalHeader(path, ReadHeader(path).Wal);
+        }
+    }
+
+    private static void RequireWalHeader(string path, bool walHeader)
+    {
+        // SQLite may discard a WAL beside a rollback-mode header during open. Do not give it an unproven pair.
+        if (!walHeader)
+            throw new InvalidDataException($"'{Path.GetFileName(path)}' has a write-ahead log but no WAL-mode header.");
+    }
+
+    private static SqliteConnection OpenRecoveryConnection(string path)
+    {
+        SqliteConnection db = new(new SqliteConnectionStringBuilder
+            { DataSource = path, Mode = SqliteOpenMode.ReadWrite, Pooling = false, DefaultTimeout = 5 }.ToString());
+        try
+        {
+            db.Open();
+            return db;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
         }
     }
 

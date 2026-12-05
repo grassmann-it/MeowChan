@@ -84,6 +84,8 @@ internal static class ProfileUpgrade
 
             if (temporary || !Directory.Exists(generation) && (source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory)))
             {
+                // A temporary profile can be reopened without a manifest after an interrupted start.
+                if (temporary) RunWithRecoveredDatabases(source, token, () => true);
                 ProfileLease current = source;
                 source = null;
                 return current;
@@ -134,8 +136,8 @@ internal static class ProfileUpgrade
         {
             ProfileManifest? existing = ProfileManifest.Read(lease.ProfileDirectory);
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
-            // The inspection opens the databases read-only and exclusively shared; close the open sessions first.
-            using IDisposable databases = lease.DrainDatabaseSessions();
+            // Hold database admission through inspection and publication, not just recovery.
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
             var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)
@@ -176,14 +178,15 @@ internal static class ProfileUpgrade
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, () => identity.EnsureMatches(source),
                 snapshotPath, initial, defaultDownloads, availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
-            var parts = ProfileManifest.Inspect(prepared, operation.Token);
-            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
-                sourceDirectory: source, legacyDownloads: defaultDownloads);
-            var active = initial with { Parts = parts, ExternalMediaRoots = roots };
-            snapshot = snapshot with { Profile = active };
-            snapshot.Write(snapshotPath);
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
+                var parts = RunWithRecoveredDatabases(lease, operation.Token,
+                    () => ProfileManifest.Inspect(prepared, operation.Token));
+                string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
+                    sourceDirectory: source, legacyDownloads: defaultDownloads);
+                var active = initial with { Parts = parts, ExternalMediaRoots = roots };
+                snapshot = snapshot with { Profile = active };
+                snapshot.Write(snapshotPath);
                 ProfileInstanceIdentity.ReadOrCreate(lease, id);
                 active.Write(prepared);
             }
@@ -231,9 +234,9 @@ internal static class ProfileUpgrade
     {
         operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
-        // Both a published generation and a directly opened 1.2 profile may have committed WAL frames.
-        ProfileSqliteMaintenance.RecoverAfterCrashIfNeeded(lease.ProfileDirectory);
-        ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token);
+        // A published generation and a directly opened profile use the same lease + drain scope.
+        RunWithRecoveredDatabases(lease, operation.Token,
+            () => ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token));
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
@@ -249,6 +252,15 @@ internal static class ProfileUpgrade
             throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
         return false;
     }
+
+    private static T RunWithRecoveredDatabases<T>(ProfileLease lease, CancellationToken token, Func<T> operation) =>
+        lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
+            token.ThrowIfCancellationRequested();
+            return operation();
+        });
 
     private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, ProfileCopyOperation operation)
     {

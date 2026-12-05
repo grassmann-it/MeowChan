@@ -154,9 +154,14 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             // Validate the path and live lease inside the use-pin, before opening SQLite.
             // In particular no preliminary lease-monitor wait may precede the pin.
             _lease.EnsureMatches(profileDirectory);
-            // Schema checks and migration run once per store on a short-lived connection, before any session
-            // connection could switch the journal mode of a database this build must not change.
-            using (SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate)) Initialize(db);
+            // Bootstrap may recover inherited WAL on a fresh connection. Drain passive database uses while
+            // checking and migrating the schema, without converting the journal of an unrecognized store.
+            using (_lease.DatabaseGate.Drain())
+            {
+                ProfileSqliteMaintenance.CheckInheritedWal(_databasePath);
+                using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
+                Initialize(db);
+            }
             // Apply the runtime journal policy on open, including when a local store was left in DELETE.
             using var writer = Session.Write();
             return true;

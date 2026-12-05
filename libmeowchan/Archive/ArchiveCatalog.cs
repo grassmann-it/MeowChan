@@ -43,8 +43,11 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             lease.EnsureMatches(directory);
             string path = Path.Combine(directory, "archive.db");
+            // Bootstrap can recover an inherited WAL even when the host did not run ProfileUpgrade.
+            // Exclude passive readers until this connection and its schema transaction have closed.
+            using (lease.DatabaseGate.Drain())
             using (SqliteConnection connection = ProfileSqliteJournalPolicy.OpenTransientWriter(
-                () => ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, setFullSync: false), lease.StorageKind(),
+                OpenBootstrapConnection, lease.StorageKind(),
                 db => ArchiveSql.ValidateSchema(db)))
             using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
             {
@@ -131,6 +134,13 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             // The schema is accepted, so the session can now enter WAL even if the existing file was in DELETE.
             using var writer = catalog.Session.Write();
             return catalog;
+
+            SqliteConnection OpenBootstrapConnection()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ProfileSqliteMaintenance.CheckInheritedWal(path);
+                return ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWriteCreate, setFullSync: false);
+            }
         }), cancellationToken);
     }
 
