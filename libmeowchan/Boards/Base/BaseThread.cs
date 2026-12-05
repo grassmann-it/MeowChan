@@ -790,11 +790,12 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
                     MeowChan.Diagnostics.PerformanceDiagnostics.Record("watch.jitter", "follow-up", watch: Url,
                         value: (long)(interval - planned).TotalMilliseconds);
                 }
-                // Once per check end; the shell counts down from the final scheduled time.
-                SetNextCheck(queue.UtcNow + interval);
+                bool useCatalogEndgame = succeeded && deferredCheck == null && currentAdaptive != null
+                    && CatalogEndgameSource.Supports(Board.ImageBoard.Name);
+                // Once per check end (or endgame interval change); the shell counts down from the final scheduled time.
+                if (!useCatalogEndgame) SetNextCheck(queue.UtcNow + interval);
                 bool requested = await _checkTrigger.WaitOrDelayAsync(
-                    token => succeeded && deferredCheck == null && currentAdaptive != null
-                        && CatalogEndgameSource.Supports(Board.ImageBoard.Name)
+                    token => useCatalogEndgame
                         ? WaitWithCatalogEndgameAsync(queue, interval, minimumInterval, token)
                         : WaitForNextCheckAsync(interval, token), cancellationToken).ConfigureAwait(false);
                 if (requested && deferredCheck?.InitialNoSend != true)

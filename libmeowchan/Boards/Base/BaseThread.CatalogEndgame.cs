@@ -54,6 +54,7 @@ public abstract partial class BaseThread
             if (interval < providerMinimum) interval = providerMinimum;
             TimeSpan remaining = interval - clock.GetElapsedTime(started);
             if (remaining < TimeSpan.Zero) remaining = TimeSpan.Zero;
+            SetNextCheck(queue.UtcNow + remaining);
 
             using CancellationTokenSource waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
             Task delay = WaitForNextCheckAsync(remaining, waiting.Token);
