@@ -74,19 +74,18 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             long revision = ++_revision;
             _cancelLatestConfiguration?.Invoke();
-            CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            Action cancel = () => TryCancel(cancellation);
-            _cancelLatestConfiguration = cancel;
-            Task previous = _configuration;
-            Task next = ApplyLatestAsync(previous, revision, options, cancellation, cancel);
+            Task next = ApplyLatestAsync(_configuration, revision, options);
             _configuration = next;
             return next;
         }
     }
 
-    private async Task ApplyLatestAsync(Task previous, long revision, VideoScrubPreviewOptions options,
-        CancellationTokenSource cancellation, Action cancel)
+    private async Task ApplyLatestAsync(Task previous, long revision, VideoScrubPreviewOptions options)
     {
+        // ConfigureAsync calls this under _gate; publish the cancellation before the first await.
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        Action cancel = () => TryCancel(cancellation);
+        _cancelLatestConfiguration = cancel;
         try
         {
             await previous.ConfigureAwait(false);
@@ -115,7 +114,6 @@ internal sealed class GalleryScrubPreviewHost : IAsyncDisposable
             {
                 if (ReferenceEquals(_cancelLatestConfiguration, cancel)) _cancelLatestConfiguration = null;
             }
-            cancellation.Dispose();
         }
     }
 

@@ -743,7 +743,7 @@ public sealed class BooruProducerLifecycleTests
         using SchedulerCdn cdn = new();
         await using (SchedulerProfile profile = new(directory.Path, withQueue: true, cdn))
         {
-            QueueFamily queue = new(profile);
+            await using QueueFamily queue = new(profile);
             queue.Install();
             SchedulerClock clock = new(T0);
             BooruPostClaim stored50 = cdn.Claim(50) with
