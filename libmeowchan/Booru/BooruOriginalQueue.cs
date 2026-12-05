@@ -516,6 +516,17 @@ internal sealed class BooruOriginalQueue
         return (await AdmitStoredAsync(identity, AdmissionMode.Retry, cancellationToken).ConfigureAwait(false))!;
     }
 
+    /// <summary>Retries the stored original, or admits the result claim if no original has been observed locally.</summary>
+    internal async Task<BooruOriginalAdmission> RetryAsync(BooruPostClaim post, BooruFindingKind kind, string? query,
+        long observationStamp, CancellationToken cancellationToken)
+    {
+        if (!Owns(post.Identity) || !post.Identity.IsValid)
+            throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
+        Observation fallback = new(post, kind, null, query, _timeProvider.GetUtcNow(), observationStamp);
+        return (await AdmitStoredAsync(BooruMediaKey.Original(post.Identity), AdmissionMode.Retry, cancellationToken,
+            retryFallback: fallback).ConfigureAwait(false))!;
+    }
+
     internal async Task<BooruOriginalAdmission> SaveRefusalAsync(string postId, CancellationToken cancellationToken)
     {
         BooruMediaKey identity = KeyFor(postId);
@@ -733,10 +744,11 @@ internal sealed class BooruOriginalQueue
     /// Acts on the current stored record. Recovery and refusal-only requests return null if there is no work to do.
     /// </summary>
     private async Task<BooruOriginalAdmission?> AdmitStoredAsync(BooruMediaKey identity, AdmissionMode mode,
-        CancellationToken cancellationToken, Observation? observation = null)
+        CancellationToken cancellationToken, Observation? request = null, Observation? retryFallback = null)
     {
         while (true)
         {
+            Observation? observation = request;
             PostOwner? owner = null;
             PostOwner? retiring = null;
             PostOwner? cancelAfterGate = null;
@@ -772,8 +784,24 @@ internal sealed class BooruOriginalQueue
                     await Task.WhenAny(stagedPage.Publication, existing.Completion).WaitAsync(cancellationToken).ConfigureAwait(false);
                     continue;
                 }
+                // Select the fallback under the admission gate, alongside provider withdrawals.
+                // A missing media field isn't a withdrawal; a withheld/absent original in a media
+                // observation, a tombstone or an existing original decision must stay authoritative.
+                bool metadataOnlyRetry = false;
+                if (retryFallback is { } fallback)
+                {
+                    BooruPostRecord? stored = FindRecord(identity);
+                    metadataOnlyRetry = stored is not null && IsMetadataOnly(stored);
+                    if (stored is null || metadataOnlyRetry)
+                    {
+                        if (ContentEvidence(identity.Post).PendingWithdrawal
+                            || fallback.ObservationStamp == 0 && !AllowsContent(fallback.Post))
+                            return ContentBlocked(identity);
+                        observation = fallback;
+                    }
+                }
                 // Never let an old observation write a claim or intent over a provider withdrawal.
-                if (observation is { } incoming && IsStaleUnavailable(identity, incoming.ObservationStamp))
+                if (!metadataOnlyRetry && observation is { } incoming && IsStaleUnavailable(identity, incoming.ObservationStamp))
                 {
                     BooruOriginalDownloadOutcome staleUnavailable = new(BooruOriginalDownloadState.Unavailable, identity,
                         BooruOriginalSelectionError.OriginalUrlMissing);
@@ -998,6 +1026,12 @@ internal sealed class BooruOriginalQueue
             return await EnqueueAsync(owner, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static bool IsMetadataOnly(BooruPostRecord record) =>
+        // An older stored retry could set Unavailable just because there was no media field to retry.
+        record is { OriginalWasWithdrawn: false, OriginalIntent: BooruOriginalIntent.None or BooruOriginalIntent.Unavailable,
+            LocalAssetId: null } && !WithdrawsOriginal(record.Post)
+            && !record.Post.Fields.HasFlag(BooruPostClaimPresence.Media) && record.Post.Media.Count == 0;
 
     private bool IsStaleUnavailable(BooruMediaKey identity, long observationStamp)
     {
