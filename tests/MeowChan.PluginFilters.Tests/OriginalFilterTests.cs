@@ -732,6 +732,9 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
             Assert.Equal(1, restarted.Snapshot.RecoveredStages);
             Assert.Empty(Directory.GetFiles(Path.Combine(root, "filter-stages"), "*.bytes"));
             if (Directory.Exists(Path.GetDirectoryName(destination)!)) Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(destination)!, ".meowchan-media-*.part"));
+            // Child crashed via Environment.Exit while ArchiveCatalog held an active WAL session;
+            // recover the inherited WAL under the new lease before opening the passive read-only ArchiveReader.
+            await using (ArchiveCatalog recovered = await ArchiveCatalog.OpenAsync(root, lease)) { }
             await using ArchiveReader reader = await ArchiveReader.OpenAsync(root);
             Assert.Equal(1, (await reader.ReadThreadAsync(new("stub", "g", "123")))!.PostCount);
         }

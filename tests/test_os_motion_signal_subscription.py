@@ -25,7 +25,17 @@ class OsMotionSignalSubscriptionTests(unittest.TestCase):
         self.assertRegex(self.subscription, r'\},\s*emitOnCapturedContext:\s*false,\s*'
                          r'flags:\s*ObserverFlags\.None,\s*state:\s*null\)\s*$')
         self.assertNotIn('notification.Exception', self.subscription)
-        self.assertNotIn('#pragma', self.source)
+        self.assertNotIn('#pragma', self.subscription)
+        self.assertNotIn('CS0618', self.source)
+        # Only the process-lifetime DBusConnection ownership pragma (CA2000) is permitted.
+        without_ownership_pragma = re.sub(
+            r'#pragma warning disable CA2000\s+DBusConnection connection = new\(DBusAddress\.Session\);\s+'
+            r'#pragma warning restore CA2000',
+            '',
+            self.source,
+            count=1,
+        )
+        self.assertNotIn('#pragma', without_ownership_pragma)
 
     def test_only_successful_target_boolean_notifications_reach_the_ui(self):
         # HasValue must short-circuit before Value (Value throws for completion/default notifications).
