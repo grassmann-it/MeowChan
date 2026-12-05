@@ -84,10 +84,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     /// <summary>The main window went to the tray or was minimized; deferrable background work follows the profile.</summary>
     internal void SetWindowHiddenInTray(bool hidden)
     {
-        // Completion receipts renew by hashing whole media files. Nobody sees a hidden window, and the receipt age is
-        // only a maintenance deadline, so the verification lane waits for the next visible window (no tray disk read).
-        _downloadQueue.DeferCompletedMediaVerification = hidden;
+        // Tom 05.12.: work keeps running in the tray. Only the opt-in background profile (P-096) defers the
+        // receipt renewal lane; otherwise it continues at its configured rate.
         _backgroundWork.SetWindowHidden(hidden);
+        _downloadQueue.DeferCompletedMediaVerification = _backgroundWork.DeferBackgroundWork;
         // Apply even when the opt-in profile is off: the folder-source rescan uses the hidden state independently and
         // must run its pending catch-up on release.
         ApplyBackgroundWork();
@@ -99,9 +99,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         // Same lock as the hasher's creation, which reads the current state when it is built.
         lock (_folderSourceSync)
         {
+            _downloadQueue.DeferCompletedMediaVerification = _backgroundWork.DeferBackgroundWork;
             if (_folderSourceHasher is { } hasher) hasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork;
             // A timer rescan that fell into a hidden window runs once on release instead of being lost.
-            catchUpRescan = !_backgroundWork.WindowHidden && _folderSourceRescanPending;
+            catchUpRescan = !_backgroundWork.DeferBackgroundWork && _folderSourceRescanPending;
             if (catchUpRescan) _folderSourceRescanPending = false;
         }
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);

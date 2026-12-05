@@ -370,12 +370,12 @@ internal sealed partial class DesktopSessionHost
 
     private async Task RescanAllFolderSourcesOnTimerAsync()
     {
-        // P-096 gap: the opt-in tray profile deferred the hashing pass but not the timer that feeds it. A scan is
-        // maintenance whose only result is a refreshed window; it waits while hidden and runs once on release.
+        // P-096 gap: the opt-in tray profile deferred the hashing pass but not the timer that feeds it. Only with that
+        // opt-in does the scan wait while hidden (runs once on release); by default work keeps running in the tray.
         lock (_folderSourceSync)
         {
             if (_folderSourcesStopped) return;
-            if (_backgroundWork.WindowHidden)
+            if (_backgroundWork.DeferBackgroundWork)
             {
                 _folderSourceRescanPending = true;
                 return;
