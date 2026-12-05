@@ -2769,7 +2769,9 @@ public partial class DownloadQueue : IAsyncDisposable
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume)
             || !SameRetrieval(media, item) && !(expected != null && AwaitsEvidenceUpgrade(media, item))) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
-        if (expected == null && media is { Status: MediaWorkStatus.Succeeded, LegacyTarget: not null }) return false;
+        if (expected == null && media is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy }
+            && (legacy.File is not { } measured || RegularProfileFile.TryGetIdentity(item.DestinationPath) == measured))
+            return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))

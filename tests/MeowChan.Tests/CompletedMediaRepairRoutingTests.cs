@@ -51,6 +51,49 @@ public sealed class CompletedMediaRepairRoutingTests
         if (deleted) Assert.NotNull(Assert.Single(fixture.Store.LoadMedia(Url, 1)).LegacyTarget); // kept until the worker commits
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AConfirmedLegacyCompletionWhoseFileIsGoneOrReplacedRepairsEndToEnd(bool deleted)
+    {
+        using TempDirectory directory = new();
+        string path = Path.Combine(directory.Path, "m1.bin");
+        await File.WriteAllBytesAsync(path, [1, 2, 3]);
+        RegularProfileFileIdentity measured = Assert.IsType<RegularProfileFileIdentity>(RegularProfileFile.TryGetIdentity(path));
+        await using Fixture fixture = new(directory.Path, path, row => row with
+        {
+            CommittedAssetId = null,
+            LegacyTarget = new LegacyCompletionTarget(measured, new string('a', 64), DateTimeOffset.UtcNow)
+        });
+        string volume = Assert.Single(fixture.Store.LoadMedia(Url, 1)).TargetVolume!;
+        fixture.Queue.TargetGate.VolumeOverride = _ => volume;
+        fixture.Queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        if (deleted) File.Delete(path);
+        else await File.WriteAllBytesAsync(path, new byte[] { 9, 8 });
+
+        await fixture.ObserveAsync();
+        Assert.Equal(1, fixture.Pending);
+        Assert.Equal(0, fixture.ScheduledRechecks);
+
+        await fixture.Queue.SetPausedAsync(false).WaitAsync(TestWait.Timeout);
+        await fixture.Queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+
+        MediaWork repaired = Assert.Single(fixture.Store.LoadMedia(Url, 1));
+        Assert.Equal(MediaWorkStatus.Succeeded, repaired.Status);
+        Assert.Null(repaired.LegacyTarget);
+        Assert.NotNull(repaired.CommittedAssetId);
+        if (deleted)
+        {
+            Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(path));
+        }
+        else
+        {
+            Assert.Equal(new byte[] { 9, 8 }, await File.ReadAllBytesAsync(path));
+            string saved = Assert.Single(Directory.GetFiles(directory.Path, "m1.*.bin"));
+            Assert.Equal(new byte[] { 1, 2, 3 }, await File.ReadAllBytesAsync(saved));
+        }
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly StubImageBoard _board = new();
