@@ -113,6 +113,7 @@ public sealed partial class Registry : IAsyncDisposable
     // Deterministic completion/admission interleaving seam; invoked before taking Registry locks.
     internal Func<Task>? BeforeCompletionScan { get; set; }
     internal Func<CancellationToken, Task>? BeforeChanMediaAdmission { get; set; }
+    internal Action? BeforeLiveMediaRetry { get; set; }
 
     /// <summary>Asynchronous coalesced invalidation. Subscribe first, then read GetSnapshot; intermediate transitions may coalesce.</summary>
     public event Action? StateChanged
@@ -1002,7 +1003,8 @@ public sealed partial class Registry : IAsyncDisposable
             if (_stopping || !_watches.TryGetValue(Key(thread), out Watch? watch) || !ReferenceEquals(watch.Thread, thread)
                 || watch.Stopping || !watch.Ready) return 0;
         }
-        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets);
+        BeforeLiveMediaRetry?.Invoke();
+        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets, liveOnly: true);
     }
 
     /// <summary>Repairs a completed thread from saved retrieval metadata without polling its endpoint.</summary>
@@ -1498,24 +1500,34 @@ public sealed partial class Registry : IAsyncDisposable
                 DownloadCounts counts = countsByThread[watch.Thread!];
                 if (counts.Active != 0 || counts.Queued != 0) continue;
                 if (!TryCommitCompletion(WorkStateAccess.For(_workStore), key, state, watch.Thread!, admission)) continue;
+                // Mark the retiring watch Stopping under _gate before releasing it so live retries and
+                // storage confirmations cannot target a watch whose durable authority is already Completed.
+                lock (_state) watch.StopAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                completed.Add((key, watch));
+                DetachObservers(watch);
                 SessionSnapshot next = RemovalSnapshot(state.Url, true);
                 next.SuppressedThreadUrls = next.SuppressedThreadUrls.Where(url => url != state.Url).ToArray();
                 try { await SaveSessionAsync(next, admission).ConfigureAwait(false); }
                 catch (Exception exception) { Warn($"Session projection could not be saved: {exception.Message}"); }
                 _session = next;
-                completed.Add((key, watch));
             }
-            if (completed.Count > 0) PublishWorkCache();
         }
         finally
         {
-            _gate.Release();
-            // Publish the refreshed projection without scheduling another completion scan.
-            // Event-only consumers must receive an invalidation after durable media results become visible.
-            if (refreshed) _stateChanges.Signal();
+            try
+            {
+                try { if (completed.Count > 0) PublishWorkCache(); }
+                finally { _gate.Release(); }
+                // Invalidate event-only consumers without scheduling another completion scan.
+                if (refreshed) _stateChanges.Signal();
+            }
+            finally
+            {
+                // Even if a later commit in this scan failed, retire every watch already marked.
+                if (completed.Count > 0)
+                    await Task.WhenAll(completed.Select(item => DrainRetiringWatchAsync(item.Key, item.Watch))).ConfigureAwait(false);
+            }
         }
-        foreach ((ResourceKey key, Watch watch) in completed)
-            await RemoveAsync(key, watch.Thread, null, shutdown: true).ConfigureAwait(false);
     }
 
     private bool TryCommitCompletion(WorkStateAccess work, ResourceKey key, WorkResource state, IThread thread, ProfileAdmissionToken? admission)

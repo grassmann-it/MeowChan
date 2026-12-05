@@ -399,9 +399,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             if (owner == null || owner.Value.Generation != first.Generation || owner.Value.Intent == WorkIntent.Suppressed) return false;
             using var update = db.CreateCommand();
             update.Transaction = transaction;
-            // Keep unknown journal fields. JSON merge patch removes cleared optional receipts.
+            // Keep unknown top-level journal fields while replacing nested receipt sub-objects wholesale
+            // so omitted [JsonIgnore(WhenWritingNull)] fields cannot leak across RFC 7396 merge patches.
             update.CommandText = """
-                UPDATE work_media SET payload=json_patch(payload, $patch)
+                UPDATE work_media
+                SET payload=json_patch(json_remove(payload,'$.legacyTarget','$.verificationReceipt','$.resumeReceipt','$.localOriginal'), $patch)
                 WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target
                 """;
             update.Parameters.AddWithValue("$url", owner.Value.Url);
@@ -419,20 +421,19 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 id.Value = old.MediaIdentifier;
                 variant.Value = old.Variant;
                 target.Value = old.DestinationPath;
-                // Include an explicit null mismatch so a successful recheck removes the old rejection from the merge patch.
-                var legacyTarget = next.LegacyTarget is { } evidence
-                    ? new { evidence.File, evidence.Sha256, evidence.CheckedAt, evidence.Mismatch }
-                    : null;
-                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, LegacyTarget = legacyTarget, next.CommittedAssetId, next.DueAt,
+                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.CommittedAssetId, next.DueAt,
                     next.ManualAttempt, next.Attempts, next.ConsecutiveNotFound, next.HttpStatus, next.Failure, next.FailureReason,
                     next.ResumeReceipt, next.VerificationReceipt, next.LocalOriginal }, Json);
                 update.ExecuteNonQuery();
                 WriteLocalOriginalLocator(db, transaction, next);
                 committed.Add(next);
             }
-            transaction.Commit();
-            WorkStateAccess.For(this).NoteCommittedWrite();
-            return true;
+            if (committed.Count > 0)
+            {
+                transaction.Commit();
+                WorkStateAccess.For(this).NoteCommittedWrite();
+            }
+            return committed.Count > 0;
         });
         foreach (var row in committed) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(row));
         return committed;
@@ -878,18 +879,25 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 return StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
                     ? Path.Combine(destination, name) : path;
             });
+            var originalsByName = copiedOriginals?.Values.ToLookup(copy => copy.Asset.RequestedFileName, StringComparer.Ordinal);
             db.CreateFunction("relocated_work_original", (string target, string payload) =>
             {
                 if (newVolume == null || copiedOriginals is not { Count: > 0 }) return false;
                 try
                 {
                     MediaWork item = Read<MediaWork>(payload);
-                    return item.DestinationPath == target && item.CommittedAssetId is { } id
-                        && copiedOriginals.TryGetValue(id, out var copied)
-                        && copied.Asset.RequestedFileName == Path.GetFileName(target)
-                        && copied.Asset.Variant == item.Variant && copied.Asset.MediaIdentifier == item.MediaIdentifier
-                        && (item.AttachmentReferences.Count == 0 ? copied.Bindings.Count == 0
-                            : item.AttachmentReferences.Any(copied.Bindings.Contains));
+                    if (item.DestinationPath != target) return false;
+                    string name = Path.GetFileName(target);
+                    return item.CommittedAssetId is { } id
+                        ? copiedOriginals.TryGetValue(id, out var copied) && Matches(copied)
+                        : item.LegacyTarget?.Sha256 is { } sha && originalsByName![name]
+                            .Count(copy => Matches(copy) && string.Equals(copy.Asset.Sha256, sha, StringComparison.OrdinalIgnoreCase)) == 1;
+
+                    bool Matches(RelocatedWorkOriginal copy) =>
+                        copy.Asset.RequestedFileName == name
+                        && copy.Asset.Variant == item.Variant && copy.Asset.MediaIdentifier == item.MediaIdentifier
+                        && (item.AttachmentReferences.Count == 0 ? copy.Bindings.Count == 0
+                            : item.AttachmentReferences.Any(copy.Bindings.Contains));
                 }
                 catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException)
                 { return false; }
@@ -901,12 +909,20 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 UPDATE work_media
                 SET target=relocated_work_path(target),
                     payload=json_patch(json_set(
-                        CASE WHEN target IS NOT relocated_work_path(target)
-                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt') ELSE payload END,
+                        CASE WHEN target IS relocated_work_path(target) THEN payload
+                            WHEN json_extract(payload,'$.legacyTarget.sha256') IS NULL
+                                THEN json_remove(payload,'$.localOriginal','$.verificationReceipt','$.legacyTarget')
+                            ELSE json_remove(payload,'$.localOriginal','$.verificationReceipt',
+                                '$.legacyTarget.file','$.legacyTarget.checkedAt','$.legacyTarget.mismatch') END,
                         '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
-                        CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
-                            THEN json_object('targetVolume',$volume) ELSE '{}' END)
+                        CASE WHEN target IS relocated_work_path(target) THEN '{}'
+                            WHEN relocated_work_original(target,payload) THEN json_object('targetVolume',$volume)
+                            WHEN json_extract(payload,'$.committedAssetId') IS NULL
+                                AND json_type(payload,'$.legacyTarget')='object'
+                                AND json_extract(payload,'$.targetVolume') IS NOT $volume
+                                THEN '{"targetVolume":null}'
+                            ELSE '{}' END)
                 WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
                     AND (target IS NOT relocated_work_path(target)
                     OR json_extract(payload,'$.legacyPath') IS NOT relocated_work_path(json_extract(payload,'$.legacyPath')));

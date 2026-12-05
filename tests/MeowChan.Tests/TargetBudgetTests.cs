@@ -85,6 +85,35 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task BackwardClockJumpDoesNotStopAutomaticTargetPolling()
+    {
+        using TempDirectory directory = new();
+        BudgetTime clock = new();
+        using StubProvider provider = new(() => { }, [1]);
+        await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+        int offline = 1;
+        queue.TargetGate.ProbeOverride = (_, _, _, _) =>
+            Task.FromResult<string?>(Volatile.Read(ref offline) != 0 ? "target-unavailable" : null);
+        DownloadItem item = Item(provider.Board, directory, "offline", 1);
+        Task<bool> waiting = queue.EnqueueAsync(item);
+        TimeSpan interval = DownloadTargetGate.RecheckInterval;
+        TimeSpan skew = TimeSpan.FromDays(60);
+        await clock.WaitForTimerAtAsync(interval);
+        clock.StepUtc(-skew);
+        clock.Advance(interval); // Fire the original timer; the next wall-clock due date is now > uint.MaxValue ms away.
+        await clock.WaitForTimerAtAsync(interval + TimeSpan.FromDays(7));
+        Assert.False(waiting.IsCompleted);
+
+        Volatile.Write(ref offline, 0);
+        clock.StepUtc(skew);
+        clock.Advance(TimeSpan.FromDays(7));
+        Assert.True(await waiting.WaitAsync(TestWait.Timeout));
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+        Assert.Empty(queue.TargetWaitStates);
+        Assert.Equal(new byte[] { 1 }, await File.ReadAllBytesAsync(item.DestinationPath));
+    }
+
+    [Fact]
     public async Task PreTransferBlockReleasesWorkerWhileKeepingBoundedJobForRecovery()
     {
         using TempDirectory directory = new();

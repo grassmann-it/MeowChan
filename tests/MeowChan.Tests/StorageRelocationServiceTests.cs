@@ -65,6 +65,53 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task VerifiedRelocationRebindsLegacyDigestWithoutAnAssetIdButDoesNotTrustADifferentDigest()
+    {
+        const string oldVolume = "fixture:old-volume", newVolume = "fixture:new-volume";
+        using TempDirectory temp = new();
+        string destinationDisk = Path.Combine(temp.Path, "B");
+        await using Fixture f = await Fixture.OpenAsync(temp.Path, readTargetVolume: path =>
+            Path.GetDirectoryName(path) == destinationDisk ? newVolume : null);
+        string source = StorageLayout.GetThreadDirectory(f.Source, First.Source, First.Board, First.Thread!);
+        await f.RegisterAsync(First, source);
+        string original = await f.SeedAsync(First);
+        var other = await f.CommitAtAsync(First, Path.Combine(source, "unproved.bin"), "42");
+        var manifest = await MediaAssetReader.OpenAsync(source);
+        var saved = Assert.Single(manifest.GetPage().Where(asset => asset.Path == original));
+        f.PutWork(First, original, MediaWorkStatus.Succeeded);
+        var row = Assert.Single(f.Work.LoadMedia(Url(First), 1));
+        string differentSha = new('0', 64);
+        Assert.True(f.Work.CommitMedia(row with
+        {
+            CommittedAssetId = null, TargetVolume = oldVolume,
+            LegacyTarget = new(RegularProfileFile.TryGetIdentity(original), saved.Sha256, DateTimeOffset.UtcNow)
+        }));
+        Assert.True(f.Work.CommitMedia(row with
+        {
+            DestinationPath = other.Path, MediaIdentifier = "42",
+            CommittedAssetId = null, TargetVolume = oldVolume,
+            LegacyTarget = new(RegularProfileFile.TryGetIdentity(other.Path), differentSha, DateTimeOffset.UtcNow)
+        }));
+
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.StartAsync(f.Select(First))).State);
+        string moved = await f.DirectoryOfAsync(First);
+        var rows = f.Work.LoadMedia(Url(First), 1);
+        var matched = Assert.Single(rows, item => item.MediaIdentifier == "41");
+        Assert.Equal(Path.Combine(moved, Path.GetFileName(original)), matched.DestinationPath);
+        Assert.Equal(newVolume, matched.TargetVolume);
+        Assert.Null(matched.CommittedAssetId);
+        Assert.Equal(new LegacyCompletionTarget(null, saved.Sha256, null), matched.LegacyTarget);
+        Assert.Equal(Bytes, File.ReadAllBytes(matched.DestinationPath));
+
+        var unmatched = Assert.Single(rows, item => item.MediaIdentifier == "42");
+        Assert.Equal(Path.Combine(moved, "unproved.bin"), unmatched.DestinationPath);
+        Assert.Null(unmatched.TargetVolume);
+        Assert.True(unmatched.RequiresTargetConfirmation);
+        Assert.Equal(new LegacyCompletionTarget(null, differentSha, null), unmatched.LegacyTarget);
+    }
+
+    [Fact]
     public async Task VerifiedRelocationMovesOnlyTheMatchingCompletedReceiptsVolumeProof()
     {
         const string oldVolume = "fixture:old-volume", newVolume = "fixture:new-volume";

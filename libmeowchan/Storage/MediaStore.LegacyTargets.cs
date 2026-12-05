@@ -149,7 +149,7 @@ public sealed partial class MediaStore
     // Asset IDs bind the requested and actual names as well as the bytes. A same-size
     // occupant at the nominal path cannot stand in for a known conflict publication.
     internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
-        LegacyTargetManifest? manifest, CancellationToken token) => IdentifyLegacyOriginal(row, manifest, token, out _);
+        LegacyTargetManifest? manifest, CancellationToken token) => IdentifyLegacyOriginal(row, manifest, token, out _, out _);
 
     /// <summary>
     /// As above; <paramref name="mismatch"/> is the identity of the file when its bytes were measured, stayed unchanged
@@ -157,9 +157,11 @@ public sealed partial class MediaStore
     /// read) leaves it null, so only a measured mismatch is remembered.
     /// </summary>
     internal (RegularProfileFileIdentity File, string Sha256)? IdentifyLegacyOriginal(MediaWork row,
-        LegacyTargetManifest? manifest, CancellationToken token, out RegularProfileFileIdentity? mismatch, VerifiedOriginalStamp? candidate = null)
+        LegacyTargetManifest? manifest, CancellationToken token, out RegularProfileFileIdentity? mismatch,
+        out bool changedDuringRead, VerifiedOriginalStamp? candidate = null)
     {
         mismatch = null;
+        changedDuringRead = false;
         string path = candidate?.OriginalPath ?? row.DestinationPath;
         string name = Path.GetFileName(row.DestinationPath);
         string actualName = Path.GetFileName(path);
@@ -187,12 +189,17 @@ public sealed partial class MediaStore
         }
         using var parent = ProfileDirectoryIdentity.OpenDirectory(directory);
         using FileStream file = RegularProfileFile.OpenReadRelative(parent, actualName, allowRecall: false);
-        if (RegularProfileFile.TryGetIdentity(file) != identity) return null;
+        if (RegularProfileFile.TryGetIdentity(file) != identity)
+        {
+            changedDuringRead = true;
+            return null;
+        }
         AdditionalDigests extra = checkMd5 ? AdditionalDigests.Md5 : AdditionalDigests.None;
         if (row.ExpectedSha1 != null) extra |= AdditionalDigests.Sha1;
         ObserveFileHash(path, extra);
         FileDigest digest = HashFile(file, token, null, extra, identity.Size, releaseCache: true);
         bool unchanged = RegularProfileFile.TryGetIdentity(file) == identity && RegularProfileFile.TryGetIdentity(path) == identity;
+        changedDuringRead = !unchanged || digest.Length != identity.Size;
         if (digest.Length != identity.Size
             || recordedSha != null && !string.Equals(recordedSha, digest.Sha256, StringComparison.OrdinalIgnoreCase)
             || checkMd5 && !SameBase64Digest(row.ExpectedMd5!, Convert.ToBase64String(digest.Md5))

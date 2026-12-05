@@ -331,7 +331,7 @@ public partial class DownloadQueue : IAsyncDisposable
                 await WaitUntilResumedAsync(StoppingToken).ConfigureAwait(false);
                 if (delay > TimeSpan.Zero)
                 {
-                    try { await changed.WaitAsync(delay, _timeProvider, StoppingToken).ConfigureAwait(false); }
+                    try { await changed.WaitAsync(delay > MaxTimerWait ? MaxTimerWait : delay, _timeProvider, StoppingToken).ConfigureAwait(false); }
                     catch (TimeoutException) { }
                 }
                 else
@@ -687,7 +687,7 @@ public partial class DownloadQueue : IAsyncDisposable
         => RequestMediaRetryAdmitted(thread, mediaIdentifier, null);
 
     internal int RequestMediaRetryAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
-        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null, bool liveOnly = false)
     {
         ArgumentNullException.ThrowIfNull(thread);
         IWorkStateStore? store = _workStore;
@@ -719,19 +719,20 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         if (candidates.Count == 0) return 0;
         int count = store is WorkStateStore
-            ? RequestMediaRetryBatch(thread, owner, store, candidates, admission)
-            : RequestMediaRetryFallback(thread, owner, store, candidates, admission);
+            ? RequestMediaRetryBatch(thread, owner, store, candidates, admission, liveOnly)
+            : RequestMediaRetryFallback(thread, owner, store, candidates, admission, liveOnly);
         if (count > 0) _changes.Signal();
         return count;
     }
 
     private int RequestMediaRetryBatch(IThread thread, WorkResource owner, IWorkStateStore store,
-        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission, bool liveOnly)
     {
         List<Transition> itemTransitions = new(candidates.Count);
         try
         {
             using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
+            if (liveOnly && !HasLiveRetryOwner(store, owner)) return 0;
             Dictionary<MediaWorkKey, MediaWork> currentRows = new(candidates.Count);
             foreach (MediaWork row in store.LoadMedia(owner.Url, owner.Generation))
                 currentRows[MediaWorkKey.Of(row)] = row;
@@ -758,8 +759,9 @@ public partial class DownloadQueue : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(confirmedVolume) || observedVolume != confirmedVolume) continue;
                     item = item.WithTargetVolume(confirmedVolume);
                 }
+                DateTimeOffset? dueAt = current.LastAttemptAt is { } last && last > now ? null : now;
                 MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
-                    ManualAttempt = true, DueAt = now, Status = MediaWorkStatus.Ready };
+                    ManualAttempt = true, DueAt = dueAt, Status = MediaWorkStatus.Ready };
                 if (current.RequiresTargetConfirmation)
                     manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
                 ready.Add((current, manual, item, prepared));
@@ -808,11 +810,11 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     private int RequestMediaRetryFallback(IThread thread, WorkResource owner, IWorkStateStore store,
-        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission)
+        List<(MediaWork Media, string? ConfirmedVolume)> candidates, ProfileAdmissionToken? admission, bool liveOnly)
     {
         int count = 0;
         foreach (var (media, confirmedVolume) in candidates)
-            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume, signalSchedule: false)) count++;
+            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume, liveOnly)) count++;
         if (count > 0)
         {
             lock (_stateLock) SignalScheduleLocked();
@@ -821,9 +823,10 @@ public partial class DownloadQueue : IAsyncDisposable
     }
 
     private bool RequestMediaRetryItem(IThread thread, WorkResource owner, IWorkStateStore store, MediaWork media,
-        ProfileAdmissionToken? admission, string? confirmedVolume, bool signalSchedule = true)
+        ProfileAdmissionToken? admission, string? confirmedVolume, bool liveOnly)
     {
         using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
+        if (liveOnly && !HasLiveRetryOwner(store, owner)) return false;
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
         if (current == null || !WorkStateComparison.Equal(current, media) || !current.CanRequestRetry) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
@@ -843,8 +846,10 @@ public partial class DownloadQueue : IAsyncDisposable
             if (string.IsNullOrWhiteSpace(confirmedVolume) || _targets.ReadVolume(TargetPath(item)) != confirmedVolume) return false;
             item = item.WithTargetVolume(confirmedVolume);
         }
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset? dueAt = current.LastAttemptAt is { } last && last > now ? null : now;
         MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
-            ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
+            ManualAttempt = true, DueAt = dueAt, Status = MediaWorkStatus.Ready };
         if (current.RequiresTargetConfirmation)
             manual = manual with { VerificationReceipt = null, LocalOriginal = null, ResumeReceipt = null, LegacyTarget = null };
         if (!WorkStateAccess.For(store).TryCommitMedia(manual, current, admission)) return false;
@@ -853,10 +858,15 @@ public partial class DownloadQueue : IAsyncDisposable
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
             _quarantined.Remove(prepared.Job);
             _scheduled[prepared.Job] = new ScheduledWork(item, manual);
-            if (signalSchedule) SignalScheduleLocked();
         }
         return true;
     }
+
+    // Checked under the same resource fence as completion and retry publication. The registry's
+    // in-memory Stopping check alone cannot distinguish a completion committed in the meantime.
+    private static bool HasLiveRetryOwner(IWorkStateStore store, WorkResource owner) =>
+        WorkStateAccess.For(store).FindOwnerSummary(owner.Url) is { } current
+        && current.Generation == owner.Generation && current.Intent is WorkIntent.Watching or WorkIntent.Repairing;
 
     private DownloadItem RestoreItem(IThread thread, MediaWork media, bool explicitRetry = false)
     {
@@ -1048,13 +1058,17 @@ public partial class DownloadQueue : IAsyncDisposable
                 else
                 {
                     using CancellationTokenSource timer = new();
-                    Task elapsed = Task.Delay(delay.Value, _timeProvider, timer.Token);
+                    TimeSpan wait = delay.Value > MaxTimerWait ? MaxTimerWait : delay.Value;
+                    Task elapsed = Task.Delay(wait, _timeProvider, timer.Token);
                     if (await Task.WhenAny(changed, elapsed).ConfigureAwait(false) == changed) timer.Cancel();
                 }
             }
             finally { pass?.Dispose(); }
         }
     }
+
+    // Well under .NET's uint.MaxValue - 1 ms (~49.7 day) timer ceiling so backward clock jumps cannot fault wait loops.
+    private static readonly TimeSpan MaxTimerWait = TimeSpan.FromDays(7);
 
     // Upper bound per scan so new manual retries and changed schedule state are seen promptly.
     private const int MaxScheduledBatch = 64;
@@ -2768,7 +2782,9 @@ public partial class DownloadQueue : IAsyncDisposable
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume)
             || !SameRetrieval(media, item) && !(expected != null && AwaitsEvidenceUpgrade(media, item))) return false;
         if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
-        if (expected == null && media is { Status: MediaWorkStatus.Succeeded, LegacyTarget: not null }) return false;
+        if (expected == null && media is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy }
+            && (legacy.File is not { } measured || RegularProfileFile.TryGetIdentity(item.DestinationPath) == measured))
+            return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.Value.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))

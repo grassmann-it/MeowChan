@@ -13,6 +13,8 @@ using MeowChan.Persistence;
 
 public sealed partial class Registry
 {
+    internal Action? BeforeStorageTeardownWait { get; set; }
+
     private IThread? LiveStorageThread(Resource? resource, out Task? stopping)
     {
         lock (_state)
@@ -112,7 +114,11 @@ public sealed partial class Registry
         {
             // Monitor callbacks may need either gate. A failed stop still owns the key:
             // propagate its error without touching the batch; otherwise revalidate from the top.
-            if (stopping != null) await stopping.WaitAsync(token).ConfigureAwait(false);
+            if (stopping != null)
+            {
+                BeforeStorageTeardownWait?.Invoke();
+                await stopping.WaitAsync(token).ConfigureAwait(false);
+            }
             ProfileAdmissionToken? admission = null;
             try
             {

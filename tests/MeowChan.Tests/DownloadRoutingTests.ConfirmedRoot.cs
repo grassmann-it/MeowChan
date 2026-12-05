@@ -148,4 +148,54 @@ public sealed partial class DownloadRoutingTests
             Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 777)));
         }
     }
+
+    [Fact]
+    public async Task BoundLegacyCompletionRecheckDoesNotDemoteWhenVolumeIsOffline()
+    {
+        using TempDirectory downloads = new();
+        string directory = Directory.CreateDirectory(ThreadDirectory(downloads.Path)).FullName;
+        string path = FilePath(downloads.Path, 777);
+        await File.WriteAllBytesAsync(path, Bytes);
+        RegularProfileFileIdentity measured = Assert.IsType<RegularProfileFileIdentity>(RegularProfileFile.TryGetIdentity(path));
+        string boundVolume = DownloadVolumeIdentity.Read(directory) ?? "fixture:bound-volume";
+        LegacyCompletionTarget legacyTarget = new(measured, new string('a', 64), DateTimeOffset.UtcNow.AddHours(-80));
+
+        const string stubUrl = "https://stub.test/g/thread/123";
+        MemoryWorkStateStore store = new();
+        WorkResource owner = store.CommitIntent(new WorkResource
+        {
+            Url = stubUrl, OutputRoot = downloads.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Watching
+        });
+        using StubImageBoard board = new();
+        ProbeThread thread = new(board.Board, new Uri(stubUrl));
+        int volumeProbes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30);
+        queue.CheckInactiveMediaOnlyOnChange = false;
+        queue.TargetGate.VolumeOverride = target =>
+        {
+            if (target == directory) Interlocked.Increment(ref volumeProbes);
+            return "fixture:offline-volume";
+        };
+        queue.ConfigureWorkState(store);
+        queue.BindWork(thread, owner);
+        Assert.True(store.CommitMedia(new MediaWork
+        {
+            ResourceUrl = stubUrl, Generation = 1, MediaIdentifier = "777", DestinationPath = path,
+            TargetVolume = boundVolume, DownloadUrl = "https://stub.test/777.png",
+            ExpectedSize = Bytes.Length, ExpectedMd5 = Md5, Status = MediaWorkStatus.Succeeded,
+            LegacyTarget = legacyTarget
+        }));
+
+        DownloadItem observed = new(new Uri("https://stub.test/777.png"), path, board, thread, "777",
+            expectedSize: Bytes.Length, expectedMd5: Md5);
+        Assert.False(await queue.EnqueueObservedMediaAsync(observed, CancellationToken.None).WaitAsync(TestWait.Timeout));
+        await TestWait.UntilAsync(() => Volatile.Read(ref volumeProbes) > 0
+            && queue.GetVerificationDiagnostics().PendingTotal == 0);
+        await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+
+        MediaWork preserved = Assert.Single(store.LoadMedia(stubUrl, 1));
+        Assert.Equal(MediaWorkStatus.Succeeded, preserved.Status);
+        Assert.Equal(boundVolume, preserved.TargetVolume);
+        Assert.Equal(legacyTarget, preserved.LegacyTarget);
+    }
 }
