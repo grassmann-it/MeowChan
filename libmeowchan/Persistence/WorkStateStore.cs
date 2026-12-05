@@ -398,9 +398,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             if (owner == null || owner.Value.Generation != first.Generation || owner.Value.Intent == WorkIntent.Suppressed) return false;
             using var update = db.CreateCommand();
             update.Transaction = transaction;
-            // Keep unknown journal fields. JSON merge patch removes cleared optional receipts.
+            // Keep unknown top-level journal fields while replacing nested receipt sub-objects wholesale
+            // so omitted [JsonIgnore(WhenWritingNull)] fields cannot leak across RFC 7396 merge patches.
             update.CommandText = """
-                UPDATE work_media SET payload=json_patch(payload, $patch)
+                UPDATE work_media
+                SET payload=json_patch(json_remove(payload,'$.legacyTarget','$.verificationReceipt','$.resumeReceipt','$.localOriginal'), $patch)
                 WHERE resource_url=$url AND generation=$generation AND media_id=$id AND variant=$variant AND target=$target
                 """;
             update.Parameters.AddWithValue("$url", owner.Value.Url);
@@ -418,20 +420,19 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 id.Value = old.MediaIdentifier;
                 variant.Value = old.Variant;
                 target.Value = old.DestinationPath;
-                // Include an explicit null mismatch so a successful recheck removes the old rejection from the merge patch.
-                var legacyTarget = next.LegacyTarget is { } evidence
-                    ? new { evidence.File, evidence.Sha256, evidence.CheckedAt, evidence.Mismatch }
-                    : null;
-                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, LegacyTarget = legacyTarget, next.CommittedAssetId, next.DueAt,
+                patch.Value = JsonSerializer.Serialize(new { next.Status, next.TargetVolume, next.LegacyTarget, next.CommittedAssetId, next.DueAt,
                     next.ManualAttempt, next.Attempts, next.ConsecutiveNotFound, next.HttpStatus, next.Failure, next.FailureReason,
                     next.ResumeReceipt, next.VerificationReceipt, next.LocalOriginal }, Json);
                 update.ExecuteNonQuery();
                 WriteLocalOriginalLocator(db, transaction, next);
                 committed.Add(next);
             }
-            transaction.Commit();
-            WorkStateAccess.For(this).NoteCommittedWrite();
-            return true;
+            if (committed.Count > 0)
+            {
+                transaction.Commit();
+                WorkStateAccess.For(this).NoteCommittedWrite();
+            }
+            return committed.Count > 0;
         });
         foreach (var row in committed) WorkStateAccess.For(this).MarkMediaDirty(MediaWorkKey.Of(row));
         return committed;
@@ -891,7 +892,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 SET target=relocated_work_path(target),
                     payload=json_patch(json_set(
                         CASE WHEN target IS NOT relocated_work_path(target)
-                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt') ELSE payload END,
+                            THEN json_remove(payload,'$.localOriginal','$.verificationReceipt','$.legacyTarget') ELSE payload END,
                         '$.destinationPath',relocated_work_path(target),
                         '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
                         CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
