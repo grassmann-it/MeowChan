@@ -371,7 +371,10 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         Assert.Equal(2, f.HttpRequests);
     }
 
-    private static bool CanProveReceipt(MediaWork row) => HasNativeFileVersions(row.DestinationPath);
+    // Windows test volumes must provide USN evidence. Elsewhere, the file and manifest must
+    // expose native versions before a restart can trust a receipt without hashing again.
+    private static bool CanProveReceipt(MediaWork row) =>
+        OperatingSystem.IsWindows() || HasNativeFileVersions(row.DestinationPath);
 
     // New journalled downloads do not reread their bytes in the transfer slot solely to stamp a receipt.
     // These fixtures exercise a subsequent check of already verified bytes, with actual file and manifest identities.
