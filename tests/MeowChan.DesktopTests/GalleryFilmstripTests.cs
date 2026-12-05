@@ -256,6 +256,37 @@ public sealed class GalleryFilmstripTests : IDisposable
         Assert.Equal(3, g.Started.Count);
     }
 
+    [Fact]
+    public async Task ConcurrentSetWindowAndResetNeverThrowsObjectDisposedException()
+    {
+        using FilmstripThumbnailWindow<object> window = new(
+            async (_, token) =>
+            {
+                await Task.Yield();
+                token.ThrowIfCancellationRequested();
+                return new object();
+            },
+            _ => { });
+
+        Task mover = Task.Run(() =>
+        {
+            for (int i = 0; i < 150; i++)
+                window.SetWindow(new(i % 20, (i % 20) + 5), (i % 20) + 2);
+        });
+        Task resetter = Task.Run(() =>
+        {
+            for (int i = 0; i < 150; i++)
+                window.Reset();
+        });
+        await Task.WhenAll(mover, resetter);
+        window.Dispose();
+        Assert.Equal(0, window.HeldCount);
+        Assert.Equal(0, window.PendingCount);
+
+        string source = File.ReadAllText(ThemePaletteTests.Root("Desktop/Controls/FilmstripThumbnailWindow.cs")).Replace("\r\n", "\n");
+        Assert.Contains("if (!_pending.TryGetValue(index, out CancellationTokenSource? current) || !ReferenceEquals(current, source)) return;\n            token = source.Token;", source);
+    }
+
     // ---- settings ----
 
     [Fact]

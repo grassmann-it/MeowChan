@@ -268,4 +268,29 @@ public sealed class MediaAudioProbeTests
         Assert.Equal(MediaAudio.Unknown, Probe(Concat(EbmlHeader(), Element(0x1549A966, new byte[20]))));
         Assert.Equal(MediaAudio.Unknown, Probe(Concat([0x1A, 0x45, 0xDF, 0xA3, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], new byte[100])));
     }
+
+    [Fact]
+    public void OverflowingBoxSizesAndSeekPositionsAreRejectedAsUnknown()
+    {
+        // An extended 64-bit ISO BMFF hdlr box with size == long.MaxValue previously wrapped start + size to negative
+        // and inner.End - inner.PayloadStart back to positive, reading "vide" and misclassifying a corrupt file as Silent.
+        byte[] extendedHdlr = new byte[16 + 8 + 4 + 13];
+        BinaryPrimitives.WriteUInt32BigEndian(extendedHdlr, 1);
+        Encoding.ASCII.GetBytes("hdlr").CopyTo(extendedHdlr, 4);
+        BinaryPrimitives.WriteUInt64BigEndian(extendedHdlr.AsSpan(8), (ulong)long.MaxValue);
+        Encoding.ASCII.GetBytes("vide").CopyTo(extendedHdlr, 16 + 8);
+        byte[] overflowingMp4 = Concat(Ftyp(), Moov(Box("trak", Box("tkhd", new byte[84]), Box("mdia", Box("mdhd", new byte[24]), extendedHdlr))));
+        Assert.Equal(MediaAudio.Unknown, Probe(overflowingMp4));
+
+        // 8-byte Matroska SeekPosition values with bit 63 set (-1 signed) or long.MaxValue must be treated as Undecidable.
+        byte[] negativeSeekHead = Element(0x114D9B74,
+            Element(0x4DBB, Element(0x53AB, [0x16, 0x54, 0xAE, 0x6B]),
+                Element(0x53AC, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])));
+        Assert.Equal(MediaAudio.Unknown, Probe(Concat(EbmlHeader(), Segment(negativeSeekHead, Tracks(Track(1))))));
+
+        byte[] maxSeekHead = Element(0x114D9B74,
+            Element(0x4DBB, Element(0x53AB, [0x16, 0x54, 0xAE, 0x6B]),
+                Element(0x53AC, [0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])));
+        Assert.Equal(MediaAudio.Unknown, Probe(Concat(EbmlHeader(), Segment(maxSeekHead, Tracks(Track(1))))));
+    }
 }

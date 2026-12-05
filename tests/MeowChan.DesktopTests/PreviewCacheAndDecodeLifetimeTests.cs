@@ -636,6 +636,29 @@ public sealed class PreviewCacheAndDecodeLifetimeTests
         Assert.False(decoder.HasSpareBuffer);
     }
 
+    [Fact]
+    public async Task DisposingADecodedFrameAfterDecoderDisposalNeverRetainsASpareBuffer()
+    {
+        using TempDirectory temp = new();
+        byte[] bytes = await ApngFixtureAsync("finite.png");
+        string path = Path.Combine(temp.Path, "finite.png");
+        await File.WriteAllBytesAsync(path, bytes);
+        MediaAssetReference asset = new("finite.png", "finite.png", "original", "finite.png", path, bytes.Length,
+            Convert.ToHexStringLower(SHA256.HashData(bytes)), "", "finite.png", true);
+        MediaAssetSnapshot snapshot = new(temp.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "b", "apng"), temp.Path, "finite.png"), snapshot, asset, null, null, false, false);
+        await using GifFrameDecoder decoder = (await GifFrameDecoder.OpenApngAsync(entry, CancellationToken.None))!;
+
+        using (GifDecodedFrame held = await decoder.DecodeAsync(0, CancellationToken.None))
+        {
+            await decoder.DisposeAsync();
+        }
+        Assert.False(decoder.HasSpareBuffer);
+
+        string source = File.ReadAllText(ThemePaletteTests.Root("Desktop/GifFrameDecoder.cs")).Replace("\r\n", "\n");
+        Assert.Contains("if (!_closed && _spare == null)\n            {\n                _spare = pixels;", source);
+    }
+
     // ---- P-088: comparison panes decode at their physical size ----
 
     [Fact]

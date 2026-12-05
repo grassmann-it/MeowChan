@@ -128,7 +128,7 @@ internal static class MediaAudioProbe
                 payload += 8;
             }
             else if (size == 0) size = parentEnd - start; // to the end of the enclosing box or file
-            if (size < payload - start || start + size > parentEnd) throw new Undecidable(); // too small, or beyond its parent: damaged or truncated
+            if (size < payload - start || size > parentEnd - start) throw new Undecidable(); // too small, or beyond its parent: damaged or truncated
             string type = System.Text.Encoding.Latin1.GetString(header.Slice(4, 4));
             return new Box(type, start, payload, start + size);
         }
@@ -274,7 +274,11 @@ internal static class MediaAudioProbe
                         else if (field.Id == Ebml.SeekPosition) at = reader.ReadUnsigned((int)field.Size);
                         inner = field.End;
                     }
-                    if (id == Ebml.Tracks && at is long relative) return segmentStart + relative;
+                    if (id == Ebml.Tracks && at is long relative)
+                    {
+                        if (relative < 0 || relative > long.MaxValue - segmentStart) throw new Undecidable();
+                        return segmentStart + relative;
+                    }
                 }
                 position = seek.End;
             }

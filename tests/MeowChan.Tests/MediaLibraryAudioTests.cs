@@ -191,6 +191,30 @@ public sealed class MediaLibraryAudioTests
         Assert.Equal(MediaAudio.HasSound, rescanned.Get(Key('a')));
     }
 
+    [Fact]
+    public void SaveSkipsNonCanonicalKeysWithoutFailingValidEntries()
+    {
+        using TempDirectory temp = new();
+        string path = Path.Combine(temp.Path, MediaAudioCache.FileName);
+        MediaAudioMap map = MediaAudioMap.Empty.With(
+        [
+            new(Key('a'), MediaAudio.HasSound),
+            new(Key('b'), MediaAudio.Silent),
+            new("short:10", MediaAudio.HasSound),
+            new(new string('A', 64) + ":10", MediaAudio.HasSound),
+            new(Hash('c') + ":-1", MediaAudio.Silent),
+            new(Hash('d') + ":007", MediaAudio.Silent),
+            new(Hash('e') + ";10", MediaAudio.Silent)
+        ]);
+
+        Assert.True(MediaAudioCache.Save(path, map));
+        MediaAudioMap? loaded = MediaAudioCache.Load(path);
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded!.Count);
+        Assert.Equal(MediaAudio.HasSound, loaded.Get(Key('a')));
+        Assert.Equal(MediaAudio.Silent, loaded.Get(Key('b')));
+    }
+
     // ---- scanner ----------------------------------------------------------------------------------------
 
     [Fact]

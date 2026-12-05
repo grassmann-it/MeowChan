@@ -150,10 +150,11 @@ internal static class MediaAudioCache
         // to the byte limit). Each entry's size is known exactly from its fields, so the longest prefix that fits is chosen first
         // and then streamed as UTF-8 into the temporary file.
         string[] keys = new string[map.Count];
-        int index = 0;
-        foreach (KeyValuePair<string, MediaAudio> pair in map.Entries) keys[index++] = pair.Key;
-        Array.Sort(keys, StringComparer.Ordinal);
-        keep = Math.Min(keep, keys.Length);
+        int count = 0;
+        foreach (KeyValuePair<string, MediaAudio> pair in map.Entries)
+            if (IsCacheableKey(pair.Key)) keys[count++] = pair.Key;
+        Array.Sort(keys, 0, count, StringComparer.Ordinal);
+        keep = Math.Min(keep, count);
         long size = EnvelopeBytes;
         int fit = 0;
         for (; fit < keep; fit++)
@@ -182,7 +183,7 @@ internal static class MediaAudioCache
                         string key = keys[i];
                         writer.WriteStartObject();
                         writer.WriteString("Sha", key.AsSpan(0, 64));
-                        writer.WriteNumber("Len", long.Parse(key.AsSpan(65), System.Globalization.NumberStyles.AllowLeadingSign,
+                        writer.WriteNumber("Len", long.Parse(key.AsSpan(65), System.Globalization.NumberStyles.None,
                             System.Globalization.CultureInfo.InvariantCulture));
                         writer.WriteNumber("P", MediaAudioProbe.Version);
                         writer.WriteString("R", Name(map.Get(key)));
@@ -229,4 +230,20 @@ internal static class MediaAudioCache
     }
 
     private static bool Sha256(string? value) => value is { Length: 64 } && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static bool IsCacheableKey(string key)
+    {
+        if (key.Length <= 65 || key[64] != ':') return false;
+        ReadOnlySpan<char> sha = key.AsSpan(0, 64);
+        for (int i = 0; i < sha.Length; i++)
+        {
+            char c = sha[i];
+            if (c is not ((>= '0' and <= '9') or (>= 'a' and <= 'f'))) return false;
+        }
+        ReadOnlySpan<char> lengthText = key.AsSpan(65);
+        if (!long.TryParse(lengthText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long length))
+            return false;
+        // Canonical decimal form (no leading zeros) matches Utf8JsonWriter output and EntryBytes's size prediction.
+        return lengthText.Length == Digits(length);
+    }
 }

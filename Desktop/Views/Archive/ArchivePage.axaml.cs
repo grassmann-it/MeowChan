@@ -1042,8 +1042,10 @@ public partial class ArchivePage : UserControl
     internal static async Task<Bitmap?> DecodeThumbnailAsync(ArchiveAssetRow row, CancellationToken cancellationToken, int maximumWidth = 240, int maximumHeight = 180,
         VerifiedFileMemo? verifiedFiles = null, bool persistTile = false)
     {
+        if (maximumWidth <= 0 || maximumHeight <= 0)
+            throw new ArgumentOutOfRangeException(maximumWidth <= 0 ? nameof(maximumWidth) : nameof(maximumHeight));
         string extension = System.IO.Path.GetExtension(row.Asset.Path).ToLowerInvariant();
-        if (extension is not (".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp")) return null;
+        if (extension is not (".png" or ".apng" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp")) return null;
         if (row.Asset.Length > 64L * 1024 * 1024) throw new InvalidDataException(Texts.T("archive.tooLarge"));
         long request = PerformanceDiagnostics.NextId();
         Stream verified;
@@ -1072,7 +1074,7 @@ public partial class ArchivePage : UserControl
         PixelSize shown = ImageOrientation.DisplaySize(codec); // as displayed: a rotated photo has its width and height exchanged
         if ((long)shown.Width * shown.Height > 40_000_000)
             throw new GalleryPreviewTooLargeException();
-        if (shown.Width <= 0 || shown.Height <= 0 || (long)shown.Height > 180L * shown.Width)
+        if (shown.Width <= 0 || shown.Height <= 0 || (long)shown.Height > (long)maximumHeight * shown.Width)
             throw new InvalidDataException(Texts.T("archive.tooLarge"));
         int width = Math.Min(shown.Width, Math.Min(maximumWidth, Math.Max(1, (int)((long)maximumHeight * shown.Width / shown.Height))));
         cancellationToken.ThrowIfCancellationRequested();

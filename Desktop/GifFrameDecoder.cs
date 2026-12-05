@@ -481,7 +481,8 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     // and a full clear per frame. A buffer of another size, or one arriving after close, goes back to the shared pool as before.
     private byte[] TakeBuffer(int length)
     {
-        byte[]? spare = Interlocked.Exchange(ref _spare, null);
+        byte[]? spare;
+        lock (_state) { spare = _spare; _spare = null; }
         if (spare != null && spare.Length >= length) return spare;
         if (spare != null) ArrayPool<byte>.Shared.Return(spare, clearArray: true);
         return ArrayPool<byte>.Shared.Rent(length);
@@ -489,14 +490,20 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
 
     private void Recycle(byte[] pixels)
     {
-        bool closed;
-        lock (_state) closed = _closed;
-        if (closed || Interlocked.CompareExchange(ref _spare, pixels, null) != null)
-            ArrayPool<byte>.Shared.Return(pixels, clearArray: true);
+        bool kept = false;
+        lock (_state)
+        {
+            if (!_closed && _spare == null)
+            {
+                _spare = pixels;
+                kept = true;
+            }
+        }
+        if (!kept) ArrayPool<byte>.Shared.Return(pixels, clearArray: true);
     }
 
     /// <summary>Whether a recycled frame buffer is held (tests).</summary>
-    internal bool HasSpareBuffer => Volatile.Read(ref _spare) != null;
+    internal bool HasSpareBuffer { get { lock (_state) return _spare != null; } }
 
     public ValueTask DisposeAsync()
     {
@@ -525,7 +532,9 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 try
                 {
                     _apng?.Dispose(); _apng = null;
-                    if (Interlocked.Exchange(ref _spare, null) is { } spare) ArrayPool<byte>.Shared.Return(spare, clearArray: true);
+                    byte[]? spare;
+                    lock (_state) { spare = _spare; _spare = null; }
+                    if (spare != null) ArrayPool<byte>.Shared.Return(spare, clearArray: true);
                     _preview?.Dispose(); _preview = null;
                     _canvas?.Dispose(); _canvas = null;
                     _codec?.Dispose(); _codec = null;

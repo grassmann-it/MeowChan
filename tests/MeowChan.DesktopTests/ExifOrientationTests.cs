@@ -1,8 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Skia;
 using MeowChan.Desktop;
+using MeowChan.Storage;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -531,5 +534,58 @@ public sealed class ExifOrientationTests
         using Bitmap viaAvalonia = new(new MemoryStream(bytes));
         Assert.Equal(viaAvalonia.PixelSize, original.PixelSize);
         Assert.Equal(Letters(viaAvalonia), Letters(original));
+    }
+
+    [Fact]
+    public async Task DecodeThumbnailAsyncDecodesApngAndRejectsAspectRatiosTallerThanMaximumHeight()
+    {
+        using IDisposable platform = Platform();
+        using TempDirectory temp = new();
+
+        static byte[] EncodePng(int width, int height)
+        {
+            using SKBitmap bitmap = new(width, height);
+            using SKCanvas canvas = new(bitmap);
+            canvas.Clear(SKColors.SteelBlue);
+            using SKImage image = SKImage.FromBitmap(bitmap);
+            using SKData data = image.Encode(SKEncodedImageFormat.Png, 90);
+            return data.ToArray();
+        }
+
+        static async Task<ArchiveAssetRow> CreateRowAsync(string root, string subDirectory, string name, byte[] bytes)
+        {
+            string directory = Path.Combine(root, subDirectory);
+            Directory.CreateDirectory(directory);
+            await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
+            await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"), JsonSerializer.Serialize(new
+            {
+                Version = 1,
+                Entries = new Dictionary<string, object>
+                {
+                    [name] = new
+                    {
+                        MediaIdentifier = name,
+                        SourceUrl = "https://offline.invalid/" + name,
+                        FileName = name,
+                        Length = bytes.Length,
+                        Sha256 = Convert.ToHexString(SHA256.HashData(bytes)),
+                        Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+                    }
+                }
+            }));
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+            return new ArchiveAssetRow(manifest, Assert.Single(manifest.GetPage()));
+        }
+
+        ArchiveAssetRow apngRow = await CreateRowAsync(temp.Path, "apng", "clip.apng", EncodePng(16, 16));
+        using Bitmap? apng = await ArchivePage.DecodeThumbnailAsync(apngRow, CancellationToken.None, 160, 120);
+        Assert.NotNull(apng);
+        Assert.Equal(new PixelSize(16, 16), apng!.PixelSize);
+
+        // 10x1500 has height > 120 * width (= 1200) and previously slipped past the hardcoded 180x ratio guard,
+        // decoding a 1x150 bitmap that failed ImageTileDiskCache's 160x120 integrity check on every reload.
+        ArchiveAssetRow tallRow = await CreateRowAsync(temp.Path, "tall", "tall.png", EncodePng(10, 1500));
+        await Assert.ThrowsAsync<InvalidDataException>(() => ArchivePage.DecodeThumbnailAsync(tallRow, CancellationToken.None, 160, 120));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ArchivePage.DecodeThumbnailAsync(tallRow, CancellationToken.None, 0, 120));
     }
 }
