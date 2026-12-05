@@ -37,7 +37,18 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         Assert.Equal(TimeSpan.FromMilliseconds(100), DownloadQueue.CompletedMediaVerificationSpacing(600, 4_096, 1 * MiB));
         // Negative or absurd sizes neither shorten the slot nor overflow.
         Assert.Equal(TimeSpan.FromMinutes(1), DownloadQueue.CompletedMediaVerificationSpacing(1, 64, -5));
-        Assert.True(DownloadQueue.CompletedMediaVerificationSpacing(1, 1, long.MaxValue) > TimeSpan.FromDays(365));
+        Assert.Equal(TimeSpan.FromMinutes(10), DownloadQueue.CompletedMediaVerificationSpacing(1, 1, long.MaxValue));
+    }
+
+    [Fact]
+    public void OneLargeFileHoldsTheLaneForAtMostTheMaximumPause()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(10), DownloadQueue.CompletedMediaVerificationMaxReadPause);
+        // 2 GiB at the smallest budget would be 34 hours, at the default budget 32 minutes.
+        Assert.Equal(TimeSpan.FromMinutes(10), DownloadQueue.CompletedMediaVerificationSpacing(60, 1, 2048 * MiB));
+        Assert.Equal(TimeSpan.FromMinutes(10), DownloadQueue.CompletedMediaVerificationSpacing(60, 64, 2048 * MiB));
+        // Below the cap the budget applies unchanged: 320 MiB at 64 MiB per minute is five minutes.
+        Assert.Equal(TimeSpan.FromMinutes(5), DownloadQueue.CompletedMediaVerificationSpacing(60, 64, 320 * MiB));
     }
 
     [Fact]
@@ -64,21 +75,40 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         Assert.Equal(TimeSpan.FromSeconds(1), queue.CompletedMediaVerificationDelay);
     }
 
+    // A recheck is charged with what its integrity hashes read, also on the worker threads they run on; a download that
+    // repaired the file (whose staging hash keeps the page cache) and the file now at the nominal path are not charged.
     [Fact]
-    public void TheChargedBytesAreTheCommittedLengthOrTheSizeOfTheRecheckedFile()
+    public async Task TheChargedBytesAreWhatTheIntegrityHashesOfTheRecheckActuallyRead()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = new();
-        string url = "https://stub.test/g/thread/123", path = Path.Combine(directory.Path, "m.bin");
+        string path = Path.Combine(directory.Path, "m.bin");
         File.WriteAllBytes(path, new byte[12_345]);
-        ProbeThread thread = new(board.Board, new Uri(url));
-        DownloadItem item = new(new Uri("https://stub.test/m.bin"), path, board, thread, "m");
 
-        Assert.Equal(0L, Bytes(item, new MediaCommitResult(path, 99, new string('a', 64), Reused: true), read: false));
-        Assert.Equal(99L, Bytes(item, new MediaCommitResult(path, 99, new string('a', 64), Reused: true), read: true));
-        Assert.Equal(12_345L, Bytes(item, null, read: true));
-        File.Delete(path);
-        Assert.Equal(0L, Bytes(item, null, read: true));
+        using (IntegrityReadMeter.Scope scope = IntegrityReadMeter.Measure())
+        {
+            await Task.Run(() => Hash(path, releaseCache: true));
+            Hash(path, releaseCache: false);
+            Assert.Equal(12_345L, scope.Bytes);
+            File.WriteAllBytes(path, new byte[99]); // a later file at the path changes nothing already charged
+            Assert.Equal(12_345L, scope.Bytes);
+        }
+
+        // Outside a scope nothing is counted; a scope only sees its own flow.
+        using IntegrityReadMeter.Scope other = IntegrityReadMeter.Measure();
+        await Task.Run(() =>
+        {
+            using IntegrityReadMeter.Scope inner = IntegrityReadMeter.Measure();
+            Hash(path, releaseCache: true);
+            Assert.Equal(99L, inner.Bytes);
+        });
+        Assert.Equal(0L, other.Bytes);
+    }
+
+    private static void Hash(string path, bool releaseCache)
+    {
+        MethodInfo hash = typeof(MediaStore).GetMethod("HashFile", Hidden)!;
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        hash.Invoke(null, [stream, CancellationToken.None, null, Enum.ToObject(hash.GetParameters()[3].ParameterType, 0), null, releaseCache]);
     }
 
     private static void Record(DownloadQueue queue, long bytes)
@@ -86,7 +116,4 @@ public sealed class CompletedMediaVerificationReadBudgetTests
         object sync = typeof(DownloadQueue).GetField("_stateLock", Hidden)!.GetValue(queue)!;
         lock (sync) typeof(DownloadQueue).GetMethod("RecordCompletedMediaVerificationLocked", Hidden)!.Invoke(queue, [bytes]);
     }
-
-    private static long Bytes(DownloadItem item, MediaCommitResult? committed, bool read) =>
-        (long)typeof(DownloadQueue).GetMethod("CompletedMediaVerificationBytes", Hidden)!.Invoke(null, [item, committed, read])!;
 }

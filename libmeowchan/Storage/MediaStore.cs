@@ -995,6 +995,7 @@ public sealed partial class MediaStore
         counters ??= TransferMeter.For(TransferMeter.LocalKey);
         using MediaFileHasher hasher = new(additional);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(MediaBufferSize);
+        long total = 0;
         try
         {
             while (true)
@@ -1005,6 +1006,7 @@ public sealed partial class MediaStore
                 if (maximumBytes is long maximum && checked(hasher.Length + read) > maximum)
                     throw new InvalidDataException("Actual media bytes exceed the effective rule limit.");
                 Interlocked.Add(ref counters.DiskRead, read);
+                total += read;
                 hasher.Append(buffer.AsSpan(0, read));
             }
 
@@ -1014,7 +1016,11 @@ public sealed partial class MediaStore
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            if (releaseCache) PageCacheAdvice.ReleaseRead(stream);
+            if (releaseCache)
+            {
+                PageCacheAdvice.ReleaseRead(stream);
+                IntegrityReadMeter.Add(total);
+            }
         }
     }
 

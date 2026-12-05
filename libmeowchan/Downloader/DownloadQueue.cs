@@ -1262,18 +1262,31 @@ public partial class DownloadQueue : IAsyncDisposable
             return false;
         }
         DateTimeOffset now = _timeProvider.GetUtcNow();
+        // A missing or replaced original of a confirmed legacy completion is a repair, not a renewal (see below).
+        bool repairNow = false;
         if (previous is { Status: MediaWorkStatus.Succeeded, LegacyTarget: { } legacy } && !newRevision)
         {
             // A reobservation may carry revision references the historical manifest never had.
             // Verify the saved acquisition locally; those new references do not authorize a transfer.
             if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
-            TimeSpan? age = now - legacy.CheckedAt;
-            if (age >= TimeSpan.Zero && age < TimeSpan.FromHours(CompletedMediaVerificationHours)
-                && legacy.File is { } file && RegularProfileFile.TryGetIdentity(item.DestinationPath) == file
-                && _targets.ReadVolume(TargetPath(item)) == previous.TargetVolume) return false;
-            ScheduleCompletedMediaVerification(legacyEvidenceUpgrade ? RestoreItem(item.Thread, previous) : item,
-                owner, previous, prepared.Job);
-            return false;
+            RegularProfileFileIdentity? current = RegularProfileFile.TryGetIdentity(item.DestinationPath);
+            if (legacy.File is { } measured && current != measured)
+            {
+                // The measured file is gone or was replaced since its confirmation. It takes the download path at once,
+                // like a missing original of any completed row: the worker restores it with one hash when the bytes
+                // still match, or transfers it again, and binds it in the manifest. The throttled background lane
+                // (start delay, read budget, idle downloads only) is for renewals of unchanged files.
+                repairNow = true;
+            }
+            else
+            {
+                TimeSpan? age = now - legacy.CheckedAt;
+                if (age >= TimeSpan.Zero && age < TimeSpan.FromHours(CompletedMediaVerificationHours)
+                    && legacy.File != null && _targets.ReadVolume(TargetPath(item)) == previous.TargetVolume) return false;
+                ScheduleCompletedMediaVerification(legacyEvidenceUpgrade ? RestoreItem(item.Thread, previous) : item,
+                    owner, previous, prepared.Job);
+                return false;
+            }
         }
         // The first receipt of a completed row under new evidence is measured by the background lane at its file rate
         // and read budget while downloads are idle, not by a download slot next to real transfers. Its migration job
@@ -1342,7 +1355,7 @@ public partial class DownloadQueue : IAsyncDisposable
         if ((newRevision || legacyEvidenceUpgrade) && TakeDownloadPartial(prepared.Job) is { } superseded)
             _mediaStore.DiscardDownloadPartial(superseded);
         route?.RememberJournalDestination(item);
-        if (allowVerifiedReceipt && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
+        if (allowVerifiedReceipt && !repairNow && next is { Status: MediaWorkStatus.Succeeded, ManualAttempt: false, DueAt: null })
         {
             // Inactive originals belong to the sparse read-only inventory, not the repair queue.
             if (!CanRenewCompletedMedia(item.Thread, owner)) return false;
@@ -2015,8 +2028,9 @@ public partial class DownloadQueue : IAsyncDisposable
         MediaCommitResult? committed = null;
         bool interrupted = false;
         bool targetBlocked = false;
-        // A recheck that reached its file read counts the file against the lane's read budget.
-        bool verificationRead = false;
+        // A recheck charges the bytes its integrity hashes actually read to the lane's read budget, not the size of a
+        // download that repaired the file or of whatever sits at the nominal path afterwards.
+        using IntegrityReadMeter.Scope? verificationReads = job.Verification == null ? null : IntegrityReadMeter.Measure();
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
@@ -2049,7 +2063,6 @@ public partial class DownloadQueue : IAsyncDisposable
             if (job.Verification is { Migration: false } && !CanRenewCompletedMedia(job.Item.Thread)) return;
             if (job.Verification?.Work is { LegacyTarget: not null } legacyCompletion)
             {
-                verificationRead = true;
                 RecheckBoundLegacyTarget(job.Item, legacyCompletion, producerAdmission, cancellation.Token);
                 return;
             }
@@ -2095,7 +2108,6 @@ public partial class DownloadQueue : IAsyncDisposable
             }
             // Use only an actual consumer/runtime lease, never a token-self check
             // or a lookup of whichever producer epoch happens to be installed now.
-            verificationRead = job.Verification != null;
             await worker.ExecuteAdmittedAsync(expectedLease, producerAdmission, cancellation.Token).ConfigureAwait(false);
             if (worker.TargetBlocked)
             {
@@ -2197,9 +2209,7 @@ public partial class DownloadQueue : IAsyncDisposable
             // Read the durable 404 deadline before taking the state lock; it is only applied if still needed.
             MediaWork? preservedDeadline = targetBlocked && job.Verification == null ? LoadBlockedDeadline(job.Item, producerAdmission) : null;
             ExternalMediaCancellation? externalEnd = null;
-            // Outside the state lock: the fallback is one stat of the rechecked file.
-            long verificationBytes = job.Verification == null ? 0
-                : CompletedMediaVerificationBytes(job.Item, committed, verificationRead);
+            long verificationBytes = verificationReads?.Bytes ?? 0;
             lock (_stateLock)
             {
                 _activeDownloads--;

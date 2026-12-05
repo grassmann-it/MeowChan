@@ -108,8 +108,11 @@ public partial class DownloadQueue
         if (saved.VerificationReceipt is not { Stamp: { } stamp } receipt || saved.CommittedAssetId == null
             || saved.CommittedAssetId != stamp.AssetId || saved.TargetVolume == null || receipt.Volume != saved.TargetVolume)
         {
-            // Absence of the nominal file is enough to prioritize verification, never to attest it.
-            repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) == null;
+            // Absence of the nominal file, or a size no restore accepts, is enough to prioritize a repair, never to
+            // attest the file. Without a receipt (network, FUSE and whole-second filesystems, Windows without a USN
+            // journal) a truncated or extended original would otherwise wait for the throttled background lane.
+            repairNeeded = RegularProfileFile.TryGetIdentity(item.DestinationPath) is not { } file
+                || saved.ExpectedSize is long size && file.Size != size;
             return false;
         }
         lock (_stateLock)
@@ -190,31 +193,32 @@ public partial class DownloadQueue
     }
 
     /// <summary>
+    /// The longest pause the read budget may impose after one file. A single large video at a small budget would otherwise
+    /// hold the whole lane, and the deferred legacy targets with it, for hours (2 GiB at 1 MiB per minute: 34 hours).
+    /// </summary>
+    internal static readonly TimeSpan CompletedMediaVerificationMaxReadPause = TimeSpan.FromMinutes(10);
+
+    /// <summary>
     /// The pause after one recheck before the next may start: the slot of the file rate, or the time the read budget needs
-    /// for the bytes the last recheck read, whichever is longer. Without a file version for the receipt (network, FUSE and
-    /// whole-second filesystems, Windows volumes without a USN journal) no receipt is kept, so the lane rereads those saved
-    /// files around the clock; the file rate alone then let a few large videos read hundreds of MiB per minute.
+    /// for the bytes the last recheck read (at most <see cref="CompletedMediaVerificationMaxReadPause"/>), whichever is
+    /// longer. Without a file version for the receipt (network, FUSE and whole-second filesystems, Windows volumes without
+    /// a USN journal) no receipt is kept, so the lane rereads those saved files around the clock; the file rate alone then
+    /// let a few large videos read hundreds of MiB per minute.
     /// </summary>
     internal static TimeSpan CompletedMediaVerificationSpacing(int filesPerMinute, int readMiBPerMinute, long lastBytes)
     {
         long byFiles = (TimeSpan.TicksPerMinute + filesPerMinute - 1) / filesPerMinute;
         double byBytes = Math.Ceiling(Math.Max(0L, lastBytes) * (double)TimeSpan.TicksPerMinute
             / (readMiBPerMinute * (double)(1L << 20)));
-        return TimeSpan.FromTicks(Math.Max(byFiles, (long)Math.Min(byBytes, TimeSpan.MaxValue.Ticks / 2)));
+        return TimeSpan.FromTicks(Math.Max(byFiles, (long)Math.Min(byBytes, CompletedMediaVerificationMaxReadPause.Ticks)));
     }
 
-    // Caller holds _stateLock. Bytes are the size of the file the finished recheck read (zero if it never got to read).
+    // Caller holds _stateLock. Bytes are what the finished recheck actually read from disk (zero if it never got to read).
     private void RecordCompletedMediaVerificationLocked(long bytesRead)
     {
         _lastCompletedMediaVerification = _timeProvider.GetTimestamp();
         _lastCompletedMediaVerificationBytes = Math.Max(0L, bytesRead);
     }
-
-    // The committed length when the recheck restored or replaced the file, else the size of the file it hashed.
-    private static long CompletedMediaVerificationBytes(DownloadItem item, MediaCommitResult? committed, bool read)
-        => !read ? 0 : committed?.Length
-            ?? (string.IsNullOrWhiteSpace(item.DestinationPath) ? null : RegularProfileFile.TryGetIdentity(item.DestinationPath)?.Size)
-            ?? 0;
 
     private void TryStartCompletedMediaVerification(ScheduledWork scheduled)
     {
