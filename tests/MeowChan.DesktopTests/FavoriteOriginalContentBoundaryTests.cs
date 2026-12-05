@@ -295,6 +295,72 @@ public sealed class FavoriteOriginalContentBoundaryTests
         Assert.True(File.Exists(published + ".json"));
     }
 
+    [Fact]
+    public void VolumeRootDirectoryDoesNotGainADotSegment()
+    {
+        using TempDirectory fixture = new();
+        // Use the fixture's drive root on Windows (e.g. E:\), and / on Unix.
+        // This only resolves the root, never writes export data there.
+        string root = Path.GetPathRoot(fixture.Path)!;
+        Assert.Equal(root, FavoriteOriginalExporter.EnsureSafeDirectory(root));
+    }
+
+    [Fact]
+    public void JournalCanonicalizesADotSegmentBeforeRegisteringTheDestination()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string mount = Directory.CreateDirectory(Path.Combine(fixture.Path, "mount")).FullName;
+        string leaf = ".favorite-pending-" + Guid.NewGuid().ToString("N");
+        string target = Path.Combine(mount, leaf);
+        string marker = JournalPath(profile, target);
+        using (var entry = new FavoriteExportPendingJournal.Entry(profile, Path.Combine(mount, ".", leaf), default))
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(marker));
+            Assert.Equal(target, document.RootElement.GetProperty("Path").GetString());
+            using FileStream output = entry.OpenWrite();
+            output.WriteByte(42);
+            output.Flush(flushToDisk: true);
+        }
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RecoveryLeavesReplacementMountAndMarkerUntouched(bool replacementHasPending)
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string mount = Directory.CreateDirectory(Path.Combine(fixture.Path, "mount")).FullName;
+        string offline = Path.Combine(fixture.Path, "offline");
+        string leaf = ".favorite-pending-" + Guid.NewGuid().ToString("N");
+        string target = Path.Combine(mount, leaf);
+        string marker = JournalPath(profile, target);
+        byte[] crashMarker;
+        using (var entry = new FavoriteExportPendingJournal.Entry(profile, target, default))
+            crashMarker = File.ReadAllBytes(marker);
+        File.WriteAllBytes(marker, crashMarker);
+        File.WriteAllBytes(target, [4, 5, 6]);
+        Directory.Move(mount, offline);
+        Directory.CreateDirectory(mount);
+        if (replacementHasPending) File.WriteAllBytes(target, [7, 8, 9]);
+
+        FavoriteExportPendingJournal.Recover(profile);
+
+        Assert.Equal(replacementHasPending, File.Exists(target));
+        if (replacementHasPending) Assert.Equal(new byte[] { 7, 8, 9 }, File.ReadAllBytes(target));
+        Assert.Equal(crashMarker, File.ReadAllBytes(marker));
+        Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(Path.Combine(offline, leaf)));
+
+        Directory.Move(mount, Path.Combine(fixture.Path, "replacement"));
+        Directory.Move(offline, mount);
+        FavoriteExportPendingJournal.Recover(profile);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(marker));
+    }
+
     [Theory]
     [InlineData("before-copy")]
     [InlineData("first-chunk")]

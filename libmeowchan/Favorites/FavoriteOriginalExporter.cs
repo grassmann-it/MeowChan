@@ -515,12 +515,13 @@ public static class FavoriteOriginalExporter
             sha256, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string EnsureSafeDirectory(string root, params string[] identity)
+    internal static string EnsureSafeDirectory(string root, params string[] identity)
     {
         string current = Path.GetPathRoot(root)!;
         foreach (string part in Path.GetRelativePath(current, root).Split(Path.DirectorySeparatorChar,
             StringSplitOptions.RemoveEmptyEntries))
         {
+            if (part == ".") continue; // Path.GetRelativePath returns "." for a volume root.
             current = Path.Combine(current, part);
             EnsureRealDirectory(current);
         }

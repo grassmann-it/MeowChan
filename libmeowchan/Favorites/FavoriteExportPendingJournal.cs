@@ -69,7 +69,7 @@ internal static class FavoriteExportPendingJournal
         }
     }
 
-    private static void TryRecover(string marker)
+    private static void TryRecover(string marker, bool deleteTarget = true)
     {
         try
         {
@@ -88,14 +88,13 @@ internal static class FavoriteExportPendingJournal
             // Never follow a redirected ancestor. If the drive is absent, keep the marker
             // so that a later start/export can retry at the recorded mount path.
             ProfileSnapshot.CheckProfileEntry(target);
-            var identity = ProfileDirectoryIdentity.Capture(directory);
-            if (RegularProfileFile.TryGetEntryAttributes(target, out FileAttributes attributes))
+            if (!ProfileDirectoryIdentity.Capture(directory).MatchesRelocationToken(recorded.DirectoryIdentity, confirmedVolume: false))
+                return;
+            if (deleteTarget && RegularProfileFile.TryGetEntryAttributes(target, out FileAttributes attributes))
             {
                 if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return;
                 File.Delete(target);
             }
-            else if (!identity.MatchesRelocationToken(recorded.DirectoryIdentity, confirmedVolume: false))
-                return;
             File.Delete(marker);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
@@ -110,11 +109,11 @@ internal static class FavoriteExportPendingJournal
 
         internal Entry(string profile, string target, CancellationToken token)
         {
-            _target = target;
-            _marker = Path.Combine(profile, Prefix + Path.GetFileName(target));
-            string directory = Path.GetDirectoryName(target)!;
+            _target = Path.GetFullPath(target);
+            _marker = Path.Combine(profile, Prefix + Path.GetFileName(_target));
+            string directory = Path.GetDirectoryName(_target)!;
             var identity = ProfileDirectoryIdentity.Capture(directory);
-            byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Marker(target, identity.RelocationToken));
+            byte[] data = JsonSerializer.SerializeToUtf8Bytes(new Marker(_target, identity.RelocationToken));
             if (data.Length > MaximumMarkerBytes) throw new IOException();
             lock (Sync)
             {
@@ -147,12 +146,7 @@ internal static class FavoriteExportPendingJournal
             lock (Sync)
             {
                 Active.Remove(Path.GetFileName(_marker));
-                if (_created) TryRecover(_marker);
-                else
-                {
-                    try { File.Delete(_marker); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-                }
+                TryRecover(_marker, deleteTarget: _created);
             }
         }
     }
