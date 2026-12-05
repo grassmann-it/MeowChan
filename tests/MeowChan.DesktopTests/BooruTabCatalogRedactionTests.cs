@@ -2,6 +2,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -70,9 +71,10 @@ public sealed class BooruTabCatalogRedactionTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ProfileSnapshotsRedactRowsTheCatalogUpgradedOrTheFenceHolds(bool fenced)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ProfileSnapshotsRedactRowsWithAHigherRatingInEitherStoreOrUnderFence(bool fenced, bool cachedHigher)
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
@@ -81,10 +83,11 @@ public sealed class BooruTabCatalogRedactionTests
         BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, "", []);
         SaveRules(lease, rules);
         BooruCatalogStore catalog = new(profile, lease);
-        catalog.UpsertPost(Claim("danbooru", "41", fenced ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit,
-            fenced ? "g" : "e"), DateTimeOffset.UnixEpoch);
+        bool catalogHigher = !fenced && !cachedHigher;
+        catalog.UpsertPost(Claim("danbooru", "41", catalogHigher ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General,
+            catalogHigher ? "e" : "g"), DateTimeOffset.UnixEpoch);
         BooruSearchTabState state = new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat",
-            Rows: [new(BooruUiFixtures.Post("41", rawRating: "g").Post, [11, 12, 13]),
+            Rows: [new(BooruUiFixtures.Post("41", rating: cachedHigher ? BooruRating.Explicit : BooruRating.General).Post, [11, 12, 13]),
                 new(BooruUiFixtures.Post("42", rawRating: "g").Post, [21, 22, 23])])]);
         // An older writer or an interrupted save left the cached claim without the catalog check.
         File.WriteAllBytes(Path.Combine(profile, BooruTabDocument.FileName),
@@ -103,6 +106,125 @@ public sealed class BooruTabCatalogRedactionTests
             Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), text);
             Assert.Contains(Convert.ToBase64String([21, 22, 23]), text);
         }
+
+        if (!fenced)
+        {
+            BooruSearchTabStore store = new(lease);
+            store.Write(state);
+            BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(store.Read());
+            Assert.True(saved.Tabs[0]!.Rows![0].IsKeyOnly);
+            Assert.False(saved.Tabs[0]!.Rows![1].IsKeyOnly);
+        }
+    }
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("manual")]
+    [InlineData("upgrade")]
+    [InlineData("reopen")]
+    public async Task UndatedCacheAndCatalogMustBothAllowTheThumbnail(string path)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "excluded_tag", []);
+        SaveRules(lease, rules);
+        BooruCatalogStore catalog = new(profile, lease);
+        Store("41", unknown: true);
+        Store("42");
+        Store("43");
+        Store("44", blockedTag: true);
+        Store("45");
+        BooruSearchTabState state = new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat",
+            Rows:
+            [
+                new(Cached("41"), [11, 12, 13]),
+                new(Cached("42", unknown: true), [21, 22, 23]),
+                new(Cached("43", blockedTag: true), [31, 32, 33]),
+                new(Cached("44"), [41, 42, 43]),
+                new(Cached("45"), [51, 52, 53])
+            ])]);
+
+        if (path == "reopen")
+        {
+            BooruContentFilter filter = new(1, rules);
+            await using DownloadQueue downloads = new(1, 1L << 30);
+            BooruOriginalQueue originals = new(downloads, catalog, profile, allowsContent: claim => filter.Evaluate(claim).IsAllowed);
+            using BooruOriginalQueuePort port = new(originals, catalog, "danbooru");
+            var resolve = port.ResolveSavedContent();
+            BooruSearchTabRow[] rows = state.Tabs[0]!.Rows!;
+            Assert.All(rows.Take(4), row => Assert.Null(resolve(BooruPostView.From(row.Post, BooruPostKey.DefaultInstance, cached: true))));
+            Assert.NotNull(resolve(BooruPostView.From(rows[4].Post, BooruPostKey.DefaultInstance, cached: true)));
+            return;
+        }
+
+        string tabFile = Path.Combine(profile, BooruTabDocument.FileName);
+        if (path == "write")
+            new BooruSearchTabStore(lease).Write(state);
+        else
+        {
+            // Seed independently of the current writer so the copy must do the redaction itself.
+            File.WriteAllBytes(tabFile,
+                JsonSerializer.SerializeToUtf8Bytes(new { version = BooruTabDocument.Version, state }, BooruTabDocument.Json));
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backup")).FullName;
+            ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, path == "upgrade");
+            string restored = Path.Combine(root.Path, "restored");
+            snapshot.Restore(backup, restored, default);
+            tabFile = Path.Combine(restored, BooruTabDocument.FileName);
+        }
+
+        string text = File.ReadAllText(tabFile);
+        Assert.DoesNotContain(Convert.ToBase64String([11, 12, 13]), text); // Catalog Unknown.
+        Assert.DoesNotContain(Convert.ToBase64String([21, 22, 23]), text); // Cached Unknown.
+        Assert.DoesNotContain(Convert.ToBase64String([31, 32, 33]), text); // Cached blacklist hit.
+        Assert.DoesNotContain(Convert.ToBase64String([41, 42, 43]), text); // Catalog blacklist hit.
+        Assert.Contains(Convert.ToBase64String([51, 52, 53]), text);
+
+        void Store(string id, bool unknown = false, bool blockedTag = false) =>
+            catalog.UpsertPost(new("danbooru", id, BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+                Rating: unknown ? BooruPostClaimRating.Unknown : BooruPostClaimRating.General, RawRating: unknown ? "u" : "g",
+                Tags: blockedTag ? [new("excluded_tag", BooruPostClaimTagCategory.General)] : []), DateTimeOffset.UnixEpoch);
+
+        static BooruPost Cached(string id, bool unknown = false, bool blockedTag = false) =>
+            BooruUiFixtures.Post(id, rating: unknown ? BooruRating.Unknown : BooruRating.General,
+                tags: blockedTag ? ["excluded_tag"] : [], rawRating: unknown ? "u" : "g").Post;
+    }
+
+    [Fact]
+    public async Task ReopenedTabRetainsCacheOnlyTagsUntilLaterBlacklistChange()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(profile.Path, lease);
+        foreach (string id in new[] { "43", "45" })
+            catalog.UpsertPost(Claim("danbooru", id, BooruPostClaimRating.General, "g") with
+                { Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags }, DateTimeOffset.UnixEpoch);
+
+        BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+        await using DownloadQueue downloads = new(1, 1L << 30);
+        BooruOriginalQueue originals = new(downloads, catalog, profile.Path, allowsContent: content.Allows);
+        using BooruOriginalQueuePort port = new(originals, catalog, "danbooru");
+        BooruUiHarness offline = new();
+        using BooruSearchModel search = new([new(offline.Search, port, offline.Previews, Source, content)], offline.Clock);
+        BooruSearchTabs tabs = new(search);
+        tabs.RestoreTargets(new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat", Rows:
+        [
+            new(BooruUiFixtures.Post("43", tags: ["cache_only"], rawRating: "g").Post, [31, 32, 33]),
+            new(BooruUiFixtures.Post("45", tags: [], rawRating: "g").Post, [51, 52, 53])
+        ])]));
+        Assert.Equal(2, search.View.Rows.Length);
+        Assert.NotEmpty(search.View.Rows.Single(row => row.Post.PostId == "43").PreviewBytes!);
+
+        var tightened = rules with { GlobalBlacklist = "cache_only" };
+        content.Publish(new(BooruContentProfileState.Ready, tightened, new(2, tightened)));
+
+        var remaining = Assert.Single(search.View.Rows);
+        Assert.Equal("45", remaining.Post.PostId);
+        Assert.Equal(new byte[] { 51, 52, 53 }, remaining.PreviewBytes);
+        Assert.Equal("43", Assert.Single(search.View.HiddenPosts).PostId);
     }
 
     private static BooruPostClaim Claim(string source, string id, BooruPostClaimRating rating, string raw) =>

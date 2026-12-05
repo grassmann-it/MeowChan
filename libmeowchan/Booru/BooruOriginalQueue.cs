@@ -382,7 +382,8 @@ internal sealed class BooruOriginalQueue
 
     private static bool TagsChanged(BooruPostClaim current, BooruPostClaim update) =>
         update.Fields.HasFlag(BooruPostClaimPresence.Tags)
-        && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || !current.Tags.SequenceEqual(update.Tags));
+        && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || current.TagsIncomplete != update.TagsIncomplete
+            || !update.TagsIncomplete && !current.Tags.SequenceEqual(update.Tags));
 
     private static bool ContentChanged(BooruPostClaim current, BooruPostClaim update) => ChangedFields(current, update) != 0;
 
@@ -443,8 +444,15 @@ internal sealed class BooruOriginalQueue
         return candidate;
     }
 
-    internal BooruPostClaim ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored) =>
-        CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
+    internal BooruPostClaim? ResultContent(BooruPostClaim candidate, long stamp, BooruPostClaim? stored)
+    {
+        // Reopening/revalidating a saved row also replaces its metadata, before the next
+        // tab save can check it. Do not lose either veto in that earlier projection.
+        if (stamp == 0 && stored is not null && !BooruContentFilter.AllowsUnsequenced(candidate, stored, AllowsContent))
+            return null;
+        var current = CurrentContent(candidate, stamp, stored, ContentEvidence(candidate.Identity));
+        return AllowsContent(current) ? current : null;
+    }
 
     private bool AllowsObservedContent(BooruPostClaim post) =>
         ContentEvidence(post.Identity).Known is not { } known

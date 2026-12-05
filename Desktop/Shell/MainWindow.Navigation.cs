@@ -170,6 +170,7 @@ public partial class MainWindow
         _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
         _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
         _archivePage.PublishFavoriteOriginal = _session.PublishFavoriteOriginal;
+        _archivePage.FavoriteExportContentStagingDirectory = _session.ProfileDirectory;
         _archivePage.SetMediaRatingAsync = SetMediaRatingAsync;
         _archivePage.CanChangeMediaRating = key => !_isClosing && !_ratingChanges.Contains(key);
         _archivePage.EditArchiveMediaTagsAsync = entry => EditGalleryMediaTagsAsync(entry);

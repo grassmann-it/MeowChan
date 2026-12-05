@@ -92,7 +92,12 @@ internal interface IBooruSearchPort
         string? error = null;
         if (result.Status == BooruCallStatus.Ok && result.Value is { } post
             && post.Identity == identity)
+        {
+            // Like a search page, an accepted single-post response can revoke the old claim
+            // while its catalog write is still waiting for admission or publication.
+            using var evidence = queue.HoldObservedPage([post]);
             error = await queue.ObservePostAsync(post, CancellationToken.None).ConfigureAwait(false);
+        }
         else if (result.Status == BooruCallStatus.NotFound && result.ConfirmedMissingPost is { } missing
             && missing.Post == new BooruPostId(ProviderId, postId))
             error = await queue.ObserveOriginalWithdrawalAsync(identity, missing.ObservationStamp,

@@ -4118,6 +4118,17 @@ result reports copied, already-existing, missing, failed and cancelled items.
 This copies media files; use HTML export below when you want posts and a browser
 reading interface too.
 
+For protected Booru favorites, exports to another drive (such as a USB stick)
+use a hidden temporary file. If MeowChan is forcibly stopped while the file is
+being copied or before the final rename, the file can remain on the drive until
+the next start or favorite export. Cleanup needs the drive at the same path.
+
+**Deutsch:** Beim Export geschützter Booru-Favoriten auf ein anderes Laufwerk
+(etwa einen USB-Stick) wird eine versteckte temporäre Datei verwendet. Wird
+MeowChan während des Kopierens oder vor dem endgültigen Umbenennen hart beendet,
+kann sie bis zum nächsten Start oder Favoritenexport auf dem Laufwerk bleiben.
+Zum Aufräumen muss das Laufwerk unter demselben Pfad erreichbar sein.
+
 ### Media ratings
 
 On **Media**, select one tile. Beside its stars in the preview sidebar, use

@@ -337,17 +337,20 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         try
         {
             BooruPostClaim claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId);
-            BooruPostClaim current = _originals.ResultContent(claim, post.ObservationStamp, stored);
-            if (!_originals.AllowsContent(current)) return null;
+            if (_originals.ResultContent(claim, post.ObservationStamp, stored) is not { } current) return null;
             BooruPost metadata = post.Post;
             if (current.Fields.HasFlag(BooruPostClaimPresence.Rating) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
                 || claim.Rating != current.Rating || claim.RawRating != current.RawRating))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
                     Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
-            if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
-                || !claim.Tags.SequenceEqual(current.Tags)))
+            // Undated cache tags have no replacement in the catalog. Keep them for future
+            // rule changes; ResultContent checks the independent catalog claim on each pass.
+            bool hasCachedTags = post.ObservationStamp == 0 && claim.Fields.HasFlag(BooruPostClaimPresence.Tags);
+            if (!hasCachedTags && current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
+                || claim.TagsIncomplete != current.TagsIncomplete || !claim.Tags.SequenceEqual(current.Tags)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
-                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray() };
+                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray(),
+                    TagsIncomplete = current.TagsIncomplete };
             if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
                 || claim.Score != current.Score))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };

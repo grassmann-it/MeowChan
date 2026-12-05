@@ -31,7 +31,7 @@ internal sealed partial class DesktopSessionHost
             return;
         }
 
-        // Keep the live profile and local catalog check together with the final rename.
+        // Keep the live profile and catalog check together with a final rename or the start of a fallback write.
         _profileLease.RunExclusive(() =>
         {
             if (!AllowsMediaSidecar(item.Key.Thread))

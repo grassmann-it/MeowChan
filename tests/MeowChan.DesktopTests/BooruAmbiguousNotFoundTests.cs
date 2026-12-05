@@ -8,6 +8,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Downloader;
 using MeowChan.OfficialSources.Szurubooru;
 using MeowChan.Persistence;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -17,6 +18,148 @@ public sealed class BooruAmbiguousNotFoundTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private static readonly byte[] Image = [0xff, 0xd8, 0xff, 1, 2, 3, 4];
+
+    [Theory]
+    [InlineData("""{"id":42,"rating":"g","tag_count":1,"tag_string_meta":""}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count":2,"tag_string_general":"ordinary","tag_string":"ordinary"}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count":1}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count_general":1,"tag_string_meta":""}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count_artist":1,"tag_count_character":1,"tag_string":"ordinary"}""")]
+    [InlineData("""{"id":42,"rating":"g","tag_count_meta":2,"tag_string_general":"a b","tag_string_meta":"c"}""")]
+    public async Task IncompleteDanbooruTagsCannotClearAStoredBlacklistBlock(string partialJson)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(root.Path, lease);
+        BooruPostClaim old = new("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General, RawRating: "g", Tags: [new("excluded_tag", BooruPostClaimTagCategory.General)]);
+        catalog.UpsertPost(old, DateTimeOffset.UnixEpoch);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "excluded_tag", []));
+        BooruCatalogSnapshot View() => catalog.Read() with { PresentationFilter = filter };
+        Assert.Null(View().VisiblePost(old.Identity));
+
+        BlockingObservationPort queue = new(catalog);
+        queue.Resume.TrySetResult();
+        StubSearchPort search = new("danbooru");
+        async Task<BooruCallResult<BooruPostView>> Observe(string json)
+        {
+            search.Next = BooruSdkMapper.Map(await DanbooruTestPlugin.Plugin.ReadPostAsync(
+                new(new("danbooru", "42")), new StubPluginHttp(json).Context));
+            return await ((IBooruSearchPort)search).ReadObservedPostAsync("42", queue, default);
+        }
+
+        var partial = await Observe(partialJson);
+        Assert.Null(View().VisiblePost(old.Identity));
+        var stored = catalog.TryGetPost(old.Identity)!.Post;
+        Assert.Equal("excluded_tag", Assert.Single(stored.Tags).Name);
+        Assert.True(stored.TagsIncomplete);
+        Assert.Equal(BooruContentReason.InsufficientMetadata, filter.Evaluate(stored).Reason);
+        Assert.True(new BooruContentFilter(1, new(BooruPostClaimRating.General, "", [])).Evaluate(stored).IsAllowed);
+        Assert.Equal(BooruCallStatus.Ok, partial.Status);
+
+        Assert.Equal(BooruCallStatus.Ok, (await Observe("""{"id":42,"rating":"g","tag_count":0,"tag_string":""}""")).Status);
+        var complete = Assert.IsType<BooruPostRecord>(View().VisiblePost(old.Identity)).Post;
+        Assert.False(complete.TagsIncomplete);
+        Assert.Empty(complete.Tags);
+    }
+
+    [Theory]
+    [InlineData("""{"id":42,"rating":"e","tag_count":1,"tag_string":""}""")]
+    [InlineData("""{"id":42,"rating":"e","tag_count_general":"invalid","tag_string":""}""")]
+    public async Task BadDanbooruTagCountDoesNotDiscardRestrictiveRating(string json)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(root.Path, lease);
+        var old = new BooruPostClaim("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General);
+        catalog.UpsertPost(old, DateTimeOffset.UnixEpoch);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "", []));
+        BooruCatalogSnapshot View() => catalog.Read() with { PresentationFilter = filter };
+        Assert.NotNull(View().VisiblePost(old.Identity));
+
+        await using DownloadQueue downloads = new(1, 1L << 30);
+        BooruOriginalQueue queue = new(downloads, catalog, root.Path, allowsContent: claim => filter.Evaluate(claim).IsAllowed);
+        using BooruOriginalQueuePort port = new(queue, catalog, "danbooru");
+        IBooruSearchPort search = new StubSearchPort("danbooru")
+        {
+            Next = BooruSdkMapper.Map(await DanbooruTestPlugin.Plugin.ReadPostAsync(
+                new(new("danbooru", "42")), new StubPluginHttp(json).Context))
+        };
+        Assert.Equal(BooruCallStatus.Ok, (await search.ReadObservedPostAsync("42", port, default)).Status);
+        var stored = catalog.TryGetPost(old.Identity)!.Post;
+        Assert.True(stored.TagsIncomplete);
+        Assert.Equal(BooruPostClaimRating.Explicit, stored.Rating);
+        Assert.Null(View().VisiblePost(old.Identity));
+    }
+
+    [Theory]
+    [InlineData(BooruRating.Explicit, "e", "ordinary")]
+    [InlineData(BooruRating.General, "g", "excluded_tag")]
+    public async Task SinglePostReadHidesOldClaimWhileStricterEvidenceWaitsToBeSaved(BooruRating rating, string raw,
+        string tag)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(root.Path, lease);
+        BooruPostClaim old = new("danbooru", "42", BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags,
+            Rating: BooruPostClaimRating.General, RawRating: "g", Tags: []);
+        catalog.UpsertPost(old, DateTimeOffset.UtcNow);
+        catalog.UpsertPost(old with { PostId = "43" }, DateTimeOffset.UtcNow);
+        BooruContentFilter filter = new(1, new(BooruPostClaimRating.General, "excluded_tag", []));
+        BooruCatalogSnapshot View() => catalog.Read() with { PresentationFilter = filter };
+        Assert.NotNull(View().VisiblePost(old.Identity));
+        BooruPost incoming = new(new("danbooru", "42"), BooruFieldPresence.Rating | BooruFieldPresence.Tags,
+            Rating: rating, RawRating: raw, Tags: [new(tag, BooruTagCategory.General)]);
+        IBooruSearchPort search = new StubSearchPort("danbooru") { Next = BooruSdkMapper.Map(new BooruPostSnapshot(incoming)) };
+        BlockingObservationPort queue = new(catalog);
+        Task<BooruCallResult<BooruPostView>> read = search.ReadObservedPostAsync("42", queue, default);
+        try
+        {
+            await queue.Entered.Task.WaitAsync(Deadline);
+            Assert.Equal(BooruPostClaimRating.General, catalog.TryGetPost(old.Identity)!.Post.Rating);
+            Assert.Empty(catalog.TryGetPost(old.Identity)!.Post.Tags);
+            Assert.Null(View().VisiblePost(old.Identity));
+            Assert.NotNull(View().VisiblePost(old.Identity with { PostId = "43" }));
+        }
+        finally
+        {
+            queue.Resume.TrySetResult();
+            await read.WaitAsync(Deadline);
+        }
+        Assert.Equal(BooruCallStatus.Ok, (await read).Status);
+        Assert.False(catalog.HasObservationsInProgress);
+        Assert.Null(View().VisiblePost(old.Identity));
+    }
+
+    private sealed class BlockingObservationPort(BooruCatalogStore catalog) : IBooruQueuePort
+    {
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable BeginContentRequest(string? postId = null) => catalog.BeginContentRequest("danbooru", postId: postId);
+        public IDisposable HoldObservedPage(IReadOnlyList<BooruPostView> posts) =>
+            catalog.HoldObservedPage(posts.Select(post => BooruClaimMapper.Map(post.ObservedPost)).ToArray());
+
+        public async Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Resume.Task.WaitAsync(Deadline);
+            catalog.UpsertPost(BooruClaimMapper.Map(post.ObservedPost), DateTimeOffset.UtcNow, cancellationToken);
+            return null;
+        }
+
+        public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public event Action? LocalStatesChanged { add { } remove { } }
+    }
 
     [Theory]
     [InlineData("danbooru", "cdn.donmai.us")]

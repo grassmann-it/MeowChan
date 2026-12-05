@@ -479,11 +479,13 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task PostUnknownFieldsFixtureIgnoresEverythingItDoesNotRead()
+    public async Task PostUnknownFieldsFixtureIgnoresUnrelatedFieldsButReportsIncompleteTags()
     {
         BooruPost post = await PostFixture("post-unknown-fields.json", "6001");
         Assert.Equal(BooruRating.Sensitive, post.Rating);
-        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media, post.Fields);
+        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media | BooruFieldPresence.Tags, post.Fields);
+        Assert.True(post.TagsIncomplete);
+        Assert.Empty(post.Tags!);
         BooruMediaVariant original = Assert.Single(post.Media!);
         Assert.Equal(new Uri("https://cdn.donmai.us/original/66/00/example6001.gif"), original.Url);
         Assert.Equal(".gif", original.Extension);
@@ -640,12 +642,13 @@ public sealed class DanbooruSourceTests
     {
         BooruPost post = await PostFrom(
             "\"tag_string_meta\":\"Meta_One\",\"tag_string_general\":\"B_Tag a_tag\",\"tag_string_character\":\"char\",\"tag_string_copyright\":\"copy\",\"tag_string_artist\":\"art\"," +
-            "\"tag_string\":\"ignored_when_categories_exist\"");
+            "\"tag_string\":\"Meta_One a_tag additional\"");
         // Order: artist, copyright, character, general, meta, then the provider's order inside each field.
         Assert.Equal(new BooruTag[]
         {
             new("art", BooruTagCategory.Artist), new("copy", BooruTagCategory.Copyright), new("char", BooruTagCategory.Character),
-            new("B_Tag", BooruTagCategory.General), new("a_tag", BooruTagCategory.General), new("Meta_One", BooruTagCategory.Meta)
+            new("B_Tag", BooruTagCategory.General), new("a_tag", BooruTagCategory.General), new("Meta_One", BooruTagCategory.Meta),
+            new("additional", BooruTagCategory.Unknown)
         }, post.Tags);
     }
 
@@ -657,19 +660,22 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task TagFlagFollowsPresenceEvenForEmptyOrNullFields()
+    public async Task TagFlagDistinguishesKnownEmptyTagsFromMissingEvidence()
     {
-        Assert.False((await PostFrom("\"score\":1")).Fields.HasFlag(BooruFieldPresence.Tags));
-        Assert.Null((await PostFrom("\"score\":1")).Tags);
-        foreach (string field in new[] { "\"tag_string\":\"\"", "\"tag_string_meta\":\"\"", "\"tag_string_general\":null", "\"tag_string\":null" })
+        foreach (string field in new[] { "\"score\":1", "\"tag_string_general\":null", "\"tag_string\":null" })
+        {
+            BooruPost post = await PostFrom(field);
+            Assert.False(post.Fields.HasFlag(BooruFieldPresence.Tags), field);
+            Assert.Null(post.Tags);
+        }
+        foreach (string field in new[] { "\"tag_string\":\"\"", "\"tag_string_meta\":\"\"" })
         {
             BooruPost post = await PostFrom(field);
             Assert.True(post.Fields.HasFlag(BooruFieldPresence.Tags), field);
             Assert.Empty(post.Tags!);
         }
-        // tag_string is only a fallback when none of the five category fields exists.
-        BooruPost mixed = await PostFrom("\"tag_string_general\":\"\",\"tag_string\":\"fallback\"");
-        Assert.Empty(mixed.Tags!);
+        BooruPost mixed = await PostFrom("\"tag_string_general\":\"\",\"tag_string\":\"excluded_tag\"");
+        Assert.Equal(new BooruTag("excluded_tag", BooruTagCategory.Unknown), Assert.Single(mixed.Tags!));
         Assert.Equal("malformed", await MalformedCode("{\"id\":7,\"tag_string_general\":5}"));
     }
 

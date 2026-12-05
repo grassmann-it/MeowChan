@@ -285,6 +285,8 @@ internal sealed record BooruPostClaim(
 {
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     public IReadOnlyList<BooruPostClaimTag> Tags { get; init; } = Tags ?? Array.Empty<BooruPostClaimTag>();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TagsIncomplete { get; init; }
     public IReadOnlyList<BooruPostClaimMedia> Media { get; init; } = Media ?? Array.Empty<BooruPostClaimMedia>();
 
     internal BooruPostClaim WithContent(BooruPostClaim source, BooruPostClaimPresence fields)
@@ -295,7 +297,7 @@ internal sealed record BooruPostClaim(
         if (fields.HasFlag(BooruPostClaimPresence.Rating))
             target = target with { Rating = source.Rating, RawRating = source.RawRating };
         if (fields.HasFlag(BooruPostClaimPresence.Tags))
-            target = target with { Tags = source.Tags };
+            target = target with { Tags = source.Tags, TagsIncomplete = source.TagsIncomplete };
         if (fields.HasFlag(BooruPostClaimPresence.Score))
             target = target with { Score = source.Score };
         return target with { Fields = target.Fields | fields };
@@ -427,14 +429,13 @@ internal sealed record BooruCatalogSnapshot(
         TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
 
     /// <summary>
-    /// A cached claim (a saved tab row) checked against the newer evidence of this catalog: stored content fields replace the
-    /// cached ones, and the pending fence and held observations of a presentation snapshot apply as well.
+    /// A cached claim (a saved tab row) checked against the evidence of this catalog, including the pending fence
+    /// and held observations. A cached row has no observation stamp that could establish which content fields are newer.
     /// </summary>
-    internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter)
-    {
-        BooruPostClaim merged = TryGetPost(cached.Identity)?.Post is { } stored ? cached.WithContent(stored, stored.Fields) : cached;
-        return CheckContent(merged, filter).IsAllowed;
-    }
+    internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter) =>
+        TryGetPost(cached.Identity)?.Post is { } stored
+            ? BooruContentFilter.AllowsUnsequenced(cached, stored, claim => CheckContent(claim, filter).IsAllowed)
+            : CheckContent(cached, filter).IsAllowed;
 
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;
@@ -1818,7 +1819,7 @@ internal sealed class BooruCatalogStore
         || previous.Score != next.Score
         || previous.Fields.HasFlag(BooruPostClaimPresence.Score) != next.Fields.HasFlag(BooruPostClaimPresence.Score)
         || previous.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Fields.HasFlag(BooruPostClaimPresence.Tags)
-        || !previous.Tags.SequenceEqual(next.Tags);
+        || previous.TagsIncomplete != next.TagsIncomplete || !previous.Tags.SequenceEqual(next.Tags);
 
     private static bool AffectsWatcherFindings(BooruPostRecord previous, BooruPostRecord next) =>
         ContentFieldsChanged(previous.Post, next.Post)
@@ -2182,7 +2183,7 @@ internal sealed class BooruCatalogStore
             || !Has(fields, BooruPostClaimPresence.Rating) && (post.Rating != BooruPostClaimRating.Unknown || post.RawRating is not null)
             || !Has(fields, BooruPostClaimPresence.Score) && post.Score is not null
             || !Has(fields, BooruPostClaimPresence.FavoriteCount) && post.FavoriteCount is not null
-            || !Has(fields, BooruPostClaimPresence.Tags) && post.Tags.Count != 0
+            || !Has(fields, BooruPostClaimPresence.Tags) && (post.Tags.Count != 0 || post.TagsIncomplete)
             || !Has(fields, BooruPostClaimPresence.Media) && post.Media.Count != 0
             || !Has(fields, BooruPostClaimPresence.SourceClaim) && post.SourceClaim is not null
             || !Has(fields, BooruPostClaimPresence.IsDeleted) && post.IsDeleted
@@ -2524,12 +2525,16 @@ internal sealed class BooruCatalogStore
             Has(incoming.Fields, BooruPostClaimPresence.Rating) ? incoming.RawRating : previous.RawRating,
             Has(incoming.Fields, BooruPostClaimPresence.Score) ? incoming.Score : previous.Score,
             Has(incoming.Fields, BooruPostClaimPresence.FavoriteCount) ? incoming.FavoriteCount : previous.FavoriteCount,
-            Has(incoming.Fields, BooruPostClaimPresence.Tags) ? incoming.Tags : previous.Tags,
+            Has(incoming.Fields, BooruPostClaimPresence.Tags)
+                && !(incoming.TagsIncomplete && Has(previous.Fields, BooruPostClaimPresence.Tags)) ? incoming.Tags : previous.Tags,
             Has(incoming.Fields, BooruPostClaimPresence.Media) ? incoming.Media : previous.Media,
             Has(incoming.Fields, BooruPostClaimPresence.SourceClaim) ? incoming.SourceClaim : previous.SourceClaim,
             Has(incoming.Fields, BooruPostClaimPresence.IsDeleted) ? incoming.IsDeleted : previous.IsDeleted,
             Has(incoming.Fields, BooruPostClaimPresence.IsBanned) ? incoming.IsBanned : previous.IsBanned,
-            previous.InstanceId);
+            previous.InstanceId)
+        {
+            TagsIncomplete = Has(incoming.Fields, BooruPostClaimPresence.Tags) ? incoming.TagsIncomplete : previous.TagsIncomplete
+        };
 
     private static DateTimeOffset Earliest(DateTimeOffset left, DateTimeOffset right) =>
         left <= right ? left : right;

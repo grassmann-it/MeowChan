@@ -21,7 +21,9 @@ public sealed class FavoriteOriginalContentBoundaryTests
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
     [InlineData(false, true, false, true)]
-    public async Task PlainExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget, bool blacklist = false)
+    [InlineData(false, true, false, true, true)]
+    public async Task ExportRechecksTheLiveContentBoundaryAtPublication(bool changeCatalog, bool duringCopy, bool existingTarget,
+        bool blacklist = false, bool withSidecar = false)
     {
         using TempDirectory fixture = new();
         string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
@@ -47,18 +49,20 @@ public sealed class FavoriteOriginalContentBoundaryTests
         FavoriteExportAsset laterBlocked = MakeOriginal(profile, "42", [4, 5, 6]);
         Assert.True(session.AllowsMediaSidecar(allowed.Key.Thread));
         Assert.True(session.AllowsMediaSidecar(laterBlocked.Key.Thread));
+        OriginalExportSidecarOptions? sidecar = withSidecar ? new() : null;
 
         string? existingPath = null;
         if (existingTarget)
         {
             FavoriteExportResult initialExport = await FavoriteOriginalExporter.ExportAsync([laterBlocked], destination,
-                filenameTemplate: null, sidecar: null, cancellationToken: default, publishWithContentCheck: session.PublishFavoriteOriginal);
+                filenameTemplate: null, sidecar: sidecar, cancellationToken: default, publishWithContentCheck: session.PublishFavoriteOriginal,
+                contentStagingDirectory: profile);
             FavoriteExportItem copied = Assert.Single(initialExport.Items);
             Assert.Equal(FavoriteExportStatus.Copied, copied.Status);
             existingPath = Assert.IsType<string>(copied.Path);
         }
 
-        bool revoked = false, wrappedBlockedOutput = false;
+        bool revoked = false, wrappedBlockedOutput = false, inspectedAbortedDestination = false;
         void Revoke()
         {
             if (changeCatalog) catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), initial.AddMinutes(1));
@@ -79,17 +83,34 @@ public sealed class FavoriteOriginalContentBoundaryTests
                     wrappedBlockedOutput = true;
                     Assert.True(duringCopy, "An original already outside the boundary must never reach staging.");
                     Assert.True(session.AllowsMediaSidecar(asset.Key.Thread));
-                    Assert.Single(Directory.GetFiles(destination, ".favorite-pending-*", SearchOption.AllDirectories));
+                    Assert.True(File.Exists(Assert.IsType<FileStream>(output).Name));
                     Revoke();
                 }
                 return output;
+            },
+            AfterStagingFlushed = (asset, temporary) =>
+            {
+                if (asset.Key != laterBlocked.Key) return;
+                Assert.True(revoked);
+                Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(temporary));
+                // Crash image: inspect the actual destination after durable plaintext staging,
+                // with the writer stopped here, before any recheck, unwind, cleanup or restart.
+                string[] files = Directory.GetFiles(destination, "*", SearchOption.AllDirectories);
+                Assert.DoesNotContain(temporary, files);
+                Assert.DoesNotContain(files.Where(path => path != existingPath),
+                    path => File.ReadAllBytes(path).AsSpan().SequenceEqual(new byte[] { 4, 5, 6 }));
+                Assert.Equal(profile, Path.GetDirectoryName(temporary));
+                inspectedAbortedDestination = true;
             }
         };
         FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([allowed, laterBlocked],
-            destination, hooks, filenameTemplate: null, publishWithContentCheck: session.PublishFavoriteOriginal);
+            destination, hooks, filenameTemplate: null, sidecar: sidecar, publishWithContentCheck: session.PublishFavoriteOriginal,
+            contentStagingDirectory: profile);
 
         Assert.True(revoked);
         Assert.Equal(duringCopy, wrappedBlockedOutput);
+        Assert.Equal(duringCopy, inspectedAbortedDestination);
+        Assert.Empty(Directory.GetFiles(profile, ".favorite-pending-*"));
         Assert.Collection(result.Items,
             item =>
             {
@@ -106,10 +127,12 @@ public sealed class FavoriteOriginalContentBoundaryTests
             });
         Assert.Equal("keep", await File.ReadAllTextAsync(foreign));
         List<string> expectedFiles = [foreign, result.Items[0].Path!];
+        if (withSidecar) expectedFiles.Add(result.Items[0].Path! + ".json");
         if (existingPath != null)
         {
             Assert.Equal(new byte[] { 4, 5, 6 }, await File.ReadAllBytesAsync(existingPath));
             expectedFiles.Add(existingPath);
+            if (withSidecar) expectedFiles.Add(existingPath + ".json");
         }
         Assert.Equal(expectedFiles.Order(StringComparer.Ordinal),
             Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
@@ -120,6 +143,311 @@ public sealed class FavoriteOriginalContentBoundaryTests
             revision,
             settings = new { maximumRating = maximum, globalBlacklist = blacklistRule, sourceBlacklists = Array.Empty<string>() }
         }));
+    }
+
+    [Fact]
+    public async Task StartupRemovesAbandonedProfileStagingOriginalAndSidecars()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string stem = Path.Combine(profile, ".favorite-pending-" + Guid.NewGuid().ToString("N"));
+        string[] residues = [stem, stem + ".json", stem + ".xmp"];
+        foreach (string path in residues) File.WriteAllBytes(path, [4, 5, 6]);
+        string unrelated = stem + ".txt";
+        File.WriteAllText(unrelated, "keep");
+        string directory = Directory.CreateDirectory(Path.Combine(profile, ".favorite-pending-" + Guid.NewGuid().ToString("N"))).FullName;
+        string nested = Path.Combine(directory, Path.GetFileName(stem));
+        File.WriteAllText(nested, "keep inside directory");
+
+        await using DesktopSessionHost session = new(profile, []);
+        await session.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, session.State);
+        Assert.All(residues, path => Assert.False(File.Exists(path)));
+        Assert.Equal("keep", File.ReadAllText(unrelated));
+        Assert.Equal("keep inside directory", File.ReadAllText(nested));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ForeignVolumeFallbackPublishesOnlyAfterJournaledCopy(bool withSidecar, bool crossVolume)
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string destination = Path.Combine(fixture.Path, "export");
+        byte[] bytes = [4, 5, 6];
+        FavoriteExportAsset asset = MakeOriginal(profile, "42", bytes);
+        List<string> pending = [];
+        int attemptedRenames = 0;
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            ExternalRenameError = (from, _) =>
+            {
+                Assert.Equal(profile, Path.GetDirectoryName(from));
+                Assert.Empty(Directory.GetFiles(destination, "*", SearchOption.AllDirectories));
+                attemptedRenames++;
+                return crossVolume ? DifferentVolumeError : 5;
+            },
+            BeforeDestinationCopy = path =>
+            {
+                Assert.False(File.Exists(path));
+                Assert.True(FavoriteOriginalExporter.IsProfileStagingFile(Path.GetFileName(path)));
+                string journal = JournalPath(profile, path);
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(journal));
+                Assert.Equal(path, document.RootElement.GetProperty("Path").GetString());
+                pending.Add(path);
+            },
+            AfterDestinationFlushed = path =>
+            {
+                Assert.Contains(path, pending);
+                Assert.True(File.Exists(JournalPath(profile, path)));
+                if (OperatingSystem.IsWindows()) Assert.True(File.GetAttributes(path).HasFlag(FileAttributes.Hidden));
+                Assert.All(Directory.GetFiles(destination, "*", SearchOption.AllDirectories),
+                    file => Assert.Contains(file, pending));
+            }
+        };
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([asset], destination, hooks,
+            filenameTemplate: null, sidecar: withSidecar ? new() : null,
+            publishWithContentCheck: (_, publish) => publish?.Invoke(), contentStagingDirectory: profile);
+
+        Assert.Equal(1, attemptedRenames);
+        Assert.Equal(crossVolume ? (withSidecar ? 2 : 1) : 0, pending.Count);
+        FavoriteExportItem item = Assert.Single(result.Items);
+        Assert.Equal(crossVolume ? FavoriteExportStatus.Copied : FavoriteExportStatus.Failed, item.Status);
+        string[] files = Directory.GetFiles(destination, "*", SearchOption.AllDirectories);
+        if (crossVolume)
+        {
+            Assert.Equal(bytes, File.ReadAllBytes(item.Path!));
+            Assert.Contains(item.Path!, files);
+            if (withSidecar) Assert.Contains(item.Path + ".json", files);
+            Assert.Equal(withSidecar ? 2 : 1, files.Length);
+            Assert.All(files, file => Assert.False(File.GetAttributes(file).HasFlag(FileAttributes.Hidden)));
+        }
+        else Assert.Empty(files);
+        Assert.Empty(Directory.GetFiles(profile, FavoriteExportPendingJournal.Prefix + "*"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ForeignVolumeCrashImageIsCleanedOnNextStartOrExport(bool startup)
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(fixture.Path, "export")).FullName;
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        FavoriteExportAsset asset = MakeOriginal(profile, "42", [4, 5, 6]);
+        List<(string Path, byte[] Bytes, byte[] Marker)> crashImage = [];
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            ExternalRenameError = (_, _) => DifferentVolumeError,
+            AfterDestinationFlushed = path =>
+            {
+                string marker = JournalPath(profile, path);
+                crashImage.Add((path, File.ReadAllBytes(path), File.ReadAllBytes(marker)));
+                FavoriteExportPendingJournal.Recover(profile);
+                Assert.True(File.Exists(path)); // Recovery must not delete another export's live pending files.
+            }
+        };
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([asset], destination, hooks,
+            filenameTemplate: null, sidecar: new(), publishWithContentCheck: (_, publish) => publish?.Invoke(),
+            contentStagingDirectory: profile);
+        string published = Assert.IsType<string>(Assert.Single(result.Items).Path);
+        Assert.Equal(2, crashImage.Count);
+
+        // Restore the exact on-disk state observed before publication, without killing the test runner.
+        foreach (var (path, bytes, marker) in crashImage)
+        {
+            Assert.False(File.Exists(path));
+            File.WriteAllBytes(path, bytes);
+            File.WriteAllBytes(JournalPath(profile, path), marker);
+        }
+        string unplugged = Path.Combine(fixture.Path, "unplugged");
+        Directory.Move(destination, unplugged);
+        FavoriteExportPendingJournal.Recover(profile);
+        Assert.All(crashImage, entry => Assert.True(File.Exists(JournalPath(profile, entry.Path))));
+        Directory.Move(unplugged, destination);
+
+        if (startup)
+        {
+            await using DesktopSessionHost session = new(profile, []);
+            await session.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, session.State);
+        }
+        else
+        {
+            // An empty export must also recover markers, regardless of the new destination.
+            await FavoriteOriginalExporter.ExportAsync([], Path.Combine(fixture.Path, "different-export"),
+                filenameTemplate: null, sidecar: null, cancellationToken: default, contentStagingDirectory: profile);
+        }
+
+        Assert.Empty(Directory.GetFiles(profile, FavoriteExportPendingJournal.Prefix + "*"));
+        Assert.All(crashImage, entry => Assert.False(File.Exists(entry.Path)));
+        Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(published));
+        Assert.True(File.Exists(published + ".json"));
+    }
+
+    [Fact]
+    public void VolumeRootDirectoryDoesNotGainADotSegment()
+    {
+        using TempDirectory fixture = new();
+        // Use the fixture's drive root on Windows (e.g. E:\), and / on Unix.
+        // This only resolves the root, never writes export data there.
+        string root = Path.GetPathRoot(fixture.Path)!;
+        Assert.Equal(root, FavoriteOriginalExporter.EnsureSafeDirectory(root));
+    }
+
+    [Fact]
+    public void JournalCanonicalizesADotSegmentBeforeRegisteringTheDestination()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string mount = Directory.CreateDirectory(Path.Combine(fixture.Path, "mount")).FullName;
+        string leaf = ".favorite-pending-" + Guid.NewGuid().ToString("N");
+        string target = Path.Combine(mount, leaf);
+        string marker = JournalPath(profile, target);
+        using (var entry = new FavoriteExportPendingJournal.Entry(profile, Path.Combine(mount, ".", leaf), default))
+        {
+            using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(marker));
+            Assert.Equal(target, document.RootElement.GetProperty("Path").GetString());
+            using FileStream output = entry.OpenWrite();
+            output.WriteByte(42);
+            output.Flush(flushToDisk: true);
+        }
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RecoveryLeavesReplacementMountAndMarkerUntouched(bool replacementHasPending)
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string mount = Directory.CreateDirectory(Path.Combine(fixture.Path, "mount")).FullName;
+        string offline = Path.Combine(fixture.Path, "offline");
+        string leaf = ".favorite-pending-" + Guid.NewGuid().ToString("N");
+        string target = Path.Combine(mount, leaf);
+        string marker = JournalPath(profile, target);
+        byte[] crashMarker;
+        using (var entry = new FavoriteExportPendingJournal.Entry(profile, target, default))
+            crashMarker = File.ReadAllBytes(marker);
+        File.WriteAllBytes(marker, crashMarker);
+        File.WriteAllBytes(target, [4, 5, 6]);
+        Directory.Move(mount, offline);
+        Directory.CreateDirectory(mount);
+        if (replacementHasPending) File.WriteAllBytes(target, [7, 8, 9]);
+
+        FavoriteExportPendingJournal.Recover(profile);
+
+        Assert.Equal(replacementHasPending, File.Exists(target));
+        if (replacementHasPending) Assert.Equal(new byte[] { 7, 8, 9 }, File.ReadAllBytes(target));
+        Assert.Equal(crashMarker, File.ReadAllBytes(marker));
+        Assert.Equal(new byte[] { 4, 5, 6 }, File.ReadAllBytes(Path.Combine(offline, leaf)));
+
+        Directory.Move(mount, Path.Combine(fixture.Path, "replacement"));
+        Directory.Move(offline, mount);
+        FavoriteExportPendingJournal.Recover(profile);
+        Assert.False(File.Exists(target));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Theory]
+    [InlineData("before-copy")]
+    [InlineData("first-chunk")]
+    [InlineData("after-flush")]
+    public async Task RevokingForeignVolumeExportStopsWritingAndRemovesPendingFiles(string revokeAt)
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        string destination = Path.Combine(fixture.Path, "export");
+        new Config
+        {
+            DownloadPath = Path.Combine(profile, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false
+        }.SaveConfig(profile);
+        string rulesPath = Path.Combine(profile, BooruContentProfileStore.FileName);
+        WriteContentCeiling(rulesPath, "explicit", 1);
+        await using DesktopSessionHost session = new(profile, []);
+        await session.StartAsync();
+        BooruCatalogStore catalog = Assert.IsType<BooruCatalogStore>(session.LocalMediaCatalog);
+        catalog.UpsertPost(Claim("42", BooruPostClaimRating.Explicit), DateTimeOffset.UnixEpoch);
+        FavoriteExportAsset asset = MakeOriginal(profile, "42", new byte[600_000]);
+        Assert.True(session.AllowsMediaSidecar(asset.Key.Thread));
+
+        bool revoked = false;
+        int written = 0, chunks = 0;
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            ExternalRenameError = (_, _) => DifferentVolumeError,
+            BeforeDestinationCopy = _ => RevokeAt("before-copy"),
+            AfterDestinationChunk = (_, count) =>
+            {
+                written += count;
+                chunks++;
+                RevokeAt("first-chunk");
+            },
+            AfterDestinationFlushed = _ => RevokeAt("after-flush")
+        };
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([asset], destination, hooks,
+            filenameTemplate: null, publishWithContentCheck: session.PublishFavoriteOriginal, contentStagingDirectory: profile);
+
+        Assert.True(revoked);
+        if (revokeAt == "before-copy") Assert.Equal(0, chunks);
+        else if (revokeAt == "first-chunk")
+        {
+            Assert.Equal(1, chunks);
+            Assert.True(written > 0 && written < asset.Length);
+        }
+        else Assert.Equal(asset.Length, (long)written);
+        FavoriteExportItem item = Assert.Single(result.Items);
+        Assert.Equal(FavoriteExportStatus.Failed, item.Status);
+        Assert.Equal("This medium is outside the current content boundary.", item.Error);
+        Assert.Null(item.Path);
+        Assert.Empty(Directory.GetFiles(destination, "*", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(profile, FavoriteExportPendingJournal.Prefix + "*"));
+        Assert.Empty(Directory.GetFiles(profile, ".favorite-pending-*"));
+
+        void RevokeAt(string point)
+        {
+            if (revokeAt != point) return;
+            WriteContentCeiling(rulesPath, "general", 2);
+            Assert.False(session.AllowsMediaSidecar(asset.Key.Thread));
+            revoked = true;
+        }
+    }
+
+    private static int DifferentVolumeError => OperatingSystem.IsWindows() ? 17 : 18;
+
+    private static string JournalPath(string profile, string path) =>
+        Path.Combine(profile, FavoriteExportPendingJournal.Prefix + Path.GetFileName(path));
+
+    [Fact]
+    public async Task GuardedExportCannotStageInsideTheChosenDestination()
+    {
+        using TempDirectory fixture = new();
+        string profile = Directory.CreateDirectory(Path.Combine(fixture.Path, "profile")).FullName;
+        FavoriteExportAsset asset = MakeOriginal(profile, "42", [4, 5, 6]);
+        bool reachedCopy = false;
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            WrapOutput = (_, output) => { reachedCopy = true; return output; }
+        };
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([asset], fixture.Path,
+            hooks, filenameTemplate: null, publishWithContentCheck: (_, publish) => publish?.Invoke(), contentStagingDirectory: profile);
+
+        Assert.False(reachedCopy);
+        Assert.Equal(FavoriteExportStatus.Failed, Assert.Single(result.Items).Status);
+        Assert.Equal(asset.Manifest.FindById(asset.AssetId)!.Path,
+            Assert.Single(Directory.GetFiles(fixture.Path, "*", SearchOption.AllDirectories)));
     }
 
     [Fact]

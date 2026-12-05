@@ -39,7 +39,7 @@ internal static class BooruClaimMapper
             Has(fields, BooruFieldPresence.SourceClaim) ? post.SourceClaim : null,
             Has(fields, BooruFieldPresence.IsDeleted) && post.IsDeleted,
             Has(fields, BooruFieldPresence.IsBanned) && post.IsBanned,
-            instanceId == BooruPostKey.DefaultInstance ? null : instanceId);
+            instanceId == BooruPostKey.DefaultInstance ? null : instanceId) { TagsIncomplete = post.TagsIncomplete };
     }
 
     private static void ValidatePost(BooruPost post, BooruPostKey identity)
@@ -53,7 +53,7 @@ internal static class BooruClaimMapper
                 && (post.Rating != BooruRating.Unknown || post.RawRating is not null)
             || !Has(fields, BooruFieldPresence.Score) && post.Score is not null
             || !Has(fields, BooruFieldPresence.FavoriteCount) && post.FavoriteCount is not null
-            || !Has(fields, BooruFieldPresence.Tags) && post.Tags is not null
+            || !Has(fields, BooruFieldPresence.Tags) && (post.Tags is not null || post.TagsIncomplete)
             || !Has(fields, BooruFieldPresence.Media) && post.Media is not null
             || !Has(fields, BooruFieldPresence.SourceClaim) && post.SourceClaim is not null
             || !Has(fields, BooruFieldPresence.IsDeleted) && post.IsDeleted
