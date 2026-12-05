@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "posts": [
+    {
+      "sourceId": "danbooru",
+      "postId": "42",
+      "post": {
+        "sourceId": "danbooru",
+        "postId": "42",
+        "fields": "Rating, Tags, Media",
+        "postUrl": "https://danbooru.donmai.us/posts/42",
+        "createdAtUtc": null,
+        "rating": "General",
+        "rawRating": "g",
+        "score": null,
+        "favoriteCount": null,
+        "tags": [
+          {
+            "name": "cat_ears",
+            "category": "General"
+          }
+        ],
+        "media": [
+          {
+            "role": "Original",
+            "url": "https://cdn.donmai.us/original/32/04/32040ff03fa15c99f66917c20317700c.png",
+            "extension": ".png",
+            "expectedSize": 123,
+            "width": 6,
+            "height": 4,
+            "expectedMd5": "5xiRCdU17HL3F4TRAKyZEg=="
+          }
+        ],
+        "sourceClaim": null,
+        "isDeleted": false,
+        "isBanned": false
+      },
+      "firstSeenAtUtc": "2026-01-10T08:00:00Z",
+      "lastSeenAtUtc": "2026-01-10T08:05:00Z",
+      "localAssetId": "3c584dcd8e22d522ca33202bb6547a59fde709291d6845953aa5d67f1b9306c1",
+      "localPath": "__BOORU_LOCAL_PATH__",
+      "findings": [
+        {
+          "findingId": "danbooru|42|Watcher|watcher-v113|cat_ears",
+          "kind": "Watcher",
+          "watcherId": "watcher-v113",
+          "query": "cat_ears",
+          "foundAtUtc": "2026-01-10T08:00:00Z"
+        }
+      ],
+      "originalIntent": "Linked"
+    },
+    {
+      "sourceId": "danbooru",
+      "postId": "99",
+      "post": {
+        "sourceId": "danbooru",
+        "postId": "99",
+        "fields": "Rating",
+        "postUrl": "https://danbooru.donmai.us/posts/99",
+        "createdAtUtc": null,
+        "rating": "Sensitive",
+        "rawRating": "s",
+        "score": null,
+        "favoriteCount": null,
+        "tags": [],
+        "media": [],
+        "sourceClaim": null,
+        "isDeleted": false,
+        "isBanned": false
+      },
+      "firstSeenAtUtc": "2026-01-11T09:00:00Z",
+      "lastSeenAtUtc": "2026-01-11T09:00:00Z",
+      "localAssetId": null,
+      "localPath": null,
+      "findings": [],
+      "originalIntent": "Cancelled"
+    }
+  ],
+  "watchers": [
+    {
+      "watcherId": "watcher-v113",
+      "sourceId": "danbooru",
+      "query": "cat_ears",
+      "state": "Paused",
+      "createdAtUtc": "2026-01-10T07:55:00Z",
+      "lastCheckedAtUtc": "2026-01-10T08:05:00Z",
+      "cooldownUntilUtc": null,
+      "errorCode": null,
+      "highWaterMark": "42",
+      "nextPage": 0,
+      "baselineEstablished": true,
+      "knownPostIds": [
+        "42"
+      ]
+    }
+  ]
+}
