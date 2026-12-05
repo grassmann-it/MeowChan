@@ -280,6 +280,18 @@ public partial class SettingsEditor
         SweepGroups();
     }
 
+    /// <summary>
+    /// The reset confirmation ("defaults loaded into the draft") stops being true with the next edit, discard or save: those
+    /// write or replace the draft's values, so the header line must not keep claiming that the defaults are still in it.
+    /// </summary>
+    private void HideDraftResetStatus()
+    {
+        if (!_resetStatusVisible && !SettingsResetStatus.IsVisible) return;
+        _resetStatusVisible = false;
+        SettingsResetStatus.Text = string.Empty;
+        SettingsResetStatus.IsVisible = false;
+    }
+
     private void ResetInterfaceDraft()
     {
         Config defaults = ResetDefaults.Values;
