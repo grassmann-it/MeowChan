@@ -906,7 +906,8 @@ internal sealed class BooruCatalogStore
     /// <summary>A rename is only crash-durable once its directory entry has been flushed.</summary>
     private void MakeCatalogPublicationDurableLocked()
     {
-        // NTFS journals the rename itself; POSIX filesystems need an explicit fsync of the parent.
+        // Match the platform boundary of AtomicJsonFile's directory flush: POSIX needs
+        // an explicit fsync of the parent. Windows keeps its native replacement path.
         if (OperatingSystem.IsWindows()) return;
         BeforeCatalogFenceReleaseFlushForTests?.Invoke();
         string directory = Path.GetDirectoryName(_path)!;
