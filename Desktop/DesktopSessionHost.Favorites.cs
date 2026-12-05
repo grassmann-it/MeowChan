@@ -263,6 +263,9 @@ internal sealed partial class DesktopSessionHost
                     if (booruCatalog?.VisiblePost(booruPost) is { } booruRecord
                         && BooruMediaProjection.DirectoryOf(booruRecord) is { } booruDirectory)
                         directories.Add(booruDirectory);
+                    // Never fall through to the archive/folder or legacy thread layout for a provider post: a refused or
+                    // unlinked post has no verified original, and the old danbooru/posts path is not its current geometry.
+                    continue;
                 }
                 // A folder source file has no folder of its own: each favorite names its virtual item folder (answered by the shadow catalog).
                 if (FolderSources.FolderSourceIdentity.TryGetRootId(group.Key, out Guid folderRoot))
