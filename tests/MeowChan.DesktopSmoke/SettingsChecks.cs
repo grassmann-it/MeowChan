@@ -394,9 +394,15 @@ internal static class SettingsChecks
                     == window.Editor.ReserveInputHelp);
                 Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>("ReserveInput")!)?.Contains(window.Editor.ReserveHint) == true,
                     "Discard removed the reserve explanation from accessible help.");
-                foreach (string advanced in new[] { "ProductionWorkersInput", "WorkerIdleMinutesInput", "SourceHeapMiBInput", "FilterHeapMiBInput" })
-                    Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!)?.Contains(window.Editor.BudgetRestartHint) == true,
-                        "Discard or a language change removed the advanced budget restart explanation.");
+                foreach ((string advanced, string hint) in new[]
+                {
+                    ("ProductionWorkersInput", window.Editor.ProductionWorkersHint),
+                    ("WorkerIdleMinutesInput", window.Editor.WorkerIdleMinutesHint),
+                    ("SourceHeapMiBInput", window.Editor.SourceHeapMiBHint),
+                    ("FilterHeapMiBInput", window.Editor.FilterHeapMiBHint)
+                })
+                    Require(Avalonia.Automation.AutomationProperties.GetHelpText(window.Editor.FindControl<NumericUpDown>(advanced)!)?.Contains(hint) == true,
+                        "Discard or a language change removed the advanced worker budget explanation for " + advanced + ".");
                 Require(!window.Editor.HasError && !window.Editor.HasErrorDetails, "Discard retained validation or technical error state.");
             }
         }

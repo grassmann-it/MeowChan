@@ -661,10 +661,10 @@ internal static class WorkViewCaptures
         await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
     }
 
-    // Pages the window builds lazily (deferred batch or Booru navigation); check their rows after the visit.
+    // Pages the window builds lazily (deferred batch, Booru/Media navigation); check their rows after the visit.
     // The gallery viewer exists only while a gallery is open (WorkViewGalleryChecks.CheckRegistrations runs against it).
-    // The tagging page is built on its first visit too (EnsureTaggingPage); TaggingRegistrationsAsync enters it once per run.
-    private static readonly HashSet<WorkViewPage> LazyPages = [WorkViewPage.Diagnostics, WorkViewPage.Statistics, WorkViewPage.Gallery, WorkViewPage.Booru, WorkViewPage.Tagging];
+    // The tagging and media pages are built on their first visit too (EnsureTaggingPage, EnsureMediaPage).
+    private static readonly HashSet<WorkViewPage> LazyPages = [WorkViewPage.Diagnostics, WorkViewPage.Statistics, WorkViewPage.Gallery, WorkViewPage.Booru, WorkViewPage.Tagging, WorkViewPage.Media];
 
     private static void CheckPageRegistrations(MainWindow window, string page)
     {

@@ -45,11 +45,12 @@ public sealed class PolishEContractTests : IDisposable
             SettingsEditor editor = new(new Config());
             try
             {
-                // E2: Discard draft carries no redundant tooltip when unbound; Save keeps its shortcut tooltip.
+                // E2: Labelled footer buttons carry no redundant tooltip when unbound (both settings.discard and settings.save have no default shortcut).
                 Button cancel = editor.FindControl<Button>("CancelSettingsButton")!;
                 Button save = editor.FindControl<Button>("SaveSettingsButton")!;
                 Assert.Null(ToolTip.GetTip(cancel));
-                Assert.NotNull(ToolTip.GetTip(save));
+                Assert.Null(CommandCatalog.ShortcutTooltipDisplay("settings.save"));
+                Assert.Null(ToolTip.GetTip(save));
 
                 // E3: Footer help text is concise and details live in FooterLayoutHelpButton.
                 HelpButton footerHelp = editor.FindControl<HelpButton>("FooterLayoutHelpButton")!;

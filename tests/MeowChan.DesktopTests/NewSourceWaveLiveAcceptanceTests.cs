@@ -83,16 +83,23 @@ public sealed class NewSourceWaveLiveAcceptanceTests(ITestOutputHelper output)
             result.PluginCount = installed.Plugins.Count;
             result.SourceCount = plugins.Sources.Count;
             result.EditableSourceCount = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "plugins"), "*.cs", SearchOption.AllDirectories).Length;
-            Assert.Equal(16, result.PluginCount); Assert.Equal(11, result.SourceCount); Assert.Equal(14, result.EditableSourceCount);
+            Assert.Equal(22, result.PluginCount); Assert.Equal(18, result.SourceCount); Assert.Equal(16, result.EditableSourceCount);
             foreach (string id in NewSourceWaveLiveSelection.SourceIds)
             {
-                Assert.False(installed.Plugins.Single(row => row.PluginId == "meowchan.source." + id).Enabled);
+                string pluginId = NewSourceWaveLiveSelection.ExpectedPluginId(id);
+                if (ChanSourceFamilies.IsFamily(pluginId))
+                    Assert.False(plugins.SiteSwitches.IsEnabled(pluginId, id));
+                else
+                    Assert.False(installed.Plugins.Single(row => row.PluginId == pluginId).Enabled);
                 Assert.Equal(SourceMaturity.Experimental, plugins.Sources.Single(row => row.Name == id).Description.Maturity);
             }
             Assert.Empty(host.Config.SourceMediaIntegrityPermissions);
             Assert.Equal(0, live.ActualNetworkSends);
             // Strict-first is intentional, including Leftypol. This ordinary enable path grants no exception.
-            installed = await plugins.ProfileStore.SetEnabledAsync(selection.PluginId, true, installed.Revision);
+            if (ChanSourceFamilies.IsFamily(selection.PluginId))
+                Assert.True(await host.SetChanSiteEnabledAsync(selection.SourceId, true));
+            else
+                installed = await plugins.ProfileStore.SetEnabledAsync(selection.PluginId, true, installed.Revision);
             revisions = installed.Plugins.ToDictionary(row => row.PluginId, row => row.Active!.ExecutionRevision);
             var active = installed.Plugins.Single(row => row.PluginId == selection.PluginId).Active!;
             result.ExecutionRevision = active.ExecutionRevision;

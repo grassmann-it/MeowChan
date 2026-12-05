@@ -99,7 +99,10 @@ internal static class StatisticsSettingsChecks
             ToggleSwitch box = Find<ToggleSwitch>(editor, name + "Input");
             Require(box.IsChecked == true, name + " is not on by default.");
             Require(AutomationProperties.GetName(box) == Texts.T("stats.settings." + key), name + " automation name is not its label.");
-            Require(Hints(editor).Any(text => text == Texts.T("stats.settings." + key + "Hint")), name + " hint is not shown.");
+            string expectedHint = key == "trayTooltip"
+                ? IoStatsSettingsTexts.TrayTooltipHint(OperatingSystem.IsLinux())
+                : Texts.T("stats.settings." + key + "Hint");
+            Require(Hints(editor).Any(text => text == expectedHint), name + " hint is not shown.");
         }
         Require(Find<TextBlock>(editor, "SettingsStatisticsHeading").Text == Texts.T("stats.settings.title"), "The block heading is missing.");
     }

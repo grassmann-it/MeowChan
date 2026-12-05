@@ -34,7 +34,7 @@ internal static partial class MediaPageChecks
         {
             object? rows = page.Grid.ItemsSource;
             MediaLibraryEntry[] shown = page.ShownEntries.ToArray();
-            present.Invoke(page, [false]); // a query presentation (keepView: false), as before
+            present.Invoke(page, [false, false]); // a query presentation (keepView: false, boundaryChanged: false)
             Require(!ReferenceEquals(rows, page.Grid.ItemsSource) && shown.SequenceEqual(page.ShownEntries),
                 "CX-06 must replace the rows without changing the frozen logical presentation.");
         }

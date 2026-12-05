@@ -439,7 +439,7 @@ internal static class SourceIntegrityChecks
             window.UpdateLayout();
             return InViewport(window, more);
         }, () => $"PluginMoreActions is not fully in the viewport in {cell} at {window.ClientSize}: {JsonSerializer.Serialize(State(window, more))}");
-        Require(!more.Focusable, "The More actions button took part in keyboard focus.");
+        Require(more.Focusable, "The More actions button lost keyboard focus reachability.");
         Console.WriteLine($"SMOKE PluginMoreActions {cell} client={window.ClientSize}: {JsonSerializer.Serialize(State(window, more))}");
         await input.ClickButtonAsync(more);
         if (plugins.PluginActionMenu is not { IsOpen: true } menu)

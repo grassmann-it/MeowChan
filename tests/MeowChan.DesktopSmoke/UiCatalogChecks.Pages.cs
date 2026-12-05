@@ -312,7 +312,7 @@ internal static partial class UiCatalogChecks
     private static async Task BooruAsync(MainWindow w)
     {
         WorkViewBooruChecks booru = _booru ?? throw new InvalidOperationException("The Booru fixture was not installed.");
-        MenuItem route = w.FindControl<MenuItem>("BooruMenuItem")!;
+        MenuItem route = w.FindControl<MenuItem>("BooruMoreMenuItem")!;
         Console.WriteLine("SMOKE ui catalog booru state: show=" + w.SessionHost.Config.ShowBooruTools + " services=" + (w.SessionHost.BooruServices != null) + " mode=" + w.SessionHost.Config.WorkspaceMode + " visible=" + route.IsVisible + " enabled=" + route.IsEffectivelyEnabled + " command=" + (route.Command != null));
         await EnterBooruAsync(w);
         await booru.MaterializeAsync();

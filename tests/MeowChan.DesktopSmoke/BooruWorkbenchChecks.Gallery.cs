@@ -552,7 +552,7 @@ internal static partial class BooruWorkbenchChecks
                 BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Offline, "gallery-offline"));
             Find<TextBox>(page, BooruWorkbenchView.InputName).Text = "gallery offline";
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
-            await Program.WaitUntilAsync(() => Text(page).Contains("Danbooru could not be reached"),
+            await Program.WaitUntilAsync(() => Text(page).Contains("The source could not be reached"),
                 () => "Booru offline state was not shown: " + BooruText.SearchStatus(page.Model.Search.View, false));
             await SettleAsync(owner);
             DialogGallery.Record(owner, "booru-workbench-error", "main window", "hosted Danbooru provider error state");
