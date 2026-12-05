@@ -159,7 +159,7 @@ public sealed partial class MediaPage
         panel.AddHandler(PointerReleasedEvent, OnPanelPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         panel.AddHandler(ContextRequestedEvent, OnPanelContextRequested, RoutingStrategies.Bubble);
         _grid.AddHandler(KeyDownEvent, OnPanelGridKeyDown, RoutingStrategies.Tunnel);
-        // A minimised window pauses the video (the shell pauses it when another page or the gallery covers this one).
+        // Standalone hosts also suspend the panel when their window is hidden or minimized.
         AttachedToVisualTree += (_, _) => WatchPanelWindow(TopLevel.GetTopLevel(this) as Window);
         DetachedFromVisualTree += (_, _) => { WatchPanelWindow(null); _ = ReleasePanelVideos(); };
         if (TopLevel.GetTopLevel(this) is Window attached) WatchPanelWindow(attached);
@@ -192,15 +192,27 @@ public sealed partial class MediaPage
         if (ReferenceEquals(window, _panelWindow)) return;
         if (_panelWindow != null) _panelWindow.PropertyChanged -= OnPanelWindowPropertyChanged;
         _panelWindow = window;
-        if (window != null) window.PropertyChanged += OnPanelWindowPropertyChanged;
+        if (window != null)
+        {
+            window.PropertyChanged += OnPanelWindowPropertyChanged;
+            RefreshSuspendedPanel();
+        }
     }
 
     private void OnPanelWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == Window.WindowStateProperty && e.NewValue is WindowState.Minimized) _ = PausePanelVideo();
+        if (e.Property != Window.WindowStateProperty && e.Property != IsVisibleProperty) return;
+        if (!PanelWindowVisible)
+        {
+            if (!_panelHidden && !_lifetime.IsCancellationRequested) StopHiddenPanel();
+        }
+        else RefreshSuspendedPanel();
     }
 
     private bool _panelObscured, _panelDirty, _panelHidden, _panelVideoStopping;
+    private bool PanelWindowVisible => _panelWindow is null or { IsVisible: true, WindowState: not WindowState.Minimized };
+    private bool CanRunPanel => !_lifetime.IsCancellationRequested && _panelShown && !_panelHidden
+        && IsEffectivelyVisible && PanelWindowVisible;
 
     /// <summary>The gallery covers the page (or uncovers it): the panel's video pauses and nothing new is decoded under it; a change made meanwhile shows when it is uncovered.</summary>
     internal void SetObscuredByGallery(bool covers)
@@ -215,7 +227,7 @@ public sealed partial class MediaPage
         }
         else _panel?.ColorLabelEditor?.Refresh();
         if (covers) { _ = PausePanelVideo(); return; }
-        if (_panelDirty && _panelShown) { _panelDirty = false; RefreshPanel(); }
+        RefreshSuspendedPanel();
     }
 
     /// <summary>
@@ -226,22 +238,22 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         _panelHidden = true;
+        StopHiddenPanel();
+    }
+
+    private void StopHiddenPanel()
+    {
         _tileHoverPreview.Clear();
         CancelPanelLoad();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
+        _panelThrottle.Reset();
         _panel?.InvalidateTagEditor();
         _panel?.ColorLabelEditor?.InvalidateTarget();
-        _ = PausePanelVideo();
-        if (_panel is { } panel && (panel.Shown != null || panel.Load.HasPicture))
-        {
-            panel.ReleasePicture();
-            _panelDirty = true;
-        }
-        else if (_panelShown && (_panelWanted ?? _panelRow ?? SelectedRow) != null)
-        {
-            _panelDirty = true;
-        }
+        // Withdrawing the offer cancels a resolving activation and disarms autoplay.
+        OfferPanelVideo(null);
+        _panelDirty |= _panelShown && (_panelWanted != null || _panelRow != null);
+        _panel?.ReleasePicture();
     }
 
     /// <summary>Returning to the Media page re-acquires the sidebar's picture if it was released while hidden.</summary>
@@ -249,14 +261,12 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         _panelHidden = false;
-        if (!_panelShown || _panelObscured) return;
-        _panel?.ColorLabelEditor?.Refresh();
-        if (_panelDirty || _panel is { Load.HasPicture: false, Load.Awaiting: false })
-        {
-            _panelDirty = false;
-            _panelWanted ??= _panelRow ?? SelectedRow;
-            RefreshPanel();
-        }
+        RefreshSuspendedPanel();
+    }
+
+    private void RefreshSuspendedPanel()
+    {
+        if (CanRunPanel && !_panelObscured && _panelDirty) RefreshPanel();
     }
 
     // The body row (MediaPage.Layout.cs) calls this when the panel appears or disappears (the view was made and placed by then).
@@ -317,9 +327,18 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
-        MediaLibraryTileRow? previous = _panelRow ?? _panelWanted;
+        bool canRun = CanRunPanel;
+        MediaLibraryTileRow? previous = canRun ? _panelRow ?? _panelWanted : _panelWanted;
         MediaLibraryTileRow? rebound = previous == null ? null : RowOfTile(MediaLibraryTileKey.Of(previous.Tile), previous.Index);
         MediaLibraryTileRow? pick = rebound != null && _grid.Selection.IsSelected(rebound.Index) ? rebound : SelectedRow ?? rebound;
+        if (!canRun)
+        {
+            // Rebind against the new rows even while hidden. A null target (e.g. filtered out)
+            // must stay null on resume rather than falling back to the old displayed row.
+            _panelWanted = pick;
+            _panelDirty = true;
+            return;
+        }
         bool sameMedium = pick != null && _panelRow != null
             && MediaLibraryTileKey.Of(pick.Tile) == MediaLibraryTileKey.Of(_panelRow.Tile)
             && PanelVideoKey(pick.Entry) == PanelVideoKey(_panelRow.Entry);
@@ -352,6 +371,7 @@ public sealed partial class MediaPage
         if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
         if (!SamePanelTagTarget(_panelWanted?.Entry, row?.Entry)) _panel?.InvalidateDecisionTarget();
         _panelWanted = row;
+        if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
         _panel?.ColorLabelEditor?.Refresh();
         long now = _panelClock.ElapsedMilliseconds;
         if (_panelThrottle.Request(now)) { RefreshPanel(); return; }
@@ -391,15 +411,15 @@ public sealed partial class MediaPage
         loading?.Dispose();
     }
 
-    private bool IsCurrentPanelRequest(int request) => !_lifetime.IsCancellationRequested && _panelShown && _panel is { } panel && panel.Load.IsCurrent(request);
+    private bool IsCurrentPanelRequest(int request) => CanRunPanel && _panel is { } panel && panel.Load.IsCurrent(request);
 
     // ---- showing the medium -------------------------------------------------------------------------------------------------------
 
     private void RefreshPanel()
     {
         if (_lifetime.IsCancellationRequested || !_panelShown || _panel is not { } panel) return;
-        // Under the gallery nothing new is decoded; the panel catches up when it is uncovered.
-        if (_panelObscured) { _panelDirty = true; return; }
+        // Nothing new is decoded offscreen; the panel catches up when it becomes visible.
+        if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
         _panelDirty = false;
         CancelPanelLoad();
         MediaLibraryTileRow? row = _panelWanted;
@@ -570,7 +590,7 @@ public sealed partial class MediaPage
         _panelAnnouncement = text;
         DispatcherTimer timer = _panelAnnounceTimer ??= CreatePanelTimer(() =>
         {
-            if (!_lifetime.IsCancellationRequested && _panelShown) _panel?.Announce(_panelAnnouncement);
+            if (CanRunPanel && !_panelObscured) _panel?.Announce(_panelAnnouncement);
         });
         timer.Stop();
         timer.Interval = TimeSpan.FromMilliseconds(ReaderMediaSidebarRules.AnnounceDelayMs);
@@ -585,7 +605,7 @@ public sealed partial class MediaPage
     /// <summary>The panel shows this tile (or none): a saved video offers inline playback in the panel; any other medium gives a player back.</summary>
     private void OfferPanelVideo(MediaLibraryTileRow? row)
     {
-        if (_panelVideoStopping || _panelVideo is not { } slot) return;
+        if (_panelVideoStopping || _panelVideo is not { } slot || (row != null && !CanRunPanel)) return;
         MediaLibraryEntry? entry = row?.Entry;
         bool showPreview = row is not null && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show;
         bool offered = _panelShown && entry != null && showPreview
@@ -601,7 +621,7 @@ public sealed partial class MediaPage
 
     private async Task<GalleryEntry?> ResolvePanelBooruVideoAsync(MediaLibraryTileRow row, CancellationToken token)
     {
-        bool Current() => ReferenceEquals(_panelRow, row) && _panelShown
+        bool Current() => CanRunPanel && !_panelObscured && ReferenceEquals(_panelRow, row)
             && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show
             && AllowsThumbnail(row.Tile, waitForProfile: false) == true;
         if (!Current()) return null;
@@ -633,7 +653,7 @@ public sealed partial class MediaPage
         _panelAutoplay?.Stop();
         _panelAutoplayKey = key;
         if (key == null) { _panelAutoplayDone = null; return; }
-        if (_panelVideoStopping || _panelHidden || _panelWindow?.WindowState == WindowState.Minimized
+        if (_panelVideoStopping || !CanRunPanel
             || key == _panelAutoplayDone || _panelVideo is not { IsOffered: true, IsLive: false }
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, _panelShown && !_panelObscured)) return;
         DispatcherTimer timer = _panelAutoplay ??= new DispatcherTimer();
@@ -646,15 +666,14 @@ public sealed partial class MediaPage
     private void OnPanelAutoplayTick(object? sender, EventArgs e)
     {
         _panelAutoplay?.Stop();
-        if (_lifetime.IsCancellationRequested || _panelVideoStopping || _panelHidden || !_panelShown || _panelObscured
-            || _panelWindow?.WindowState == WindowState.Minimized || _panelAutoplayKey == null
+        if (_panelVideoStopping || !CanRunPanel || _panelObscured || _panelAutoplayKey == null
             || _panelVideo is not { IsOffered: true, IsLive: false } video
             || !ReaderInlineVideoRules.ShouldAutoplayViewer(_panelVideoController.Options, shown: true)) return;
         _panelAutoplayDone = _panelAutoplayKey;
         _ = video.PlayAsync();
     }
 
-    /// <summary>Every panel player pauses (the gallery opens over the page, the page is left, the window is minimised); pending starts are cancelled.</summary>
+    /// <summary>Every panel player pauses (e.g. the gallery opens over the page); pending starts are cancelled.</summary>
     internal Task PausePanelVideo()
     {
         _panelAutoplay?.Stop();

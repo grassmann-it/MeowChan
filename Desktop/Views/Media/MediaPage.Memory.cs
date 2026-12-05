@@ -1,5 +1,4 @@
 using System;
-using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -14,6 +13,7 @@ public sealed partial class MediaPage
     internal void ReleaseHiddenState(bool deferAudioProbe)
     {
         if (_lifetime.IsCancellationRequested) return;
+        SuspendHiddenPanel();
         // Stop index and presentation work before dropping their references. Audio results do not retain the
         // presentation graph; without the opt-in, let the already-started file check finish and save its results.
         _building?.Cancel();
@@ -62,9 +62,9 @@ public sealed partial class MediaPage
         _stampProjection = null;
         _taggableTiles = Array.Empty<MediaLibraryTile>();
         _stampOmittedTiles = 0;
-        _panelRow = null;
+        SetPanelRow(null);
         _panelWanted = null;
-        _panel?.ReleasePicture();
+        _panelDirty = false;
         _panel?.ShowEmpty();
         _ = ReleasePanelVideos();
 
