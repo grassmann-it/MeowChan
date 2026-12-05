@@ -1290,6 +1290,9 @@
             <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
         </Style>
     </Style>
+    <Style Selector="ScrollViewer#ReaderReferenceScroll">
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
+    </Style>
     <Style Selector="Button.row-action">
         <Setter Property="FocusAdorner">
             <Template>

@@ -235,6 +235,23 @@ public partial class ArchivePage
     private void InitializeReaderInteraction()
     {
         InitializeReaderThreadKeys();
+        ReaderStatusLine.ItemSpacing = WorkspaceMetrics.Space16;
+        ReaderStatusLine.LineSpacing = WorkspaceMetrics.Space4;
+        ArchiveReaderStatus.Margin = ReaderLiveState.Margin = ReaderThumbnailsOnlyNotice.Margin = default;
+        ArchiveNoPosts.HorizontalAlignment = HorizontalAlignment.Center;
+        ArchiveNoPosts.VerticalAlignment = VerticalAlignment.Center;
+        ArchiveNoPosts.TextAlignment = Avalonia.Media.TextAlignment.Center;
+        ArchiveNoPosts.Margin = new Thickness(WorkspaceMetrics.SectionInset);
+        if (ReaderNewPostsBar.Child is Grid newPostsRow)
+        {
+            newPostsRow.Children.Clear();
+            ReaderNewPostsBar.Padding = new Thickness(WorkspaceMetrics.Space8);
+            ReaderNewPostsBar.Child = new MinLineWrapPanel
+            {
+                ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space4,
+                Children = { ReaderShowNewPosts, ReaderNewPostsNotice }
+            };
+        }
         foreach (Control media in new Control[] { ArchiveMediaTiles, ArchiveMediaGrid })
         {
             CommandBindings.BindExisting(media, "gallery.open");
@@ -854,9 +871,9 @@ public partial class ArchivePage
             2 => ArchiveReferencesNavigation,
             _ => null
         };
-        double bottom = 16;
+        double bottom = WorkspaceMetrics.Space16;
         if (footer is { IsEffectivelyVisible: true } && footer.TranslatePoint(default, surface) is Point position)
-            bottom = Math.Max(bottom, surface.Bounds.Height - position.Y + 8);
+            bottom = Math.Max(bottom, surface.Bounds.Height - position.Y + WorkspaceMetrics.Space8);
         ReaderNavigation.Margin = new Thickness(0, 0, ReaderNavigationLayout.RightInset, bottom);
     }
 
