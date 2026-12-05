@@ -909,7 +909,12 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         T value = JsonSerializer.Deserialize<T>(payload, Json) ?? throw new InvalidDataException("A work state row contains null.");
         if (value is WorkResource resource) Validate(resource);
-        if (value is MediaWork media) Validate(media);
+        if (value is MediaWork media)
+        {
+            Validate(media);
+            // After validation: the row keeps its value, repeated text becomes one shared instance.
+            return (T)(object)JournalText.Share(media);
+        }
         return value;
     }
     internal static void Validate(WorkResource resource)
