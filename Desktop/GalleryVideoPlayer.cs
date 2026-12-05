@@ -1058,11 +1058,10 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
     private LibVLC GetVideoEngine(bool automatic, long request, long generation)
     {
         using var measure = PerformanceDiagnostics.Measure("video.native.engine-create", request, revision: generation);
+        bool mac = OperatingSystem.IsMacOS();
         if (automatic)
-            return _engine ??= new LibVLC("--ignore-config", "--no-video-title-show", "--no-media-library", "--stats",
-                VideoDecodingSession.AutomaticOption);
-        return _softwareEngine ??= new LibVLC("--ignore-config", "--no-video-title-show", "--no-media-library", "--stats",
-            VideoDecodingSession.SoftwareOption);
+            return _engine ??= new LibVLC(VideoDecodingSession.PlaybackEngineOptions(automatic: true, mac));
+        return _softwareEngine ??= new LibVLC(VideoDecodingSession.PlaybackEngineOptions(automatic: false, mac));
     }
 
     private bool IsCurrent(long generation) => _lifetime.IsCurrent(generation);
