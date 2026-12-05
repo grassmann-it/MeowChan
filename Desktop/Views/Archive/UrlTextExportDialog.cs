@@ -127,7 +127,7 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
 {
     private readonly ArchiveUrlTextExportPlan _plan;
     private readonly UrlTextExportOperation _operation;
-    private readonly StackPanel _labels = new() { Name = "UrlTextExportConsent", Spacing = 8 };
+    private readonly StackPanel _labels = new() { Name = "UrlTextExportConsent", Spacing = WorkspaceMetrics.Space8 };
     private readonly TextBlock _source = new() { Name = "UrlTextExportSource", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _board = new() { Name = "UrlTextExportBoard", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _thread = new() { Name = "UrlTextExportThread", TextWrapping = TextWrapping.Wrap };
@@ -148,14 +148,14 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         _operation = new(plan, choose, write, token, limitMiB);
         Name = "UrlTextExportDialog";
         // Modals plan MD2: a modal form-step dialog; the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         _status.Classes.Add("workspace-meta");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        // Close doubles as Cancel until the save starts, so it stays and is right-most; Save comes before it.
-        var footer = DialogFooter.Build(_close, new Control[] { _save }, _status, statusAbove: true);
-        _labels.Margin = new Thickness(16, 0, 16, 16);
+        _save.Classes.Add("primary");
+        var footer = DialogFooter.Build(_save, [_close], _status);
+        _labels.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset);
         // Consent labels scroll (the title is in the title bar), failures in the local strip, actions and status in the footer.
         var frame = DialogFrame.Build(header: null, _labels, footer, DialogFrame.ErrorStrip(_error));
         DialogWindow.Frame(this, frame, modal: true, captionName: "UrlTextExportChrome");
@@ -202,6 +202,7 @@ internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
         bool failed = _operation.StatusKey.StartsWith("urltext.export.error.", StringComparison.Ordinal);
         string message = Texts.T(_operation.StatusKey, _operation.LimitMiB);
         _status.Text = failed ? string.Empty : message;
+        _status.IsVisible = _status.Text.Length > 0;
         _error.Text = failed ? message : string.Empty;
     }
     private async void OnSave(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

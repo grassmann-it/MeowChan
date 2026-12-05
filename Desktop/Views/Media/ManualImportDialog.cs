@@ -56,6 +56,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly WrapPanel _tagChips = new() { Name = "ManualImportTagChips", ItemSpacing = 8, LineSpacing = 8 };
     private readonly IdentitySuggestionBox _tagInput = new() { Name = "ManualImportTagInput", ReleaseEscape = true };
     private readonly Button _tagAdd = new() { Name = "ManualImportTagAdd" };
+    private readonly TextBlock _error = new() { Name = "ManualImportError" };
     private readonly TextBlock _status = new() { Name = "ManualImportStatus", TextWrapping = TextWrapping.Wrap };
     private readonly Button _import = new() { Name = "ManualImportStart", Classes = { "primary" } };
     private readonly Button _cancel = new() { Name = "ManualImportCancel" };
@@ -100,6 +101,11 @@ internal sealed class ManualImportDialog : Window, IDisposable
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_progressText, AutomationLiveSetting.Polite);
+        _status.Classes.Add("workspace-meta");
+        _nameLabel.Classes.Add("workspace-field-label");
+        _tagsLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_name, _nameLabel);
+        AutomationProperties.SetLabeledBy(_tagInput, _tagsLabel);
         _list.ItemTemplate = new FuncDataTemplate<ManualImportRow>((row, _) =>
         {
             TextBlock text = new() { TextWrapping = TextWrapping.Wrap, Text = row?.Text };
@@ -109,17 +115,21 @@ internal sealed class ManualImportDialog : Window, IDisposable
         // A long selection is a virtualized list, never one control per file.
         ScrollViewer.SetHorizontalScrollBarVisibility(_list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
 
-        WrapPanel pick = new() { ItemSpacing = 8, LineSpacing = 8, Children = { _addFiles, _addFolder } };
-        WrapPanel switches = new() { ItemSpacing = 12, LineSpacing = 4, Children = { _subfolders, _otherFiles } };
+        WrapPanel pick = new() { Classes = { "workspace-tool-group" }, Children = { _addFiles, _addFolder } };
+        WrapPanel switches = new() { ItemSpacing = WorkspaceMetrics.Space12, LineSpacing = WorkspaceMetrics.Space4, Children = { _subfolders, _otherFiles } };
         Grid tagRow = _tagRow;
         tagRow.Children.Add(_tagInput); tagRow.Children.Add(_tagAdd); Grid.SetColumn(_tagAdd, 1);
-        StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel body = new()
+        {
+            Spacing = WorkspaceMetrics.Space8,
+            Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset)
+        };
         foreach (Control control in new Control[] { _intro, _target, _rootsLabel, _roots, pick, switches, _progress, _progressText,
-            _counts, _duplicateHint, _list, _nameLabel, _name, _tagsLabel, _tagChips, tagRow, _status })
+            _counts, _duplicateHint, _list, _nameLabel, _name, _tagsLabel, _tagChips, tagRow })
             body.Children.Add(control);
         // The body scrolls between the title bar and the fixed footer; Import is the primary action (right-most, like Show batch).
-        Border footer = DialogFooter.Build(_import, new Control[] { _cancel, _close, _showBatch });
-        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer), modal: false, captionName: "ManualImportChrome");
+        Border footer = DialogFooter.Build(_import, [_cancel, _close, _showBatch], _status);
+        DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: false, captionName: "ManualImportChrome");
 
         _subfolders.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeSubfolders = _subfolders.IsChecked == true; };
         _otherFiles.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeOtherFiles = _otherFiles.IsChecked == true; };
@@ -382,8 +392,14 @@ internal sealed class ManualImportDialog : Window, IDisposable
 
     private void RefreshStatus()
     {
-        _status.Text = _session.Stage == ManualImportStage.Done ? Summary(_session.Outcome!) : _session.MessageKey != null
-            ? ManualImportSession.MessageText(_session.MessageKey, _session.MessageArguments) : !_session.BatchNameValid ? Texts.T("import.batch.invalid") : string.Empty;
+        string? key = _session.MessageKey;
+        string message = _session.Stage == ManualImportStage.Done ? Summary(_session.Outcome!) : key != null
+            ? ManualImportSession.MessageText(key, _session.MessageArguments) : !_session.BatchNameValid ? Texts.T("import.batch.invalid") : string.Empty;
+        bool error = _session.Stage != ManualImportStage.Done && (key == null
+            ? !_session.BatchNameValid
+            : key is not ("import.nothing" or "import.check.cancelled" or "import.run.cancelled" or "import.busy"));
+        _error.Text = error ? message : string.Empty;
+        _status.Text = error ? string.Empty : message;
         _status.IsVisible = _status.Text.Length > 0;
     }
 

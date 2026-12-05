@@ -86,7 +86,7 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         _lifetime = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         Name = "ArchiveTransferExportDialog";
         // Modals plan MD2: a form (M); the title stands in the title bar only.
-        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
 
@@ -110,14 +110,17 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         _folder.Click += (_, _) => OpenFolder();
         _close.Click += (_, _) => Close();
 
-        StackPanel header = new() { Spacing = 8, Children = { _intro } };
-        StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_scopeLabel); body.Children.Add(_scope);
-        body.Children.Add(_mediaLabel); body.Children.Add(_media); body.Children.Add(_mediaHelp);
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space8, Children = { _intro } };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space8, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
+        AutomationProperties.SetLabeledBy(_media, _mediaLabel);
+        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
+        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _mediaLabel, _media, _mediaHelp } });
         body.Children.Add(_summary); body.Children.Add(_overLimit); body.Children.Add(_limits);
         body.Children.Add(_full); body.Children.Add(_fullHelp);
-        body.Children.Add(_destinationLabel); body.Children.Add(_destination); body.Children.Add(_result);
-        Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel, _folder, _start }, _state, statusAbove: true);
+        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _destinationLabel, _destination } });
+        body.Children.Add(_result);
+        Border footer = DialogFooter.Build(_start, [_cancel, _close], _state, statusAbove: true, leading: [_choose, _folder]);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         // Escape first cancels a running count or export, then closes.
@@ -462,7 +465,6 @@ internal sealed class ArchiveTransferExportDialog : Window, IDisposable
         string text = Texts.T(key);
         button.Content = text; // WithText draws the icon before this string; the string stays the content.
         AutomationProperties.SetName(button, text);
-        ToolTip.SetTip(button, text);
     }
 
     private void ApplyLabels()
