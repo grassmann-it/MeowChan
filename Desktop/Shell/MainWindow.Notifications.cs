@@ -271,8 +271,7 @@ public partial class MainWindow
     }
 }
 
-/// <summary>The single optional button of a toast. The label is already localized when the toast is shown.</summary>
-/// <summary>One action button of a toast. <paramref name="Icon"/> (a catalog icon file name) draws an icon before the label; the label stays the content, tooltip source and accessible name.</summary>
+/// <summary>One toast action with a localized label and an optional catalog icon.</summary>
 internal sealed record FeedbackToastAction(string Label, Func<Task> Invoke, string? Icon = null);
 
 /// <summary>Small theme-independent toast content; expiry has no acknowledgement callback.</summary>
@@ -300,10 +299,19 @@ internal sealed class FeedbackToastContent : Grid
         Name = "FeedbackToastContent";
         Classes.Add("toast-content"); // D1: arrival animation (WorkspaceStyles), absent under motion-off.
         ColumnDefinitions = new ColumnDefinitions("*,Auto");
-        MaxWidth = 420;
-        StackPanel text = new() { Spacing = 4 };
-        text.Children.Add(new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        RowDefinitions = new RowDefinitions("Auto,Auto");
+        this[!ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap");
+        this[!RowSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap");
+        this[!MaxWidthProperty] = new DynamicResourceExtension("Workspace.Size.ToastWidth");
+        StackPanel text = new()
+        {
+            [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.4"),
+            Children =
+            {
+                new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = !string.IsNullOrWhiteSpace(title) }
+            }
+        };
         SelectableTextBlock body = new() { Name = "FeedbackToastMessage", Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             // The toast has one menu (below) for the whole card; the text's own copy/select-all menu would hide it. Ctrl+C still copies a selection.
             ContextFlyout = null };
@@ -314,11 +322,10 @@ internal sealed class FeedbackToastContent : Grid
         List<Button> buttons = new();
         if (_actions.Count > 0)
         {
-            WrapPanel row = new()
+            MinLineWrapPanel row = new()
             {
-                Margin = new Avalonia.Thickness(0, WorkspaceTokens.Space(4), 0, 0),
-                [!WrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-                [!WrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4")
+                [!MinLineWrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap"),
+                [!MinLineWrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.BarGap")
             };
             for (int index = 0; index < _actions.Count; index++)
             {
@@ -327,27 +334,31 @@ internal sealed class FeedbackToastContent : Grid
                 {
                     Name = index == 0 ? "FeedbackToastActionButton" : "FeedbackToastActionButton" + (index + 1),
                     Content = _actions[index].Label, FontWeight = Avalonia.Media.FontWeight.SemiBold,
-                    MinHeight = 32, Padding = new Avalonia.Thickness(12, 2),
+                    Classes = { "toast-action" },
                     Command = new DelegateCommand(() => _ = RunActionAsync(chosen))
                 };
-                button.Classes.Add("subtle");
                 AutomationProperties.SetAutomationId(button, button.Name);
                 AutomationProperties.SetName(button, _actions[index].Label);
-                if (_actions[index].Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon);
+                if (_actions[index].Icon is { } icon) CommandBindings.ShowIconBeforeText(button, icon, wrapLabel: true);
                 buttons.Add(button);
                 row.Children.Add(button);
             }
-            text.Children.Add(row);
+            SetRow(row, 1);
+            SetColumnSpan(row, 2);
+            Children.Add(row);
         }
         ActionButtons = buttons;
         // The card has no peer of its own; the name lets a reader that enters the toast (dismiss button) hear what it says.
         AutomationProperties.SetName(this, AccessibleName(title, message));
-        Children.Add(new ScrollViewer { Content = text, MaxHeight = 160,
-            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        Children.Insert(0, new ScrollViewer
+        {
+            Content = text, [!MaxHeightProperty] = new DynamicResourceExtension("Workspace.Size.ToastTextHeight"),
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        });
         DismissButton = new Button
         {
             Name = "FeedbackToastDismissButton", Content = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.Close),
-            Margin = new Avalonia.Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+            VerticalAlignment = VerticalAlignment.Top,
             Command = new DelegateCommand(() => dismiss(this))
         };
         DismissButton.Classes.Add("subtle");
