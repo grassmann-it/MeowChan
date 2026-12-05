@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
 using MeowChan.Interfaces;
@@ -543,6 +544,7 @@ internal static class ReaderThreadFindChecks
             Click("ArchiveReadPosts");
             await UntilAsync(() => reader.IsVisible && !page.IsBusy && page.CurrentThread?.Summary.Id == id);
             await page.MediaLoadTask.WaitAsync(Deadline);
+            await CheckMacFindLeavesReplyDraftAsync();
             await OpenFindAsync();
             int unexpectedClicks = 0;
             Button[] buttons = [C<Button>("ReaderFindPrevious"), C<Button>("ReaderFindNext")];
@@ -651,6 +653,36 @@ internal static class ReaderThreadFindChecks
                 Button button = C<Button>(name);
                 Require(button.IsEffectivelyEnabled, "Disabled shell fixture action " + name);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            async Task CheckMacFindLeavesReplyDraftAsync()
+            {
+                ListBox posts = C<ListBox>("ArchivePosts");
+                ArchivePostRow post = posts.ItemsSource!.Cast<ArchivePostRow>().First();
+                MenuItem openDraft = page.BuildPostMenu(post, posts).Items.OfType<MenuItem>()
+                    .Single(item => (string?)item.Tag == "post.open-reply-draft");
+                Require(openDraft.Command?.CanExecute(null) == true, "The reply draft command is not available.");
+                openDraft.Command!.Execute(null);
+                TextBox draft = C<TextBox>("ReaderReplyDraftText");
+                await UntilAsync(() => draft.IsEffectivelyVisible && draft.IsKeyboardFocusWithin);
+                const string reply = "Unsent reply draft";
+                draft.Text = reply;
+                draft.CaretIndex = 4;
+                StackPanel findBar = C<StackPanel>("ReaderFindBar");
+                Require(!findBar.IsVisible && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), draft),
+                    "The Mac Find fixture did not start in the reply editor with Find closed.");
+
+                MacMenuNode find = MacMenuModel.Build().Single(menu => menu.Id == "edit").Items
+                    .Single(node => node.TitleKey == "macmenu.find").Items!.Single(node => node.TitleKey == "macmenu.find.entry");
+                shell.RunMacMenuNode(find);
+                Require(!findBar.IsVisible && draft.IsEffectivelyVisible
+                    && ReferenceEquals(shell.FocusManager?.GetFocusedElement(), draft)
+                    && draft.Text == reply && draft.CaretIndex == 4,
+                    "The Mac Find entry took focus from the reader's reply draft or changed it.");
+                Click("ReaderReplyDraftHide");
+                _ = FocusedPost();
+                shell.RunMacMenuNode(find);
+                Require(findBar.IsVisible && C<TextBox>("ReaderFindQuery").IsKeyboardFocusWithin,
+                    "The Mac Find entry did not open thread find after focus returned to the posts.");
             }
             async Task OpenFindAsync()
             {

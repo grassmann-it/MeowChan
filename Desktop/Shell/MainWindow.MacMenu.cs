@@ -190,12 +190,12 @@ public partial class MainWindow
         if (ShortcutService.IsCapturing || HasBlockingPageDecision() || ShellHelpOverlay.IsVisible
             || _archivePage?.IsReaderDialogOpen == true || (_gallery != null && !_gallerySuspended)) return;
         object? focused = FocusManager?.GetFocusedElement();
-        if (MeowChan.ArchivePage.ReaderInputIsComposing(focused)) return;
         if (_largeReaderOpen || (_selectedPage == WorkspacePage.Archive && _archivePage?.IsReaderFindContext(focused) == true))
         {
-            _archivePage?.ToggleThreadFindFromMenu();
+            _archivePage?.ToggleThreadFindFromMenu(focused);
             return;
         }
+        if (MeowChan.ArchivePage.ReaderInputIsComposing(focused)) return;
         switch (_selectedPage)
         {
             case WorkspacePage.Archive: _archivePage?.FocusArchiveTextSearch(); break;
@@ -204,7 +204,7 @@ public partial class MainWindow
                 break;
             case WorkspacePage.Media: _mediaPage?.FocusSearch(); break;
             case WorkspacePage.Settings: _settingsEditor?.FocusSearch(); break;
-            case WorkspacePage.Status when DiagnosticsSegmentShown: _diagnosticsPage?.FocusSearch(); break;
+            case WorkspacePage.Status when DiagnosticsSegmentShown: _diagnosticsPage?.FocusSearchFromMenu(); break;
         }
     }
 

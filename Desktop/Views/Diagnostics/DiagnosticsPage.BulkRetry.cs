@@ -167,7 +167,7 @@ public partial class DiagnosticsPage
     }
 
     /// <summary>Primary+F on the Diagnostics page (AP2): the message filter is the page's search field.</summary>
-    internal void FocusSearch()
+    private void FocusSearch()
     {
         TextBox text = this.FindControl<TextBox>("DiagnosticTextFilter")!;
         if (!IsEffectivelyVisible || _ended) return;

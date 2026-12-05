@@ -32,9 +32,7 @@ public partial class DiagnosticsPage
         bool escape = e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
         using var context = EffectiveShortcutBindings.EnterKeyContext("diagnostics");
         if (!escape && !CommandBindings.Matches(e, "input.focus-diagnostics-search")) return false;
-        if (this.FindControl<ComboBox>("DiagnosticSourceFilter")!.IsDropDownOpen) return true;
-        SearchBox text = this.FindControl<SearchBox>("DiagnosticTextFilter")!;
-        if (text.IsKeyboardFocusWithin && text.IsComposing) return true;
+        if (DiagnosticFilterOwnsInput()) return true;
         if (escape)
         {
             e.Handled = TryDismissDiagnosticFilters();
@@ -43,6 +41,14 @@ public partial class DiagnosticsPage
         FocusSearch();
         e.Handled = true;
         return true;
+    }
+
+    private bool DiagnosticFilterOwnsInput() => this.FindControl<ComboBox>("DiagnosticSourceFilter")!.IsDropDownOpen
+        || this.FindControl<SearchBox>("DiagnosticTextFilter") is { IsKeyboardFocusWithin: true, IsComposing: true };
+
+    internal void FocusSearchFromMenu()
+    {
+        if (!DiagnosticFilterOwnsInput()) FocusSearch();
     }
 
     /// <summary>Whether the row has a primary action (a target that can be shown in Downloads).</summary>
