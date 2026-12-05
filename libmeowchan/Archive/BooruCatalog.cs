@@ -579,6 +579,7 @@ internal sealed class BooruCatalogStore
     private readonly JsonSerializerOptions _json;
     private readonly CatalogChanges _changes;
     private Cache? _cache;
+    private CatalogSummary? _summary;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private long _fullReads;
     private long _writes;
@@ -737,11 +738,68 @@ internal sealed class BooruCatalogStore
     internal BooruCatalogStoreCounters Counters => new(Interlocked.Read(ref _fullReads), Interlocked.Read(ref _writes),
         Interlocked.Read(ref _cachedReads));
 
+    internal bool HasCachedSnapshot
+    {
+        get { lock (_sync) return _cache is not null; }
+    }
+
     // These are instance-only test observers. They never grant authority and run while the
     // accepted store-writer token is pinned, immediately around the actual replacement.
     internal Action<ProfileAdmissionToken>? BeforeAdmittedMutationForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterAdmittedMutationForTests { get; set; }
     internal Action? BeforeCatalogFenceReleaseFlushForTests { get; set; }
+
+    /// <summary>
+    /// Validates the catalog fail-closed at startup and caches only its lightweight summary (counts, watchers,
+    /// pending/linked flags) without retaining the full post/tag graph in memory until actually needed.
+    /// </summary>
+    internal void ValidateOnStartup() => _lease.RunExclusive(() =>
+    {
+        lock (_sync)
+        {
+            LoadSummaryLocked(sweepTemporaries: true);
+            return true;
+        }
+    });
+
+    /// <summary>Reads only the frozen watcher records, using the lightweight summary when the file is unchanged.</summary>
+    internal IReadOnlyList<BooruWatcherRecord> ReadWatchers(bool sweepTemporaries = true) => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadSummaryLocked(sweepTemporaries).Watchers;
+    });
+
+    /// <summary>
+    /// Reads posts with pending originals matching <paramref name="predicate"/> without loading the full post graph
+    /// when the validated summary shows no matching pending originals.
+    /// </summary>
+    internal IReadOnlyList<BooruPostRecord> ReadPendingOriginals(Func<BooruPostKey, bool> predicate)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return _lease.RunExclusive(() =>
+        {
+            lock (_sync)
+            {
+                CatalogSummary summary = LoadSummaryLocked(sweepTemporaries: true);
+                bool any = false;
+                BooruPostKey[] keys = summary.PendingOriginalKeys;
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    if (predicate(keys[i])) { any = true; break; }
+                }
+                if (!any) return ReadOnlyCollection<BooruPostRecord>.Empty;
+                Cache cache = LoadLocked(sweepTemporaries: false);
+                return cache.Snapshot.Posts
+                    .Where(record => record.HasPendingOriginal && predicate(record.Identity))
+                    .ToArray();
+            }
+        });
+    }
+
+    /// <summary>True when at least one stored post links a local asset, checked via the lightweight summary.</summary>
+    internal bool HasLinkedOriginals(bool sweepTemporaries = false) => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadSummaryLocked(sweepTemporaries).HasLinkedPosts;
+    });
 
     /// <summary>Passively reads the current catalog under the live profile lease. The snapshot is immutable.</summary>
     internal BooruCatalogSnapshot Read() => Read(sweepTemporaries: true);
@@ -814,10 +872,14 @@ internal sealed class BooruCatalogStore
     {
         lock (_sync)
         {
+            if (presentationFilter is null)
+            {
+                CatalogSummary summary = LoadSummaryLocked(sweepTemporaries: true);
+                return new BooruCatalogUsage(summary.DocumentBytes, summary.PostCount, summary.Watchers.Count,
+                    DocumentLimitBytes);
+            }
             Cache cache = LoadLocked();
-            int postCount = cache.Snapshot.Posts.Count;
-            if (presentationFilter is not null)
-                postCount = AllowedPostCount(cache.ForPresentation(this), presentationFilter);
+            int postCount = AllowedPostCount(cache.ForPresentation(this), presentationFilter);
             return new BooruCatalogUsage(cache.DocumentBytes, postCount, cache.Snapshot.Watchers.Count,
                 DocumentLimitBytes);
         }
@@ -1384,6 +1446,80 @@ internal sealed class BooruCatalogStore
         }
     }
 
+    /// <summary>
+    /// Lightweight validated projection of the catalog (watchers, counts, pending/linked flags) retained across
+    /// startup validation and hidden-window release so metadata checks avoid pinning the full post/tag graph.
+    /// </summary>
+    private sealed record CatalogSummary(
+        RegularProfileFileIdentity? Identity,
+        long DocumentBytes,
+        int PostCount,
+        IReadOnlyList<BooruWatcherRecord> Watchers,
+        BooruPostKey[] PendingOriginalKeys,
+        bool HasLinkedPosts);
+
+    private static CatalogSummary BuildSummary(IReadOnlyList<BooruPostRecord> posts, IReadOnlyList<BooruWatcherRecord> watchers,
+        long documentBytes, RegularProfileFileIdentity? identity)
+    {
+        List<BooruPostKey>? pending = null;
+        bool hasLinked = false;
+        for (int i = 0; i < posts.Count; i++)
+        {
+            BooruPostRecord post = posts[i];
+            if (post.HasPendingOriginal) (pending ??= new List<BooruPostKey>()).Add(post.Identity);
+            if (!hasLinked && post.LocalAssetId is { Length: > 0 }) hasLinked = true;
+        }
+        BooruPostKey[] pendingKeys = pending is null ? Array.Empty<BooruPostKey>() : pending.ToArray();
+        return new CatalogSummary(identity, documentBytes, posts.Count, watchers, pendingKeys, hasLinked);
+    }
+
+    /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
+    private CatalogSummary LoadSummaryLocked(bool sweepTemporaries = true)
+    {
+        if (sweepTemporaries && !_sweptTemporaries)
+        {
+            _sweptTemporaries = true;
+            SweepOrphanedTemporaries();
+        }
+        RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(_path);
+        if (before is { } current)
+        {
+            if (_cache is { Identity: { } cached } hit && cached == current)
+            {
+                Interlocked.Increment(ref _cachedReads);
+                return _summary is { Identity: { } summaryId } existingSummary && summaryId == current
+                    ? existingSummary
+                    : (_summary = BuildSummary(hit.Snapshot.Posts, hit.Snapshot.Watchers, hit.DocumentBytes, cached));
+            }
+            if (_summary is { Identity: { } summaryIdentity } summaryHit && summaryIdentity == current)
+            {
+                Interlocked.Increment(ref _cachedReads);
+                return summaryHit;
+            }
+        }
+
+        _cache = null;
+        _summary = null;
+        byte[] bytes;
+        try { bytes = ReadBounded(_path); }
+        catch (FileNotFoundException)
+        {
+            return new CatalogSummary(null, 0, 0, ReadOnlyCollection<BooruWatcherRecord>.Empty,
+                Array.Empty<BooruPostKey>(), HasLinkedPosts: false);
+        }
+        Interlocked.Increment(ref _fullReads);
+        BooruCatalogSnapshot validated = ParseValidated(bytes);
+        RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
+        RegularProfileFileIdentity? identity = before is { } stable && after == stable ? stable : null;
+        IReadOnlyList<BooruWatcherRecord> watchers = FreezeWatchers(validated.Watchers, new BooruCatalogVocabulary());
+        BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);
+        if (timedPauses is not null)
+            watchers = RestorePauseDeadlines(watchers, timedPauses.Deadlines);
+        CatalogSummary summary = BuildSummary(validated.Posts, watchers, bytes.Length, identity);
+        if (identity is not null) _summary = summary;
+        return summary;
+    }
+
     /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
     private Cache LoadLocked(bool sweepTemporaries = true)
     {
@@ -1400,6 +1536,7 @@ internal sealed class BooruCatalogStore
         }
 
         _cache = null;
+        _summary = null;
         byte[] bytes;
         try { bytes = ReadBounded(_path); }
         catch (FileNotFoundException) { return new Cache(BooruCatalogSnapshot.Empty, 0, null); }
@@ -1412,7 +1549,11 @@ internal sealed class BooruCatalogStore
             snapshot = snapshot with { Watchers = RestorePauseDeadlines(snapshot.Watchers, timedPauses.Deadlines) };
         // Only an entry whose file did not change while it was read may be reused.
         Cache loaded = new(snapshot, bytes.Length, identity, timedPauses, vocabulary, tagTable);
-        if (loaded.Identity is not null) _cache = loaded;
+        if (loaded.Identity is not null)
+        {
+            _cache = loaded;
+            _summary = BuildSummary(snapshot.Posts, snapshot.Watchers, bytes.Length, identity);
+        }
         return loaded;
     }
 
@@ -1700,6 +1841,7 @@ internal sealed class BooruCatalogStore
             cancellationToken.ThrowIfCancellationRequested();
             // From here publication can change the catalog or its pause journal. Private page deltas never live in this cache.
             _cache = null;
+            _summary = null;
             BooruWatcherPauseFile.Generation? timedPauses = digest == null ? null
                 : BooruWatcherPauseFile.Prepare(_path, temporary, previous.TimedPauses, digest, deadlines, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
@@ -1720,6 +1862,9 @@ internal sealed class BooruCatalogStore
             _cache = rebuildIndexes
                 ? new Cache(snapshot, length, identity, timedPauses, previous.Vocabulary, previous.TagTable)
                 : previous.Next(snapshot, length, identity, addedPostKey, addedWatcherId, timedPauses);
+            _summary = identity is not null
+                ? BuildSummary(snapshot.Posts, snapshot.Watchers, length, identity)
+                : null;
         }
         finally
         {
@@ -1771,6 +1916,12 @@ internal sealed class BooruCatalogStore
 
     private BooruCatalogSnapshot Parse(byte[] bytes, out BooruCatalogVocabulary vocabulary, out BooruTagTable? tagTable)
     {
+        BooruCatalogSnapshot value = ParseValidated(bytes);
+        return FreezeSnapshot(value, out vocabulary, out tagTable);
+    }
+
+    private BooruCatalogSnapshot ParseValidated(byte[] bytes)
+    {
         if (bytes.Length > MaximumDocumentBytes)
             throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
         try
@@ -1787,7 +1938,7 @@ internal sealed class BooruCatalogStore
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
-            return FreezeSnapshot(value, out vocabulary, out tagTable);
+            return value;
         }
         catch (InvalidDataException) { throw; }
         catch (Exception exception) when (exception is JsonException or NotSupportedException or ArgumentException

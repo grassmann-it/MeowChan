@@ -471,7 +471,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             if (_catalog is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
                 return ReadStoredWatchers(filter, findingsRevision);
             Dictionary<string, BooruWatcherView> counts = new(StringComparer.Ordinal);
-            if (_catalog != null)
+            if (_catalog != null && snapshot.Watchers.Count > 0)
             {
                 try
                 {
@@ -525,6 +525,24 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     private IReadOnlyList<BooruWatcherView> ReadStoredWatchers(BooruContentFilter? filter, long findingsRevision)
     {
         if (_catalog is null) return [];
+        IReadOnlyList<BooruWatcherRecord> storedWatchers;
+        try { storedWatchers = _catalog.ReadWatchers(); }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or ObjectDisposedException)
+        {
+            throw new BooruPortException(BooruCodes.CatalogUnreadable);
+        }
+        bool hasActiveSourceWatcher = false;
+        for (int i = 0; i < storedWatchers.Count; i++)
+        {
+            BooruWatcherRecord candidate = storedWatchers[i];
+            if (candidate.SourceId == _sourceId && candidate.State != nameof(DanbooruWatcherState.Removed))
+            {
+                hasActiveSourceWatcher = true;
+                break;
+            }
+        }
+        if (!hasActiveSourceWatcher) return [];
         BooruCatalogSnapshot catalog;
         try { catalog = BooruWatcherCheckReportStore.ReadCatalog(_catalog); }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException

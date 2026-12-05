@@ -153,8 +153,8 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
                     ?? throw new InvalidOperationException("The Danbooru producer family is not open; the watchers cannot load now.");
             ProfileAdmissionToken? admission = use?.Admission;
             _loaded = true;
-            BooruCatalogSnapshot snapshot;
-            try { snapshot = _catalog.Read(); }
+            IReadOnlyList<BooruWatcherRecord> storedWatchers;
+            try { storedWatchers = _catalog.ReadWatchers(); }
             catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException
                 or InvalidOperationException or ObjectDisposedException)
             {
@@ -163,7 +163,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
             }
 
             List<DanbooruWatcher> restored = new();
-            foreach (BooruWatcherRecord record in snapshot.Watchers)
+            foreach (BooruWatcherRecord record in storedWatchers)
             {
                 if (record.SourceId != _sourceId) continue;
                 if (record.State == nameof(DanbooruWatcherState.Removed))
@@ -1356,7 +1356,7 @@ internal sealed partial class DanbooruWatcherScheduler : IAsyncDisposable
         {
             try
             {
-                foreach (BooruWatcherRecord record in _catalog.Read().Watchers)
+                foreach (BooruWatcherRecord record in _catalog.ReadWatchers())
                     if (record.SourceId == siblingSource && record.State == nameof(DanbooruWatcherState.Cooldown)
                         && record.ErrorCode is "booru-cooldown" or "provider-throttled"
                         && record.CooldownUntilUtc is { } siblingUntil && siblingUntil > now)
