@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -816,55 +817,66 @@ public sealed partial class BooruHostHttp : IDisposable
             throw new BooruBodyTooLargeException();
 
         await using Stream raw = await content.ReadAsStreamAsync(window.Token).ConfigureAwait(false);
-        byte[] chunk = new byte[64 * 1024];
-        // A declared length is a capacity hint; actual bytes enforce the limits.
-        using MemoryStream wire = new((int)Math.Clamp(length, 0, 4L * chunk.Length));
-        while (true)
-        {
-            int read;
-            try { read = await raw.ReadAsync(chunk, window.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (abort.IsCancellationRequested) { throw; }
-            catch (OperationCanceledException exception) when (window.Expired) { throw new BooruAttemptTimeoutException(exception); }
-            if (read == 0) break;
-            if (wire.Length + read > MaximumWireBytes) throw new BooruBodyTooLargeException();
-            await wire.WriteAsync(chunk.AsMemory(0, read), window.Token).ConfigureAwait(false);
-        }
-
-        ICollection<string> encodings = content.Headers.ContentEncoding;
-        if (encodings.Count <= 2 && encodings.All(static encoding =>
-            string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (wire.Length > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
-            return wire.ToArray();
-        }
-
-        Stream decoded = CreateDecoder(new MemoryStream(wire.ToArray(), writable: false), encodings);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
         {
-            using (MemoryStream output = new())
+            // A declared length is a capacity hint; actual bytes enforce the limits.
+            using MemoryStream wire = new((int)Math.Clamp(length, 0, 256 * 1024));
+            while (true)
             {
-                while (true)
+                int read;
+                try { read = await raw.ReadAsync(chunk.AsMemory(0, 64 * 1024), window.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (abort.IsCancellationRequested) { throw; }
+                catch (OperationCanceledException exception) when (window.Expired) { throw new BooruAttemptTimeoutException(exception); }
+                if (read == 0) break;
+                if (wire.Length + read > MaximumWireBytes) throw new BooruBodyTooLargeException();
+                wire.Write(chunk, 0, read);
+            }
+
+            ICollection<string> encodings = content.Headers.ContentEncoding;
+            if (encodings.Count <= 2 && encodings.All(static encoding =>
+                string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (wire.Length > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
+                return wire.TryGetBuffer(out ArraySegment<byte> identitySegment)
+                    && identitySegment.Offset == 0 && identitySegment.Count == identitySegment.Array!.Length
+                    ? identitySegment.Array : wire.ToArray();
+            }
+
+            Stream decoded = CreateDecoder(wire.TryGetBuffer(out ArraySegment<byte> wireSegment)
+                ? new MemoryStream(wireSegment.Array!, wireSegment.Offset, wireSegment.Count, writable: false)
+                : new MemoryStream(wire.ToArray(), writable: false), encodings);
+            try
+            {
+                using (MemoryStream output = new())
                 {
-                    int read;
-                    try { read = await decoded.ReadAsync(chunk, window.Token).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (abort.IsCancellationRequested) { throw; }
-                    catch (OperationCanceledException exception) when (window.Expired) { throw new BooruAttemptTimeoutException(exception); }
-                    if (read == 0) break;
-                    if (output.Length + read > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
-                    await output.WriteAsync(chunk.AsMemory(0, read), window.Token).ConfigureAwait(false);
+                    while (true)
+                    {
+                        int read;
+                        try { read = await decoded.ReadAsync(chunk.AsMemory(0, 64 * 1024), window.Token).ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (abort.IsCancellationRequested) { throw; }
+                        catch (OperationCanceledException exception) when (window.Expired) { throw new BooruAttemptTimeoutException(exception); }
+                        if (read == 0) break;
+                        if (output.Length + read > MaximumDecodedBytes) throw new BooruBodyTooLargeException();
+                        output.Write(chunk, 0, read);
+                    }
+                    return output.ToArray();
                 }
-                return output.ToArray();
+            }
+            catch (BooruBodyTooLargeException) { throw; }
+            catch (BooruEncodingException) { throw; }
+            catch (InvalidDataException exception) { throw new BooruEncodingException(exception); }
+            // BrotliStream reports corrupt input as InvalidOperationException, not InvalidDataException.
+            catch (InvalidOperationException exception) { throw new BooruEncodingException(exception); }
+            finally
+            {
+                // The fully built chain is owned here; CreateDecoder owns failed construction.
+                decoded.Dispose();
             }
         }
-        catch (BooruBodyTooLargeException) { throw; }
-        catch (BooruEncodingException) { throw; }
-        catch (InvalidDataException exception) { throw new BooruEncodingException(exception); }
-        // BrotliStream reports corrupt input as InvalidOperationException, not InvalidDataException.
-        catch (InvalidOperationException exception) { throw new BooruEncodingException(exception); }
         finally
         {
-            // The fully built chain is owned here; CreateDecoder owns failed construction.
-            decoded.Dispose();
+            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
         }
     }
 

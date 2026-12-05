@@ -337,6 +337,8 @@
     "media.sidebar.unpin": "Recolher detalhes",
     "budgets.boardArchiveCacheLimit": "Arquivos de fóruns em cache",
     "budgets.boardArchiveCacheLimitHint": "Número máximo de arquivos de fóruns mantidos em memória por fonte. Padrão: {0}. Intervalo: {1}–{2}.",
+    "budgets.pluginSourcesPerWorker": "Plugins de origem incluídos por processo worker",
+    "budgets.pluginSourcesPerWorkerHint": "Quantos plugins de origem incluídos podem compartilhar um mesmo processo worker para reutilizar memória de execução e protocolo mantendo contextos e permissões separados por plugin. Compilações locais, pacotes do Marketplace, filtros e etiquetadores rodam sempre em seu próprio processo. 1 dá um processo dedicado a cada plugin de origem. Aplica-se após reiniciar. Padrão: {0}. Intervalo: {1}–{2}.",
     "budgets.trayHostProbeMinutes": "Verificação do host da bandeja (minutos)",
     "budgets.trayHostProbeMinutesHint": "Somente Linux: enquanto a janela estiver na bandeja, o MeowChan mantém uma conexão com o serviço de bandeja da área de trabalho e reage imediatamente quando o painel reinicia ou desaparece. Esta verificação é executada adicionalmente para painéis que não informam alterações. Padrão: {0} min. Intervalo: {1}–{2} min.",
     "budgets.dirtyResourceBudget": "Tópicos acompanhados alterados por atualização",

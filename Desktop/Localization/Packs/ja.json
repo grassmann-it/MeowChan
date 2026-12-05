@@ -330,6 +330,8 @@
     "media.sidebar.unpin": "詳細を閉じる",
     "budgets.boardArchiveCacheLimit": "板アーカイブのキャッシュ件数",
     "budgets.boardArchiveCacheLimitHint": "ソースごとにメモリに保持する板アーカイブの最大件数です。既定値は {0}、範囲は {1}～{2} です。",
+    "budgets.pluginSourcesPerWorker": "ワーカープロセスあたりの同梱ソースプラグイン数",
+    "budgets.pluginSourcesPerWorkerHint": "プラグインごとのコンテキストと権限を分離したまま、ランタイムとプロトコルのメモリを共有するために 1 つのワーカープロセスで同居できる同梱ソースプラグインの数です。ローカルビルド、マーケットプレイスのパッケージ、フィルター、タガーは常に専用プロセスで動作します。1 にすると各ソースプラグインが独自プロセスを使います。再起動後に反映されます。既定値は {0}、範囲は {1}～{2} です。",
     "budgets.trayHostProbeMinutes": "トレイホストの確認間隔（分）",
     "budgets.trayHostProbeMinutesHint": "Linux のみ：ウィンドウがトレイにある間、MeowChan はデスクトップのトレイサービスへの接続を 1 本保持し、パネルの再起動や消失にすぐ反応します。変更を通知しないパネルのために、この確認も追加で行います。既定値は {0} 分、範囲は {1}～{2} 分です。",
     "budgets.dirtyResourceBudget": "更新ごとに変更された監視対象",

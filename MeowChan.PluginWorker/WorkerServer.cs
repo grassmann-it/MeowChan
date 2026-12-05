@@ -6,6 +6,8 @@ using System.Linq;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Runtime;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Threading;
@@ -17,98 +19,177 @@ namespace MeowChan.PluginWorker;
 
 internal sealed class WorkerServer : IDisposable
 {
+    private const int MaximumSlots = 64;
+    internal static readonly TimeSpan DefaultIdleTrimDelay = TimeSpan.FromSeconds(15);
+    private static volatile bool s_nativeTrimUnavailable;
     private readonly FrameCodec _codec;
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<WireEnvelope>> _services = new();
+    private readonly TimeSpan _idleTrimDelay;
+    private readonly ConcurrentDictionary<string, PluginSlot> _slots = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (PluginSlot Slot, TaskCompletionSource<WireEnvelope> Completion)> _services = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdown = new();
-    private readonly SemaphoreSlim _serviceSlots = new(8, 8);
-    private WireEnvelope? _identity;
-    private WireEnvelope? _active;
-    private CancellationTokenSource? _activeCancellation;
-    private Task? _activeTask;
-    private string? _completedRequestId;
-    private IPlugin? _plugin;
-    private PluginDescription? _description;
-    private PluginConfiguration? _configuration;
-    private Dictionary<string, string> _resources = new();
-    private string? _sdkBindingProblem;
+    private WireEnvelope? _handshake;
+    private Task _idleTrimTask = Task.CompletedTask;
+    private long _trimGeneration;
+    private int _dirtySinceTrim;
+    private int _trimRunning;
+    private long _completedIdleTrims;
 
-    public WorkerServer(Stream input, Stream output) => _codec = new FrameCodec(input, output);
+    internal long CompletedIdleTrims => Interlocked.Read(ref _completedIdleTrims);
+    internal int LoadedSlotCount => _slots.Count;
+
+    public WorkerServer(Stream input, Stream output, TimeSpan? idleTrimDelay = null)
+    {
+        _codec = new FrameCodec(input, output);
+        _idleTrimDelay = idleTrimDelay ?? DefaultIdleTrimDelay;
+    }
+
     public async Task<int> RunAsync()
     {
         try
         {
             while (await _codec.ReadAsync(_shutdown.Token).ConfigureAwait(false) is WireEnvelope envelope)
             {
-                if (_identity == null)
+                if (_handshake == null)
                 {
                     if (envelope.Operation != "hello" || envelope.Direction != "request")
                         throw new InvalidDataException("Handshake required.");
                     HelloRequest hello = WireJson.Read<HelloRequest>(envelope.Payload);
                     if (hello.RequiredOperations.Any(operation => !ProtocolVersion.SupportedOperations.Contains(operation)))
                         throw new InvalidDataException("Unsupported mandatory operation.");
-                    _identity = envelope;
-                    await ReplyAsync(envelope, new HelloResponse(ProtocolVersion.SupportedOperations)).ConfigureAwait(false);
+                    _handshake = envelope;
+                    await _codec.WritePayloadAsync(
+                        envelope.WithPayload("response", new HelloResponse(ProtocolVersion.SupportedOperations)),
+                        _shutdown.Token).ConfigureAwait(false);
                     continue;
                 }
-                CheckIdentity(envelope);
+                if (envelope.Operation == "hello")
+                    throw new InvalidDataException("Duplicate handshake.");
                 if (envelope.Direction is "serviceResult" or "error")
                 {
-                    if (_services.TryRemove(envelope.RequestId, out TaskCompletionSource<WireEnvelope>? response))
-                        response.TrySetResult(envelope);
+                    if (_services.TryRemove(envelope.RequestId, out (PluginSlot Slot, TaskCompletionSource<WireEnvelope> Completion) pendingService))
+                    {
+                        pendingService.Slot.CheckIdentity(envelope);
+                        pendingService.Completion.TrySetResult(envelope);
+                    }
+                    else if (_slots.TryGetValue(envelope.WorkerInstance, out PluginSlot? knownSlot))
+                    {
+                        knownSlot.CheckIdentity(envelope);
+                    }
+                    else
+                    {
+                        throw new InvalidDataException("Stale worker or execution revision.");
+                    }
                     continue;
                 }
                 if (envelope.Direction == "cancel")
                 {
-                    if (_active?.RequestId == envelope.RequestId && envelope.RequestId != Volatile.Read(ref _completedRequestId))
-                        _activeCancellation?.Cancel();
+                    if (_slots.TryGetValue(envelope.WorkerInstance, out PluginSlot? cancelSlot))
+                    {
+                        cancelSlot.CheckIdentity(envelope);
+                        if (cancelSlot.Active?.RequestId == envelope.RequestId
+                            && envelope.RequestId != Volatile.Read(ref cancelSlot.CompletedRequestId))
+                            cancelSlot.ActiveCancellation?.Cancel();
+                    }
+                    else if (!MatchesHandshake(envelope))
+                    {
+                        throw new InvalidDataException("Stale worker or execution revision.");
+                    }
                     continue;
                 }
                 if (envelope.Direction != "request") throw new InvalidDataException("Unexpected frame direction.");
-                if (_active != null && _active.RequestId != Volatile.Read(ref _completedRequestId))
+                if (envelope.Operation == "describe")
+                {
+                    if (_slots.Count >= MaximumSlots)
+                        throw new InvalidDataException("Worker slot capacity exceeded.");
+                    StartDescribe(envelope);
+                    continue;
+                }
+                if (envelope.Operation == ProtocolVersion.UnloadOperation)
+                {
+                    if (!_slots.TryGetValue(envelope.WorkerInstance, out PluginSlot? unloadSlot))
+                        throw new InvalidDataException("Stale worker or execution revision.");
+                    unloadSlot.CheckIdentity(envelope);
+                    if (unloadSlot.HasActiveCall)
+                        throw new InvalidDataException("Concurrent plugin calls are forbidden.");
+                    _ = WireJson.Read<UnloadSlotRequest>(envelope.Payload);
+                    _slots.TryRemove(envelope.WorkerInstance, out _);
+                    unloadSlot.Dispose();
+                    ScheduleIdleTrim();
+                    await _codec.WritePayloadAsync(envelope.WithPayload("response", new UnloadSlotResponse(true)), _shutdown.Token).ConfigureAwait(false);
+                    continue;
+                }
+                if (!_slots.TryGetValue(envelope.WorkerInstance, out PluginSlot? slot))
+                    throw new InvalidDataException(MatchesHandshake(envelope) ? "Describe required." : "Stale worker or execution revision.");
+                slot.CheckIdentity(envelope);
+                if (slot.HasActiveCall)
                     throw new InvalidDataException("Concurrent plugin calls are forbidden.");
-                _activeCancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
-                _active = envelope;
-                // Do not let synchronous plugin entrypoints block the private pipe reader/cancellation.
-                CancellationTokenSource callCancellation = _activeCancellation;
-                _activeTask = Task.Run(() => ExecuteAsync(envelope, callCancellation), CancellationToken.None);
+                StartSlotCall(slot, envelope);
             }
             return 0;
         }
         finally
         {
             _shutdown.Cancel();
-            foreach (TaskCompletionSource<WireEnvelope> response in _services.Values)
+            foreach ((_, TaskCompletionSource<WireEnvelope> response) in _services.Values)
                 response.TrySetException(new EndOfStreamException("Host disconnected."));
+            Task[] activeTasks = _slots.Values.Select(static slot => slot.ActiveTask).OfType<Task>().ToArray();
             // A malicious/noncooperative plugin is terminated by its owning host after grace.
-            if (_activeTask != null) await Task.WhenAny(_activeTask, Task.Delay(100)).ConfigureAwait(false);
+            if (activeTasks.Length > 0) await Task.WhenAny(Task.WhenAll(activeTasks), Task.Delay(100)).ConfigureAwait(false);
+            try { await _idleTrimTask.ConfigureAwait(false); } catch (Exception) { }
         }
     }
 
-    private IBooruSourcePlugin BooruPlugin()
-        => _plugin as IBooruSourcePlugin ?? throw new InvalidDataException("Unsupported mandatory operation: the plugin does not implement booru post search.");
-
-    private SourceDescription BooruSource(string sourceId)
-        => _description!.Sources.SingleOrDefault(source => source.SourceId == sourceId)
-            ?? throw new InvalidDataException("Request identifies an undeclared source.");
-
-    private void CheckIdentity(WireEnvelope envelope)
+    private void StartDescribe(WireEnvelope envelope)
     {
-        if (envelope.WorkerInstance != _identity!.WorkerInstance || envelope.BuildRevision != _identity.BuildRevision
-            || envelope.ConfigurationRevision != _identity.ConfigurationRevision)
-            throw new InvalidDataException("Stale worker or execution revision.");
+        PluginSlot? created = new(envelope.WorkerInstance, envelope.BuildRevision, envelope.ConfigurationRevision);
+        try
+        {
+            if (!_slots.TryAdd(envelope.WorkerInstance, created))
+                throw new InvalidDataException("A worker loads exactly one plugin revision.");
+            PluginSlot registered = created;
+            created = null;
+            StartSlotCall(registered, envelope);
+        }
+        finally
+        {
+            created?.Dispose();
+        }
     }
+
+    private void StartSlotCall(PluginSlot slot, WireEnvelope envelope)
+    {
+        Interlocked.Increment(ref _trimGeneration);
+        slot.ActiveCancellation = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        slot.Active = envelope;
+        // Do not let synchronous plugin entrypoints block the private pipe reader/cancellation.
+        CancellationTokenSource callCancellation = slot.ActiveCancellation;
+        slot.ActiveTask = Task.Run(() => ExecuteAsync(slot, envelope, callCancellation), CancellationToken.None);
+    }
+
+    private bool MatchesHandshake(WireEnvelope envelope) =>
+        _handshake != null && envelope.WorkerInstance == _handshake.WorkerInstance
+        && envelope.BuildRevision == _handshake.BuildRevision
+        && envelope.ConfigurationRevision == _handshake.ConfigurationRevision;
+
+    private static IBooruSourcePlugin BooruPlugin(PluginSlot slot)
+        => slot.Plugin as IBooruSourcePlugin ?? throw new InvalidDataException("Unsupported mandatory operation: the plugin does not implement booru post search.");
+
+    private static SourceDescription BooruSource(PluginSlot slot, string sourceId)
+        => slot.Description!.Sources.SingleOrDefault(source => source.SourceId == sourceId)
+            ?? throw new InvalidDataException("Request identifies an undeclared source.");
 
     public void Dispose()
     {
         // A noncooperative plugin can still hold these objects until the host reaps the process.
-        if (_activeTask is { IsCompleted: false }) return;
-        _activeCancellation?.Dispose();
+        if (_slots.Values.Any(static slot => slot.ActiveTask is { IsCompleted: false })) return;
+        foreach (PluginSlot slot in _slots.Values) slot.Dispose();
+        _slots.Clear();
         _codec.Dispose();
         _shutdown.Dispose();
-        _serviceSlots.Dispose();
     }
 
-    private static async Task<Assembly> LoadVerifiedAssemblyAsync(string path, string? expectedSha256, CancellationToken token)
+    private static async Task<(Assembly Assembly, string? SdkBindingProblem)> LoadVerifiedAssemblyAsync(
+        AssemblyLoadContext loadContext, string path, string? expectedSha256, CancellationToken token)
     {
         // The compiler and prebuilt installation paths already cap a plugin assembly at 32 MiB.
         const int maximumAssemblyBytes = 32 * 1024 * 1024;
@@ -122,113 +203,117 @@ internal sealed class WorkerServer : IDisposable
             throw new InvalidDataException("The loaded adapter must match the approved SHA-256.");
         token.ThrowIfCancellationRequested();
         using MemoryStream verified = new(bytes, writable: false);
-        using (PEReader reader = new(verified, PEStreamOptions.LeaveOpen))
+        using PEReader reader = new(verified, PEStreamOptions.LeaveOpen);
+        MetadataReader metadata = reader.GetMetadataReader();
+        foreach (AssemblyReferenceHandle handle in metadata.AssemblyReferences)
         {
-            MetadataReader metadata = reader.GetMetadataReader();
-            foreach (AssemblyReferenceHandle handle in metadata.AssemblyReferences)
-            {
-                string name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
-                if (name is "MeowChan.PluginSdk" or "netstandard" or "mscorlib"
-                    || name.StartsWith("System.", StringComparison.Ordinal)
-                    || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
-                    continue;
-                throw new ForbiddenReferenceException(name);
-            }
+            string name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+            if (name is "MeowChan.PluginSdk" or "netstandard" or "mscorlib"
+                || name.StartsWith("System.", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
+                continue;
+            throw new ForbiddenReferenceException(name);
         }
         verified.Position = 0;
-        return AssemblyLoadContext.Default.LoadFromStream(verified);
+        Assembly assembly = loadContext.LoadFromStream(verified);
+        string? sdkBindingProblem = PluginSdkBinding.FindMissingSdkReference(assembly, reader);
+        return (assembly, sdkBindingProblem);
     }
 
-    private async Task ExecuteAsync(WireEnvelope envelope, CancellationTokenSource callCancellation)
+    private async Task ExecuteAsync(PluginSlot slot, WireEnvelope envelope, CancellationTokenSource callCancellation)
     {
         CancellationToken token = callCancellation.Token;
+        bool removeFailedSlot = false;
         try
         {
             if (envelope.Operation == "describe")
             {
-                if (_plugin != null) throw new InvalidDataException("A worker loads exactly one plugin revision.");
+                if (slot.Plugin != null) throw new InvalidDataException("A worker loads exactly one plugin revision.");
                 InitializeRequest initialize = WireJson.Read<InitializeRequest>(envelope.Payload);
                 if (initialize.Configuration.Revision != envelope.ConfigurationRevision)
                     throw new InvalidDataException("Configuration revision mismatch.");
-                Assembly assembly = await LoadVerifiedAssemblyAsync(initialize.AssemblyPath, initialize.RequiredAssemblySha256, token).ConfigureAwait(false);
+                (Assembly assembly, string? sdkBindingProblem) = await LoadVerifiedAssemblyAsync(
+                    slot.LoadContext, initialize.AssemblyPath, initialize.RequiredAssemblySha256, token).ConfigureAwait(false);
                 Type[] entries = assembly.GetExportedTypes().Where(type => typeof(IPlugin).IsAssignableFrom(type)
                     && type is { IsAbstract: false, IsInterface: false } && type.GetConstructor(Type.EmptyTypes) != null).ToArray();
                 if (entries.Length != 1) throw new InvalidDataException("Exactly one public plugin entrypoint is required.");
-                _plugin = (IPlugin)Activator.CreateInstance(entries[0])!;
-                _description = _plugin.Describe();
-                SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(_description));
-                if (initialize.ValidateConfiguration) SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(_description, initialize.Configuration));
-                if ((_description.Sources.Any(source => !source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) && _plugin is not ISourcePlugin)
-                    || (_description.Sources.Any(source => source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) && _plugin is not IBooruSourcePlugin)
-                    || (_description.Filters.Count > 0 && _plugin is not IImageFilterPlugin)
-                    || (_description.TaggersOrEmpty().Count > 0 && _plugin is not ITaggerPlugin))
+                IPlugin plugin = (IPlugin)Activator.CreateInstance(entries[0])!;
+                PluginDescription description = plugin.Describe();
+                SdkValidation.ThrowIfInvalid(SdkValidation.ValidateDescription(description));
+                if (initialize.ValidateConfiguration) SdkValidation.ThrowIfInvalid(SdkValidation.ValidateConfiguration(description, initialize.Configuration));
+                if ((description.Sources.Any(source => !source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) && plugin is not ISourcePlugin)
+                    || (description.Sources.Any(source => source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) && plugin is not IBooruSourcePlugin)
+                    || (description.Filters.Count > 0 && plugin is not IImageFilterPlugin)
+                    || (description.TaggersOrEmpty().Count > 0 && plugin is not ITaggerPlugin))
                     throw new InvalidDataException("Description capabilities do not match implemented interfaces.");
-                _configuration = initialize.Configuration;
-                _resources = initialize.ResourcePaths;
+                slot.Plugin = plugin;
+                slot.Description = description;
+                slot.Configuration = initialize.Configuration;
+                slot.Resources = initialize.ResourcePaths;
                 // Describe stays usable, but every call of a binary that does not bind to this SDK fails with one clear
                 // code instead of a MissingMethodException in whichever method happens to run first.
-                _sdkBindingProblem = PluginSdkBinding.FindMissingSdkReference(assembly, initialize.AssemblyPath);
-                if (_sdkBindingProblem is not null)
-                    Console.Error.WriteLine("Warning: the plugin was built against another MeowChan.PluginSdk: " + _sdkBindingProblem);
+                slot.SdkBindingProblem = sdkBindingProblem;
+                if (slot.SdkBindingProblem is not null)
+                    Console.Error.WriteLine("Warning: the plugin was built against another MeowChan.PluginSdk: " + slot.SdkBindingProblem);
                 token.ThrowIfCancellationRequested();
-                await ReplyAsync(envelope, _description).ConfigureAwait(false);
+                await ReplyAsync(slot, envelope, description).ConfigureAwait(false);
                 return;
             }
-            if (_plugin == null || _configuration == null) throw new InvalidDataException("Describe required.");
-            if (_sdkBindingProblem is not null) throw new PluginSdkMismatchException(_sdkBindingProblem);
-            CallServices services = new(this, envelope, token);
-            PluginCallContext context = new(_configuration, services, services, new Resources(_resources), new Log());
+            if (slot.Plugin == null || slot.Configuration == null) throw new InvalidDataException("Describe required.");
+            if (slot.SdkBindingProblem is not null) throw new PluginSdkMismatchException(slot.SdkBindingProblem);
+            CallServices services = new(this, slot, envelope, token);
+            PluginCallContext context = new(slot.Configuration, services, services, new Resources(slot.Resources), new Log());
             switch (envelope.Operation)
             {
                 case "catalog":
                     CatalogReadRequest catalog = WireJson.Read<CatalogReadRequest>(envelope.Payload);
-                    CatalogReadResult catalogResult = await ((ISourcePlugin)_plugin).ReadCatalogAsync(catalog, context, token).ConfigureAwait(false);
+                    CatalogReadResult catalogResult = await ((ISourcePlugin)slot.Plugin).ReadCatalogAsync(catalog, context, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync<CatalogReadResult>(envelope, catalogResult).ConfigureAwait(false);
+                    await ReplyAsync<CatalogReadResult>(slot, envelope, catalogResult).ConfigureAwait(false);
                     break;
                 case "thread":
                     ThreadReadRequest thread = WireJson.Read<ThreadReadRequest>(envelope.Payload);
-                    ThreadReadResult threadResult = await ((ISourcePlugin)_plugin).ReadThreadAsync(thread, context, token).ConfigureAwait(false);
+                    ThreadReadResult threadResult = await ((ISourcePlugin)slot.Plugin).ReadThreadAsync(thread, context, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync<ThreadReadResult>(envelope, threadResult).ConfigureAwait(false);
+                    await ReplyAsync<ThreadReadResult>(slot, envelope, threadResult).ConfigureAwait(false);
                     break;
                 case "booru.search":
                     BooruSearchRequest search = WireJson.Read<BooruSearchRequest>(envelope.Payload);
-                    SdkValidation.ThrowIfInvalid(SdkValidation.ValidateBooruSearchRequest(search, BooruSource(search.SourceId)));
-                    BooruSearchResult searchResult = await BooruPlugin().SearchPostsAsync(search, context, token).ConfigureAwait(false);
+                    SdkValidation.ThrowIfInvalid(SdkValidation.ValidateBooruSearchRequest(search, BooruSource(slot, search.SourceId)));
+                    BooruSearchResult searchResult = await BooruPlugin(slot).SearchPostsAsync(search, context, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync<BooruSearchResult>(envelope, searchResult).ConfigureAwait(false);
+                    await ReplyAsync<BooruSearchResult>(slot, envelope, searchResult).ConfigureAwait(false);
                     break;
                 case "booru.post":
                     BooruPostRequest post = WireJson.Read<BooruPostRequest>(envelope.Payload);
-                    SdkValidation.ThrowIfInvalid(SdkValidation.ValidateBooruPostRequest(post, BooruSource(post.Post.SourceId)));
-                    BooruPostResult postResult = await BooruPlugin().ReadPostAsync(post, context, token).ConfigureAwait(false);
+                    SdkValidation.ThrowIfInvalid(SdkValidation.ValidateBooruPostRequest(post, BooruSource(slot, post.Post.SourceId)));
+                    BooruPostResult postResult = await BooruPlugin(slot).ReadPostAsync(post, context, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync<BooruPostResult>(envelope, postResult).ConfigureAwait(false);
+                    await ReplyAsync<BooruPostResult>(slot, envelope, postResult).ConfigureAwait(false);
                     break;
                 case "filter":
-                    ImageFilterResult result = await ((IImageFilterPlugin)_plugin).EvaluateAsync(WireJson.Read<ImageFilterRequest>(envelope.Payload), context, token).ConfigureAwait(false);
+                    ImageFilterResult result = await ((IImageFilterPlugin)slot.Plugin).EvaluateAsync(WireJson.Read<ImageFilterRequest>(envelope.Payload), context, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync(envelope, result).ConfigureAwait(false);
+                    await ReplyAsync(slot, envelope, result).ConfigureAwait(false);
                     break;
                 case ProtocolVersion.TaggerBatch:
                     TaggerBatchRequest batch = WireJson.Read<TaggerBatchRequest>(envelope.Payload);
-                    TaggerDescription tagger = _description!.TaggersOrEmpty().SingleOrDefault(value => value.Key == batch.TaggerKey)
+                    TaggerDescription tagger = slot.Description!.TaggersOrEmpty().SingleOrDefault(value => value.Key == batch.TaggerKey)
                         ?? throw new InvalidDataException("Request identifies an undeclared tagger.");
                     if (tagger.NetworkHosts.Count != 0 || batch.ConfigurationRevision != envelope.ConfigurationRevision)
                         throw new InvalidDataException("The local tagger call requires an offline tagger and the active configuration.");
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateTaggerRequest(batch, tagger));
-                    TaggerBatchResult tagged = await ((ITaggerPlugin)_plugin).TagAsync(batch, context, null, token).ConfigureAwait(false);
+                    TaggerBatchResult tagged = await ((ITaggerPlugin)slot.Plugin).TagAsync(batch, context, null, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateTaggerResult(batch, tagged, tagger));
-                    await ReplyAsync(envelope, tagged).ConfigureAwait(false);
+                    await ReplyAsync(slot, envelope, tagged).ConfigureAwait(false);
                     break;
                 case "settings":
-                    IReadOnlyList<FieldValidationError> errors = _plugin is IPluginSettingsValidator validator
+                    IReadOnlyList<FieldValidationError> errors = slot.Plugin is IPluginSettingsValidator validator
                         ? await validator.ValidateSettingsAsync(WireJson.Read<SettingsValidationRequest>(envelope.Payload), context, token).ConfigureAwait(false)
                         : Array.Empty<FieldValidationError>();
                     token.ThrowIfCancellationRequested();
-                    await ReplyAsync(envelope, errors).ConfigureAwait(false);
+                    await ReplyAsync(slot, envelope, errors).ConfigureAwait(false);
                     break;
                 default: throw new InvalidDataException("Unsupported mandatory operation: " + envelope.Operation);
             }
@@ -241,6 +326,11 @@ internal sealed class WorkerServer : IDisposable
         }
         catch (Exception exception)
         {
+            if (envelope.Operation == "describe" && slot.Plugin == null)
+            {
+                _slots.TryRemove(slot.WorkerInstance, out _);
+                removeFailedSlot = true;
+            }
             string code = FailureCode(exception);
             // An unexpected failure names its exception type, so "plugin-error" no longer hides the cause. The text is
             // the plugin's or host's own bounded message; credentials never reach the worker (the host owns them).
@@ -249,16 +339,75 @@ internal sealed class WorkerServer : IDisposable
             string message = OneLine(detail.Length > 2048 ? detail[..2048] : detail);
             if (code is not ("cancelled" or "frame-too-large"))
                 Console.Error.WriteLine($"Warning: {envelope.Operation} failed ({code}): {message}");
-            Volatile.Write(ref _completedRequestId, envelope.RequestId);
-            try { await _codec.WriteAsync(envelope with { Direction = "error", Payload = WireJson.Element(new WireFailure(code, message)) }, _shutdown.Token).ConfigureAwait(false); }
+            Volatile.Write(ref slot.CompletedRequestId, envelope.RequestId);
+            try { await _codec.WritePayloadAsync(envelope.WithPayload("error", new WireFailure(code, message)), _shutdown.Token).ConfigureAwait(false); }
             catch (Exception) when (_shutdown.IsCancellationRequested) { }
         }
         finally
         {
             await callCancellation.CancelAsync().ConfigureAwait(false);
+            if (ReferenceEquals(slot.ActiveCancellation, callCancellation)) slot.ActiveCancellation = null;
             callCancellation.Dispose();
+            if (removeFailedSlot) slot.ReleaseResources();
+            ScheduleIdleTrim();
         }
     }
+
+    private bool HasAnyActiveCall => _slots.Values.Any(static slot => slot.HasActiveCall);
+
+    private void ScheduleIdleTrim()
+    {
+        if (_idleTrimDelay <= TimeSpan.Zero || _shutdown.IsCancellationRequested) return;
+        Volatile.Write(ref _dirtySinceTrim, 1);
+        long generation = Interlocked.Increment(ref _trimGeneration);
+        _idleTrimTask = RunIdleTrimAfterDelayAsync(generation);
+    }
+
+    private async Task RunIdleTrimAfterDelayAsync(long generation)
+    {
+        try
+        {
+            await Task.Delay(_idleTrimDelay, _shutdown.Token).ConfigureAwait(false);
+            if (_shutdown.IsCancellationRequested || Interlocked.Read(ref _trimGeneration) != generation || HasAnyActiveCall)
+                return;
+            if (Interlocked.CompareExchange(ref _dirtySinceTrim, 0, 1) != 1)
+                return;
+            if (Interlocked.CompareExchange(ref _trimRunning, 1, 0) != 0)
+            {
+                Volatile.Write(ref _dirtySinceTrim, 1);
+                return;
+            }
+            try
+            {
+                if (_shutdown.IsCancellationRequested || HasAnyActiveCall)
+                {
+                    Volatile.Write(ref _dirtySinceTrim, 1);
+                    return;
+                }
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                if (OperatingSystem.IsLinux() && !s_nativeTrimUnavailable)
+                {
+                    try { _ = MallocTrim(0); }
+                    catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+                    {
+                        s_nativeTrimUnavailable = true;
+                    }
+                }
+                Interlocked.Increment(ref _completedIdleTrims);
+            }
+            finally
+            {
+                Volatile.Write(ref _trimRunning, 0);
+            }
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (_shutdown.IsCancellationRequested) { }
+    }
+
+    [DllImport("libc", EntryPoint = "malloc_trim", ExactSpelling = true)]
+    private static extern int MallocTrim(nuint pad);
 
     // ReplaceLineEndings keeps the length bound: every line ending becomes one space.
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
@@ -276,27 +425,30 @@ internal sealed class WorkerServer : IDisposable
         _ => "plugin-error"
     };
 
-    private Task ReplyAsync<T>(WireEnvelope request, T response)
+    private Task ReplyAsync<T>(PluginSlot slot, WireEnvelope request, T response)
     {
-        WireEnvelope reply = request with { Direction = "response", Payload = WireJson.Element(response) };
+        WireEnvelope<T> reply = request.WithPayload("response", response);
         // Publishing completion precedes writing the response: the host may issue its next
         // serial request as soon as these bytes arrive, before our async task continuation runs.
-        Volatile.Write(ref _completedRequestId, request.RequestId);
-        return _codec.WriteAsync(reply, _shutdown.Token);
+        Volatile.Write(ref slot.CompletedRequestId, request.RequestId);
+        return _codec.WritePayloadAsync(reply, _shutdown.Token, WireJson.PayloadSizeHint(response));
     }
 
-    private async Task<TResponse> ServiceAsync<TRequest, TResponse>(WireEnvelope parent, string operation,
+    private async Task<TResponse> ServiceAsync<TRequest, TResponse>(PluginSlot slot, WireEnvelope parent, string operation,
         TRequest request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         string requestId = Guid.NewGuid().ToString("N");
         TaskCompletionSource<WireEnvelope> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_serviceSlots.Wait(0, token)) throw new InvalidOperationException("Too many concurrent host-service calls.");
-        _services[requestId] = completion;
+        if (!slot.ServiceSlots.Wait(0, token)) throw new InvalidOperationException("Too many concurrent host-service calls.");
+        _services[requestId] = (slot, completion);
         try
         {
-            await _codec.WriteAsync(parent with { Direction = "service", Operation = operation,
-                RequestId = requestId, ParentRequestId = parent.RequestId, Payload = WireJson.Element(request) }, token).ConfigureAwait(false);
+            WireEnvelope<TRequest> outbound = new(parent.Version, "service", operation, requestId,
+                parent.WorkerInstance, parent.BuildRevision, parent.ConfigurationRevision,
+                parent.ResourceId, parent.Generation, parent.RuleRevision, parent.GrantRevision,
+                parent.RequestId, request);
+            await _codec.WritePayloadAsync(outbound, token, WireJson.PayloadSizeHint(request)).ConfigureAwait(false);
             WireEnvelope response = await completion.Task.WaitAsync(token).ConfigureAwait(false);
             if (response.ParentRequestId != parent.RequestId || response.Operation != operation
                 || response.ResourceId != parent.ResourceId || response.Generation != parent.Generation
@@ -305,20 +457,82 @@ internal sealed class WorkerServer : IDisposable
             if (response.Direction == "error") throw new HostServiceException(WireJson.Read<WireFailure>(response.Payload).Message);
             return WireJson.Read<TResponse>(response.Payload);
         }
-        finally { _services.TryRemove(requestId, out _); _serviceSlots.Release(); }
+        finally { _services.TryRemove(requestId, out _); slot.ServiceSlots.Release(); }
     }
 
-    private sealed class CallServices(WorkerServer server, WireEnvelope parent, CancellationToken lifetime) : IHostHttp, IImageAssetReader
+    private sealed class PluginSlot(string workerInstance, string buildRevision, string configurationRevision) : IDisposable
+    {
+        public string WorkerInstance { get; } = workerInstance;
+        public string BuildRevision { get; } = buildRevision;
+        public string ConfigurationRevision { get; } = configurationRevision;
+        public PluginSlotLoadContext LoadContext { get; } = new();
+        public SemaphoreSlim ServiceSlots { get; } = new(8, 8);
+        public WireEnvelope? Active;
+        public CancellationTokenSource? ActiveCancellation;
+        public Task? ActiveTask;
+        public string? CompletedRequestId;
+        public IPlugin? Plugin;
+        public PluginDescription? Description;
+        public PluginConfiguration? Configuration;
+        public Dictionary<string, string> Resources = new();
+        public string? SdkBindingProblem;
+        private int _disposed;
+
+        public bool HasActiveCall => Active is { } active && active.RequestId != Volatile.Read(ref CompletedRequestId);
+
+        public void CheckIdentity(WireEnvelope envelope)
+        {
+            if (envelope.WorkerInstance != WorkerInstance || envelope.BuildRevision != BuildRevision
+                || envelope.ConfigurationRevision != ConfigurationRevision)
+                throw new InvalidDataException("Stale worker or execution revision.");
+        }
+
+        public void ReleaseResources()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            Plugin = null;
+            Description = null;
+            Configuration = null;
+            Resources = new();
+            ActiveCancellation?.Dispose();
+            ActiveCancellation = null;
+            ServiceSlots.Dispose();
+            try { LoadContext.Unload(); } catch (InvalidOperationException) { }
+        }
+
+        public void Dispose()
+        {
+            if (ActiveTask is { IsCompleted: false }) return;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            Plugin = null;
+            Description = null;
+            Configuration = null;
+            Resources = new();
+            ActiveCancellation?.Dispose();
+            ActiveCancellation = null;
+            ServiceSlots.Dispose();
+            try { LoadContext.Unload(); } catch (InvalidOperationException) { }
+        }
+    }
+
+    private sealed class PluginSlotLoadContext() : AssemblyLoadContext(isCollectible: true)
+    {
+        // Verified plugins only reference MeowChan.PluginSdk and the BCL, which resolve from Default
+        // so all hosted plugins share framework/SDK types and JIT code while isolating their own statics.
+        protected override Assembly? Load(AssemblyName assemblyName) => null;
+    }
+
+    private sealed class CallServices(WorkerServer server, PluginSlot slot, WireEnvelope parent, CancellationToken lifetime) : IHostHttp, IImageAssetReader
     {
         public async Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
             using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
-            return await server.ServiceAsync<HostHttpRequest, HostHttpResult>(parent, "http", request, combined.Token).ConfigureAwait(false);
+            return await server.ServiceAsync<HostHttpRequest, HostHttpResult>(slot, parent, "http", request, combined.Token).ConfigureAwait(false);
         }
         public async Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, CancellationToken cancellationToken = default)
         {
             using CancellationTokenSource combined = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
-            return await server.ServiceAsync<ImageReadRequest, ImageAssetChunk>(parent, "image", new(assetToken, offset, count), combined.Token).ConfigureAwait(false);
+            return await server.ServiceAsync<ImageReadRequest, ImageAssetChunk>(slot, parent, "image", new(assetToken, offset, count), combined.Token).ConfigureAwait(false);
         }
     }
     private sealed class Resources(Dictionary<string, string> paths) : IPluginResources

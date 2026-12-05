@@ -50,8 +50,20 @@ internal sealed class FrameCodec : IDisposable
     public Task WriteAsync(WireEnvelope envelope, CancellationToken cancellationToken) =>
         TryWriteAsync(envelope, null, cancellationToken);
 
+    public Task WritePayloadAsync<TPayload>(WireEnvelope<TPayload> envelope, CancellationToken cancellationToken, int payloadBytesHint = 0) =>
+        TryWritePayloadAsync(envelope, null, cancellationToken, payloadBytesHint);
+
     /// <summary>Runs admission with the writer held. The admission callback must start the write synchronously if accepted.</summary>
-    internal async Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+    internal Task<bool> TryWriteAsync(WireEnvelope envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken) =>
+        TryWriteCoreAsync(() => FrameBuffer.Serialize(envelope), tryStart, cancellationToken);
+
+    /// <summary>Streams a typed payload directly into the length-prefixed frame without an intermediate JsonElement DOM.</summary>
+    internal Task<bool> TryWritePayloadAsync<TPayload>(WireEnvelope<TPayload> envelope, Func<Action, bool>? tryStart,
+        CancellationToken cancellationToken, int payloadBytesHint = 0) =>
+        TryWriteCoreAsync(() => FrameBuffer.SerializePayload(envelope, payloadBytesHint), tryStart, cancellationToken);
+
+    private async Task<bool> TryWriteCoreAsync(Func<FrameBuffer> serialize, Func<Action, bool>? tryStart,
         CancellationToken cancellationToken)
     {
         await _writer.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -60,7 +72,7 @@ internal sealed class FrameCodec : IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            frame = FrameBuffer.Serialize(envelope);
+            frame = serialize();
             cancellationToken.ThrowIfCancellationRequested();
             if (tryStart is null) StartWrite();
             else if (!tryStart(StartWrite)) return false;
@@ -126,14 +138,19 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     private const int InitialBytes = 16 * 1024;
     private const int LimitBytes = PrefixBytes + ProtocolVersion.MaximumFrameBytes;
     private const long MaximumBufferRequestBytes = LimitBytes * 6L;
-    private byte[]? _buffer = Allocate(InitialBytes);
+    private byte[]? _buffer;
     private int _written = PrefixBytes;
 
     /// <summary>Frames currently holding a buffer, for lifetime tests.</summary>
     internal static int Outstanding => Volatile.Read(ref s_outstanding);
     private static int s_outstanding;
 
-    private FrameBuffer() => Interlocked.Increment(ref s_outstanding);
+    private FrameBuffer(int initialCapacity = InitialBytes)
+    {
+        int size = (int)Math.Clamp((long)initialCapacity, InitialBytes, LimitBytes);
+        _buffer = Allocate(size);
+        Interlocked.Increment(ref s_outstanding);
+    }
 
     // A large frame or a pessimistic JSON escape hint needs contiguous storage for this write
     // only. Rent up to the existing scratch size and allocate larger requests at their exact size.
@@ -146,10 +163,21 @@ internal sealed class FrameBuffer : IBufferWriter<byte>, IDisposable
     }
 
     internal ReadOnlyMemory<byte> Memory => (_buffer ?? throw new ObjectDisposedException(nameof(FrameBuffer))).AsMemory(0, _written);
+    internal int BufferCapacity => _buffer?.Length ?? 0;
 
-    internal static FrameBuffer Serialize(WireEnvelope envelope)
+    internal static FrameBuffer Serialize(WireEnvelope envelope) => SerializeCore(envelope, InitialBytes);
+
+    internal static FrameBuffer SerializePayload<TPayload>(WireEnvelope<TPayload> envelope, int payloadBytesHint = 0)
     {
-        FrameBuffer frame = new();
+        int initialBytes = payloadBytesHint <= 0
+            ? InitialBytes
+            : (int)Math.Clamp((long)PrefixBytes + 256 + payloadBytesHint, InitialBytes, LimitBytes);
+        return SerializeCore(envelope, initialBytes);
+    }
+
+    private static FrameBuffer SerializeCore<TEnvelope>(TEnvelope envelope, int initialBytes)
+    {
+        FrameBuffer frame = new(initialBytes);
         try
         {
             using (Utf8JsonWriter writer = new(frame, new JsonWriterOptions { Encoder = WireJson.Options.Encoder, SkipValidation = true }))

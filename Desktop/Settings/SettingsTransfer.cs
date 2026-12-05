@@ -121,6 +121,7 @@ public static class SettingsTransfer
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes,
             PluginSourceHeapMiB = source.PluginSourceHeapMiB,
             PluginFilterHeapMiB = source.PluginFilterHeapMiB,
+            PluginSourcesPerWorker = source.PluginSourcesPerWorker,
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB,
             LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB,
             LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB,

@@ -59,6 +59,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
     private readonly HashSet<string> _bundledPluginIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _bundledCandidateIds = new(StringComparer.Ordinal);
     private string[] _warnings = Array.Empty<string>();
     private StartupRepairNotice? _startupRepairWarning;
     private bool _disposed;
@@ -126,6 +127,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
+            MaximumSharedPluginsPerWorker = config.PluginSourcesPerWorker,
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
@@ -251,7 +253,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         MeowChan.Diagnostics.PerformanceDiagnostics.Enabled ? Path.GetFileName(candidate.Path) : null);
                     delivered.Add(await PluginInstallationInventory.RecordDeliveredAsync(_shippedDirectory, candidate,
                         observation.Artifact, observation.Description, token).ConfigureAwait(false));
-                    lock (_state) _bundledPluginIds.Add(observation.Description.PluginId);
+                    lock (_state)
+                    {
+                        _bundledPluginIds.Add(observation.Description.PluginId);
+                        _bundledCandidateIds.Add(candidate.CandidateId);
+                    }
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
@@ -558,16 +564,24 @@ internal sealed partial class PluginSession : IAsyncDisposable
         try
         {
             PluginActivationSnapshot activation;
+            bool shareBundledHost;
             lock (_state)
             {
                 activation = _active[pluginId];
                 if (_disposed || !activation.Enabled || activation.Active == null)
                     throw new PluginWorkerException("source_unavailable", activation.Problem ?? "Plugin is disabled.");
                 if (_clients.TryGetValue(pluginId, out IPluginWorkerClient? current)) return current;
+                PluginReleaseSnapshot activeRelease = activation.Active;
+                shareBundledHost = _bundledCandidateIds.Contains(activeRelease.CandidateId)
+                    && activeRelease.Description.Filters.Count == 0
+                    && activeRelease.Description.TaggersOrEmpty().Count == 0
+                    && activeRelease.Artifact.MarketplacePackageId is null;
             }
             PluginReleaseSnapshot release = activation.Active;
             IPluginWorkerClient client = await Runtime.StartAsync(_launch, release.Artifact, release.Configuration,
-                CreateServices(release.Description), cancellationToken: cancellationToken, filterWorker: release.Description.Filters.Count > 0).ConfigureAwait(false);
+                CreateServices(release.Description), cancellationToken: cancellationToken,
+                filterWorker: release.Description.Filters.Count > 0,
+                sharingGroup: shareBundledHost ? "bundled-sources" : null).ConfigureAwait(false);
             bool stale;
             lock (_state)
             {

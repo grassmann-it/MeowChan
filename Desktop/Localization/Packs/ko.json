@@ -330,6 +330,8 @@
     "media.sidebar.unpin": "세부 정보 접기",
     "budgets.boardArchiveCacheLimit": "캐시할 게시판 아카이브",
     "budgets.boardArchiveCacheLimitHint": "소스마다 메모리에 보관할 게시판 아카이브의 최대 개수입니다. 기본값은 {0}이며 범위는 {1}~{2}입니다.",
+    "budgets.pluginSourcesPerWorker": "워커 프로세스당 기본 제공 소스 플러그인 수",
+    "budgets.pluginSourcesPerWorkerHint": "플러그인별 컨텍스트와 권한을 분리한 채 런타임 및 프로토콜 메모리를 함께 쓰기 위해 하나의 워커 프로세스를 공유할 수 있는 기본 제공 소스 플러그인 수입니다. 로컬 빌드, 마켓플레이스 패키지, 필터, 태거는 항상 별도 프로세스에서 실행됩니다. 1로 설정하면 각 소스 플러그인이 자체 프로세스를 사용합니다. 다시 시작한 뒤 적용됩니다. 기본값은 {0}이며 범위는 {1}~{2}입니다.",
     "budgets.trayHostProbeMinutes": "트레이 호스트 확인 간격(분)",
     "budgets.trayHostProbeMinutesHint": "Linux 전용: 창이 트레이에 있는 동안 MeowChan은 데스크톱 트레이 서비스와 연결 하나를 유지하고 패널이 다시 시작되거나 사라지면 즉시 반응합니다. 변경을 알리지 않는 패널을 위해 이 확인도 추가로 실행됩니다. 기본값은 {0}분이며 범위는 {1}~{2}분입니다.",
     "budgets.dirtyResourceBudget": "새로 고침당 변경된 감시 스레드",
