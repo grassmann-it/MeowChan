@@ -458,7 +458,9 @@ internal sealed partial class GalleryVideoPlayer : UserControl, IAsyncDisposable
             {
                 T Read<T>(string phase, Func<T> read)
                 {
-                    using var measure = PerformanceDiagnostics.Measure("video.observer." + phase, revision: playback.Generation);
+                    using PerformanceDiagnostics.Measurement measure = PerformanceDiagnostics.AnyActive
+                        ? PerformanceDiagnostics.Measure("video.observer." + phase, revision: playback.Generation)
+                        : default;
                     return read();
                 }
                 var stats = Read("statistics", () => playback.Media.Statistics);
@@ -1914,10 +1916,14 @@ internal sealed class VideoCleanupWatch : IDisposable
         lock (_state)
         {
             if (!_pending) return;
-            PerformanceDiagnostics.Record(_prefix + ".phase", _phase + ":returned", _request,
-                revision: _generation, value: Math.Max(0, _clock() - _since));
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record(_prefix + ".phase", _phase + ":returned", _request,
+                    revision: _generation, value: Math.Max(0, _clock() - _since));
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record(_prefix);
             _completed = _phase; _phase = phase; _since = _clock(); _overdue = false;
-            PerformanceDiagnostics.Record(_prefix + ".phase", phase + ":begin", _request, revision: _generation);
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record(_prefix + ".phase", phase + ":begin", _request, revision: _generation);
         }
     }
     internal void CheckDeadman()
@@ -1927,8 +1933,11 @@ internal sealed class VideoCleanupWatch : IDisposable
         {
             if (!_pending || _overdue || _clock() - _since < _deadline) return;
             _overdue = true; evidence = Snapshot();
-            PerformanceDiagnostics.Record(_prefix + ".pending", evidence.Phase + "; retained=" + evidence.RetainedResources,
-                evidence.Request, revision: evidence.Generation, value: evidence.ElapsedTicks);
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record(_prefix + ".pending", evidence.Phase + "; retained=" + evidence.RetainedResources,
+                    evidence.Request, revision: evidence.Generation, value: evidence.ElapsedTicks);
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record(_prefix);
         }
         try { Pending?.Invoke(evidence); } catch (Exception) { /* Diagnostics cannot change ownership. */ }
     }
@@ -1936,8 +1945,11 @@ internal sealed class VideoCleanupWatch : IDisposable
     {
         lock (_state)
         {
-            PerformanceDiagnostics.Record(_prefix + ".phase", _phase + ":returned", _request,
-                revision: _generation, value: Math.Max(0, _clock() - _since));
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record(_prefix + ".phase", _phase + ":returned", _request,
+                    revision: _generation, value: Math.Max(0, _clock() - _since));
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record(_prefix);
             _completed = _phase; _phase = "complete"; _pending = _overdue = _retained = false; _resources = "";
             _timer?.Dispose(); _timer = null;
             PerformanceDiagnostics.Record(_prefix, "released", _request, revision: _generation);

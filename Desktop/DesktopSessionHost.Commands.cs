@@ -181,7 +181,9 @@ internal sealed partial class DesktopSessionHost
                 {
                     try
                     {
-                        using var measurement = PerformanceDiagnostics.Measure("host.control." + action, epoch: _epoch);
+                        using PerformanceDiagnostics.Measurement measurement = PerformanceDiagnostics.AnyActive
+                            ? PerformanceDiagnostics.Measure("host.control." + action, epoch: _epoch)
+                            : default;
                         await operation(acceptedAdmission).ConfigureAwait(false);
                     }
                     finally { ReleaseControlCommand(action, acceptedAdmission); }

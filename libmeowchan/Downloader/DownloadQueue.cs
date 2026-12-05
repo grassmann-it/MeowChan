@@ -2090,9 +2090,11 @@ public partial class DownloadQueue : IAsyncDisposable
     {
         using ProfileProducerEpoch.Use? producerUse = job.ProducerUse;
         ProfileAdmissionToken? producerAdmission = producerUse?.Admission;
-        using var measurement = PerformanceDiagnostics.Measure("queue.worker", request: job.Item.WorkOperationId,
-            watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier + ":" + job.Item.Variant,
-            epoch: job.Item.WorkGeneration ?? 0);
+        using var measurement = PerformanceDiagnostics.Enabled
+            ? PerformanceDiagnostics.Measure("queue.worker", request: job.Item.WorkOperationId,
+                watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier + ":" + job.Item.Variant,
+                epoch: job.Item.WorkGeneration ?? 0)
+            : PerformanceDiagnostics.Measure("queue.worker");
         bool succeeded = false;
         MediaCommitResult? committed = null;
         bool interrupted = false;
@@ -2190,9 +2192,12 @@ public partial class DownloadQueue : IAsyncDisposable
         }
         catch (StaleMediaWorkException)
         {
-            PerformanceDiagnostics.Record("queue.worker.result", "superseded", request: job.Item.WorkOperationId,
-                watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier,
-                epoch: job.Item.WorkGeneration ?? 0);
+            if (PerformanceDiagnostics.Enabled)
+                PerformanceDiagnostics.Record("queue.worker.result", "superseded", request: job.Item.WorkOperationId,
+                    watch: job.Item.Thread.ThreadUri.AbsoluteUri, asset: job.Item.AcquisitionRevisionKey ?? job.Item.MediaIdentifier,
+                    epoch: job.Item.WorkGeneration ?? 0);
+            else if (PerformanceDiagnostics.HasPhaseObserver)
+                PerformanceDiagnostics.Record("queue.worker.result");
             // A newer revision owns the slot. The old acquisition has no result authority.
         }
         catch (OperationCanceledException) when (job.ThreadState.Token.IsCancellationRequested || job.EpochToken.IsCancellationRequested)
@@ -2647,8 +2652,11 @@ public partial class DownloadQueue : IAsyncDisposable
         {
             lock (_stateLock) return ItemOwnerCurrentLocked(item, owner) ? next : null;
         }
-        PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
-            watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
+        if (PerformanceDiagnostics.Enabled)
+            PerformanceDiagnostics.Record("queue.worker.result", next.Status.ToString(), request: item.WorkOperationId,
+                watch: owner.Url, asset: item.AcquisitionRevisionKey ?? item.MediaIdentifier + ":" + item.Variant, epoch: owner.Generation);
+        else if (PerformanceDiagnostics.HasPhaseObserver)
+            PerformanceDiagnostics.Record("queue.worker.result");
         if (next.Status == MediaWorkStatus.Waiting && next.DueAt != null)
         {
             bool scheduled = false;
