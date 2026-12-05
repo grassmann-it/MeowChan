@@ -89,6 +89,7 @@ public partial class MainWindow
             LocalTaggerModels = DesktopFeatureFlags.LocalTaggerEnabled ? plugins.LocalTaggerModels : null,
             GetWorkerSnapshots = plugins.Runtime.GetSnapshots,
             GetProductionWorkerSnapshots = plugins.GetProductionWorkerSnapshots,
+            RetryProductionWorkerAsync = plugins.RetryProductionWorkerAsync,
             GetSharedPluginsPerWorker = () => plugins.SharedPluginsPerWorkerLimit,
             HasSdkMismatch = plugins.SdkMismatches.Has,
             SetPluginEnabledAsync = plugins.SetPluginEnabledAsync,
@@ -96,5 +97,41 @@ public partial class MainWindow
             GetSourceSiteEnabled = _session.GetSourceSiteEnabled,
             GetRuleScopes = () => _session.MediaRules.Rules.Select(rule => rule.Scope).ToArray()
         };
+    }
+
+    private DispatcherTimer? _pluginRecoveryNotices;
+    private Dictionary<string, (long Restarts, bool Blocked)> _seenPluginRecovery = new(StringComparer.Ordinal);
+
+    private void StartPluginRecoveryNotices()
+    {
+        if (_session.Plugins is not { } plugins || _pluginRecoveryNotices != null) return;
+        // One notification per sample, even if a shared process affected many plugins.
+        _pluginRecoveryNotices = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background,
+            (_, _) => ShowPluginRecoveryNotices(plugins));
+        _pluginRecoveryNotices.Start();
+    }
+
+    private void ShowPluginRecoveryNotices(PluginSession plugins)
+    {
+        if (_isClosing) return;
+        Dictionary<string, (long Restarts, bool Blocked)> current = new(StringComparer.Ordinal);
+        List<string> restarted = [], blocked = [];
+        foreach (var item in plugins.GetProductionWorkerSnapshots())
+        {
+            var before = _seenPluginRecovery.GetValueOrDefault(item.PluginId);
+            bool needsIntervention = item.Worker.State == "intervention-required";
+            current[item.PluginId] = (item.Worker.RecoveryCount, needsIntervention);
+            string name = item.Name ?? item.PluginId;
+            if (needsIntervention && !before.Blocked) blocked.Add(name);
+            else if (!needsIntervention && item.Worker.ProcessId != null && item.Worker.State != "unavailable"
+                && item.Worker.RecoveryCount > before.Restarts) restarted.Add(name);
+        }
+        _seenPluginRecovery = current;
+        List<string> lines = [];
+        if (blocked.Count > 0) lines.Add(Texts.T("plugins.worker.pausedNotice", string.Join(", ", blocked.Distinct())));
+        if (restarted.Count > 0) lines.Add(Texts.T("plugins.worker.restartedNotice", string.Join(", ", restarted.Distinct())));
+        if (lines.Count > 0)
+            ShowNotification(Texts.T("notification.session"), string.Join("\n", lines),
+                blocked.Count > 0 ? NotificationType.Warning : NotificationType.Information, operation: "plugins.worker.recovery");
     }
 }

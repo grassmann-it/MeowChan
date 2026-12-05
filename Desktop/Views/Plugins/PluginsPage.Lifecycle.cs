@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -14,6 +15,34 @@ namespace MeowChan;
 
 public partial class PluginsPage
 {
+    private bool _retryingWorker;
+
+    private async void OnRetryWorkerClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ended || _retryingWorker || Selected is not { PluginId: { } id } entry
+            || _services is not { RetryProductionWorkerAsync: { } retry } services) return;
+        _retryingWorker = true;
+        C<Button>("PluginRetryWorker").IsEnabled = false;
+        try
+        {
+            await retry(id);
+            if (!_ended && ReferenceEquals(_services, services) && Selected?.Key == entry.Key
+                && _errorState?.Key == "plugins.worker.retryFailed") Error(null);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception exception)
+        {
+            if (!_ended && ReferenceEquals(_services, services) && Selected?.Key == entry.Key)
+                ErrorFailure("plugins.worker.retryFailed", exception);
+        }
+        finally
+        {
+            _retryingWorker = false;
+            if (CanUpdateCatalog()) UpdateLiveStatus();
+            C<Button>("PluginRetryWorker").IsEnabled = true;
+        }
+    }
     /// <summary>
     /// Installed → Enabled → Active (after restart) as three chips and the one next action as a sentence. A pure display of the
     /// facts the status line and buttons already use: it adds no action, so approval, consent, activation, SDK transition and
@@ -116,9 +145,20 @@ public partial class PluginsPage
         C<TextBlock>("PluginStatusBuild").Text = BuildFactsText(entry, presentation);
         TextBlock workerLine = C<TextBlock>("PluginStatusWorker");
         string? workerSummary = presentation.IsActiveCandidate ? WorkerHostSummaryFor(entry) : null;
+        if (presentation.IsActiveCandidate && presentation.Worker is { IsCrashIsolated: true } worker)
+        {
+            string isolation = Texts.T(PluginWorkerHostPresentation.IsLiveProcess(worker)
+                ? "plugins.worker.crashIsolated" : "plugins.worker.crashIsolationPending");
+            workerSummary = string.IsNullOrEmpty(workerSummary) ? isolation : workerSummary + " · " + isolation;
+        }
         workerLine.Text = workerSummary ?? string.Empty;
         workerLine.IsVisible = !string.IsNullOrEmpty(workerSummary);
         AutomationProperties.SetName(workerLine, workerLine.Text);
+        Button retry = C<Button>("PluginRetryWorker");
+        retry.Content = Texts.T("action.retry");
+        retry.IsVisible = presentation.IsActiveCandidate && presentation.WorkerNeedsIntervention
+            && _services?.RetryProductionWorkerAsync != null;
+        retry.IsEnabled = !_retryingWorker;
         AutomationProperties.SetName(card, string.Join(" · ", new[] { title, C<TextBlock>("PluginStatusBuild").Text, workerSummary, nextText }
             .Where(part => !string.IsNullOrEmpty(part))));
     }

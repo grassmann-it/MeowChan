@@ -30,7 +30,7 @@ public partial class PluginsPage
     private bool CatalogInvalidated => Volatile.Read(ref _catalogInvalidation) != _catalogReadAt;
     private IReadOnlyList<PluginProductionWorkerSnapshot> _allWorkers = Array.Empty<PluginProductionWorkerSnapshot>();
     private ILookup<string, PluginProductionWorkerSnapshot> _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
-    private Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity)> _workerStates = new();
+    private Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity, bool IsCrashIsolated)> _workerStates = new();
     private HashSet<string> _sdkProblems = new(StringComparer.Ordinal);
     private string? _pluginOverviewWorkersSignature;
     private readonly Dictionary<string, PluginEntryPresentation> _listPresentations = new(StringComparer.Ordinal);
@@ -300,9 +300,9 @@ public partial class PluginsPage
     {
         var previousWorkers = _allWorkers;
         var snapshot = _services?.GetProductionWorkerSnapshots?.Invoke() ?? Array.Empty<PluginProductionWorkerSnapshot>();
-        var states = new Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity)>();
+        var states = new Dictionary<(string Owner, PluginWorkerIdentity Identity), (string State, string? Code, string? Message, int? ProcessId, string? SharingGroup, int SlotCapacity, bool IsCrashIsolated)>();
         foreach (var (owner, worker) in snapshot)
-            states[(owner, worker.Identity)] = (worker.State, worker.FailureCode, worker.FailureMessage, worker.ProcessId, worker.SharingGroup, worker.SlotCapacity);
+            states[(owner, worker.Identity)] = (worker.State, worker.FailureCode, worker.FailureMessage, worker.ProcessId, worker.SharingGroup, worker.SlotCapacity, worker.IsCrashIsolated);
         var sdk = _groups.Select(group => group.First()).Where(entry => entry.PluginId != null && entry.Activation is { Enabled: true, Active: { } active }
             && _services?.HasSdkMismatch?.Invoke(entry.PluginId, active.ExecutionRevision) == true).Select(entry => entry.PluginId!).ToHashSet(StringComparer.Ordinal);
         var changed = _workerStates.Where(pair => !states.TryGetValue(pair.Key, out var state) || state != pair.Value).Select(pair => pair.Key.Owner)

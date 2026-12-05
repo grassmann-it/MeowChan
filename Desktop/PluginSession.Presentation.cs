@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Contracts;
 
 namespace MeowChan.Desktop;
 
@@ -19,11 +21,25 @@ internal sealed partial class PluginSession
             if (_disposed) return Array.Empty<PluginProductionWorkerSnapshot>();
             return _clients.Where(item => _active.TryGetValue(item.Key, out var activation) &&
                     activation.Enabled && activation.Active != null)
-                .Select(item => new PluginProductionWorkerSnapshot(item.Key, item.Value.Snapshot))
+                .Select(item => new PluginProductionWorkerSnapshot(item.Key, item.Value.Snapshot)
+                {
+                    Name = _active[item.Key].Active!.Description.Name
+                })
                 .Where(item => _active[item.PluginId].Active is { } release &&
                     item.Worker.Identity.ExecutionRevision == release.ExecutionRevision &&
                     item.Worker.Identity.ConfigurationRevision == release.Configuration.Revision)
                 .ToArray();
         }
+    }
+
+    internal Task RetryProductionWorkerAsync(string pluginId)
+    {
+        lock (_state)
+        {
+            if (!_disposed && _active.TryGetValue(pluginId, out var activation) && activation.Enabled
+                && _clients.TryGetValue(pluginId, out IPluginWorkerClient? client) && client.Snapshot.State == "intervention-required")
+                return client.RetryAsync(_lifetime.Token);
+        }
+        return Task.CompletedTask;
     }
 }

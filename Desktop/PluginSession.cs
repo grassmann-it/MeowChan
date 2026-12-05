@@ -132,6 +132,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
             MaximumSharedPluginsPerWorker = SharedPluginsPerWorkerLimit,
+            SharedCrashIsolationThreshold = Config.ClampPluginCrashIsolationThreshold(config.PluginSharedCrashIsolationThreshold),
             // Startup describes use the test-worker admission; the runtime contract allows two.
             MaximumTestWorkers = StartupProbeLanes,
             IdleTimeout = TimeSpan.FromMinutes(config.PluginWorkerIdleMinutes),
