@@ -191,8 +191,10 @@ public sealed class BooruTabCatalogRedactionTests
                 tags: blockedTag ? ["excluded_tag"] : [], rawRating: unknown ? "u" : "g").Post;
     }
 
-    [Fact]
-    public async Task ReopenedTabRetainsCacheOnlyTagsUntilLaterBlacklistChange()
+    [Theory]
+    [InlineData("cache_only")]
+    [InlineData("score:<5")]
+    public async Task ReopenedTabRetainsUndatedEvidenceUntilLaterBlacklistChange(string blacklist)
     {
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
@@ -200,7 +202,8 @@ public sealed class BooruTabCatalogRedactionTests
         BooruCatalogStore catalog = new(profile.Path, lease);
         foreach (string id in new[] { "43", "45" })
             catalog.UpsertPost(Claim("danbooru", id, BooruPostClaimRating.General, "g") with
-                { Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags }, DateTimeOffset.UnixEpoch);
+                { Fields = BooruPostClaimPresence.Rating | BooruPostClaimPresence.Tags | BooruPostClaimPresence.Score, Score = 20 },
+                DateTimeOffset.UnixEpoch);
 
         BooruContentSettings rules = new(BooruPostClaimRating.General, "", []);
         BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
@@ -212,13 +215,13 @@ public sealed class BooruTabCatalogRedactionTests
         BooruSearchTabs tabs = new(search);
         tabs.RestoreTargets(new(0, [new("danbooru", BooruPostKey.DefaultInstance, null, "cat", Rows:
         [
-            new(BooruUiFixtures.Post("43", tags: ["cache_only"], rawRating: "g").Post, [31, 32, 33]),
+            new(BooruUiFixtures.Post("43", tags: ["cache_only"], score: 1, rawRating: "g").Post, [31, 32, 33]),
             new(BooruUiFixtures.Post("45", tags: [], rawRating: "g").Post, [51, 52, 53])
         ])]));
         Assert.Equal(2, search.View.Rows.Length);
         Assert.NotEmpty(search.View.Rows.Single(row => row.Post.PostId == "43").PreviewBytes!);
 
-        var tightened = rules with { GlobalBlacklist = "cache_only" };
+        var tightened = rules with { GlobalBlacklist = blacklist };
         content.Publish(new(BooruContentProfileState.Ready, tightened, new(2, tightened)));
 
         var remaining = Assert.Single(search.View.Rows);
