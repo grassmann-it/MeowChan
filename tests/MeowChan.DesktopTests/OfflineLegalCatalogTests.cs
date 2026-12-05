@@ -89,6 +89,28 @@ public sealed class OfflineLegalCatalogTests
         finally { Directory.Delete(fixture, recursive: true); }
     }
 
+    [Theory]
+    [InlineData("| .NET runtime (self-contained Linux verification)")]
+    [InlineData("| .NET runtime (self-contained Linux verification) | 10.0.11 |")]
+    [InlineData("| .NET runtime (self-contained Linux verification) | 10.0.11 | MIT |")]
+    public void TruncatedRuntimeNoticeRowReturnsErrorInsteadOfThrowing(string truncatedRow)
+    {
+        string root = FindRepository();
+        string notices = File.ReadAllText(Path.Combine(root, "THIRD-PARTY-NOTICES.md")).ReplaceLineEndings("\n");
+        string runtimeRow = Assert.Single(notices.Split('\n'), line => line.StartsWith("| .NET runtime (", StringComparison.Ordinal));
+        string fixture = Path.Combine(Path.GetTempPath(), "meowchan-legal-truncated-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(fixture);
+        try
+        {
+            File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(fixture, "LICENSE"));
+            File.WriteAllText(Path.Combine(fixture, "THIRD-PARTY-NOTICES.md"), notices.Replace(runtimeRow, truncatedRow));
+            OfflineLegalCatalog catalog = OfflineLegalCatalog.Load(fixture);
+            Assert.False(string.IsNullOrWhiteSpace(catalog.Error));
+            Assert.Empty(catalog.Entries);
+        }
+        finally { Directory.Delete(fixture, recursive: true); }
+    }
+
     private static string FindRepository([System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "")
     {
         // Artifact-path test outputs can be outside the checkout. Locate this

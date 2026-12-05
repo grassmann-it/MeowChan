@@ -22,6 +22,7 @@ public partial class AboutWindow : Window
 {
     private readonly UpdateSession? _updates;
     private readonly Func<string, Task> _openBrowser;
+    private readonly Func<Task<OfflineLegalCatalog>> _loadLegal;
     private bool _updateActionFailed;
     private readonly string _version;
     private readonly string? _releaseNotesVersion;
@@ -37,10 +38,12 @@ public partial class AboutWindow : Window
 
     public AboutWindow() : this(null) { }
 
-    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null)
+    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null,
+        Func<Task<OfflineLegalCatalog>>? loadLegal = null)
     {
         _updates = updates;
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
+        _loadLegal = loadLegal ?? (() => Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory)));
         InitializeComponent();
         WindowChrome.Apply(this);
         // Modals plan MD3: a modal dialog on the L step (size, centring, screen fit, no taskbar entry, no minimize).
@@ -130,6 +133,9 @@ public partial class AboutWindow : Window
         AutomationProperties.SetName(LicenseSearchBox, Texts.T("about.licenseSearch"));
         AutomationProperties.SetName(LicenseList, Texts.T("about.licenseList"));
         AutomationProperties.SetName(LicenseFullText, Texts.T("about.licenseText"));
+        LicenseRetryButton.Content = Texts.T("action.retry");
+        CommandBindings.EnsureIconBeforeText(LicenseRetryButton, "refresh-cw");
+        AutomationProperties.SetName(LicenseRetryButton, Texts.T("action.retry"));
         LicenseMetadataExpander.Header = Texts.T("about.sources");
         UpdateLicenseHint();
         LinkErrorText.Text = _actionError?.Render() ?? string.Empty;
@@ -184,22 +190,39 @@ public partial class AboutWindow : Window
         WhatsNewText.Text = notes ?? Texts.T("about.whatsNewUnavailable");
     }
 
+    private void OnRetryLicensesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_closed || _loadingLegal || _legal?.Error == null) return;
+        OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses.retry");
+    }
+
     private async Task LoadLicensesIfSelectedAsync()
     {
-        if (_closed || !IsVisible || _loadingLegal || _legal != null || AboutTabs.SelectedItem != LicensesTab) return;
+        if (_closed || !IsVisible || _loadingLegal || _legal is { Error: null } || AboutTabs.SelectedItem != LicensesTab) return;
         _loadingLegal = true;
         UpdateLicenseHint();
+        OfflineLegalCatalog? loaded = null;
         try
         {
-            OfflineLegalCatalog catalog = await Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory));
+            OfflineLegalCatalog catalog = await _loadLegal();
             if (_closed) return;
-            _legal = catalog;
-            UpdateLicenseSearch();
+            loaded = catalog;
         }
         finally
         {
             _loadingLegal = false;
-            if (!_closed) UpdateLicenseHint();
+            if (!_closed)
+            {
+                if (loaded != null)
+                {
+                    _legal = loaded;
+                    UpdateLicenseSearch();
+                }
+                else
+                {
+                    UpdateLicenseHint();
+                }
+            }
         }
     }
 
@@ -216,7 +239,7 @@ public partial class AboutWindow : Window
 
     private void UpdateLicenseSearch()
     {
-        if (_legal == null)
+        if (_loadingLegal || _legal == null)
             return;
         LicenseList.ItemsSource = _legal.Search(LicenseSearchBox.Text);
         LicenseList.SelectedIndex = LicenseList.ItemCount > 0 ? 0 : -1;
@@ -226,11 +249,14 @@ public partial class AboutWindow : Window
 
     private void UpdateLicenseHint()
     {
-        LicenseHintText.Text = _legal?.Error is { } error ? Texts.T("about.licenseReadFailed", error)
-            : Texts.T(_loadingLegal ? "about.licenseLoading"
-                : _legal != null && LicenseList.ItemCount == 0 ? "about.licenseEmpty" : "about.licenseHint");
-        LicenseHintText.Classes.Set("workspace-error", _legal?.Error != null);
-        LicenseHintText.Classes.Set("workspace-help", _legal?.Error == null);
+        bool failed = !_loadingLegal && _legal?.Error != null;
+        LicenseHintText.Text = _loadingLegal ? Texts.T("about.licenseLoading")
+            : _legal?.Error is { } error ? Texts.T("about.licenseReadFailed", error)
+            : Texts.T(_legal != null && LicenseList.ItemCount == 0 ? "about.licenseEmpty" : "about.licenseHint");
+        LicenseHintText.Classes.Set("workspace-error", failed);
+        LicenseHintText.Classes.Set("workspace-help", !failed);
+        LicenseRetryButton.IsVisible = failed;
+        LicenseRetryButton.IsEnabled = failed;
     }
 
     private void OnLicenseSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateSelection();
