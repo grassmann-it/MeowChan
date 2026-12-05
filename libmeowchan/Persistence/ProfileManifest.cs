@@ -83,7 +83,14 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
     internal void Write(string directory) =>
         ProfileSnapshot.PublishJson(Path.Combine(directory, FileName), this, Json);
 
-    internal static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken = default)
+    internal static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken = default) =>
+        Inspect(directory, cancellationToken, null);
+
+    internal static Dictionary<string, ProfilePartFormat> Inspect(ProfileLease lease, CancellationToken cancellationToken = default) =>
+        lease.RunExclusive(() => Inspect(lease.ProfileDirectory, cancellationToken, ValidatedProfileDocuments.ForLease(lease)));
+
+    private static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken,
+        ValidatedProfileDocuments? documents)
     {
         Dictionary<string, ProfilePartFormat> parts = new(StringComparer.Ordinal);
         foreach (string path in Directory.EnumerateFiles(directory))
@@ -92,7 +99,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             string name = Path.GetFileName(path);
             if (!TryLimits(name, out var limits)) continue;
             int? version;
-            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name, cancellationToken); }
+            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name, cancellationToken, documents); }
             catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase)) { continue; }
             // A malformed file has no declared format. The existing owner on the
             // working copy still decides whether its backup or recovery is usable.
@@ -118,7 +125,8 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase);
 
-    private static int? InspectDocument(string path, string name, CancellationToken cancellationToken)
+    private static int? InspectDocument(string path, string name, CancellationToken cancellationToken,
+        ValidatedProfileDocuments? documents)
     {
         string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
         bool optionalTabs = primary.Equals(BooruTabDocument.FileName, StringComparison.OrdinalIgnoreCase);
@@ -127,8 +135,20 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (primary.Equals(BooruCatalogStore.FileName, StringComparison.OrdinalIgnoreCase))
             {
-                using var bounded = new ProfileBooruCatalogReadStream(stream);
-                return InspectBooruCatalog(bounded, path, cancellationToken);
+                bool checkCollections = documents != null && name == BooruCatalogStore.FileName;
+                var identity = documents == null ? null : BooruCatalogJsonInspection.FileIdentity(stream);
+                if (documents == null || !documents.TryGetSnapshot(path, identity, out BooruCatalogJsonInspection inspection))
+                {
+                    using var bounded = new ProfileBooruCatalogReadStream(stream);
+                    inspection = InspectBooruCatalog(bounded, checkCollections, cancellationToken);
+                    if (identity is { } before && BooruCatalogJsonInspection.FileIdentity(stream) == before)
+                        documents!.RememberSnapshot(path, before, inspection);
+                }
+                // Decide format only after well-formed JSON. Store-specific errors stay with the owner.
+                if (inspection.Malformed) return null;
+                if (inspection.InvalidMarker)
+                    throw new InvalidDataException($"The profile file '{name}' has an invalid format marker.");
+                return inspection.Version;
             }
             bool detectEncoding = primary is "settings.json" or "saved_urls.json";
             bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
@@ -166,18 +186,16 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
     }
 
-    private static int? InspectBooruCatalog(Stream stream, string path, CancellationToken cancellationToken)
+    private static BooruCatalogJsonInspection InspectBooruCatalog(Stream stream, bool checkCollections, CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
         {
             JsonReaderState state = default;
             int buffered = 0;
-            int? version = null;
+            BooruCatalogJsonInspection.Scanner scanner = new(checkCollections);
             bool first = true;
             bool hasUtf8Bom = false;
-            bool marker = false;
-            bool invalidMarker = false;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -202,20 +220,8 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                 }
                 first = false;
                 Utf8JsonReader reader = new(data, final, state);
-                while (reader.Read())
-                {
-                    if (marker)
-                    {
-                        if (version is not null || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int value))
-                            invalidMarker = true;
-                        else
-                            version = value;
-                        marker = false;
-                    }
-                    else if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1)
-                        marker = IsFormatMarker(ref reader, hasUtf8Bom);
-                }
-                if (final) break;
+                if (!scanner.Scan(ref reader, hasUtf8Bom, cancellationToken)) return BooruCatalogJsonInspection.Damaged;
+                if (final) return scanner.Result;
                 state = reader.CurrentState;
                 ReadOnlySpan<byte> remainder = data[(int)reader.BytesConsumed..];
                 buffered = remainder.Length;
@@ -229,32 +235,8 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                 else
                     remainder.CopyTo(buffer);
             }
-
-            // Judge markers only after valid JSON, as with the other profile documents.
-            if (invalidMarker)
-                throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
-            return version;
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or DecoderFallbackException)
-        {
-            return null;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
-    }
-
-    private static bool IsFormatMarker(ref Utf8JsonReader reader, bool hasUtf8Bom)
-    {
-        try
-        {
-            string name = reader.GetString()!;
-            return name.Equals("version", StringComparison.OrdinalIgnoreCase)
-                || name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (InvalidOperationException error) when (hasUtf8Bom && error.InnerException is DecoderFallbackException)
-        {
-            // StreamReader replaced invalid UTF-8 in BOM documents. Such names cannot match a format marker.
-            return false;
-        }
     }
 
     private static int InspectDatabase(string path)

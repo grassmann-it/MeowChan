@@ -13,6 +13,27 @@ public sealed partial class Registry
     private TaskCompletionSource? _standaloneStartupSettled;
     private CancellationTokenSource? _standaloneStartupCancellation;
     private bool _standaloneStartupSucceeded;
+    private (string Url, long Generation)[]? _startupPruneGenerations;
+    private Task? _startupJournalPrune;
+
+    internal Task ScheduleStartupJournalPrune()
+    {
+        lock (_state)
+        {
+            if (_startupJournalPrune != null) return _startupJournalPrune;
+            if (_workStore is not WorkStateStore journal || _startupPruneGenerations is not { Length: > 0 } generations)
+                return Task.CompletedTask;
+            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!Track(admission =>
+            {
+                if (journal.PruneSupersededMedia(admission, generations).Warning is { } warning)
+                    Warn(warning, scheduleCompletion: false);
+                return Task.CompletedTask;
+            }, completion: completion)) return Task.CompletedTask;
+            _startupPruneGenerations = null;
+            return _startupJournalPrune = completion.Task;
+        }
+    }
 
     /// <summary>Shared journal payload budget in MiB. Set before restoring or starting the registry.</summary>
     internal int JournalStartupCacheMiB
@@ -151,6 +172,7 @@ public sealed partial class Registry
                 ThrowIfStandaloneStartupStopped(token);
                 _standaloneStartupSucceeded = true;
                 completion.TrySetResult();
+                _ = ScheduleStartupJournalPrune();
             }
         }
         catch (Exception error)

@@ -498,6 +498,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             try { await CaptureProjectionAsync().ConfigureAwait(false); }
             catch (Exception exception) { _logger.Error(exception, "Startup projection capture failed."); }
             completion.TrySetResult();
+            if (State == DesktopSessionState.Ready) _ = _registry.ScheduleStartupJournalPrune();
         }
     }
 

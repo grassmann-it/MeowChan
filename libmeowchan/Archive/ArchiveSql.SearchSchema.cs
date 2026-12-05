@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using MeowChan.Interfaces;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -101,14 +102,22 @@ internal static partial class ArchiveSql
     }
 
     internal static void WriteQuotes(SqliteConnection connection, SqliteTransaction transaction, ArchiveThreadSummary thread, CapturedPost post)
+        => WriteQuotes(connection, transaction, thread.Id, thread.Url, post);
+
+    internal static void WriteQuotes(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string url, CapturedPost post)
     {
         using SqliteCommand clear = Command(connection, transaction,
             "DELETE FROM archive_quotes WHERE source=$source AND board=$board AND thread=$thread AND post=$post");
-        AddId(clear, thread.Id);
+        AddId(clear, id);
         clear.Parameters.AddWithValue("$post", post.PostId);
         clear.ExecuteNonQuery();
+        InsertPostQuotes(connection, transaction, id, url, post);
+    }
+
+    private static void InsertPostQuotes(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string url, CapturedPost post)
+    {
         int position = 0;
-        foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(thread.Id, thread.Url, post))
+        foreach (ArchiveQuote quote in ArchiveQuoteParser.Parse(id, url, post))
             WriteQuote(connection, transaction, (quote, position++));
     }
 

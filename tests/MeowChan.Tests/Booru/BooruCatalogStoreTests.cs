@@ -9,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.Tests.Booru;
 
@@ -514,6 +515,48 @@ public sealed partial class BooruCatalogStoreTests
         BooruPostRecord linked = store.SetOriginalIntent("danbooru", "60", BooruOriginalIntent.Linked);
         Assert.Equal(("asset-60", BooruOriginalIntent.Linked), (linked.LocalAssetId, linked.OriginalIntent));
         Assert.Equal(0, writes);
+    }
+
+    [Fact]
+    public void StartupReusesTheStructuralInspectionOnlyForTheInspectedFile()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        string path = Path.Combine(directory.Path, BooruCatalogStore.FileName);
+        const string catalog = """{"posts":[],"watchers":[],"schemaVersion":1}""";
+        File.WriteAllText(path, catalog);
+        DateTime wrote = File.GetLastWriteTimeUtc(path);
+        Assert.Equal(1, ProfileManifest.Inspect(lease)[BooruCatalogStore.FileName].Version);
+
+        int reused = ValidatedProfileDocuments.ReusedOnThread;
+        BooruCatalogStore store = new(directory.Path, lease);
+        Assert.Equal(1, store.Read().SchemaVersion);
+        Assert.Equal(reused + 1, ValidatedProfileDocuments.ReusedOnThread);
+        Assert.Equal(1, ProfileManifest.Inspect(lease)[BooruCatalogStore.FileName].Version);
+        Assert.Equal(reused + 2, ValidatedProfileDocuments.ReusedOnThread);
+
+        string replacement = path + ".replacement";
+        File.WriteAllText(replacement, catalog.Replace("1}", "2}", StringComparison.Ordinal));
+        File.SetLastWriteTimeUtc(replacement, wrote);
+        File.Move(replacement, path, overwrite: true);
+        Assert.Equal(2, store.Read().SchemaVersion);
+        Assert.Equal(reused + 2, ValidatedProfileDocuments.ReusedOnThread);
+    }
+
+    [Theory]
+    [InlineData("{\"posts\":[],\"watchers\":[],\"schemaVersion\":1,\"\\u0053chemaVersion\":1}", "invalid format marker")]
+    [InlineData("{\"posts\":[],\"watchers\":[],\"posts\":[],\"schemaVersion\":1}", "repeats a property")]
+    [InlineData("{\"posts\":[],\"watchers\":null,\"schemaVersion\":1}", "explicit null collection")]
+    public void SharedInspectionKeepsTheMarkerDuplicateAndNullChecks(string contents, string message)
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        File.WriteAllText(Path.Combine(directory.Path, BooruCatalogStore.FileName), contents);
+        if (message == "invalid format marker")
+            Assert.Contains(message, Assert.Throws<InvalidDataException>(() => ProfileManifest.Inspect(lease)).Message);
+        else
+            Assert.Equal(1, ProfileManifest.Inspect(lease)[BooruCatalogStore.FileName].Version);
+        Assert.Contains(message, Assert.Throws<InvalidDataException>(() => new BooruCatalogStore(directory.Path, lease).Read()).Message);
     }
 
     [Fact]

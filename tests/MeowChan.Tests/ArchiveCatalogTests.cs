@@ -11,6 +11,42 @@ public sealed class ArchiveCatalogTests
     private static readonly DateTimeOffset CapturedAt = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task ReopenedCaptureReadsOnlyNewOrInvalidatedPostBodies()
+    {
+        using TempDirectory directory = new();
+        CapturedPost first = Post("1", 1, new string('a', 200_000));
+        CapturedPost second = Post("2", 2, "second") with { Attachments = [new(0, "image")] };
+        CapturedThreadSnapshot snapshot = new(ThreadId, "https://boards.4chan.org/g/thread/123", "title",
+            ThreadSourceState.Active, CapturedAt, directory.Path, [first, second]);
+        using (ProfileLease lease = ProfileLease.Acquire(directory.Path))
+        {
+            await using ArchiveCatalog initial = await ArchiveCatalog.OpenAsync(directory.Path, lease);
+            await initial.CaptureAsync(snapshot);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(directory.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(directory.Path, reopened);
+        List<string> reads = [];
+        catalog.BeforeCapturePostReadForTests = reads.Add;
+        await catalog.CaptureAsync(snapshot with { CapturedAt = CapturedAt.AddSeconds(1) });
+        Assert.Empty(reads);
+
+        snapshot = snapshot with { Posts = [first, second with { Html = "edited" }] };
+        await catalog.CaptureAsync(snapshot);
+        Assert.Equal(["2"], reads);
+
+        reads.Clear();
+        Execute(catalog.DatabasePath, "UPDATE archive_attachments SET is_deleted=1 WHERE post='2'");
+        await catalog.CaptureAsync(snapshot);
+        Assert.Equal(["2"], reads);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(directory.Path);
+        var saved = (await reader.ReadThreadAsync(ThreadId))!.GetPosts();
+        Assert.Equal(first.Html, saved[0].Html);
+        Assert.Equal("edited", saved[1].Html);
+        Assert.False(Assert.Single(saved[1].Attachments!).IsDeleted);
+    }
+
+    [Fact]
     public async Task RecheckWritesOnlyChangedPostAndAttachmentRows()
     {
         await using Harness fixture = await Harness.OpenAsync();

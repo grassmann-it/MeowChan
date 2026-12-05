@@ -117,6 +117,7 @@ internal sealed partial class DesktopSessionHost
                     _folderSourceHasher.BackgroundDeferred = _backgroundWork.DeferBackgroundWork; // P-096
                 }
                 _folderSourceHasher.Parallelism = Config.FolderSourceHashParallelism;
+                _folderSourceHasher.BackgroundReadMiBPerMinute = Config.FolderSourceHashReadMiBPerMinute;
                 _folderSourceHasher.MaxFileBytes = (long)Config.FolderSourceHashMaxFileGiB * 1024 * 1024 * 1024;
                 // Views hash only for the opened gallery: at most its window (both sides and the opened file) waits (W3-02).
                 _folderSourceHasher.ViewQueueLimit = 2 * Config.FolderSourceGalleryHashWindow + 1;

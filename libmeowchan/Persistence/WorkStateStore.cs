@@ -613,52 +613,50 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     // deletion transaction after each owner's DELETE, with the number of owners processed so far.
     internal Action<int>? PruneDeleteObserver { get; set; }
 
-    // Startup only: Registry calls this under its gate before any watch is bound, so no generation
-    // changes meanwhile; the lease monitor excludes every other store operation for the whole run.
-    internal WorkJournalPrune PruneSupersededMedia(ProfileAdmissionToken? admission)
+    // The startup snapshot supplies only validated keys and generation fences. The write
+    // transaction revalidates the owners that actually have something to prune.
+    internal WorkJournalPrune PruneSupersededMedia(ProfileAdmissionToken? admission,
+        IReadOnlyList<(string Url, long Generation)>? generations = null)
     {
-        if (admission != null) return _lease.RunStoreWrite(admission, PruneSupersededMediaCore);
+        if (admission != null) return _lease.RunStoreWrite(admission, Prune);
         using ProfileAdmissionToken local = _lease.Admission.EnterStoreWriter();
-        return _lease.RunStoreWrite(local, PruneSupersededMediaCore);
+        return _lease.RunStoreWrite(local, Prune);
+
+        WorkJournalPrune Prune() => PruneSupersededMediaCore(generations);
     }
 
-    private WorkJournalPrune PruneSupersededMediaCore()
+    private WorkJournalPrune PruneSupersededMediaCore(IReadOnlyList<(string Url, long Generation)>? generations)
     {
         string backup = Path.Combine(_lease.ProfileDirectory, PruneBackupFileName);
         string partial = backup + ".tmp";
         try
         {
+            generations ??= LoadReadableResources().Resources.Where(resource => resource.Generation > 1)
+                .Select(resource => (resource.Url, resource.Generation)).ToArray();
             using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
             // IMMEDIATE: the reserved lock admits readers (the copy below) but no other writer,
             // so the copy and the deletion see the same rows. Disposal without commit rolls back.
             using SqliteTransaction transaction = db.BeginTransaction();
             List<(string Url, long Generation, bool IsThread)> owners = new();
-            using (SqliteCommand command = db.CreateCommand())
-            {
-                command.Transaction = transaction;
-                command.CommandText = "SELECT url,payload FROM work_resources ORDER BY url";
-                using SqliteDataReader reader = command.ExecuteReader();
-                while (reader.Read())
-                {
-                    string url = reader.GetString(0);
-                    try
-                    {
-                        WorkResource resource = ReadShared<WorkResource>(reader.GetString(1), url);
-                        owners.Add((url, resource.Generation, resource.IsThread));
-                    }
-                    catch (Exception exception) when (exception is InvalidDataException or JsonException) { }
-                }
-            }
             long superseded = 0;
             using (SqliteCommand count = db.CreateCommand())
             {
                 count.Transaction = transaction;
                 count.CommandText = "SELECT COUNT(*) FROM work_media WHERE resource_url=$url AND generation<$generation";
                 SqliteParameter url = count.Parameters.Add("$url", SqliteType.Text), generation = count.Parameters.Add("$generation", SqliteType.Integer);
-                foreach (var owner in owners)
+                foreach (var candidate in generations)
                 {
-                    url.Value = owner.Url; generation.Value = owner.Generation;
-                    superseded += (long)count.ExecuteScalar()!;
+                    url.Value = candidate.Url; generation.Value = candidate.Generation;
+                    long rows = (long)count.ExecuteScalar()!;
+                    if (rows == 0) continue;
+                    try
+                    {
+                        WorkResource? owner = FindResource(db, transaction, candidate.Url);
+                        if (owner?.Generation != candidate.Generation) continue;
+                        owners.Add((owner.Url, owner.Generation, owner.IsThread));
+                        superseded += rows;
+                    }
+                    catch (Exception exception) when (exception is InvalidDataException or JsonException) { }
                 }
             }
             if (superseded == 0)

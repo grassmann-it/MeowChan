@@ -361,12 +361,13 @@ public sealed partial class Registry : IAsyncDisposable
     {
         using ProfileAdmissionToken? admission = EnterRegistryWriter();
         await RestoreAdmittedAsync(admission).ConfigureAwait(false);
+        await ScheduleStartupJournalPrune().ConfigureAwait(false);
     }
 
     internal async Task RestoreAdmittedAsync(ProfileAdmissionToken? admission, CancellationToken token = default)
     {
         ValidateRegistryAdmission(admission);
-        // Prune, restore and BindWork reuse identical payloads that fit the startup budget.
+        // Restore and BindWork reuse identical payloads that fit the startup budget.
         using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
@@ -389,11 +390,6 @@ public sealed partial class Registry : IAsyncDisposable
             Dictionary<string, string> canonicalUrls = new Dictionary<string, string>(StringComparer.Ordinal);
             HashSet<string> threads = NormalizeRestoredUrls(loaded.Snapshot.ThreadUrls, true, resources, canonicalUrls, warnings);
             HashSet<string> boards = NormalizeRestoredUrls(loaded.Snapshot.BoardUrls, false, resources, canonicalUrls, warnings);
-            // Once per session, before any watch is bound or a generation changes (the gate is held).
-            // Off the caller's thread: an effective run copies the whole journal first.
-            if (_workStore is WorkStateStore journalStore
-                && (await Task.Run(() => journalStore.PruneSupersededMedia(admission), token).ConfigureAwait(false)).Warning is { } pruneWarning)
-                warnings.Add(pruneWarning);
             WorkResourceLoad journal = _workStore == null ? new WorkResourceLoad(Array.Empty<WorkResource>(), Array.Empty<UnreadableWorkRow>())
                 : WorkStateAccess.For(_workStore).LoadReadableResources();
             HashSet<string> unreadable = journal.Unreadable.Select(row => row.Url).ToHashSet(StringComparer.Ordinal);
@@ -530,6 +526,10 @@ public sealed partial class Registry : IAsyncDisposable
             // could not be re-admitted. Unfinished one-time archives keep it for their retry.
             foreach (ResourceKey key in _workResources.Keys.ToArray())
                 _workResources[key] = _workResources[key].RuntimeCopy();
+            if (_workStore is WorkStateStore)
+                lock (_state)
+                    _startupPruneGenerations = journal.Resources.Where(resource => resource.Generation > 1)
+                        .Select(resource => (resource.Url, resource.Generation)).ToArray();
         }
         finally { _gate.Release(); }
         foreach (string warning in warnings) Warn(warning);
@@ -1215,12 +1215,13 @@ public sealed partial class Registry : IAsyncDisposable
         await ReleaseStoppedEpochAsync().ConfigureAwait(false);
     }
 
-    private bool Track(Func<ProfileAdmissionToken?, Task> operation, ProfileProducerEpoch? expectedEpoch = null)
+    private bool Track(Func<ProfileAdmissionToken?, Task> operation, ProfileProducerEpoch? expectedEpoch = null,
+        TaskCompletionSource? completion = null)
     {
         lock (_state)
         {
             if (!_producerIngress || _stopping || BoundProfileLease != null && _producerEpoch == null || expectedEpoch != null && !ReferenceEquals(expectedEpoch, _producerEpoch)) return false;
-            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
             _backgroundTasks.Add(completion.Task); // Registration precedes dispatch and close.
             _ = RunTrackedAsync(_producerEpoch, operation, completion);
             return true;

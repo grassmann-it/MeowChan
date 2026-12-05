@@ -16,7 +16,7 @@ public sealed class WorkStatePruneTests
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task StartupRemovesOnlySupersededMediaAndKeepsABackup()
+    public async Task AfterStartupReadyPruneRemovesOnlySupersededMediaAndKeepsABackup()
     {
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -26,7 +26,16 @@ public sealed class WorkStatePruneTests
         Assert.Equal(12, before.Length);
         string[] resources = ResourceRows(Journal(directory.Path));
 
-        await WithStartedRegistryAsync(directory.Path, lease, work);
+        string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
+        bool prunedWhileReady = false;
+        work.PruneDeleteObserver = _ => prunedWhileReady = lease.Admission.Phase == ProfileAdmissionPhase.Ready;
+        await WithStartedRegistryAsync(directory.Path, lease, work, beforeReady: () =>
+        {
+            Assert.False(File.Exists(backup));
+            Assert.Equal(before, MediaKeys(Journal(directory.Path)));
+            return Task.CompletedTask;
+        });
+        Assert.True(prunedWhileReady);
 
         Assert.Equal(new[]
         {
@@ -35,7 +44,6 @@ public sealed class WorkStatePruneTests
         }.Order(StringComparer.Ordinal), MediaKeys(Journal(directory.Path)));
         Assert.Equal(resources, ResourceRows(Journal(directory.Path)));
         // The backup is a complete pre-deletion database that opens as a work journal.
-        string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
         Assert.Equal(before, MediaKeys(backup));
         Assert.Equal(resources, ResourceRows(backup));
         Assert.Equal("ok", QuickCheck(backup));
@@ -294,6 +302,28 @@ public sealed class WorkStatePruneTests
         Assert.Empty(Directory.EnumerateFiles(directory.Path, "work-state.before-prune*"));
     }
 
+    [Fact]
+    public void DeferredPruneUsesStartupGenerationsAndKeepsAnOwnerThatChangedOrBecameUnreadable()
+    {
+        using TempDirectory directory = new();
+        using ProfileLease lease = ProfileLease.Acquire(directory.Path);
+        WorkStateStore work = new(directory.Path, lease);
+        Seed(work, directory.Path);
+        Commit(work, directory.Path, "https://stub.test/g/thread/206", 3, WorkIntent.Completed, "a");
+        var generations = work.LoadReadableResources().Resources.Select(resource => (resource.Url, resource.Generation)).ToArray();
+        Commit(work, directory.Path, Watching, 4, WorkIntent.Watching, "c");
+        Execute(directory.Path, "UPDATE work_resources SET payload='null' WHERE url=$url", ("$url", Suppressed));
+        long parses = work.PayloadParses;
+
+        Assert.Equal(new WorkJournalPrune(1, null), work.PruneSupersededMedia(null, generations));
+
+        Assert.Equal(parses + 2, work.PayloadParses);
+        string[] retained = MediaKeys(Journal(directory.Path));
+        Assert.Contains(Watching + "|1|a", retained);
+        Assert.Contains(Suppressed + "|3|a", retained);
+        Assert.DoesNotContain(Completed + "|1|a", retained);
+    }
+
     // Journals written by earlier builds: version 1 (current layout) and version 0 (before the variant column).
     [Theory]
     [InlineData(1)]
@@ -344,14 +374,16 @@ public sealed class WorkStatePruneTests
     }
 
     private static async Task WithStartedRegistryAsync(string directory, ProfileLease lease, WorkStateStore work,
-        Func<Registry, Task>? exercise = null)
+        Func<Registry, Task>? exercise = null, Func<Task>? beforeReady = null)
     {
         using StubImageBoard provider = new();
         await using DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory, TimeSpan.FromMinutes(1), 60,
             new SessionStore(directory, lease), workStore: work);
+        registry.BeforeStandaloneStartupReadyForTests = beforeReady;
         await registry.StartAsync(lease);
+        await registry.ScheduleStartupJournalPrune();
         if (exercise != null) await exercise(registry);
     }
 

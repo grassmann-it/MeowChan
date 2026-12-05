@@ -71,6 +71,11 @@ public partial class SettingsEditor
             Config.CompletedMediaVerificationReadMiBPerMinuteMaximum,
             config => config.CompletedMediaVerificationReadMiBPerMinute, (config, value) => config.CompletedMediaVerificationReadMiBPerMinute = value,
             "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.FolderSourceHashReadMiBPerMinute), "budgets.folderSourceReadBudget",
+            Config.FolderSourceHashReadMiBPerMinuteDefault, Config.FolderSourceHashReadMiBPerMinuteMinimum,
+            Config.FolderSourceHashReadMiBPerMinuteMaximum,
+            config => config.FolderSourceHashReadMiBPerMinute, (config, value) => config.FolderSourceHashReadMiBPerMinute = value,
+            "settings.unitMiB", before: FolderSourceBackgroundHashingRow);
         AddCatalogLimitRow(nameof(Config.HostRecoverySeconds), "budgets.hostRecoverySeconds",
             Config.HostRecoverySecondsDefault, Config.HostRecoverySecondsMinimum, Config.HostRecoverySecondsMaximum,
             config => config.HostRecoverySeconds, (config, value) => config.HostRecoverySeconds = value, "settings.unitSeconds");
@@ -107,7 +112,7 @@ public partial class SettingsEditor
     }
 
     private void AddCatalogLimitRow(string name, string key, int defaultValue, int minimum, int maximum,
-        Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount")
+        Func<Config, int> read, Action<Config, int> write, string unitKey = "settings.unitCount", Control? before = null)
     {
         SettingsNumberInput input = new() { Name = name + "Input", Minimum = minimum, Maximum = maximum };
         input.PropertyChanged += (_, change) =>
@@ -130,8 +135,9 @@ public partial class SettingsEditor
         AutomationProperties.SetLabeledBy(input, label);
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         StackPanel editor = new() { Spacing = 4, Children = { input, error } };
-        Controls rows = SettingsLimitsBody.Children;
-        rows.Insert(rows.IndexOf(LimitsQuickTagHeading), SettingsRowFactory.Create([label, hint], editor));
+        Control anchor = before ?? LimitsQuickTagHeading;
+        Controls rows = before == null ? SettingsLimitsBody.Children : ((Panel)anchor.Parent!).Children;
+        rows.Insert(rows.IndexOf(anchor), SettingsRowFactory.Create([label, hint], editor));
         _catalogLimitRows.Add(new(input, label, hint, error, key, defaultValue, minimum, maximum, read, write, unitKey));
     }
 
