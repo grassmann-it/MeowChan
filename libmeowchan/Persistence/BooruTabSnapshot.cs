@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using MeowChan.Archive;
 using MeowChan.Booru;
 
 namespace MeowChan.Persistence;
@@ -159,7 +160,7 @@ internal static class BooruTabSnapshot
             bool changed = BooruTabDocument.Normalize(document);
             BooruContentProfileSnapshot content = BooruContentProfileStore.ReadForSnapshot(root);
             if (BooruTabDocument.RedactsCachedRows(content.State))
-                changed |= BooruTabDocument.RedactCachedRows(document, content.Filter);
+                changed |= BooruTabDocument.RedactCachedRows(document, content.Filter, ReadCatalogForSnapshot(root));
             if (!changed) continue;
             SnapshotReplacement clean = tabs.Replace(document, BooruTabDocument.MaximumFileBytes);
             replacements.Add(name, clean);
@@ -177,6 +178,23 @@ internal static class BooruTabSnapshot
             if (changed) replacements.Add(name, titles.Replace(metadata, BooruTabDocument.MaximumTitlesBytes));
         }
         return replacements;
+    }
+
+    // Saved rows may predate a rating upgrade or an unconfirmed observation of the profile's catalog. A damaged
+    // catalog or fence cannot vouch for any row: the copy then keeps only the row identities.
+    private static BooruCatalogSnapshot? ReadCatalogForSnapshot(string root)
+    {
+        try
+        {
+            return BooruCatalogStore.ReadForSnapshot(root) with
+            {
+                ContentUnconfirmed = BooruPendingContentStore.ReadForSnapshot(root)
+            };
+        }
+        catch (Exception error) when (error is InvalidDataException or ProfileDocumentTooLargeException)
+        {
+            return null;
+        }
     }
 
     private static JsonObject? ReadTitles(string text)

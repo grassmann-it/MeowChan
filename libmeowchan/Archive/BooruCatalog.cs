@@ -291,6 +291,16 @@ internal sealed record BooruCatalogSnapshot(
     internal BooruPostRecord? VisiblePost(BooruPostKey identity) =>
         TryGetPost(identity) is { } record && CheckContent(record.Post).IsAllowed ? record : null;
 
+    /// <summary>
+    /// A cached claim (a saved tab row) checked against the newer evidence of this catalog: stored content fields replace the
+    /// cached ones, and the pending fence and held observations of a presentation snapshot apply as well.
+    /// </summary>
+    internal bool AllowsCachedClaim(BooruPostClaim cached, BooruContentFilter? filter)
+    {
+        BooruPostClaim merged = TryGetPost(cached.Identity)?.Post is { } stored ? cached.WithContent(stored, stored.Fields) : cached;
+        return CheckContent(merged, filter).IsAllowed;
+    }
+
     // Retain the original schema for Danbooru-only profiles until they actually contain a scoped identity.
     internal const int CurrentSchemaVersion = 1;
     internal const int ScopedIdentitySchemaVersion = 2;
@@ -1605,7 +1615,23 @@ internal sealed class BooruCatalogStore
         return true;
     }
 
-    private BooruCatalogSnapshot Parse(byte[] bytes)
+    private BooruCatalogSnapshot Parse(byte[] bytes) => Parse(bytes, _json);
+
+    private static readonly JsonSerializerOptions SnapshotJson = CreateJsonOptions();
+
+    /// <summary>
+    /// The catalog of a profile copy whose owner already holds or never needs the lease (snapshot capture and restore).
+    /// A missing file is the empty catalog; damage throws <see cref="InvalidDataException"/>.
+    /// </summary>
+    internal static BooruCatalogSnapshot ReadForSnapshot(string profile)
+    {
+        byte[] bytes;
+        try { bytes = ReadBounded(Path.Combine(profile, FileName)); }
+        catch (FileNotFoundException) { return BooruCatalogSnapshot.Empty; }
+        return Parse(bytes, SnapshotJson);
+    }
+
+    private static BooruCatalogSnapshot Parse(byte[] bytes, JsonSerializerOptions json)
     {
         if (bytes.Length > MaximumDocumentBytes)
             throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
@@ -1613,14 +1639,14 @@ internal sealed class BooruCatalogStore
         {
             // Fails closed like any other damage: the serializer keeps the last of two equal names, so a second "posts"
             // would replace the whole catalog with an empty one, and this store has no backup to fall back to.
-            if (JsonDuplicateProperties.Any(bytes, _json.MaxDepth))
+            if (JsonDuplicateProperties.Any(bytes, json.MaxDepth))
                 throw new InvalidDataException("The Booru catalog repeats a property.");
             // The DTOs retain caller-friendly null-to-empty normalization for programmatic construction. That
             // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
             // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw
             // document first; missing keys keep their existing required/additive-key semantics below.
             RejectExplicitNullCollections(bytes);
-            BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
+            BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
             return FreezeSnapshot(value);

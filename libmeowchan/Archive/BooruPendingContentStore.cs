@@ -393,8 +393,34 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
     private Dictionary<BooruPostKey, BooruPostClaimPresence> Load()
     {
         if (_pending is { } current) return current;
+        Dictionary<BooruPostKey, BooruPostClaimPresence> result = Read(_path);
+        Volatile.Write(ref _pending, result);
+        return result;
+    }
+
+    /// <summary>
+    /// The fence of a profile copy whose owner holds the source or reads an immutable backup: posts with unconfirmed
+    /// fields, a legacy global marker or a request marker of their scope count as unconfirmed. A damaged fence throws.
+    /// </summary>
+    internal static Func<BooruPostKey, bool> ReadForSnapshot(string profile)
+    {
+        Dictionary<BooruPostKey, BooruPostClaimPresence> pending = Read(Path.Combine(profile, FileName));
+        bool legacy = RegularProfileFile.ReadBoundedText(Path.Combine(profile, ProcessingFile), 64) is not null;
+        Dictionary<(string, string), MarkerScope> markers = new();
+        return key =>
+        {
+            if (legacy || pending.ContainsKey(key)) return true;
+            var scope = (key.SourceId, key.InstanceId);
+            if (!markers.TryGetValue(scope, out MarkerScope? marker))
+                markers[scope] = marker = ReadMarker(MarkerPath(profile, key.SourceId, key.InstanceId));
+            return marker.Covers(key.PostId);
+        };
+    }
+
+    private static Dictionary<BooruPostKey, BooruPostClaimPresence> Read(string path)
+    {
         Dictionary<BooruPostKey, BooruPostClaimPresence> result = new();
-        if (RegularProfileFile.ReadBoundedText(_path, MaximumBytes) is { } json)
+        if (RegularProfileFile.ReadBoundedText(path, MaximumBytes) is { } json)
         {
             try
             {
@@ -407,7 +433,6 @@ internal sealed class BooruPendingContentStore(ProfileLease lease)
             }
             catch (JsonException error) { throw new InvalidDataException("Invalid pending Booru content observations.", error); }
         }
-        Volatile.Write(ref _pending, result);
         return result;
     }
 }
