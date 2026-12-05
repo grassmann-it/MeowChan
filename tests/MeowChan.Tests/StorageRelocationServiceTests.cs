@@ -822,6 +822,80 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task LegacyJournalMigratesVolumesBeforeRemountAndStillRefusesUnverifiedLegacyRemount()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using TempDirectory temp = new();
+        string source;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            source = await f.SeedAsync(First);
+            f.PutWork(First, source, MediaWorkStatus.Succeeded);
+            f.CurrentRoot = f.Target;
+            f.Service.BeforePublishForTests = _ => throw new IOException("Interrupted before target publish");
+            Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+            var store = new StorageRelocationJournal(f.Lease);
+            var journal = Assert.IsType<RelocationJournal>(store.Read());
+            using var writer = f.Lease.Admission.EnterStoreWriter();
+            // Simulate a pre-volume journal created by an older build.
+            store.Write(journal with { TargetVolume = null, ProfileVolume = null }, writer);
+        }
+
+        // Startup on the original mount verifies strict identity and records the durable volume IDs once.
+        await using (Fixture migrated = await Fixture.OpenAsync(temp.Path, configuredTarget: true))
+        {
+            var store = new StorageRelocationJournal(migrated.Lease);
+            var journal = Assert.IsType<RelocationJournal>(store.Read());
+            var stage = Assert.IsType<RelocationStage>(journal.Current);
+            Assert.Equal(DownloadVolumeIdentity.Read(migrated.Profile, true), journal.ProfileVolume);
+            Assert.Equal(DownloadVolumeIdentity.Read(migrated.Target, true), journal.TargetVolume);
+            Assert.NotNull(journal.ProfileVolume);
+            Assert.NotNull(journal.TargetVolume);
+
+            // Simulate a subsequent Linux remount that renumbers both profile and target devices.
+            using var writer = migrated.Lease.Admission.EnterStoreWriter();
+            store.Write(journal with
+            {
+                ProfileIdentity = OldDevice(journal.ProfileIdentity),
+                TargetIdentity = OldDevice(journal.TargetIdentity),
+                Current = stage with { TargetIdentity = OldDevice(stage.TargetIdentity) }
+            }, writer);
+        }
+
+        await using (Fixture remounted = await Fixture.OpenAsync(temp.Path, configuredTarget: true))
+        {
+            StorageRelocationStatus? status = await remounted.Service.GetStatusAsync();
+            Assert.NotNull(status);
+            Assert.Equal(StorageRelocationState.Completed, (await remounted.Service.ResumeAsync()).State);
+            Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine((await remounted.DirectoryOfAsync(First))!, Path.GetFileName(source))));
+        }
+
+        // Without prior migration, a legacy journal whose device already changed must remain rejected.
+        using TempDirectory unmigrated = new();
+        await using (Fixture f = await Fixture.OpenAsync(unmigrated.Path))
+        {
+            string unmigratedSource = await f.SeedAsync(First);
+            f.PutWork(First, unmigratedSource, MediaWorkStatus.Succeeded);
+            f.CurrentRoot = f.Target;
+            f.Service.AfterSwitchMarkerForTests = () => throw new IOException("Interrupted after Switching");
+            Assert.Equal(StorageRelocationState.Blocked, (await f.Service.StartAsync(f.Select(First))).State);
+            var store = new StorageRelocationJournal(f.Lease);
+            var journal = Assert.IsType<RelocationJournal>(store.Read());
+            var stage = Assert.IsType<RelocationStage>(journal.Current);
+            using var writer = f.Lease.Admission.EnterStoreWriter();
+            store.Write(journal with
+            {
+                TargetVolume = null,
+                TargetIdentity = OldDevice(journal.TargetIdentity),
+                Current = stage with { TargetIdentity = OldDevice(stage.TargetIdentity) }
+            }, writer);
+        }
+        await Assert.ThrowsAsync<StorageRelocationTargetRecoveryException>(() => Fixture.OpenAsync(unmigrated.Path, configuredTarget: true));
+
+        static string OldDevice(string token) => "ffffffffffffffff" + token[16..];
+    }
+
+    [Fact]
     public async Task CurrentAndFreshlySelectedDestinationPreviewsRequireTheVerifiedVolume()
     {
         using TempDirectory temp = new();

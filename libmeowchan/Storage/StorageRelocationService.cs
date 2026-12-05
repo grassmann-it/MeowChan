@@ -195,6 +195,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         Volatile.Write(ref _status, journal);
         if (journal.Current is { Switching: true } stage)
         {
+            journal = TryMigrateLegacyVolumes(journal);
             // Complete partial metadata publication before opening producers or
             // catalog readers. A missing/replaced target leaves the startup fence in place.
             try
@@ -219,9 +220,34 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     "The recorded profile identity could not be verified. The relocation files remain in place.")]
             });
         }
-        else if (journal.State is StorageRelocationState.Copying or StorageRelocationState.Switching)
-            Save(journal with { State = StorageRelocationState.Paused }, admission);
+        else
+        {
+            RelocationJournal migrated = TryMigrateLegacyVolumes(journal);
+            if (migrated.State is StorageRelocationState.Copying or StorageRelocationState.Switching)
+                Save(migrated with { State = StorageRelocationState.Paused }, admission);
+            else if (!ReferenceEquals(migrated, journal))
+                Save(migrated, admission);
+        }
     }, token);
+
+    // One-time upgrade for pre-volume journals while the original device+inode identity still matches strictly.
+    private RelocationJournal TryMigrateLegacyVolumes(RelocationJournal journal)
+    {
+        if (journal.State == StorageRelocationState.Completed
+            || (journal.ProfileVolume != null && journal.TargetVolume != null))
+            return journal;
+        string? profileVolume = journal.ProfileVolume;
+        if (profileVolume == null
+            && ProfileDirectoryIdentity.TryCapture(_lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity)
+            profileVolume = DownloadVolumeIdentity.Read(_lease.ProfileDirectory, requireExistingDirectory: true);
+        string? targetVolume = journal.TargetVolume;
+        if (targetVolume == null
+            && StorageRelocationPaths.Exists(journal.Request.DestinationRoot)
+            && ProfileDirectoryIdentity.TryCapture(journal.Request.DestinationRoot)?.RelocationToken == journal.TargetIdentity)
+            targetVolume = DownloadVolumeIdentity.Read(journal.Request.DestinationRoot, requireExistingDirectory: true);
+        return profileVolume == journal.ProfileVolume && targetVolume == journal.TargetVolume
+            ? journal : journal with { ProfileVolume = profileVolume, TargetVolume = targetVolume };
+    }
 
     internal void StartFollowUp()
     {
@@ -331,6 +357,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         StorageRelocationRequest request = journal.Request;
         RequireCurrentDestination(request);
         StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, journal.TargetIdentity, journal.TargetVolume);
+        journal = TryMigrateLegacyVolumes(journal);
         if (journal.Current is { Switching: true } interrupted)
         {
             journal = FinishSwitch(journal, interrupted, admission, token, reserveTransfer: true);
@@ -534,7 +561,9 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             finally
             {
                 // In particular, do not clean a similarly named file on a replacement volume.
-                if (ProfileDirectoryIdentity.TryCapture(part)?.RelocationToken == stage.TargetIdentity)
+                if ((journal.TargetVolume == null || DownloadVolumeIdentity.Read(part, requireExistingDirectory: true) == journal.TargetVolume)
+                    && ProfileDirectoryIdentity.TryCapture(part)?.MatchesRelocationToken(stage.TargetIdentity,
+                        confirmedVolume: journal.TargetVolume != null) == true)
                     File.Delete(temporary);
             }
         }
@@ -952,8 +981,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     {
         long switched = journal.Completed.Sum(stage => stage.Bytes);
         long released = journal.Completed.Where(stage => stage.Released).Sum(stage => stage.Bytes);
-        Guid? epoch = ProfileDirectoryIdentity.TryCapture(_lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity
-            ? _ownership.CurrentEpoch() : null;
+        Guid? epoch = _journal.IsOwner(journal) ? _ownership.CurrentEpoch() : null;
         bool IsOwned(RelocationStage stage) => epoch != null && stage.SourceOwnership == epoch;
         bool canRelease = OperatingSystem.IsWindows() && journal.Completed.Any(stage => !stage.Released
             && stage.GalleryMetadataRecoveryIssue == null && stage.CatalogRecoveryIssue == null && IsOwned(stage));
