@@ -949,7 +949,7 @@ def plugin_state(active=True):
             ('uboachan', 'vichan', False), ('wizchan', 'vichan', True), ('dobrochan', 'vichan', False),
             ('zzzchan', 'jschan', True))]
     sources = sorted([row['SourceId'] for row in family_sites] + ['2ch', '4chan', '8kun', 'bbwchan', 'capybarachan',
-                                                                'endchan', 'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
+                                                                'endchan', 'eightchanmoe', 'fchan', 'kohlchan', 'magrathea', 'sevenchan'])
     return {'Revision': 1, 'Warnings': [], 'Sources': sources, 'Plugins': required, 'FamilySites': family_sites,
             'DobrochanOptIn': {'Status': 'ConfirmationRequired', 'PluginOwnerId': 'meowchan.source.vichan',
                                'SourceId': 'dobrochan', 'RequestsMismatchPermission': False, 'IsGranted': False}}
@@ -1055,7 +1055,7 @@ class PostCheckTests(unittest.TestCase):
         lines = self.check()
         self.assertTrue(lines[0].startswith('WRITES OK') and 'private-tags.v1.bak' in lines[0] and 'byte-identical' in lines[0])
         self.assertTrue(lines[2].startswith('PLUGINS OK') and 'starts=7' in lines[2])
-        self.assertIn('legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in', lines[2])
+        self.assertIn('legacy-retired=6,backed-up sources=18,unique dobrochan=opt-in', lines[2])
 
     def test_writeback_requires_the_new_layout_default_and_preserves_a_custom_width(self):
         before = self.writes / 'snapshot-before/settings.json'

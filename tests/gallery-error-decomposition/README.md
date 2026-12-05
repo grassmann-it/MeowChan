@@ -104,13 +104,16 @@ Original reference provenance: `GalleryErrorInteractionChecks.cs` at full commit
 `ba1842af424bc1275ec0d440fa89be009f7a072f`, after native pointer fix `ef5de36a4`.
 Reviewed amendment after ARM run `43938129569`, job `133548071463`: based on
 `b3339ec86`, only `EnterClosingRootAsync` changes in the implementation suffix.
-The amended source is identified by Git content blob `dbd46fffb7f9a86fd5d71913c9b6ffa79f1ae6c5`
-(identifier only; no Git lookup at test time). The preflight now accepts a live
-local hit when the top-level snapshot disagrees, matching `MediaNativeInput`.
-Both native motion acknowledgements now additionally require the actual event
-source in the target subtree and `target.IsPointerOver`. Screen containment,
-activation, two coordinates, two-second delivery deadlines, final footer/root
-over-state and terminal retirement assertions remain unchanged.
+Later reviewed updates (`4077eb868`, `3cfb61f15`, `3e3f2b1d7`) added deterministic
+`await using` disposal for `GalleryViewer`/`GalleryVideoPlayer`/`DesktopSessionHost`/`MainWindow`
+fixtures, explicitly activated layout roots before resizing, resolved live painted
+`GalleryMore`/`GalleryVideoPlayPause` targets via `WaitForNativeTargetAsync`, and
+moved `EnterClosingRootAsync` to dynamic target resolution (`native.MoveAsync(resolveTarget, ...)`)
+while retaining all 4 layout-root cases, all 3 footer heights (`180/280/180`),
+working-area containment, target-subtree native motion delivery with 2-second timeout,
+`footer.IsPointerOver && pointerRoot.IsPointerOver`, all 4 notification cases, and all
+failure/reader-return assertions. The current reviewed source is identified by Git content
+blob `360b7642600aa53b4e73f2473b1ed88f6ccce992` (identifier only; no Git lookup at test time).
 
 The reference covers the suffix beginning at the exact `BOUNDARY` declaration in
 `check_contract.py` through EOF. Decode as UTF-8 with universal-newline
@@ -118,7 +121,7 @@ normalization, then encode as UTF-8 and hash with SHA-256. Thus CRLF checkouts a
 LF source archives agree. Expected digest:
 
 ```text
-30e0249daba7892eb73f24fa429487bc7b5857f7dc00d2bd868bdc1d7a1ada98
+a3f29ce3939ae8f0b81e930858e4e85daf803362c3bc3a75b4a2ea3cb297f21f
 ```
 
 The digest is checked in, not obtained from Git at test time. It protects the
