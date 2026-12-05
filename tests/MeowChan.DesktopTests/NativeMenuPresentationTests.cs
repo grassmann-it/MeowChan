@@ -185,6 +185,30 @@ public sealed class NativeMenuPresentationTests
         item.Icon = null; // Only this caller owns and disposes its source; no shared icon was handed to it.
     });
 
+    [Fact]
+    public void MacNativeIconsFollowSystemAppearanceOverAppTheme() => WithApplication(app =>
+    {
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: true, PlatformThemeVariant.Dark, ThemeVariant.Light));
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: true, PlatformThemeVariant.Light, ThemeVariant.Dark));
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: true, platformTheme: null, ThemeVariant.Dark));
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: true, platformTheme: null, ThemeVariant.Light));
+
+        Assert.False(CommandBindings.UseDarkNativeIcons(isMacOS: false, PlatformThemeVariant.Dark, ThemeVariant.Light));
+        Assert.True(CommandBindings.UseDarkNativeIcons(isMacOS: false, PlatformThemeVariant.Light, ThemeVariant.Dark));
+
+        NativeMenuItem item = new();
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Bitmap light = Assert.IsType<Bitmap>(item.Icon);
+        int changes = 0;
+        item.PropertyChanged += (_, e) => { if (e.Property == NativeMenuItem.IconProperty) changes++; };
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Assert.Equal(0, changes);
+        app.RequestedThemeVariant = ThemeVariant.Dark;
+        CommandBindings.RefreshNativeIcon(item, "media.export-original");
+        Assert.NotSame(light, item.Icon);
+        Assert.Equal(1, changes);
+    });
+
     private static void AssertToneAndAlpha(Bitmap bitmap, string id, byte tone)
     {
         using Stream source = AssetLoader.Open(new Uri(CommandBindings.IconUri(CommandCatalog.Get(id).Icon)));

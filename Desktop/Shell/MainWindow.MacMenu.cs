@@ -6,6 +6,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -23,7 +25,9 @@ public partial class MainWindow
     // Titles of the top menus and submenus that follow the language: one handler on the static Texts.Changed for the
     // whole menu bar, removed when the window goes away (the menu tree must not outlive its window through Texts).
     private readonly List<(NativeMenuItem Item, string Key)> _macMenuTitles = new();
+    private readonly List<(NativeMenuItem Item, string CommandId)> _macMenuIcons = new();
     private EventHandler? _macMenuTextsChanged;
+    private IPlatformSettings? _macMenuPlatformSettings;
 
     private void InstallMacMenu()
     {
@@ -34,6 +38,9 @@ public partial class MainWindow
             NativeMenu.SetMenu(this, _macMenu);
             _macMenuTextsChanged = (_, _) => RefreshMacMenuTitles();
             Texts.Changed += _macMenuTextsChanged;
+            _macMenuPlatformSettings = Avalonia.Application.Current?.PlatformSettings;
+            if (_macMenuPlatformSettings != null)
+                _macMenuPlatformSettings.ColorValuesChanged += OnMacMenuColorValuesChanged;
         }
         catch (Exception error)
         {
@@ -49,12 +56,26 @@ public partial class MainWindow
         foreach ((NativeMenuItem item, string key) in _macMenuTitles) item.Header = Texts.T(key);
     }
 
+    private void OnMacMenuColorValuesChanged(object? sender, PlatformColorValues values) =>
+        Dispatcher.UIThread.Post(RefreshMacMenuIcons);
+
+    private void RefreshMacMenuIcons()
+    {
+        if (_isClosing || _macMenu == null) return;
+        foreach ((NativeMenuItem item, string commandId) in _macMenuIcons)
+            CommandBindings.RefreshNativeIcon(item, commandId);
+    }
+
     /// <summary>Stops following the language and drops the menu bar; called when the window is closed.</summary>
     private void DisposeMacMenu()
     {
         if (_macMenuTextsChanged is { } handler) Texts.Changed -= handler;
         _macMenuTextsChanged = null;
+        if (_macMenuPlatformSettings != null)
+            _macMenuPlatformSettings.ColorValuesChanged -= OnMacMenuColorValuesChanged;
+        _macMenuPlatformSettings = null;
         _macMenuTitles.Clear();
+        _macMenuIcons.Clear();
         _macProfileMenu = null;
     }
 
@@ -80,7 +101,11 @@ public partial class MainWindow
             {
                 string submenuKey = node.TitleKey!;
                 NativeMenuItem submenu = new(Texts.T(submenuKey)) { Menu = BuildMacMenuItems(node.Items!) };
-                if (node.IconCommandId is { } iconCommand) CommandBindings.ApplyNativeIcon(submenu, iconCommand);
+                if (node.IconCommandId is { } iconCommand)
+                {
+                    CommandBindings.ApplyNativeIcon(submenu, iconCommand);
+                    _macMenuIcons.Add((submenu, iconCommand));
+                }
                 if (submenuKey == "profile.menu") _macProfileMenu = submenu.Menu;
                 _macMenuTitles.Add((submenu, submenuKey));
                 menu.Items.Add(submenu);
@@ -90,6 +115,7 @@ public partial class MainWindow
             NativeMenuItem item = CommandBindings.CreateNativeMenuItem(node.CommandId!, () => RunMacMenuNode(captured),
                 () => CanRunMacMenuNode(captured), () => MacMenuModel.Title(captured),
                 () => MacMenuModel.Shortcut(ShortcutService.Current, captured));
+            _macMenuIcons.Add((item, node.CommandId!));
             menu.Items.Add(item);
         }
         return menu;
@@ -116,6 +142,7 @@ public partial class MainWindow
         if (_macProfileMenu is not { } menu) return null;
         NativeMenuItem item = new();
         CommandBindings.ApplyNativeIcon(item, "plugins.rollback");
+        _macMenuIcons.Add((item, "plugins.rollback"));
         item.Click += (_, _) =>
         {
             if (CanUseProfiles) MeowChan.Desktop.OpenActions.Start(open, "profile.upgrade.return");

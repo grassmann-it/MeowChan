@@ -510,10 +510,23 @@ public static class CommandBindings
 
     public static string IconUri(string icon) => "avares://MeowChan/Assets/icons/feather/masks/" + icon + ".png";
 
+    internal static bool UseDarkNativeIcons(bool isMacOS, PlatformThemeVariant? platformTheme, Avalonia.Styling.ThemeVariant? appTheme) =>
+        isMacOS && platformTheme is { } system
+            ? system == PlatformThemeVariant.Dark
+            : MeowChan.Desktop.Theming.ThemePreference.IsDark(appTheme);
+
+    internal static void RefreshNativeIcon(NativeMenuItem item, string id)
+    {
+        Bitmap icon = NativeIcon(id);
+        if (!ReferenceEquals(item.Icon, icon)) item.Icon = icon;
+    }
+
     private static Bitmap NativeIcon(string id)
     {
         string maskName = CommandCatalog.Get(id).Icon;
-        bool dark = MeowChan.Desktop.Theming.ThemePreference.IsDark(Application.Current?.ActualThemeVariant);
+        bool dark = UseDarkNativeIcons(OperatingSystem.IsMacOS(),
+            Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant,
+            Application.Current?.ActualThemeVariant);
         lock (NativeIcons)
         {
             if (NativeIcons.TryGetValue((maskName, dark), out Bitmap? cached)) return cached;
