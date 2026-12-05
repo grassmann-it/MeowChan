@@ -69,7 +69,12 @@ public sealed class BooruMediaSidebarBooruDataTests
         BooruFieldPresence fields = post.Fields;
         if (!scored) fields &= ~BooruFieldPresence.Score;
         if (!tagged) fields &= ~BooruFieldPresence.Tags;
-        BooruPostView row = BooruPostView.From(post with { Fields = fields });
+        BooruPostView row = BooruPostView.From(post with
+        {
+            Fields = fields,
+            Score = scored ? post.Score : null,
+            Tags = tagged ? post.Tags : null
+        });
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, row)));
         Search(model, view);
@@ -96,7 +101,12 @@ public sealed class BooruMediaSidebarBooruDataTests
         InWindow((harness, model, view, window) =>
         {
             BooruPost post = BooruUiFixtures.Post("101", rating: rating, rawRating: raw, score: -7).Post;
-            BooruPostView row = BooruPostView.From(post with { RawRating = raw, Fields = post.Fields & ~BooruFieldPresence.Tags });
+            BooruPostView row = BooruPostView.From(post with
+            {
+                RawRating = raw,
+                Tags = null,
+                Fields = post.Fields & ~BooruFieldPresence.Tags
+            });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, row)));
             Search(model, view);
@@ -161,7 +171,19 @@ public sealed class BooruMediaSidebarBooruDataTests
         {
             BooruPost empty = BooruUiFixtures.Post("102", tags: []).Post;
             BooruPostView EmptyOrMissing(BooruPost post, BooruFieldPresence keep) =>
-                BooruPostView.From(post with { Fields = BooruFieldPresence.Media | keep });
+                BooruPostView.From(post with
+                {
+                    Fields = BooruFieldPresence.Media | keep,
+                    CreatedAt = null,
+                    Rating = BooruRating.Unknown,
+                    RawRating = null,
+                    Score = null,
+                    FavoriteCount = null,
+                    Tags = keep.HasFlag(BooruFieldPresence.Tags) ? post.Tags : null,
+                    SourceClaim = null,
+                    IsDeleted = false,
+                    IsBanned = false
+                });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"),
                     EmptyOrMissing(empty, BooruFieldPresence.Tags),

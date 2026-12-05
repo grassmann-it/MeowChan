@@ -305,11 +305,9 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         try
         {
             Assert.Equal(7, host.AcceptedCommandCount);
-            using var connection = ArchiveSql.OpenConnection(Path.Combine(profile.Path, "archive.db"), SqliteOpenMode.ReadWrite);
-            using var writeLock = connection.CreateCommand();
-            writeLock.CommandText = "BEGIN EXCLUSIVE";
-            writeLock.ExecuteNonQuery();
-            try
+            // archive.db runs in WAL mode, where BEGIN EXCLUSIVE no longer blocks passive readers;
+            // drain the in-process database gate so the archive reader stays pending until Cancel.
+            using (ProfileDatabaseGate.ForDatabase(Path.Combine(profile.Path, "archive.db")).Drain())
             {
                 Run(() =>
                 {
@@ -347,11 +345,6 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
                     }
                     finally { if (dialog.IsVisible) dialog.Close(); }
                 });
-            }
-            finally
-            {
-                writeLock.CommandText = "ROLLBACK";
-                writeLock.ExecuteNonQuery();
             }
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => search!);
             Assert.Equal(ExpectedCatalogRequests, requests.ToArray());

@@ -453,7 +453,7 @@ public sealed class BooruMediaSidebarTests
     public void SidebarOmitsUnknownRatingAndMissingScoreAndTagClicksOnlyEditTheDraft() => InWindow((harness, model, view, window) =>
     {
         BooruPost post = BooruUiFixtures.Post("101", rating: BooruRating.Unknown, rawRating: "").Post;
-        BooruPostView row = BooruPostView.From(post with { Fields = post.Fields & ~BooruFieldPresence.Score });
+        BooruPostView row = BooruPostView.From(post with { Score = null, Fields = post.Fields & ~BooruFieldPresence.Score });
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, row)));
         Search(model, view);
