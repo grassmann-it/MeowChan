@@ -140,7 +140,7 @@ internal static partial class DialogFrameChecks
             Enumerable.Range(1, 12).Select(i => new BoardCatalogThread(i.ToString(), url + "thread/" + i, "cat thread " + i, "Opening post " + i)).ToArray());
         foreach (bool failing in new[] { false, true })
         {
-            BoardAdmissionWindow modal = new([board], _ => policy, (url, _) => failing
+            using BoardAdmissionWindow modal = new([board], _ => policy, (url, _) => failing
                 ? Task.FromException<BoardAdmissionPreview>(new IOException("Controlled dialog frame catalog failure"))
                 : Task.FromResult(Preview(url)), showWizard: true);
             Task<BoardAdmissionSelection?> result = modal.ShowDialog<BoardAdmissionSelection?>(owner);

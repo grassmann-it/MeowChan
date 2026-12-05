@@ -129,6 +129,7 @@ public sealed class HiddenMemoryTrimTests
 
         downloads = (0, 100);
         release.Check();
+        release.RearmHiddenMemoryReturn();
         now = 200_000;
         release.Check();
         Assert.Equal(1, returns);

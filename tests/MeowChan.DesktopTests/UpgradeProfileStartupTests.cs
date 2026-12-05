@@ -488,7 +488,7 @@ public sealed class UpgradeProfileStartupTests
                 profile, offline, admitProfileUpgrade: true, acceptBundledPlugins: false);
             await second.StartAsync().WaitAsync(Deadline);
             Assert.True(second.State == DesktopSessionState.Ready, second.StartupError);
-            AssertEndchanSplitActive(second, enabled: true, expectedRight: null);
+            AssertEndchanSplitActive(second, expectedEnabled: true, right: null);
         }
         else
         {

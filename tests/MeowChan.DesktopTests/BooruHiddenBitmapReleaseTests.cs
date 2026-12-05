@@ -4,6 +4,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 

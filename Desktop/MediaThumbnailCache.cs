@@ -632,8 +632,8 @@ internal sealed class PixelBufferRelease
     }
 
     private bool IsDownloadTrimDueLocked(long now) =>
-        (_downloadTrimAfterJobs > 0 && _lastObservedDownloadJobs - _downloadJobsAtLastTrim >= _downloadTrimAfterJobs
-            || _hiddenWaveFinishedAt.HasValue)
+        _downloadTrimAfterJobs > 0
+        && (_lastObservedDownloadJobs - _downloadJobsAtLastTrim >= _downloadTrimAfterJobs || _hiddenWaveFinishedAt.HasValue)
         && _downloadsQuietSince is { } quiet
         && now - Math.Max(quiet, _hiddenWaveFinishedAt ?? quiet) >= Math.Max(_delayMilliseconds, MinimumDownloadQuietMilliseconds)
         && now - _lastTrimAt >= DownloadTrimCooldownMilliseconds;

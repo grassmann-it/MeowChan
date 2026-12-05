@@ -69,11 +69,13 @@ internal static class SecondaryWindowChromeChecks
             "Main window kept its own caption buttons or lost its header in the system fallback.");
         Require(Win32Properties.GetWindowCornerPreference(owner) == WindowChrome.CornerPreference(OperatingSystem.IsWindows()),
             "Main window has the wrong corner request for this platform in the system fallback.");
-        var key = new MeowChan.Favorites.FavoriteAssetKey(new ResourceId("4chan", "g", "123"), "chrome", "original", new string('a', 64));
-        foreach (string name in new[] { "about", "ratings-manager" })
+        await CheckFallbackAsync(new AboutWindow(), "about");
+        using var manager = new MediaRatingsManagerDialog(owner.SessionHost);
+        await CheckFallbackAsync(manager, "ratings-manager");
+        owner.Activate();
+
+        async Task CheckFallbackAsync(Window window, string name)
         {
-            using MediaRatingsManagerDialog? manager = name == "ratings-manager" ? new(owner.SessionHost) : null;
-            Window window = manager is not null ? manager : new AboutWindow();
             bool closed = false;
             window.Closed += (_, _) => closed = true;
             try
@@ -99,7 +101,6 @@ internal static class SecondaryWindowChromeChecks
             }
             finally { if (!closed) window.Close(); }
         }
-        owner.Activate();
     }
 
     private static async Task WaitForFallbackMappingAsync(Window window)
