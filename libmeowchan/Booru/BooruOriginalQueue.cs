@@ -382,7 +382,8 @@ internal sealed class BooruOriginalQueue
 
     private static bool TagsChanged(BooruPostClaim current, BooruPostClaim update) =>
         update.Fields.HasFlag(BooruPostClaimPresence.Tags)
-        && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || !current.Tags.SequenceEqual(update.Tags));
+        && (!current.Fields.HasFlag(BooruPostClaimPresence.Tags) || current.TagsIncomplete != update.TagsIncomplete
+            || !update.TagsIncomplete && !current.Tags.SequenceEqual(update.Tags));
 
     private static bool ContentChanged(BooruPostClaim current, BooruPostClaim update) => ChangedFields(current, update) != 0;
 

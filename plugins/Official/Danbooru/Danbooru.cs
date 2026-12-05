@@ -173,11 +173,13 @@ internal static class DanbooruParser
 
     internal sealed record Outcome(HostHttpDeferred? Deferred, FailureDetail? Failure, bool NotFound);
 
-    private static readonly (string Property, BooruTagCategory Category)[] TagFields =
+    private static readonly (string Property, string Count, BooruTagCategory Category)[] TagFields =
     {
-        ("tag_string_artist", BooruTagCategory.Artist), ("tag_string_copyright", BooruTagCategory.Copyright),
-        ("tag_string_character", BooruTagCategory.Character), ("tag_string_general", BooruTagCategory.General),
-        ("tag_string_meta", BooruTagCategory.Meta)
+        ("tag_string_artist", "tag_count_artist", BooruTagCategory.Artist),
+        ("tag_string_copyright", "tag_count_copyright", BooruTagCategory.Copyright),
+        ("tag_string_character", "tag_count_character", BooruTagCategory.Character),
+        ("tag_string_general", "tag_count_general", BooruTagCategory.General),
+        ("tag_string_meta", "tag_count_meta", BooruTagCategory.Meta)
     };
 
     private static readonly string[] MediaProperties =
@@ -404,7 +406,7 @@ internal static class DanbooruParser
             if (favorites < 0) throw Malformed();
         }
 
-        IReadOnlyList<BooruTag>? tags = ParseTags(element, ref fields);
+        IReadOnlyList<BooruTag>? tags = ParseTags(element, ref fields, out bool tagsIncomplete);
 
         string? sourceClaim = null;
         if (element.TryGetProperty("source", out JsonElement sourceElement))
@@ -424,13 +426,14 @@ internal static class DanbooruParser
         IReadOnlyList<BooruMediaVariant>? media = ParseMedia(instance, element, ref fields);
 
         return new BooruPost(new BooruPostId(instance.SourceId, postId), fields, new Uri($"https://{instance.MetadataHost}/posts/{postId}"),
-            createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, isBanned);
+            createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, isBanned)
+            { TagsIncomplete = tagsIncomplete };
     }
 
-    private static IReadOnlyList<BooruTag>? ParseTags(JsonElement element, ref BooruFieldPresence fields)
+    private static IReadOnlyList<BooruTag>? ParseTags(JsonElement element, ref BooruFieldPresence fields, out bool incomplete)
     {
         List<(string Text, BooruTagCategory Category)> sources = new();
-        foreach ((string property, BooruTagCategory category) in TagFields)
+        foreach (var (property, _, category) in TagFields)
             if (element.TryGetProperty(property, out JsonElement value) && StringOrNull(value) is string text)
                 sources.Add((text, category));
         // Categories supply labels, not a reason to discard tags reported in the full list.
@@ -447,14 +450,26 @@ internal static class DanbooruParser
                 if (tags.Count >= MaximumTags) throw Malformed();
                 tags.Add(new BooruTag(name, category));
             }
-        // A demonstrably partial list cannot replace stored tags or authorize a new claim.
-        // Reject the observation rather than silently dropping any restrictive tags it did report.
-        if (element.TryGetProperty("tag_count", out JsonElement count)
-            && IntOrNull(count) is int reported && (reported < 0 || reported > tags.Count))
-            throw Malformed();
-        if (sources.Count == 0) return null;
+        // Full-list-only tags can cover missing category labels, but each can cover only one
+        // missing tag. An inconsistent count removes tag authority, not the rating or withdrawal.
+        incomplete = !TryTagCount(element, "tag_count", out int total) || total > tags.Count;
+        long missing = 0;
+        foreach (var (_, count, category) in TagFields)
+        {
+            if (!TryTagCount(element, count, out int reported)) incomplete = true;
+            else missing += Math.Max(0, reported - tags.Count(tag => tag.Category == category));
+        }
+        incomplete |= missing > tags.Count(tag => tag.Category == BooruTagCategory.Unknown);
+        if (sources.Count == 0 && !incomplete) return null;
         fields |= BooruFieldPresence.Tags;
         return tags;
+    }
+
+    private static bool TryTagCount(JsonElement element, string property, out int count)
+    {
+        count = 0;
+        return !element.TryGetProperty(property, out JsonElement value) || value.ValueKind == JsonValueKind.Null
+            || value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out count) && count >= 0;
     }
 
     private static IReadOnlyList<BooruMediaVariant>? ParseMedia(DanbooruPlugin.Instance instance, JsonElement element, ref BooruFieldPresence fields)

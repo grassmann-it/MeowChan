@@ -479,11 +479,13 @@ public sealed class DanbooruSourceTests
     }
 
     [Fact]
-    public async Task PostUnknownFieldsFixtureIgnoresEverythingItDoesNotRead()
+    public async Task PostUnknownFieldsFixtureIgnoresUnrelatedFieldsButReportsIncompleteTags()
     {
         BooruPost post = await PostFixture("post-unknown-fields.json", "6001");
         Assert.Equal(BooruRating.Sensitive, post.Rating);
-        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media, post.Fields);
+        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Media | BooruFieldPresence.Tags, post.Fields);
+        Assert.True(post.TagsIncomplete);
+        Assert.Empty(post.Tags!);
         BooruMediaVariant original = Assert.Single(post.Media!);
         Assert.Equal(new Uri("https://cdn.donmai.us/original/66/00/example6001.gif"), original.Url);
         Assert.Equal(".gif", original.Extension);

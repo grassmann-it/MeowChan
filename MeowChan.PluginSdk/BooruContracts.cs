@@ -48,7 +48,12 @@ public sealed record BooruPost(BooruPostId Id, BooruFieldPresence Fields, Uri? P
     DateTimeOffset? CreatedAt = null, BooruRating Rating = BooruRating.Unknown, string? RawRating = null,
     int? Score = null, int? FavoriteCount = null, IReadOnlyList<BooruTag>? Tags = null,
     IReadOnlyList<BooruMediaVariant>? Media = null, string? SourceClaim = null, bool IsDeleted = false,
-    bool IsBanned = false);
+    bool IsBanned = false)
+{
+    /// <summary>The provider reported evidence that its observed tag list is incomplete.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TagsIncomplete { get; init; }
+}
 
 /// <summary>
 /// Query is the already host-validated provider query and never contains private tags. Page is 1-based.

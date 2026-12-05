@@ -344,9 +344,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Rating,
                     Rating = (BooruRating)current.Rating, RawRating = current.RawRating };
             if (current.Fields.HasFlag(BooruPostClaimPresence.Tags) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Tags)
-                || !claim.Tags.SequenceEqual(current.Tags)))
+                || claim.TagsIncomplete != current.TagsIncomplete || !claim.Tags.SequenceEqual(current.Tags)))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Tags,
-                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray() };
+                    Tags = current.Tags.Select(tag => new BooruTag(tag.Name, (BooruTagCategory)tag.Category)).ToArray(),
+                    TagsIncomplete = current.TagsIncomplete };
             if (current.Fields.HasFlag(BooruPostClaimPresence.Score) && (!claim.Fields.HasFlag(BooruPostClaimPresence.Score)
                 || claim.Score != current.Score))
                 metadata = metadata with { Fields = metadata.Fields | BooruFieldPresence.Score, Score = current.Score };

@@ -167,8 +167,13 @@ internal static class BooruTabDocument
                 ? items.Select(item => item is JsonObject tag && String(tag, "name") is { } name
                     ? new BooruPostClaimTag(name, BooruPostClaimTagCategory.Unknown) : throw InvalidDocument()).ToArray()
                 : null;
+            bool incomplete = false;
+            if (post.ContainsKey("tagsIncomplete")
+                && (post["tagsIncomplete"] is not JsonValue flag || !flag.TryGetValue(out incomplete))) return false;
+            if (incomplete && !fields.HasFlag(BooruPostClaimPresence.Tags)) return false;
             return allows(new(source, postId, fields, Rating: (BooruPostClaimRating)(Integer(post, "rating") ?? 0),
-                RawRating: String(post, "rawRating"), Score: score, Tags: tags, InstanceId: instance));
+                RawRating: String(post, "rawRating"), Score: score, Tags: tags, InstanceId: instance)
+                { TagsIncomplete = incomplete });
         }
         catch (InvalidDataException) { return false; }
     }

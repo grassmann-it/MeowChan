@@ -128,7 +128,7 @@ internal sealed class BooruContentFilter
         if (_global.Rules.Count == 0 && (source is null || source.Rules.Count == 0))
             return new(Revision, BooruContentReason.Allowed);
 
-        HashSet<string>? tags = post.Fields.HasFlag(BooruPostClaimPresence.Tags) && post.Tags is not null
+        HashSet<string>? tags = !post.TagsIncomplete && post.Fields.HasFlag(BooruPostClaimPresence.Tags) && post.Tags is not null
             ? new(post.Tags.Select(tag => tag.Name), StringComparer.OrdinalIgnoreCase) : null;
         BooruContentRuleLocation? matched = null;
         BooruContentRuleLocation? uncertain = null;

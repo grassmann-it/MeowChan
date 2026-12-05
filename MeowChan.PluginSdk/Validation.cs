@@ -1385,7 +1385,7 @@ public static partial class SdkValidation
                 || (!post.Fields.HasFlag(BooruFieldPresence.Rating) && (post.Rating != BooruRating.Unknown || post.RawRating is not null))
                 || (!post.Fields.HasFlag(BooruFieldPresence.Score) && post.Score is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.FavoriteCount) && post.FavoriteCount is not null)
-                || (!post.Fields.HasFlag(BooruFieldPresence.Tags) && post.Tags is not null)
+                || (!post.Fields.HasFlag(BooruFieldPresence.Tags) && (post.Tags is not null || post.TagsIncomplete))
                 || (!post.Fields.HasFlag(BooruFieldPresence.Media) && post.Media is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.SourceClaim) && post.SourceClaim is not null)
                 || (!post.Fields.HasFlag(BooruFieldPresence.IsDeleted) && post.IsDeleted)
