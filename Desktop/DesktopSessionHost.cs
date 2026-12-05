@@ -239,6 +239,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             try
             {
+                TryCleanup("download wave memory coordinator", () => _downloadWaveMemory?.Dispose());
                 TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
                 TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.

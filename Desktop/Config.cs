@@ -408,6 +408,16 @@ namespace MeowChan
         internal const int DownloadTrimAfterJobsDefault = 32;
         internal const int DownloadTrimAfterJobsMinimum = 0;
         internal const int DownloadTrimAfterJobsMaximum = 4096;
+        [JsonInclude]
+        internal int DownloadWaveTrimThresholdMiB { get; set; } = DownloadWaveTrimThresholdMiBDefault;
+        internal const int DownloadWaveTrimThresholdMiBDefault = 16;
+        internal const int DownloadWaveTrimThresholdMiBMinimum = 0;
+        internal const int DownloadWaveTrimThresholdMiBMaximum = 1024;
+        [JsonInclude]
+        internal int DownloadWaveTrimDelaySeconds { get; set; } = DownloadWaveTrimDelaySecondsDefault;
+        internal const int DownloadWaveTrimDelaySecondsDefault = 15;
+        internal const int DownloadWaveTrimDelaySecondsMinimum = 0;
+        internal const int DownloadWaveTrimDelaySecondsMaximum = 600;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1356,6 +1366,8 @@ namespace MeowChan
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
                 Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
             DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
+            DownloadWaveTrimThresholdMiB = Math.Clamp(DownloadWaveTrimThresholdMiB, DownloadWaveTrimThresholdMiBMinimum, DownloadWaveTrimThresholdMiBMaximum);
+            DownloadWaveTrimDelaySeconds = Math.Clamp(DownloadWaveTrimDelaySeconds, DownloadWaveTrimDelaySecondsMinimum, DownloadWaveTrimDelaySecondsMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2111,6 +2123,10 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
             if (DownloadTrimAfterJobs is < DownloadTrimAfterJobsMinimum or > DownloadTrimAfterJobsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(DownloadTrimAfterJobs));
+            if (DownloadWaveTrimThresholdMiB is < DownloadWaveTrimThresholdMiBMinimum or > DownloadWaveTrimThresholdMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimThresholdMiB), $"The download wave memory trim threshold must be between {DownloadWaveTrimThresholdMiBMinimum} and {DownloadWaveTrimThresholdMiBMaximum} MiB.");
+            if (DownloadWaveTrimDelaySeconds is < DownloadWaveTrimDelaySecondsMinimum or > DownloadWaveTrimDelaySecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadWaveTrimDelaySeconds), $"The download wave memory trim delay must be between {DownloadWaveTrimDelaySecondsMinimum} and {DownloadWaveTrimDelaySecondsMaximum} seconds.");
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2465,6 +2481,8 @@ namespace MeowChan
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
                 DownloadTrimAfterJobs = DownloadTrimAfterJobs,
+                DownloadWaveTrimThresholdMiB = DownloadWaveTrimThresholdMiB,
+                DownloadWaveTrimDelaySeconds = DownloadWaveTrimDelaySeconds,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2826,6 +2844,8 @@ namespace MeowChan
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
+            DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3133,6 +3153,8 @@ namespace MeowChan
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
             DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
+            DownloadWaveTrimThresholdMiB = source.DownloadWaveTrimThresholdMiB;
+            DownloadWaveTrimDelaySeconds = source.DownloadWaveTrimDelaySeconds;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;

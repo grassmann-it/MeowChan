@@ -47,6 +47,12 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.DownloadTrimAfterJobs), "budgets.downloadTrimAfterJobs",
             Config.DownloadTrimAfterJobsDefault, Config.DownloadTrimAfterJobsMinimum, Config.DownloadTrimAfterJobsMaximum,
             config => config.DownloadTrimAfterJobs, (config, value) => config.DownloadTrimAfterJobs = value);
+        AddCatalogLimitRow(nameof(Config.DownloadWaveTrimThresholdMiB), "budgets.downloadWaveTrimThresholdMiB",
+            Config.DownloadWaveTrimThresholdMiBDefault, Config.DownloadWaveTrimThresholdMiBMinimum, Config.DownloadWaveTrimThresholdMiBMaximum,
+            config => config.DownloadWaveTrimThresholdMiB, (config, value) => config.DownloadWaveTrimThresholdMiB = value, "settings.unitMiB");
+        AddCatalogLimitRow(nameof(Config.DownloadWaveTrimDelaySeconds), "budgets.downloadWaveTrimDelaySeconds",
+            Config.DownloadWaveTrimDelaySecondsDefault, Config.DownloadWaveTrimDelaySecondsMinimum, Config.DownloadWaveTrimDelaySecondsMaximum,
+            config => config.DownloadWaveTrimDelaySeconds, (config, value) => config.DownloadWaveTrimDelaySeconds = value, "settings.unitSeconds");
         AddCatalogLimitRow(nameof(Config.DirtyResourceBudget), "budgets.dirtyResourceBudget",
             Config.DirtyResourceBudgetDefault, Config.DirtyResourceBudgetMinimum, Config.DirtyResourceBudgetMaximum,
             config => config.DirtyResourceBudget, (config, value) => config.DirtyResourceBudget = value);

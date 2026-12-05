@@ -6943,6 +6943,10 @@
     "media.albums.conflict": "Os álbuns mudaram. Confira o conteúdo atual e tente novamente.",
     "media.albums.galleryUnavailable": "Nenhuma mídia deste álbum está disponível na galeria.",
     "media.albums.deleteConfirm": "Excluir álbum",
-    "media.albums.deletePrompt": "Excluir o álbum “{0}”? Os arquivos de mídia permanecem na biblioteca."
+    "media.albums.deletePrompt": "Excluir o álbum “{0}”? Os arquivos de mídia permanecem na biblioteca.",
+    "budgets.downloadWaveTrimThresholdMiB": "Devolver memória após ondas de download (MiB)",
+    "budgets.downloadWaveTrimThresholdMiBHint": "Com a janela visível, libera manifestos em cache e devolve a memória não utilizada ao sistema após o término dos downloads quando pelo menos essa quantidade em MiB (ou o número configurado de tarefas) for processada. 0 desativa a liberação visível após downloads. Padrão: {0} MiB. Faixa: {1}–{2} MiB.",
+    "budgets.downloadWaveTrimDelaySeconds": "Espera de inatividade antes de devolver memória após downloads (segundos)",
+    "budgets.downloadWaveTrimDelaySecondsHint": "Quanto tempo os downloads precisam ficar totalmente ociosos com a janela visível antes de compactar a memória e devolvê-la ao sistema. Novos downloads cancelam a espera. 0 executa assim que a onda terminar. Padrão: {0} s. Faixa: {1}–{2} s."
   }
 }

@@ -6809,6 +6809,10 @@
     "media.albums.conflict": "相册已更改。请检查当前内容后重试。",
     "media.albums.galleryUnavailable": "图库中没有此相册的可用媒体。",
     "media.albums.deleteConfirm": "删除相册",
-    "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。"
+    "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。",
+    "budgets.downloadWaveTrimThresholdMiB": "下载波次结束后归还内存（MiB）",
+    "budgets.downloadWaveTrimThresholdMiBHint": "窗口可见时，在下载完成且已处理至少这么多 MiB（或达到设定的任务数）后，释放缓存的清单并将未使用的内存归还给系统。设为 0 可关闭可见窗口下的下载后内存归还。默认：{0} MiB。范围：{1}–{2} MiB。",
+    "budgets.downloadWaveTrimDelaySeconds": "下载后归还内存前的静默等待（秒）",
+    "budgets.downloadWaveTrimDelaySecondsHint": "窗口可见时，在压缩内存并将其归还给系统之前，下载必须保持完全空闲的时间。新的下载会取消等待。设为 0 将在波次结束时立即执行。默认：{0} 秒。范围：{1}–{2} 秒。"
   }
 }

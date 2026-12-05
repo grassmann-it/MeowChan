@@ -114,9 +114,7 @@ internal sealed partial class DesktopSessionHost
     private bool _captureUrgent;
     private bool _projectionWindowVisible = true;
     private long? _lastCaptureEnd;
-    private bool _downloadBurstActive;
-    private long _lastBurstTrimReceivedBytes;
-    private const long PostBurstTrimThresholdBytes = 16L * 1024 * 1024;
+    private DownloadWaveMemoryCoordinator? _downloadWaveMemory;
 
     /// <summary>
     /// Coalescing spacing while the shell is hidden in the tray or minimized. A hidden window still needs a current
@@ -156,6 +154,25 @@ internal sealed partial class DesktopSessionHost
     /// <summary>All callers, including forced startup/command captures, share one worker and one pending batch.</summary>
     internal Task<DesktopSessionProjection> CaptureProjectionAsync() => QueueProjection(urgent: true);
 
+    private DownloadWaveMemoryCoordinator EnsureDownloadWaveMemory()
+    {
+        if (Volatile.Read(ref _downloadWaveMemory) is { } existing) return existing;
+        DownloadWaveMemoryCoordinator created = new(
+            _downloadQueue.Clock,
+            () => _downloadQueue.IsTransferIdle,
+            () => _downloadQueue.ReceivedMediaBytes,
+            _downloadQueue.GetMemoryTrimProgress,
+            () =>
+            {
+                _downloadQueue.TrimIdleMemory();
+                ManualImportMedia.ReleaseWriterManifests();
+            });
+        DownloadWaveMemoryCoordinator? prior = Interlocked.CompareExchange(ref _downloadWaveMemory, created, null);
+        if (prior == null) return created;
+        created.Dispose();
+        return prior;
+    }
+
     internal void SetProjectionWindowVisible(bool visible)
     {
         lock (_captureRequests)
@@ -164,11 +181,7 @@ internal sealed partial class DesktopSessionHost
             _projectionWindowVisible = visible;
             _wakeCapture?.TrySetResult();
         }
-        if (!visible)
-        {
-            _downloadQueue.ReleaseWriterManifests();
-            ManualImportMedia.ReleaseWriterManifests();
-        }
+        EnsureDownloadWaveMemory().SetWindowVisible(visible);
         _registry.SetCompletionWindowVisible(visible);
         if (visible) _ = QueueProjection(urgent: true);
     }
@@ -311,30 +324,10 @@ internal sealed partial class DesktopSessionHost
         return result;
     }
 
-    // Called on the single projection worker after capturing queue concurrency. Once a multi-MiB download burst drains,
-    // drop idle writer manifests and hand fragmented native/LOH memory back to the OS (or re-arm hidden trim in tray).
-    private void ObserveDownloadBurstMemory(int activeDownloads)
-    {
-        if (activeDownloads > 0)
-        {
-            _downloadBurstActive = true;
-            return;
-        }
-        if (!_downloadBurstActive || !_downloadQueue.IsTransferIdle) return;
-        _downloadBurstActive = false;
-        long received = _downloadQueue.ReceivedMediaBytes;
-        if (received - _lastBurstTrimReceivedBytes < PostBurstTrimThresholdBytes) return;
-        _lastBurstTrimReceivedBytes = received;
-        _downloadQueue.ReleaseWriterManifests();
-        bool visible;
-        lock (_captureRequests) visible = _projectionWindowVisible;
-        if (visible) HiddenMemoryTrim.RequestPostBurstTrim();
-        else
-        {
-            ManualImportMedia.ReleaseWriterManifests();
-            PixelBufferRelease.Shared.RearmHiddenMemoryReturn();
-        }
-    }
+    // Called on the single projection worker after capturing queue concurrency. Once a download wave drains,
+    // immediately trim idle writer manifests and wave tables, then schedule debounced compaction and native trim.
+    private void ObserveDownloadBurstMemory(int activeDownloads) =>
+        EnsureDownloadWaveMemory().Observe(activeDownloads);
 
     private DesktopSessionView WithBoardWatcherNames(DesktopSessionView view)
     {
@@ -408,6 +401,7 @@ internal sealed partial class DesktopSessionHost
 
     private async Task CloseProjectionAsync()
     {
+        Volatile.Read(ref _downloadWaveMemory)?.Dispose();
         Task capture;
         lock (_captureRequests)
         {
@@ -416,6 +410,7 @@ internal sealed partial class DesktopSessionHost
             capture = _captureLoop;
         }
         await capture.ConfigureAwait(false);
+        Volatile.Read(ref _downloadWaveMemory)?.Dispose();
     }
 
     private void NotifyProjectionObservers()

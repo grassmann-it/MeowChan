@@ -15,18 +15,17 @@ namespace MeowChan.Desktop;
 internal static class HiddenMemoryTrim
 {
     private static int _running;
-    private static int _postBurstRunning;
     private static long _runs;
     private static long _postBurstRuns;
     private static volatile bool _nativeTrimUnavailable;
 
-    /// <summary>Completed trims (tests, diagnostics).</summary>
+    /// <summary>Completed hidden trims (tests, diagnostics).</summary>
     internal static long Runs => Interlocked.Read(ref _runs);
 
-    /// <summary>Completed non-blocking post-burst trims (tests, diagnostics).</summary>
+    /// <summary>Completed post-download-wave trims (tests, diagnostics).</summary>
     internal static long PostBurstRuns => Interlocked.Read(ref _postBurstRuns);
 
-    /// <summary>Starts one trim on a worker thread. A request while one is running is dropped.</summary>
+    /// <summary>Starts one trim on a worker thread. A request while another trim is running is dropped.</summary>
     internal static void Request()
     {
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
@@ -39,35 +38,39 @@ internal static class HiddenMemoryTrim
     }
 
     /// <summary>
-    /// Non-blocking post-burst memory return safe while the window is visible: schedules LOH compaction for the
-    /// next natural Gen2 collection and trims Linux native malloc arenas without pausing managed UI threads.
+    /// Starts one debounced post-download-wave trim on a worker thread after downloads have been quiet.
+    /// Shares the in-flight guard with <see cref="Request"/> so two compacting collections never overlap.
     /// </summary>
     internal static void RequestPostBurstTrim()
     {
-        if (Interlocked.CompareExchange(ref _postBurstRunning, 1, 0) != 0) return;
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0) return;
         ThreadPool.UnsafeQueueUserWorkItem(static _ =>
         {
             try { RunPostBurstTrim(); }
             catch (Exception) { }
-            finally { Volatile.Write(ref _postBurstRunning, 0); }
+            finally { Volatile.Write(ref _running, 0); }
         }, null);
     }
 
     internal static void Run()
     {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        // Previews whose owners were dropped without an explicit dispose free their native pixels here.
-        GC.WaitForPendingFinalizers();
-        TrimNativeHeap();
+        CollectAndTrim();
         Interlocked.Increment(ref _runs);
     }
 
     internal static void RunPostBurstTrim()
     {
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        TrimNativeHeap();
+        CollectAndTrim();
         Interlocked.Increment(ref _postBurstRuns);
+    }
+
+    private static void CollectAndTrim()
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        // Native buffers owned by finalized HTTP/TLS, SQLite or preview handles are freed here before trimming arenas.
+        GC.WaitForPendingFinalizers();
+        TrimNativeHeap();
     }
 
     private static void TrimNativeHeap()
