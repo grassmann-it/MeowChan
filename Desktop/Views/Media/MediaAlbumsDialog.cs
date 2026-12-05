@@ -98,7 +98,7 @@ internal sealed class MediaAlbumsDialog : Window
         AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
 
         DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
-            DialogFooter.Build(_confirm, [_close, _cancel, _filterInMedia, _open], status: _status), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_close, _cancel, _open], status: _status, leading: [_filterInMedia]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;

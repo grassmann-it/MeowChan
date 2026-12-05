@@ -92,7 +92,6 @@ public partial class ArchivePage
         Add("watch.retry-media", () => _ = CheckThreadNowAsync(retry: true), CanRunThreadWatchAction, () => NoWatchActionReason("archive.command.noRetry"));
         Add("rules.edit-scope", EditThreadRulesFromReader, () => CanEditThreadRules, () => Texts.T("archive.command.noWatch"),
             () => Texts.T("rules.thisThread"), showShortcut: true);
-        // The first builder section is the first native separator.
         builder.Section();
 
         // RL1: the post bookmarks manager (the archive list's button and the app menu open the same dialog); not from the large reader,
@@ -109,6 +108,7 @@ public partial class ArchivePage
             icon: CommandCatalog.Get("navigation.reading-history").Icon);
         // QW-A #7: the thread's media on the Media page (the thread: chip).
         Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
+        builder.Section();
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },
             () => SelectionLeadAction != null && !string.IsNullOrWhiteSpace(summary?.MediaDirectory), () => Texts.T("archive.command.noFolder"));
         Add("archive.check-local-files", () =>
@@ -125,7 +125,7 @@ public partial class ArchivePage
         Add("selection.copy-links", () => { if (summary != null && CopySelectedUrls != null) _ = CopySelectedUrls(new[] { summary.Url }); },
             () => CopySelectedUrls != null && !string.IsNullOrWhiteSpace(summary?.Url), () => Texts.T("archive.command.noSource"),
             () => Texts.T("reader.thread.copyLink"));
-        builder.Section(); // new Separator() before the destructive watch action; the second section mirrors the second native separator: new Separator().
+        builder.Section();
         Add("watch.remove", () => { if (id != null && RemoveSelectedWatches != null) _ = RemoveSelectedWatches(new[] { id }); },
             () => RemoveSelectedWatches != null && OpenThreadIsWatched, () => Texts.T("archive.command.noWatch"));
 
@@ -136,7 +136,6 @@ public partial class ArchivePage
         {
             capture.ToggleType = MenuItemToggleType.CheckBox;
             capture.IsChecked = capturing;
-            capture.Icon = CommandBindings.Icon("archive.capture-toggle", 16, capturing ? "capturing" : "stopped");
             string captureTip = Texts.T("archive.captureOn") + " · " + Texts.T("archive.captureHint");
             ToolTip.SetTip(capture, captureTip);
             Avalonia.Automation.AutomationProperties.SetHelpText(capture, captureTip);

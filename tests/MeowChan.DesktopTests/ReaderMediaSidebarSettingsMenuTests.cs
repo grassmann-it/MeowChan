@@ -22,7 +22,7 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
     [Theory]
     [InlineData("reader", true, "de", "Leisten automatisch ausblenden", "Fakten anzeigen")]
     [InlineData("media", false, "en", "Auto-hide sidebar controls", "Show sidebar facts")]
-    public void GearRendersCatalogIconsAndActiveChipsWithAllShortcuts(string keyContext, bool autoHide,
+    public void GearRendersCheckmarksWithAllShortcuts(string keyContext, bool autoHide,
         string language, string autoHideLabel, string factsLabel) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -162,24 +162,14 @@ public sealed class ReaderMediaSidebarSettingsMenuTests
         var frame = Assert.IsType<Border>(Assert.Single(chip.GetVisualChildren()));
         var icon = Assert.IsType<Border>(row.Icon);
         Assert.Equal(mask, MenuIcons.KeyOf(icon));
-        Assert.Contains(icon, frame.GetVisualDescendants());
-        Assert.True(icon.IsEffectivelyVisible);
+        Assert.False(icon.IsEffectivelyVisible);
         Assert.InRange(chip.TranslatePoint(default, row)!.Value.X, 15, 17);
         Assert.InRange(frame.Bounds.Width, 23, 25);
         Assert.InRange(frame.Bounds.Height, 23, 25);
-        if (row.IsChecked)
-        {
-            Assert.True(row.TryFindResource("Workspace.AccentSurface", row.ActualThemeVariant, out object? accent));
-            Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(accent).Color,
-                Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color);
-            Assert.NotNull(frame.BorderBrush);
-            Assert.Equal(new Thickness(1), frame.BorderThickness);
-        }
-        else
-        {
-            Assert.Null(frame.Background);
-            Assert.Null(frame.BorderBrush);
-        }
+        Assert.Null(frame.Background);
+        Assert.Null(frame.BorderBrush);
+        Border mark = Assert.Single(frame.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_CheckBar");
+        Assert.Equal(row.IsChecked, mark.IsEffectivelyVisible);
     }
 
     private static void Click(Control control)

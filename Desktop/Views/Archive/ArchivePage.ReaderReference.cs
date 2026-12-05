@@ -126,6 +126,7 @@ public partial class ArchivePage
         bool compact = pinned && !wide && _showCompactReaderReference;
         ReaderReferenceLayout.ColumnDefinitions[1].Width = wide
             ? new GridLength(Math.Clamp(ReaderReferenceLayout.Bounds.Width * 0.34, 260, 400)) : new GridLength(0);
+        ReaderReferenceLayout.ColumnSpacing = wide ? WorkspaceMetrics.Space8 : 0;
         Grid.SetColumn(pane, wide ? 1 : 0);
         pane.IsVisible = wide || compact;
         ReaderPostSurface.IsEnabled = !compact;

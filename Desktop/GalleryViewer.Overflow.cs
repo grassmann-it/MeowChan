@@ -115,7 +115,8 @@ internal sealed partial class GalleryViewer
         _overflowPanel.Children.Move(_overflowPanel.Children.IndexOf(_fitLimitToggle), insertAt++);
         _fitLimitToggle.Click += (_, _) => SelectFitEnlargement(!_fitPreferences.Limit, _fitPreferences.MaxUpscalePercent);
         _fitLimitNumberRow = MenuLayout.CreateFlyoutSetting(_fitLimitPercent, _fitLimitCaption, "zoom-in");
-        _overflowPanel.Children.Insert(insertAt, _fitLimitNumberRow);
+        _overflowPanel.Children.Insert(insertAt++, _fitLimitNumberRow);
+        _overflowPanel.Children.Insert(insertAt, OverflowSeparator());
         AutomationProperties.SetAutomationId(_fitLimitPercent, "gallery.fit-limit-percent");
         AutomationProperties.SetLabeledBy(_fitLimitPercent, _fitLimitCaption);
         _fitLimitPercent.ValueChanged += (_, e) =>
@@ -254,11 +255,14 @@ internal sealed partial class GalleryViewer
         button.HorizontalContentAlignment = row ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
     }
 
-    private void AddOverflowSeparator() => _overflowPanel.Children.Add(new Border
+    private void AddOverflowSeparator(Control? visibleWith = null)
     {
-        Height = 1, Margin = new Thickness(8, 4), IsHitTestVisible = false,
-        [!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Border")
-    });
+        Border separator = OverflowSeparator();
+        if (visibleWith != null) separator.Bind(IsVisibleProperty, visibleWith.GetObservable(IsVisibleProperty));
+        _overflowPanel.Children.Add(separator);
+    }
+
+    private static Border OverflowSeparator() => new() { Classes = { "gallery-menu-separator" }, IsHitTestVisible = false };
 
     private static TextBlock MenuGroupHeading(string id)
     {

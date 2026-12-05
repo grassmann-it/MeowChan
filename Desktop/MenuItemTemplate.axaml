@@ -7,29 +7,23 @@
     <ControlTheme x:Key="{x:Type controls:MenuStateChip}" TargetType="controls:MenuStateChip">
         <Setter Property="Template">
             <ControlTemplate>
-                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="1" CornerRadius="6">
+                <Border>
                     <Panel>
-                        <Viewbox Width="16" Height="16" StretchDirection="DownOnly"
+                        <Viewbox Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
+                                 StretchDirection="DownOnly" IsVisible="{TemplateBinding ShowIcon}"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
                                               Foreground="{TemplateBinding Foreground}" />
                         </Viewbox>
-                        <Ellipse Name="PART_ToggleIconPresenter" Width="8" Height="8"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                                 Fill="{TemplateBinding Foreground}" IsVisible="{TemplateBinding ShowRadioDot}" />
-                        <Border Name="PART_CheckBar" Width="12" Height="4" CornerRadius="2"
-                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Background="{TemplateBinding Foreground}" IsVisible="{TemplateBinding ShowCheckBar}" />
+                        <Border Name="PART_CheckBar" Width="{DynamicResource Workspace.Size.Icon}" Height="{DynamicResource Workspace.Size.Icon}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{TemplateBinding ShowCheck}">
+                            <Path Data="M 2,8 L 6,12 L 14,4" Stroke="{TemplateBinding Foreground}"
+                                  StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" />
+                        </Border>
                     </Panel>
                 </Border>
             </ControlTemplate>
         </Setter>
-        <Style Selector="^:hasicon /template/ Ellipse#PART_ToggleIconPresenter">
-            <Setter Property="Width" Value="4" /><Setter Property="Height" Value="4" />
-            <Setter Property="Margin" Value="2" />
-            <Setter Property="HorizontalAlignment" Value="Right" /><Setter Property="VerticalAlignment" Value="Bottom" />
-        </Style>
     </ControlTheme>
 
     <!-- Popup wiring follows Semi 12.1.0.1. Retain its part names, shared size scopes and row states. -->
@@ -45,7 +39,7 @@
                         <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemIGT" />
                         <ColumnDefinition Width="Auto" SharedSizeGroup="MenuItemChevron" />
                     </Grid.ColumnDefinitions>
-                    <controls:MenuStateChip Name="PART_IconPresenter" Margin="0,0,8,0"
+                    <controls:MenuStateChip Name="PART_IconPresenter" Margin="{DynamicResource Workspace.Inset.MenuIconGap}"
                                             Content="{TemplateBinding Icon}" ToggleType="{TemplateBinding ToggleType}"
                                             IsChecked="{TemplateBinding IsChecked}" />
                     <ContentPresenter Name="PART_HeaderPresenter" Grid.Column="1" VerticalAlignment="Center"

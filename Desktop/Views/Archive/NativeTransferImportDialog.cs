@@ -85,18 +85,19 @@ internal sealed class NativeTransferImportDialog : Window
         _summary.Classes.Add("workspace-meta");
         // Header: the chosen source (the title is in the title bar); error strip: the local read/plan/apply error;
         // body: the New/Merge scope (frozen once a file is chosen), inventory, plan/result and privacy notice;
-        // footer: the polite state line above the unchanged action order Choose/Cancel/Apply/Recheck/Conflicts with
-        // Close right-most. The scope stays in the body so the minimum-size window still leaves the plan readable.
-        StackPanel header = new() { Spacing = 12 };
+        // Footer: the current state, file actions at the left, and Close and Apply at the right.
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space12 };
         header.Children.Add(_source);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(_scopeLabel);
-        body.Children.Add(_scope);
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
+        _scopeLabel.Classes.Add("workspace-field-label");
+        AutomationProperties.SetLabeledBy(_scope, _scopeLabel);
+        body.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { _scopeLabel, _scope } });
         body.Children.Add(_summary);
         body.Children.Add(_details);
         body.Children.Add(_notice);
 
-        Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel, _apply, _recheck, _conflicts }, _state, statusAbove: true);
+        _apply.Classes.Add("primary");
+        Border footer = DialogFooter.Build(_apply, [_cancel, _close], _state, statusAbove: true, leading: [_choose, _recheck, _conflicts]);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Opened += (_, _) => _choose.Focus();

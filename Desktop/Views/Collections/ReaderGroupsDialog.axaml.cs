@@ -137,9 +137,8 @@ public partial class ReaderGroupsDialog : Window
         _reload.Click += async (_, _) => { if (await DiscardAsync()) await LoadAsync(); };
         _recover.Click += async (_, _) => await RecoverAsync();
         _close.Click += async (_, _) => await RequestCloseAsync();
-        // Save is the primary action right-most; Close stays left of it, the others before.
         DialogFooter.Fill(C<Border>("DialogFrameFooter"), _buttons["reader-groups.save"],
-            new Control[] { _reload, _recover, _buttons["reader-groups.read"], _close });
+            [_close], leading: [_reload, _recover, _buttons["reader-groups.read"]]);
         C<ListBox>("Groups").SelectionChanged += async (_, _) => await ChangeGroupAsync();
         C<TextBox>("GroupName").TextChanged += (_, _) =>
         {

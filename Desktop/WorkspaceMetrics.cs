@@ -30,6 +30,7 @@ public static class WorkspaceMetrics
     internal const double MediaFirstInset = 8;
     internal const double MediaPanelSectionGap = 12;
     internal const double MediaFactLabelWidth = 120;
+    internal const double FormFieldMinWidth = 160;
     internal const double MediaFactStackWidth = 260;
     internal const double MediaPanelPositionMinWidth = 48;
     internal const double RatingStarMinWidth = 24;

@@ -72,14 +72,15 @@ internal sealed class NativeTransferPreviewDialog : Window
         _summary.Classes.Add("workspace-meta");
         // Header: the chosen source (the title is in the title bar); error strip: the local read/package error; body:
         // inventory and inventory-only notice; footer: the polite state line above Choose/Cancel and Close right-most.
-        StackPanel header = new() { Spacing = 12 };
+        StackPanel header = new() { Spacing = WorkspaceMetrics.Space12 };
         header.Children.Add(_source);
-        StackPanel body = new() { Spacing = 12, Margin = new Thickness(16, 0, 16, 16) };
+        StackPanel body = new() { Spacing = WorkspaceMetrics.Space12, Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.SectionInset) };
         body.Children.Add(_summary);
         body.Children.Add(_details);
         body.Children.Add(_notice);
 
-        Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel }, _state, statusAbove: true);
+        _choose.Classes.Add("primary");
+        Border footer = DialogFooter.Build(_choose, [_cancel, _close], _state, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
         Closed += (_, _) => _ = TerminateAsync();

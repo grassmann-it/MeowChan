@@ -38,22 +38,23 @@ internal sealed class PostFilterDialog : Window
     private readonly TextBlock _notice = Label("PostFilterNotice");
     private readonly Button _recover = new() { Name = "PostFilterRecover" };
     private readonly TextBlock _status = Label("PostFilterStatus");
+    private readonly TextBlock _error = Label("PostFilterError");
     private readonly TabControl _tabs = new() { Name = "PostFilterTabs" };
     private readonly TabItem _rulesTab = new() { Name = "PostFilterRulesTab" };
     private readonly TabItem _postsTab = new() { Name = "PostFilterPostsTab" };
     private readonly TextBlock _fieldLabel = Label("PostFilterFieldLabel");
-    private readonly ComboBox _field = new() { Name = "PostFilterField", MinWidth = 160 };
+    private readonly ComboBox _field = new() { Name = "PostFilterField", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly TextBlock _matchLabel = Label("PostFilterMatchLabel");
-    private readonly ComboBox _match = new() { Name = "PostFilterMatch", MinWidth = 160 };
+    private readonly ComboBox _match = new() { Name = "PostFilterMatch", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly TextBlock _patternLabel = Label("PostFilterPatternLabel");
     private readonly TextBox _pattern = new() { Name = "PostFilterPattern", MaxLength = 2 * PostFilterRules.MaximumPatternCodepoints };
     private readonly TextBlock _patternHint = Label("PostFilterPatternHint");
     private readonly TextBlock _draftError = Label("PostFilterDraftError");
     private readonly TextBlock _actionLabel = Label("PostFilterActionLabel");
-    private readonly ComboBox _action = new() { Name = "PostFilterAction", MinWidth = 160 };
+    private readonly ComboBox _action = new() { Name = "PostFilterAction", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly CheckBox _replies = new() { Name = "PostFilterReplies" };
     private readonly TextBlock _scopeLabel = Label("PostFilterScopeLabel");
-    private readonly ComboBox _scope = new() { Name = "PostFilterScope", MinWidth = 160 };
+    private readonly ComboBox _scope = new() { Name = "PostFilterScope", MinWidth = WorkspaceMetrics.FormFieldMinWidth };
     private readonly TextBlock _editing = Label("PostFilterEditing");
     private readonly Button _add = new() { Name = "PostFilterAdd" };
     private readonly Button _save = new() { Name = "PostFilterSave" };
@@ -87,13 +88,13 @@ internal sealed class PostFilterDialog : Window
 
         StackPanel header = new() { Spacing = 8 };
         header.Children.Add(_hint);
-        header.Children.Add(_notice); header.Children.Add(_recover); header.Children.Add(_status);
+        header.Children.Add(_notice); header.Children.Add(_recover);
 
         WrapPanel choices = new() { ItemSpacing = 12, LineSpacing = 8 };
         choices.Children.Add(Pair(_fieldLabel, _field)); choices.Children.Add(Pair(_matchLabel, _match));
         choices.Children.Add(Pair(_actionLabel, _action)); choices.Children.Add(Pair(_scopeLabel, _scope));
-        WrapPanel draftButtons = new() { ItemSpacing = 8, LineSpacing = 8 };
-        draftButtons.Children.Add(_add); draftButtons.Children.Add(_save); draftButtons.Children.Add(_cancelEdit);
+        WrapPanel draftButtons = new() { Classes = { "workspace-tool-group" } };
+        draftButtons.Children.Add(_add); draftButtons.Children.Add(_cancelEdit); draftButtons.Children.Add(_save);
         StackPanel draft = new() { Spacing = 8 };
         draft.Children.Add(_editing); draft.Children.Add(_patternLabel); draft.Children.Add(_pattern); draft.Children.Add(_patternHint); draft.Children.Add(_draftError);
         draft.Children.Add(choices); draft.Children.Add(_replies); draft.Children.Add(draftButtons);
@@ -106,7 +107,7 @@ internal sealed class PostFilterDialog : Window
         _tabs.Items.Add(_rulesTab); _tabs.Items.Add(_postsTab);
         StackPanel body = new() { Margin = new Thickness(16, 0, 16, 16) };
         body.Children.Add(_tabs);
-        Grid frame = DialogFrame.Build(header, body, DialogFooter.Build(_close));
+        Grid frame = DialogFrame.Build(header, body, DialogFooter.Build(_close, status: _status), DialogFrame.ErrorStrip(_error));
         KeyboardNavigation.SetTabNavigation(frame, KeyboardNavigationMode.Continue);
         DialogWindow.Frame(this, frame, modal: true, captionName: "PostFilterChrome");
 
@@ -144,7 +145,8 @@ internal sealed class PostFilterDialog : Window
 
     private static StackPanel Pair(TextBlock label, Control input)
     {
-        StackPanel pair = new() { Spacing = 4 };
+        label.Classes.Add("workspace-field-label");
+        StackPanel pair = new() { Classes = { "workspace-field" } };
         pair.Children.Add(label); pair.Children.Add(input);
         AutomationProperties.SetLabeledBy(input, label);
         return pair;
@@ -240,11 +242,9 @@ internal sealed class PostFilterDialog : Window
             _notice.Classes.Set("workspace-error", notice != null);
             ButtonText(_recover, Texts.T("postFilter.recovery.restore"));
             _recover.IsVisible = _model.CanRecover;
-            _status.Text = _model.Status ?? string.Empty;
-            _status.IsVisible = _model.Status != null;
-            _status.Classes.Set("workspace-error", _model.StatusIsError);
-            _rulesTab.Header = Texts.T("postFilter.tab.rules");
-            _postsTab.Header = Texts.T("postFilter.tab.posts");
+            _error.Text = _model.StatusIsError ? _model.Status ?? string.Empty : string.Empty;
+            _status.Text = _model.StatusIsError ? string.Empty : _model.Status ?? string.Empty;
+            _status.IsVisible = _status.Text.Length > 0;
 
             _fieldLabel.Text = Texts.T("postFilter.field");
             Fill(_field, Fields, PostFilterDialogModel.FieldLabel, Array.IndexOf(Fields, _model.Field));
@@ -351,6 +351,7 @@ internal sealed class PostFilterDialog : Window
     {
         List<string> before = _rules.Children.OfType<Grid>().Select(line => ((RuleLine)line.Tag!).Id.ToString("N")).ToList();
         IReadOnlyList<PostFilterDialogModel.RuleRow> rows = _model.Rules;
+        SetTabHeader(_rulesTab, "postFilter.tab.rules", rows.Count);
         Guid? editingId = _model.EditingRule?.Id;
         List<Control> wanted = new();
         HashSet<Guid> live = new();
@@ -394,6 +395,14 @@ internal sealed class PostFilterDialog : Window
         RestoreRowFocus(true, before, rows.Select(row => row.Rule.Id.ToString("N")).ToList());
     }
 
+    private void SetTabHeader(TabItem tab, string key, int count)
+    {
+        string label = Texts.T(key);
+        if (_model.CanWrite) label += $" ({count.ToString("N0", Texts.Culture)})";
+        tab.Header = label;
+        AutomationProperties.SetName(tab, label);
+    }
+
     private RuleLine NewRuleLine(Guid id)
     {
         CheckBox enabled = new() { Tag = id };
@@ -404,14 +413,17 @@ internal sealed class PostFilterDialog : Window
         edit.Click += (_, _) => BeginEdit(id);
         Button remove = new() { Tag = id, VerticalAlignment = VerticalAlignment.Center };
         remove.Click += async (_, _) => await _model.RemoveAsync(id, _lifetime);
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        WrapPanel buttons = new() { Classes = { "workspace-tool-group" }, VerticalAlignment = VerticalAlignment.Center };
         buttons.Children.Add(edit); buttons.Children.Add(remove);
         TextBlock details = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
-        StackPanel text = new() { Spacing = 2 };
+        StackPanel text = new() { MinWidth = WorkspaceMetrics.FormFieldMinWidth, Spacing = WorkspaceTokens.Space(2) };
         text.Children.Add(enabled); text.Children.Add(details);
-        Grid grid = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        grid.Children.Add(text);
-        grid.Children.Add(buttons); Grid.SetColumn(buttons, 1);
+        MinLineWrapPanel row = new()
+        {
+            KeepPairOnOneLine = true, ItemSpacing = WorkspaceMetrics.Space16, LineSpacing = WorkspaceMetrics.Space4,
+            Children = { text, buttons }
+        };
+        Grid grid = new() { Children = { row } };
         RuleLine line = new() { Id = id, Line = grid, Enabled = enabled, Label = label, Details = details, Edit = edit, Remove = remove };
         grid.Tag = line;
         return line;
@@ -421,6 +433,7 @@ internal sealed class PostFilterDialog : Window
     {
         List<string> before = _posts.Children.OfType<Grid>().Select(line => ((PostLine)line.Tag!).Key).ToList();
         IReadOnlyList<PostFilterDialogModel.HiddenRow> rows = _model.HiddenPosts;
+        SetTabHeader(_postsTab, "postFilter.tab.posts", rows.Count);
         List<Control> wanted = new();
         HashSet<string> live = new();
         foreach (PostFilterDialogModel.HiddenRow row in rows)

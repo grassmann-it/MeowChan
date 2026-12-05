@@ -6,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
@@ -81,7 +83,7 @@ public partial class ArchivePage
     private void EnsureExportDialog()
     {
         if (_exportCard != null) return;
-        StackPanel content = new() { Spacing = 12 };
+        StackPanel content = new() { Spacing = WorkspaceMetrics.Space12 };
         TextBlock title = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportTitle");
         title.Classes.Add("page-title");
         TextBlock compactScope = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportScopeCompact");
@@ -93,12 +95,20 @@ public partial class ArchivePage
         hint.Classes.Add("workspace-help"); content.Children.Add(hint);
         TextBlock webCopy = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportWebCopy");
         webCopy.Classes.Add("workspace-help"); content.Children.Add(webCopy);
-        TextBlock targetLabel = ExportName(new TextBlock(), "ArchiveExportTargetLabel");
-        targetLabel.Classes.Add("section-title"); content.Children.Add(targetLabel);
-        TextBox destination = ExportName(new TextBox { MaxLength = 32768, HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportDestination");
-        Avalonia.Automation.AutomationProperties.SetLabeledBy(destination, targetLabel); content.Children.Add(destination);
+        TextBlock targetLabel = ExportName(new TextBlock { Classes = { "workspace-field-label" } }, "ArchiveExportTargetLabel");
+        TextBox destination = ExportName(new TextBox { MaxLength = 32768 }, "ArchiveExportDestination");
+        Avalonia.Automation.AutomationProperties.SetLabeledBy(destination, targetLabel);
         destination.PropertyChanged += (_, change) => { if (change.Property == TextBox.TextProperty) OnExportDestinationEdited(destination); };
-        Button browse = ExportName(new Button(), "ArchiveExportBrowse"); MeowChan.Desktop.Controls.IconButtons.WithText(browse, "folder"); browse.Click += OnExportBrowse; content.Children.Add(browse);
+        Button browse = ExportName(new Button(), "ArchiveExportBrowse");
+        IconButtons.WithText(browse, "folder");
+        browse.Click += OnExportBrowse;
+        Grid targetRow = new()
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { destination, browse }
+        };
+        Grid.SetColumn(browse, 1);
+        content.Children.Add(new StackPanel { Classes = { "workspace-field" }, Children = { targetLabel, targetRow } });
         content.Children.Add(ExportName(new CheckBox { IsChecked = true }, "ArchiveExportMedia"));
         // Target, media and the primary actions stay direct; updating a previous export (known exports, update mode,
         // older exports, backup) is one extras section that folds in Barebones and Simple (plan AP5 §1.14).
@@ -150,17 +160,13 @@ public partial class ArchivePage
         Button headerClose = ExportName(new Button(), "ArchiveExportHeaderClose"); headerClose.Click += OnExportClose;
         header.Children.Add(MeowChan.Desktop.Controls.OverlayFrame.Header(title, headerClose, Texts.T("action.close")));
         header.Children.Add(BuildExportChoices()); header.Children.Add(compactScope); header.Children.Add(fixedScope);
-        WrapPanel actions = new() { HorizontalAlignment = HorizontalAlignment.Right, ItemSpacing = 8, LineSpacing = 8 };
         Button close = ExportName(new Button(), "ArchiveExportClose"); close.Click += OnExportClose;
         Button open = ExportName(new Button(), "ArchiveExportOpen"); MeowChan.Desktop.Controls.IconButtons.WithText(open, "folder"); open.Click += OnExportOpen;
         Button start = ExportName(new Button(), "ArchiveExportStart"); start.Click += OnExportStart;
-        close.Classes.Add("subtle"); start.Classes.Add("primary"); actions.Classes.Add("workspace-actions");
-        actions.Children.Add(close); actions.Children.Add(open); actions.Children.Add(start);
-        StackPanel footerContent = new() { Spacing = 12 };
-        footerContent.Children.Add(new ScrollViewer { Content = statusLine, MaxHeight = 140, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        footerContent.Children.Add(actions);
-        Border footer = new() { Child = footerContent }; footer.Classes.Add("workspace-dialog-footer");
-        content.Margin = new Thickness(16, 0, 16, 12);
+        close.Classes.Add("subtle"); start.Classes.Add("primary");
+        ScrollViewer footerStatus = new() { Content = statusLine, MaxHeight = 140, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Border footer = DialogFooter.Build(start, [close], footerStatus, statusAbove: true, leading: [open]);
+        content.Margin = new Thickness(WorkspaceMetrics.SectionInset, 0, WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space12);
         // Fixed scope header, local error strip above the scrolling options, actions and status in the footer.
         Grid body = MeowChan.Desktop.Controls.DialogFrame.Build(header, content, footer, errorBanner);
         _exportCard = new Border { Child = body, MaxWidth = 680, Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };

@@ -52,7 +52,7 @@ internal static class DialogWindow
     /// <summary>
     /// Applies the size step, centring on the owner, the taskbar policy and the fit to the screen at the first opening.
     /// With <paramref name="heightToContent"/> the height follows the content up to the step's height (a short confirmation).
-    /// <paramref name="maximize"/> overrides <see cref="OffersMaximize"/>; without maximize the caption button stays disabled and a
+    /// <paramref name="maximize"/> overrides <see cref="OffersMaximize"/>; without maximize the app caption omits the button and a
     /// double-click on the caption does nothing, while the window can still be resized by its edges (long languages).
     /// Call once, before the window is shown.
     /// </summary>

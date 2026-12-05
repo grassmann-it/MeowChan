@@ -201,7 +201,6 @@ internal sealed partial class GalleryViewer
     private void InitializeModeSwitch(StackPanel group)
     {
         _modeTools = group;
-        _modeTools.Spacing = 8; // toolbar UX review 15.11.: the bar gap (Workspace.Space.BarGap), as on every toolbar
         _modeTools.Children.Add(_modeView);
         _modeTools.Children.Add(_modeTag);
         _modeView.Click += (_, _) => RequestGalleryMode(tag: false);
@@ -219,7 +218,12 @@ internal sealed partial class GalleryViewer
         bool icons = _compactToolbar;
         _modeView.Content = icons ? CommandBindings.NamedIcon("eye", 16) : view;
         _modeTag.Content = icons ? CommandBindings.NamedIcon("tag", 16) : tagLabel;
-        foreach (ToggleButton button in new[] { _modeView, _modeTag }) { button.MinWidth = icons ? 32 : 0; if (icons) button.Padding = new Thickness(8, 0); else button.ClearValue(TemplatedControl.PaddingProperty); }
+        foreach (ToggleButton button in new[] { _modeView, _modeTag })
+        {
+            button.MinWidth = icons ? WorkspaceMetrics.InputHeight : 0;
+            if (icons) button.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+            else button.ClearValue(TemplatedControl.PaddingProperty);
+        }
         _modeView.IsChecked = !tag;
         _modeTag.IsChecked = tag;
         foreach ((ToggleButton button, string label) in new[] { (_modeView, view), (_modeTag, tagLabel) })

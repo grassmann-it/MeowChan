@@ -30,7 +30,7 @@ public partial class ExperimentalActivationDialog : Window
         _original = _next = target; _activate = activate;
         AvaloniaXamlLoader.Load(this);
         // Modals plan MD3: a modal dialog on the M step (size, centring, screen fit, no taskbar entry, no minimize).
-        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true);
+        MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.M, modal: true, maximize: false);
         MeowChan.Desktop.Controls.DialogWindow.Wrap(this, modal: true);
         C<Button>("ActivationCancel").Click += (_, _) => Dismiss();
         C<Button>("ActivationConfirm").Click += async (_, _) => await ActivateAsync();

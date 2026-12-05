@@ -65,13 +65,13 @@ internal sealed partial class ReaderMediaSidebar
     private long? _fadeStarted;
     private readonly DispatcherTimer _expansionTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly MediaFactGrid _extraGrid = new("ReaderMediaSidebarExtraFacts");
-    private readonly StackPanel _extraFacts = new() { Spacing = 4 };
-    private readonly WrapPanel _allTags = new() { Name = "ReaderMediaSidebarAllTags", ItemSpacing = 4, LineSpacing = 4 };
+    private readonly StackPanel _extraFacts = new() { Spacing = WorkspaceMetrics.Space4 };
+    private readonly WrapPanel _allTags = new() { Name = "ReaderMediaSidebarAllTags", Classes = { "workspace-tool-group" } };
     private readonly ScrollViewer _expandedRows = new() { Name = "ReaderMediaSidebarExpanded", IsVisible = false,
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Border _factArea = new()
     {
-        Name = "ReaderMediaSidebarFactArea", MinHeight = 60, Padding = new Thickness(0, 8),
+        Name = "ReaderMediaSidebarFactArea", Padding = new Thickness(0, WorkspaceMetrics.Space8),
         BorderThickness = new Thickness(0, 1, 0, 0),
         [!BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge")
     };
@@ -256,12 +256,16 @@ internal sealed partial class ReaderMediaSidebar
     {
         InfoToggle.Click += (_, _) => ToggleDetails();
         _headBar.Child = BarScope(_header);
-        _info.Margin = new Thickness(8, 0);
+        _info.Margin = new Thickness(WorkspaceMetrics.Space8, 0);
         _factArea.Child = _info;
         foreach (Control control in new Control[] { _expandedRows, _infoBar.Expand, _extraGrid, _allTags })
             AutomationProperties.SetAutomationId(control, control.Name);
         _extraFacts.Children.Insert(0, _extraGrid);
-        _expandedRows.Content = new StackPanel { Margin = new Thickness(8), Spacing = 8, Children = { _allTags, _extraFacts } };
+        _expandedRows.Content = new StackPanel
+        {
+            Margin = new Thickness(WorkspaceMetrics.Space8), Spacing = WorkspaceMetrics.Space8,
+            Children = { _allTags, _extraFacts }
+        };
         _dockedExpansion.Child = _expandedRows;
         _details.Child = BarScope(new StackPanel { Children = { _dockedExpansion, _infoBar, _factArea, _decisionError } });
         _hoverPopup.PlacementTarget = _details;
@@ -461,12 +465,12 @@ internal sealed partial class ReaderMediaSidebar
             _details.Classes.Set("media-sidebar-overlay", !dockFoot);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             _details[!BackgroundProperty] = new DynamicResourceExtension(dockFoot ? "Workspace.Card" : "Workspace.MediaBarScrim");
-            _card.Margin = overlay ? default : new Thickness(0, 8, 0, 0);
-            _details.Margin = dockFoot ? new Thickness(0, 8, 0, 0) : default;
+            _card.Margin = overlay ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
+            _details.Margin = dockFoot ? new Thickness(0, WorkspaceMetrics.Space8, 0, 0) : default;
         }
-        double inset = _frame.Bounds.Width < 260 ? 4 : 8;
-        _headBar.Padding = new Thickness(inset, 4);
-        _closeFace.Margin = new Thickness(0, 4, inset, 0);
+        double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
+        _headBar.Padding = new Thickness(inset, WorkspaceMetrics.Space4);
+        _closeFace.Margin = new Thickness(0, WorkspaceMetrics.Space4, inset, 0);
     }
 
     private void OnPointerActivity()
