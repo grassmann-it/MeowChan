@@ -4,8 +4,8 @@ internal static class DownloadsWatcherCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
-        ("downloads.watcher.tab", "Booru Watchers", "Booru-Watcher"),
-        ("downloads.watcher.tabCount", "Booru Watchers ({0})", "Booru-Watcher ({0})"),
+        ("downloads.watcher.tab", "Booru Watchers", "Booru-Suchbeobachtungen"),
+        ("downloads.watcher.tabCount", "Booru Watchers ({0})", "Booru-Suchbeobachtungen ({0})"),
         ("downloads.watcher.filter", "Show:", "Anzeigen:"),
         ("downloads.watcher.state.All", "All", "Alle"),
         ("downloads.watcher.state.withCount", "{0} ({1})", "{0} ({1})"),
@@ -14,9 +14,9 @@ internal static class DownloadsWatcherCatalog
         ("downloads.watcher.state.Paused", "Paused", "Pausiert"),
         ("downloads.watcher.state.Blocked", "Blocked", "Blockiert"),
         ("downloads.watcher.filteredEmpty", "No watchers match this status.", "Kein Watcher hat diesen Status."),
-        ("downloads.watcher.empty", "Create a watcher from a tag search in Booru.", "Lege in Booru aus einer Tag-Suche einen Watcher an."),
-        ("downloads.watcher.setup", "+ New watcher…", "+ Neuer Watcher…"),
-        ("downloads.watcher.setupHint", "Opens Booru search so you can set up a watcher.", "Öffnet die Booru-Suche, damit du einen Watcher anlegen kannst."),
+        ("downloads.watcher.empty", "Create a watcher from a tag search in Booru.", "Lege in Booru aus einer Tag-Suche eine Suchbeobachtung an."),
+        ("downloads.watcher.setup", "New watcher…", "Neue Suchbeobachtung…"),
+        ("downloads.watcher.setupHint", "Opens Booru search so you can set up a watcher.", "Öffnet die Booru-Suche, damit du eine Suchbeobachtung anlegen kannst."),
         ("downloads.watcher.checkWhilePausedFor", "Check watcher “{0}” once (stays paused)", "Watcher „{0}“ einmal prüfen (bleibt pausiert)"),
         ("downloads.watcher.runSearchFor", "Run the search “{0}”", "Suche „{0}“ ausführen"),
         ("downloads.watcher.runSearch", "Run search", "Suche ausführen"),

@@ -124,7 +124,12 @@ public partial class SourcesPage : UserControl
         bool dirty = false, repair = false;
         string? details = null;
         string? status = row.Ambiguous ? Texts.T("plugins.problem") : null;
-        if (entry != null) status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair, out details) ?? status;
+        bool problem = row.Ambiguous;
+        if (entry != null)
+        {
+            status = SourcePluginManagement.SourcePluginRowStatus(entry, out dirty, out repair, out details, out bool pluginProblem) ?? status;
+            problem |= pluginProblem;
+        }
         var warning = row.Badges.Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
             .OrderByDescending(badge => badge.Warning).FirstOrDefault();
         bool? site = entry?.PluginId is { } owner ? GetSourceSiteEnabled?.Invoke(owner, row.Id) : null;
@@ -137,9 +142,9 @@ public partial class SourcesPage : UserControl
         return new(row.Id, row.Id, group, row.Name,
             string.Join(' ', new[] { row.Id, row.Name, row.Address, entry?.Name, entry?.PluginId }.Concat(row.Descriptor.SupportedHosts)),
             status ?? (row.Classification?.Maturity == SourceWordingMaturity.Experimental ? Texts.T("sources.maturity.experimental") : string.Empty),
-            row.IsActive, status != null, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
+            row.IsActive, problem, row.AccountAccess == BooruAccountAccess.Required, enabled, help,
             Details: details ?? (warning != null ? activationText + " · " + warning.ChipText : null),
-            Warning: status != null, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
+            Warning: problem, Dirty: dirty, CanToggle: entry != null || row.Ambiguous, Repair: repair);
     }
 
     private void SetSelectedSource(string? sourceId)

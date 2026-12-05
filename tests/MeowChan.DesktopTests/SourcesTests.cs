@@ -84,7 +84,7 @@ public sealed class SourcesTests
         Assert.Empty(rows[0].Badges.Where(badge => badge.Deviates));
         Assert.Equal("Built-in", rows[1].Badges[0].Value);
         Assert.Equal(["Maintenance unverified", "Not activated"], rows[2].Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText));
-        Assert.True(rows[3].Badges.Single(badge => badge.Kind == SourceBadgeKind.Maturity).Warning);
+        Assert.False(rows[3].Badges.Single(badge => badge.Kind == SourceBadgeKind.Maturity).Warning);
     }
 
     private static ProviderDescriptor Provider(string id) => new ProviderDescriptor(id, id,

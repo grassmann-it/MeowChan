@@ -464,13 +464,7 @@
                                                   AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFilterLabel}" />
                                     </StackPanel>
                                     <StackPanel x:Name="DownloadsWatcherFilterActions" Grid.Column="1">
-                                        <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False">
-                                            <Button.Styles>
-                                                <Style Selector="Button /template/ ContentPresenter &gt; TextBlock">
-                                                    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                                                </Style>
-                                            </Button.Styles>
-                                        </Button>
+                                        <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock x:Name="DownloadsWatcherListState" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -674,22 +668,25 @@
                                         <Button x:Name="DownloadsWatcherAccount" Classes="subtle" IsVisible="False" />
                                     </StackPanel>
                                 </Border>
-                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
-                                    <Button x:Name="DownloadsWatcherCheck" Classes="primary" HorizontalAlignment="Stretch" />
-                                    <Button x:Name="DownloadsWatcherPause" Grid.Column="1" />
-                                    <Button x:Name="DownloadsWatcherMore" Grid.Column="2" Classes="subtle icon-square" Content="⋯" />
-                                </Grid>
-                                <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                <controls:MinLineWrapPanel ItemSpacing="4" LineSpacing="4">
+                                    <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
+                                    <Button x:Name="DownloadsWatcherPause" />
+                                    <Button x:Name="DownloadsWatcherMore" />
+                                </controls:MinLineWrapPanel>
+                                <controls:MinLineWrapPanel ItemSpacing="4" LineSpacing="4">
                                     <Button x:Name="DownloadsWatcherOpenBooru" Classes="subtle" />
                                     <Button x:Name="DownloadsWatcherOpenLatestLocal" Classes="subtle" />
-                                </WrapPanel>
-                                <StackPanel x:Name="DownloadsWatcherRemoval" IsVisible="False" Spacing="{StaticResource Workspace.Space.4}">
-                                    <TextBlock x:Name="DownloadsWatcherRemovePrompt" Classes="workspace-warning" TextWrapping="Wrap" />
-                                    <WrapPanel ItemSpacing="4" LineSpacing="4">
-                                        <Button x:Name="DownloadsWatcherRemoveCancel" Classes="localized" Tag="booru.ui.cancel" />
-                                        <Button x:Name="DownloadsWatcherRemoveConfirm" Classes="localized danger" Tag="booru.ui.watcher.removeConfirm" />
-                                    </WrapPanel>
-                                </StackPanel>
+                                </controls:MinLineWrapPanel>
+                                <Border x:Name="DownloadsWatcherRemoval" Classes="workspace-warning" IsVisible="False">
+                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                        <TextBlock x:Name="DownloadsWatcherRemovePrompt" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="DownloadsWatcherRemoveNote" Classes="localized" Tag="booru.ui.watchers.removeNote" TextWrapping="Wrap" />
+                                        <controls:MinLineWrapPanel ItemSpacing="4" LineSpacing="4">
+                                            <Button x:Name="DownloadsWatcherRemoveCancel" Classes="localized" Tag="booru.ui.cancel" />
+                                            <Button x:Name="DownloadsWatcherRemoveConfirm" Classes="localized danger" Tag="booru.ui.watcher.removeConfirm" />
+                                        </controls:MinLineWrapPanel>
+                                    </StackPanel>
+                                </Border>
                                 <TextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <WrapPanel ItemSpacing="8" LineSpacing="4">
                                     <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="card-title" VerticalAlignment="Center" />
@@ -716,10 +713,10 @@
                                         <Button x:Name="DownloadsWatcherFindingsPrevious" Classes="localized" Tag="booru.ui.page.previous" />
                                         <Button x:Name="DownloadsWatcherFindingsNext" Classes="localized" Tag="booru.ui.page.next" />
                                     </WrapPanel>
-                                    <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                    <controls:MinLineWrapPanel ItemSpacing="4" LineSpacing="4">
                                         <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.fetchPost" />
                                         <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
-                                    </WrapPanel>
+                                    </controls:MinLineWrapPanel>
                                 </StackPanel>
                                 <ContentControl x:Name="DownloadsWatcherCheckReportHost" />
                             </StackPanel>

@@ -750,9 +750,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watcherNoticeHost.Child = _watcherNoticeText;
         AutomationProperties.SetLiveSetting(_watcherNoticeText, AutomationLiveSetting.Polite);
         CommandBindings.EnsureIconBeforeText(_watchersReload, CardMenuIcons.Retry);
-        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward");
+        CommandBindings.EnsureIconBeforeText(_resetCooldown, "skip-forward", wrapLabel: true);
         _resetCooldown.Classes.Add("subtle");
-        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Left;
+        _resetCooldown.HorizontalAlignment = HorizontalAlignment.Right;
         _resetCooldown.MetaText();
         ToolTip.SetShowOnDisabled(_resetCooldown, true);
         ViewportToolTip.OpenAbove(_resetCooldown);
@@ -1786,13 +1786,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             // Safe answer first; it also gets the focus when the question opens (RenderWatchers).
             Button no = new() { Name = RemoveCancelPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.cancel") };
             CommandBindings.EnsureIconBeforeText(no, "x");
+            AutomationProperties.SetHelpText(no, Texts.T("booru.ui.watcher.removeAsk", watcher.Query) + " " + Texts.T("booru.ui.watchers.removeNote"));
             no.Click += (_, _) => model.CancelRemoval(watcher.WatcherId);
             Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.watcher.removeConfirm") };
             CommandBindings.EnsureIconBeforeText(yes, removeIcon);
             yes.Classes.Add("danger");
             AutomationProperties.SetName(yes, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
-            yes.IsEnabled = !row.Busy;
-            yes.Click += async (_, _) => await model.ConfirmRemovalAsync(watcher.WatcherId);
+            yes.IsEnabled = model.RemoveBlock(row) == BooruWatcherBlock.None;
+            yes.Click += async (_, _) =>
+            {
+                if (Current()) await model.ConfirmRemovalAsync(watcher.WatcherId);
+            };
             confirmActions.Children.Add(no);
             confirmActions.Children.Add(yes);
             confirmPanel.Children.Add(confirmActions);

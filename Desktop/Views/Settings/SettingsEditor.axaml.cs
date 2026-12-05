@@ -986,7 +986,8 @@ namespace MeowChan
                 // A switch stays at the end of its row, also in a narrow page; every other control goes under the label.
                 bool inline = editor is ToggleSwitch;
                 bool below = narrow && !inline;
-                row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(280);
+                double editorWidth = row.Classes.Contains("theme-actions-row") ? 340 : 280;
+                row.ColumnDefinitions[1].Width = below ? new GridLength(0) : inline && narrow ? GridLength.Auto : new GridLength(editorWidth);
                 row.RowSpacing = below ? 6 : 0;
                 row.ColumnSpacing = below ? 0 : narrow ? 12 : 24;
                 Grid.SetColumn(editor, below ? 0 : 1);
@@ -1381,7 +1382,6 @@ namespace MeowChan
                 candidate.PrivateTagLimit = GetInteger(PrivateTagLimit, PrivateTagLimitLabel, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit);
                 candidate.PrivateTagFileLimitMiB = GetInteger(PrivateTagFileMiB, PrivateTagFileMiBLabel, Config.PrivateTagFileMinimumLimitMiB, Config.PrivateTagFileMaximumLimitMiB);
                 candidate.MediaIndexCacheLimitMiB = GetInteger(MediaIndexCacheMiB, MediaIndexCacheMiBLabel, Config.MediaIndexCacheMinimumLimitMiB, Config.MediaIndexCacheMaximumLimitMiB);
-                candidate.WriterManifestCacheMiB = GetInteger(WriterManifestCacheMiB, WriterManifestCacheMiBLabel, Storage.MediaStore.WriterManifestCacheMinMiB, Storage.MediaStore.WriterManifestCacheMaxMiB);
                 candidate.FavoriteEntryLimit = GetInteger(FavoriteEntryLimit, FavoriteEntryLimitLabel, Config.FavoriteEntryLimitMinimum, Config.FavoriteEntryLimitMaximum);
                 candidate.FavoriteFileLimitMiB = GetInteger(FavoriteFileLimitMiB, FavoriteFileLimitMiBLabel, Config.FavoriteFileLimitMiBMinimum, Config.FavoriteFileLimitMiBMaximum);
                 candidate.PostBookmarkLimit = GetInteger(PostBookmarkLimit, PostBookmarkLimitLabel, Config.PostBookmarkLimitMinimum, Config.PostBookmarkLimitMaximum);

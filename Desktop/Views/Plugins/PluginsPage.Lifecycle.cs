@@ -61,7 +61,8 @@ public partial class PluginsPage
         string? reason = PluginAttentionReason(presentation);
         PluginLifecycleView lifecycle = PluginLifecycleSteps.Create(entry, presentation);
         PluginNextAction next = lifecycle.Next;
-        bool problem = reason != null || next is PluginNextAction.FileMissing or PluginNextAction.FixProblem;
+        bool problem = HasProblem(presentation) || next is PluginNextAction.FileMissing or PluginNextAction.FixProblem;
+        reason ??= entry.Diagnostics.FirstOrDefault()?.Message;
         bool review = next is PluginNextAction.ReviewRepair or PluginNextAction.ApproveSdkTransition;
         bool update = next is PluginNextAction.SelectBuild or PluginNextAction.RestartToUse or PluginNextAction.RestartToRegister
             or PluginNextAction.SavedChangesApplyAtRestart;
@@ -77,7 +78,7 @@ public partial class PluginsPage
 
         TextBlock titleBlock = C<TextBlock>("PluginStatusTitle");
         titleBlock.Text = title;
-        titleBlock.Classes.Set("workspace-status-warning", problem || review || presentation.NeedsRepairReview);
+        titleBlock.Classes.Set("workspace-error", problem || review || presentation.NeedsRepairReview);
         titleBlock.Classes.Set("workspace-status-success", !problem && !review && lifecycle.ActiveNow);
         TextBlock attention = C<TextBlock>("PluginAttention");
         attention.Text = reason ?? string.Empty;
@@ -91,16 +92,16 @@ public partial class PluginsPage
         AutomationProperties.SetName(nextLine, nextLine.Text);
 
         Border card = C<Border>("PluginStatusCard");
-        card.Classes.Set("workspace-status-warning", problem || review || presentation.NeedsRepairReview);
-        card.Classes.Set("workspace-status-active", !problem && !review && lifecycle.ActiveNow);
+        card.Classes.Set("plugin-status-error", problem || review || presentation.NeedsRepairReview);
 
         StackPanel iconHost = C<StackPanel>("PluginStatusIconHost");
         iconHost.Children.Clear();
         Control icon = problem || review || presentation.NeedsRepairReview
-            ? WorkspaceIcons.Create(WorkspaceIcons.SeverityWarning)
+            ? WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false)
             : lifecycle.ActiveNow ? CommandBindings.NamedIcon("check")
             : update ? CommandBindings.NamedIcon("download")
             : CommandBindings.NamedIcon("info");
+        icon.Classes.Set("plugin-row-error", problem || review || presentation.NeedsRepairReview);
         icon.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
         iconHost.Children.Add(icon);
 

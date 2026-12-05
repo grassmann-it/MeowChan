@@ -69,7 +69,7 @@ internal sealed class BooruWorkbenchModel : IDisposable
 
     private void OnWatchersChanged() => WatchersChanged?.Invoke();
 
-    private WatcherBinding WatchersFor(BooruSearchView view) =>
+    internal WatcherBinding WatchersFor(BooruSearchView view) =>
         _watchers.GetValueOrDefault((view.ProviderId, view.InstanceId))
             ?? _watchers[(Services.Search.ProviderId, Services.Search.InstanceId)];
 

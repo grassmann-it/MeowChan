@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Avalonia.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Downloader;
+using MeowChan.Storage;
 
 namespace MeowChan;
 
@@ -9,6 +10,7 @@ public partial class SettingsEditor
 {
     private decimal? _completedMediaVerificationHours;
     private decimal? _completedMediaVerificationsPerMinute;
+    private decimal? _mediaVerificationHistoryLimit;
 
     public decimal? CompletedMediaVerificationHours
     {
@@ -22,6 +24,16 @@ public partial class SettingsEditor
         set => SetField(ref _completedMediaVerificationsPerMinute, value, nameof(CompletedMediaVerificationsPerMinute));
     }
 
+    public decimal? MediaVerificationHistoryLimit
+    {
+        get => _mediaVerificationHistoryLimit;
+        set => SetField(ref _mediaVerificationHistoryLimit, value, nameof(MediaVerificationHistoryLimit));
+    }
+
+    public decimal MediaVerificationHistoryLimitMinimum => VerifiedManifestStamp.HistoryMinimum;
+    public decimal MediaVerificationHistoryLimitMaximum => VerifiedManifestStamp.HistoryMaximum;
+    public decimal WriterManifestCacheMiBMinimum => MediaStore.WriterManifestCacheMinMiB;
+    public decimal WriterManifestCacheMiBMaximum => MediaStore.WriterManifestCacheMaxMiB;
     public decimal CompletedMediaVerificationHoursMinimum => DownloadQueue.CompletedMediaVerificationMinHours;
     public decimal CompletedMediaVerificationHoursMaximum => DownloadQueue.CompletedMediaVerificationMaxHours;
     public decimal CompletedMediaVerificationsPerMinuteMinimum => DownloadQueue.CompletedMediaVerificationsMinPerMinute;
@@ -38,12 +50,21 @@ public partial class SettingsEditor
         DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
     public string CompletedMediaVerificationsPerMinuteHelp => FieldHelp(nameof(CompletedMediaVerificationsPerMinuteInput), CompletedMediaVerificationsPerMinuteHint);
 
+    public string MediaVerificationHistoryLimitLabel => Texts.T("downloadStorage.verificationHistory");
+    public string MediaVerificationHistoryLimitHint => Texts.T("downloadStorage.verificationHistoryHint",
+        VerifiedManifestStamp.HistoryDefault, VerifiedManifestStamp.HistoryMinimum, VerifiedManifestStamp.HistoryMaximum);
+    public string MediaVerificationHistoryLimitHelp => FieldHelp(nameof(MediaVerificationHistoryLimitInput), MediaVerificationHistoryLimitHint);
+
     private void LoadMediaVerificationDraft(Config config)
     {
         CompletedMediaVerificationHours = config.CompletedMediaVerificationHours;
         CompletedMediaVerificationsPerMinute = config.CompletedMediaVerificationsPerMinute;
+        MediaVerificationHistoryLimit = config.MediaVerificationHistoryLimit;
+        WriterManifestCacheMiB = config.WriterManifestCacheMiB;
         ResetNumber(CompletedMediaVerificationHoursInput, config.CompletedMediaVerificationHours);
         ResetNumber(CompletedMediaVerificationsPerMinuteInput, config.CompletedMediaVerificationsPerMinute);
+        ResetNumber(MediaVerificationHistoryLimitInput, config.MediaVerificationHistoryLimit);
+        ResetNumber(WriterManifestCacheMiBInput, config.WriterManifestCacheMiB);
     }
 
     private void ApplyMediaVerificationDraft(Config candidate)
@@ -52,6 +73,10 @@ public partial class SettingsEditor
             DownloadQueue.CompletedMediaVerificationMinHours, DownloadQueue.CompletedMediaVerificationMaxHours);
         candidate.CompletedMediaVerificationsPerMinute = GetInteger(CompletedMediaVerificationsPerMinute, CompletedMediaVerificationsPerMinuteLabel,
             DownloadQueue.CompletedMediaVerificationsMinPerMinute, DownloadQueue.CompletedMediaVerificationsMaxPerMinute);
+        candidate.MediaVerificationHistoryLimit = GetInteger(MediaVerificationHistoryLimit, MediaVerificationHistoryLimitLabel,
+            VerifiedManifestStamp.HistoryMinimum, VerifiedManifestStamp.HistoryMaximum);
+        candidate.WriterManifestCacheMiB = GetInteger(WriterManifestCacheMiB, WriterManifestCacheMiBLabel,
+            MediaStore.WriterManifestCacheMinMiB, MediaStore.WriterManifestCacheMaxMiB);
     }
 
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> MediaVerificationNumericFields()
@@ -60,9 +85,14 @@ public partial class SettingsEditor
             Texts.T("settings.unitHours"), CompletedMediaVerificationHoursMinimum, CompletedMediaVerificationHoursMaximum, true);
         yield return (CompletedMediaVerificationsPerMinuteInput, CompletedMediaVerificationsPerMinute, CompletedMediaVerificationsPerMinuteLabel,
             Texts.T("downloadStorage.unitFilesPerMinute"), CompletedMediaVerificationsPerMinuteMinimum, CompletedMediaVerificationsPerMinuteMaximum, true);
+        yield return (MediaVerificationHistoryLimitInput, MediaVerificationHistoryLimit, MediaVerificationHistoryLimitLabel,
+            Texts.T("settings.unitCount"), MediaVerificationHistoryLimitMinimum, MediaVerificationHistoryLimitMaximum, true);
+        yield return (WriterManifestCacheMiBInput, WriterManifestCacheMiB, WriterManifestCacheMiBLabel,
+            Texts.T("settings.unitMiB"), WriterManifestCacheMiBMinimum, WriterManifestCacheMiBMaximum, true);
     }
 
     private void RaiseMediaVerificationTextsChanged() => Raise(
-        [nameof(CompletedMediaVerificationHoursLabel), nameof(CompletedMediaVerificationHoursHint),
-         nameof(CompletedMediaVerificationsPerMinuteLabel), nameof(CompletedMediaVerificationsPerMinuteHint)]);
+        [nameof(CompletedMediaVerificationHoursLabel), nameof(CompletedMediaVerificationHoursHint), nameof(CompletedMediaVerificationHoursHelp),
+         nameof(CompletedMediaVerificationsPerMinuteLabel), nameof(CompletedMediaVerificationsPerMinuteHint), nameof(CompletedMediaVerificationsPerMinuteHelp),
+         nameof(MediaVerificationHistoryLimitLabel), nameof(MediaVerificationHistoryLimitHint), nameof(MediaVerificationHistoryLimitHelp)]);
 }

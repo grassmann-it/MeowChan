@@ -3155,11 +3155,15 @@
     </Style>
     <!-- The plugin detail's one status card: a quiet raised surface, its state and build facts, one next action at most. -->
     <Style Selector="Border.plugin-status-card">
-        <Setter Property="Padding" Value="12" />
+        <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Message}" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
     </Style>
-    <Style Selector="Path.plugin-row-warning">
-        <Setter Property="Stroke" Value="{DynamicResource Workspace.Warning}" />
+    <Style Selector="Border.plugin-status-error">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" />
+    </Style>
+    <Style Selector="Path.plugin-row-error">
+        <Setter Property="Stroke" Value="{DynamicResource Workspace.Error}" />
     </Style>
     <Style Selector="Path.plugin-row-muted">
         <Setter Property="Stroke" Value="{DynamicResource Workspace.Muted}" />

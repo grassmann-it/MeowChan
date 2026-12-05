@@ -791,15 +791,16 @@ internal static class WorkViewCaptures
                         throw new InvalidOperationException($"rules/{viewName}: {id} is a required element but is not shown.");
                 break;
             case "plugins":
-                if (!Find(window, WorkViewPage.Sources, "plugins.header.refresh").IsEffectivelyVisible)
-                    throw new InvalidOperationException($"plugins/{viewName}: Refresh is not shown.");
-                Control more = Find(window, WorkViewPage.Sources, "plugins.header.add").FindLogicalAncestorOfType<PluginsPage>()!
-                    .FindControl<Button>("PluginsMoreButton")!;
-                bool moved = new[] { "plugins.header.add", "plugins.header.folder" }
-                    .Any(id => WorkViewPolicy.Resolve(id, view) == Presence.Overflow
-                        && WorkViewElement.GetStateVisible(Find(window, WorkViewPage.Sources, id)));
-                if (more.IsVisible != moved)
-                    throw new InvalidOperationException($"plugins/{viewName}: the More button is {(more.IsVisible ? "shown" : "hidden")} but the view {(moved ? "moved" : "moved no")} header action(s) under it.");
+                Control refresh = Find(window, WorkViewPage.Sources, "plugins.header.refresh");
+                Control folder = Find(window, WorkViewPage.Sources, "plugins.header.folder");
+                PluginsPage plugins = refresh.FindLogicalAncestorOfType<PluginsPage>()!;
+                Control more = plugins.FindControl<Button>("PluginsMoreButton")!;
+                if (refresh.IsEffectivelyVisible != folder.IsEffectivelyVisible)
+                    throw new InvalidOperationException($"plugins/{viewName}: Refresh and Folder did not move together.");
+                bool needsMore = !refresh.IsEffectivelyVisible || view == WorkView.Barebones &&
+                    (!plugins.FindControl<ComboBox>("PluginListFilter")!.IsVisible || !plugins.FindControl<Button>("PluginListSelect")!.IsVisible);
+                if (more.IsVisible != needsMore)
+                    throw new InvalidOperationException($"plugins/{viewName}: More did not match the available actions.");
                 break;
         }
     }

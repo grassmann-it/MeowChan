@@ -38,7 +38,7 @@ public sealed class BooruLocalizationTests : IDisposable
         Texts.SetLanguage("en");
         Assert.Equal("Watchers (1)", Texts.Count(key, 1));
         Texts.SetLanguage("de");
-        Assert.Equal("Watcher (1)", Texts.Count(key, 1));
+        Assert.Equal("Suchbeobachtungen (1)", Texts.Count(key, 1));
     }
 
     [BooruSharedFact]

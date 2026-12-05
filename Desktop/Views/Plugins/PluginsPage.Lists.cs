@@ -167,7 +167,7 @@ public partial class PluginsPage
         var sites = members.Where(member => member.Description != null).SelectMany(member => member.Description!.Sources).ToArray();
         var group = PluginListRow.Classify(sites.Select(source => source.Capabilities), members.Any(member => member.Description?.Taggers?.Count > 0));
         var view = ListPresentation(entry);
-        var (actionEntry, actionView, status, statusDetails) = GroupActionStatus(entry);
+        var (actionEntry, actionView, status, statusDetails, problem) = GroupActionStatus(entry);
         bool dirty = members.Any(member => _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true);
         string[] warnings = view.SourceClassifications.SelectMany(classification => SourceWording.Badges(classification, true, false))
             .Where(badge => badge.Deviates && badge.Kind != SourceBadgeKind.Status)
@@ -177,20 +177,21 @@ public partial class PluginsPage
             string.Join(' ', members.SelectMany(member => new[] { member.Name, member.PluginId, member.Key, member.LoaderPath })
                 .Concat(sites.SelectMany(source => new[] { source.Name, source.SourceId, source.BaseUri.AbsoluteUri }.Concat(source.HttpHosts.Select(host => host.Host))))),
             status ?? (view.HasExperimentalSources ? Texts.T("sources.maturity.experimental") : string.Empty),
-            view.Availability == PluginAvailability.Active, status != null, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
+            view.Availability == PluginAvailability.Active, problem, sites.Any(site => site.Account?.Access == BooruAccountAccess.Required),
             entry.Activation?.Enabled, entry.Activation == null ? Texts.T("plugins.reason.noActivation") : null,
             Details: statusDetails ?? (warnings.Length > 0 ? string.Join(" · ", new[] { activation }.Concat(warnings)) : null),
-            Warning: status != null, Dirty: dirty, Repair: status != null && actionView.NeedsRepairReview);
+            Warning: problem, Dirty: dirty, Repair: problem && actionView.NeedsRepairReview);
     }
 
     internal bool HasPluginInventory => _catalog != null;
 
-    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool dirty, out bool repair, out string? details)
+    internal string? SourcePluginRowStatus(PluginCatalogEntry entry, out bool dirty, out bool repair, out string? details, out bool problem)
     {
         dirty = GroupMembers(entry).Any(member => _drafts.GetValueOrDefault(member.Key)?.HasDiscardableChanges == true);
-        var (_, view, status, reason) = GroupActionStatus(entry);
+        var (_, view, status, reason, needsAttention) = GroupActionStatus(entry);
+        problem = needsAttention;
         details = reason;
-        repair = status != null && view.NeedsRepairReview;
+        repair = problem && view.NeedsRepairReview;
         return status;
     }
 
@@ -243,10 +244,15 @@ public partial class PluginsPage
         var count = C<TextBlock>("PluginsCount");
         count.Text = Texts.T("plugins.list.results", matches.Length, rows.Count);
         FitListTools();
-        C<TextBlock>("PluginsEmpty").Text = Texts.T(_catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
+        C<TextBlock>("PluginsEmpty").Text = Texts.T(filtered ? "diagnostics.noMatch" : _catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
         { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
-        C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = list == PluginList && _catalog != null && rows.Count == 0;
-        SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered);
+        bool empty = list == PluginList && _catalog != null && matches.Length == 0;
+        C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = empty;
+        PluginList.IsVisible = !empty;
+        C<Button>("PluginsEmptyAdd").IsVisible = !filtered;
+        SetLabel("PluginsEmptyReset", "plugins.list.reset", "media.filter.reset-all", filtered);
+        SetLabel("PluginListReset", "plugins.list.reset", "media.filter.reset-all", filtered && !empty);
+        FitHeaderActions();
         string selectionCommand = _bulkMode ? "plugins.list.done" : "plugins.list.selection";
         SetLabel("PluginListSelect", selectionCommand, selectionCommand);
         SetLabel("PluginListMatch", "plugins.list.selectMatches", "selection.select-all", _bulkMode);
@@ -271,7 +277,11 @@ public partial class PluginsPage
 
     private void OnListSearchChanged(object? sender, TextChangedEventArgs e) => ProjectActiveList();
     private void OnListFilterChanged(object? sender, SelectionChangedEventArgs e) => ProjectActiveList();
-    private void OnListReset(object? sender, RoutedEventArgs e) => ResetListFilters();
+    private void OnListReset(object? sender, RoutedEventArgs e)
+    {
+        ResetListFilters();
+        C<TextBox>("PluginListSearch").Focus();
+    }
     internal void ResetListFilters()
     {
         C<TextBox>("PluginListSearch").Text = string.Empty;
