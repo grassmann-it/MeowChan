@@ -113,6 +113,7 @@ public partial class SettingsEditor
             Number(MediaVerificationHistoryLimitInput, () => MediaVerificationHistoryLimit, value => MediaVerificationHistoryLimit = value, config => config.MediaVerificationHistoryLimit),
             Number(ParallelDownloadsInput, () => MaxParallelDownloads, value => MaxParallelDownloads = value, config => config.MaxParallelDownloads),
             Number(ParallelDownloadsSafetyInput, () => ParallelDownloadsSafetyLimit, value => ParallelDownloadsSafetyLimit = value, config => config.ParallelDownloadsSafetyLimit),
+            Number(ParallelDownloadsPerSourceInput, () => ParallelDownloadsPerSource, value => ParallelDownloadsPerSource = value, config => config.ParallelDownloadsPerSource),
             Number(BandwidthInput, () => BandwidthLimiterMB, value => BandwidthLimiterMB = value, config => config.BandwidthLimiter / (1024m * 1024m)),
             Number(ReserveInput, () => MinimumFreeSpaceGiB, value => MinimumFreeSpaceGiB = value, config => config.MinimumFreeSpaceGiB),
             Number(ProductionWorkersInput, () => ProductionWorkers, value => ProductionWorkers = value, config => config.PluginMaximumProductionWorkers),

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using MeowChan.Desktop;
 
 namespace MeowChan;
 
@@ -22,9 +23,18 @@ public partial class MainWindow
 
     internal bool ShellHidden => _shellHidden;
 
-    private void InitializeHiddenShell() => PropertyChanged += OnHiddenShellPropertyChanged;
+    private void InitializeHiddenShell()
+    {
+        PropertyChanged += OnHiddenShellPropertyChanged;
+        PropertyChanged += OnPixelBufferVisibilityChanged;
+    }
 
-    private void DisposeHiddenShell() => PropertyChanged -= OnHiddenShellPropertyChanged;
+    private void DisposeHiddenShell()
+    {
+        PropertyChanged -= OnHiddenShellPropertyChanged;
+        PropertyChanged -= OnPixelBufferVisibilityChanged;
+        PixelBufferRelease.Shared.SetWindowHidden(false);
+    }
 
     // A window that has never been opened keeps the earlier behavior: the startup restore and headless callers that
     // construct the shell without showing it still get their rows.

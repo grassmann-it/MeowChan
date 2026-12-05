@@ -109,6 +109,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         if (catchUpRescan) _ = Task.Run(RescanAllFolderSourcesOnTimerAsync);
     }
     internal long ReceivedMediaBytes => _registry.ReceivedMediaBytes;
+    internal (int Active, long Finished) GetDownloadMemoryTrimProgress() => _downloadQueue.GetMemoryTrimProgress();
     internal ExportHistoryStore ExportHistory { get; }
     internal CollectionExportHistoryStore CollectionExportHistory { get; }
     internal IReadOnlyList<ThreadWorkSnapshot> GetThreadWorkSnapshots() => _registry.GetWorkSnapshots();
@@ -179,7 +180,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             queue.CompletedMediaVerificationHours = Config.CompletedMediaVerificationHours;
             queue.CompletedMediaVerificationsPerMinute = Config.CompletedMediaVerificationsPerMinute;
             queue.CompletedMediaVerificationBacklog = Config.CompletedMediaVerificationBacklog;
-            queue.UpdateParallelDownloadsSafetyLimit(Config.ParallelDownloadsSafetyLimit);
+            queue.UpdateConcurrencyLimits(Config.MaxParallelDownloads, Config.ParallelDownloadsSafetyLimit, Config.ParallelDownloadsPerSource);
             _downloadQueue = queue;
             queue.UpdateMinimumFreeSpaceBytes((long)Config.MinimumFreeSpaceGiB * 1024 * 1024 * 1024);
             ApplyPrivateTagLimits();
@@ -768,6 +769,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
@@ -835,6 +837,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
+                ParallelDownloadsPerSource = candidate.ParallelDownloadsPerSource,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit, () =>

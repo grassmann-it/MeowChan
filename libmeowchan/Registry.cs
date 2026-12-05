@@ -609,7 +609,7 @@ public sealed partial class Registry : IAsyncDisposable
             Volatile.Write(ref _outputDirectory, nextRoot);
             bool checkTargets = options.ConfirmedDownloadRoot != null && (reconfirmedRoot || _confirmedDownloadRoot != options.ConfirmedDownloadRoot);
             _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
-            _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit);
+            _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit, options.ParallelDownloadsPerSource);
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
             Watch[] active;
             lock (_state) { active = _watches.Values.Where(w => !w.Stopping).ToArray(); }

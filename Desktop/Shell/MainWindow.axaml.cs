@@ -77,7 +77,6 @@ public partial class MainWindow : Window
     private MainWindow(DesktopSessionHost? session, Func<DesktopSessionHost> createSession)
     {
         RecordStartupTiming(StartupTimingPoint.ConstructorBegin);
-        PropertyChanged += OnPixelBufferVisibilityChanged; // P-065
         // The quick tag popover swallows the repeats of the key that opened it (R held a little long), so it must know which keys are down.
         MeowChan.Desktop.Controls.QuickTagPopover.TrackHeldKeys();
         try
@@ -845,7 +844,7 @@ public partial class MainWindow : Window
     {
         if (e.Property != IsVisibleProperty && e.Property != WindowStateProperty) return;
         bool hidden = !IsVisible || WindowState == WindowState.Minimized;
-        PixelBufferRelease.Shared.SetWindowHidden(hidden);
+        PixelBufferRelease.Shared.SetWindowHidden(hidden, hidden ? _session.GetDownloadMemoryTrimProgress : null);
         // P53-RAM: the media index is derived data. In the tray it is the largest page-owned graph; show it again
         // from the cache file instead of keeping it resident while nobody looks at it.
         if (hidden) _mediaPage?.ReleaseHiddenState(deferAudioProbe: _config.BackgroundProfileEnabled);

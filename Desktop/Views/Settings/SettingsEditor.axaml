@@ -1552,6 +1552,21 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ParallelDownloadsPerSourceFieldLabel" Text="{Binding ParallelDownloadsPerSourceLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ParallelDownloadsPerSourceHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ParallelDownloadsPerSourceInput"
+                                    AutomationProperties.LabeledBy="{Binding ElementName=ParallelDownloadsPerSourceFieldLabel}"
+                                    AutomationProperties.Name="{Binding ParallelDownloadsPerSourceLabel}" AutomationProperties.HelpText="{Binding ParallelDownloadsPerSourceHelp}"
+                                    Value="{Binding ParallelDownloadsPerSource, Mode=TwoWay}" Minimum="1" Maximum="256" Increment="1" />
+                                <TextBlock x:Name="ParallelDownloadsPerSourceInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="CheckInactiveMediaOnlyOnChangeFieldLabel" Text="{Binding CheckInactiveMediaOnlyOnChangeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding CheckInactiveMediaOnlyOnChangeHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>

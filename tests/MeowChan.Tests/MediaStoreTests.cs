@@ -1045,6 +1045,27 @@ public sealed class MediaStoreTests
     }
 
     [Fact]
+    public async Task ColdRestoreChecksTheLastChunkOfAnExistingOriginal()
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        byte[] bytes = new byte[3 * 64 * 1024 + 17];
+        new Random(42).NextBytes(bytes);
+        DownloadItem template = CreateItem(board, directory);
+        DownloadItem item = new(template.DownloadUri, template.DestinationPath, board, template.Thread,
+            template.MediaIdentifier, expectedSize: bytes.Length);
+        MediaCommitResult committed = await CommitBytesAsync(new MediaStore(), item, bytes);
+
+        MediaCommitResult? restored = await new MediaStore().TryRestoreAsync(item, CancellationToken.None);
+        Assert.NotNull(restored);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), restored.Sha256);
+
+        bytes[^1] ^= 0xFF;
+        await File.WriteAllBytesAsync(committed.Path, bytes);
+        Assert.Null(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task CancelledVerificationCannotPopulateTheCache()
     {
         using TempDirectory directory = new TempDirectory();
