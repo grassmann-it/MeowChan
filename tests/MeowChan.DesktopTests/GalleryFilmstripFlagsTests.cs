@@ -235,7 +235,7 @@ public sealed class GalleryFilmstripFlagsTests : IDisposable
         Assert.Contains("if (_flags.Configure(settings)) UpdateTileNames();", strip);
         Assert.Contains("if (_flags.SetTaggingViewOpen(open)) UpdateTileNames();", strip);
         Assert.Contains("if (!_retired && _flags.Shown != FilmstripFlagKinds.None) UpdateTileNames();", strip);
-        Assert.Contains("_flags.StateFor(entry, BadgeStateOf(name,", strip);   // the facts are read while a tile is bound, from the entry already loaded
+        Assert.Contains("_flags.StateFor(entry, BadgeStateOf(entry,", strip);   // the facts are read while a tile is bound, from the entry already loaded
         Assert.DoesNotContain("DispatcherTimer", strip);
     }
 

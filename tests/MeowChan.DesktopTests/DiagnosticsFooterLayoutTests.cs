@@ -36,7 +36,7 @@ public sealed class DiagnosticsFooterLayoutTests
                 // Keep the real footer's stack/wrap structure, spacing and inset. Fixed-size boxes
                 // remove platform font dependencies and reproduce the native action dimensions.
                 Border errorBox = new() { Height = errorHeight };
-                actions.Children[0] = errorBox;
+                actions.Children[actions.Children.IndexOf(error)] = errorBox;
                 toolbar.Children.Clear();
                 foreach (double buttonWidth in width == 640 ? new[] { 142d, 230d, 90d, 200d } : new[] { 111d, 189d, 75d, 161d })
                     toolbar.Children.Add(new Border { Width = buttonWidth, Height = 32 });

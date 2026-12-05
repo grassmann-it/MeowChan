@@ -79,7 +79,7 @@ public sealed class CommandPaletteTests
 
         async Task<Window> OpenFromShellAsync()
         {
-            Press(window, PhysicalKey.K, RawInputModifiers.Control);
+            Press(window, PhysicalKey.K, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
             await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(dialog => dialog.IsVisible
                 && AutomationProperties.GetAutomationId(dialog) == "CommandPalette"), "the shell to open the palette");
             Window opened = window.OwnedWindows.Single(dialog => dialog.IsVisible

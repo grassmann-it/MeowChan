@@ -427,7 +427,12 @@ public sealed class LegacyTrashWindowTests
             var staged = new LegacyTrashLocation(Path.Combine(root, stageName), stageIdentity, "payload");
             string stagePath = Path.Combine(staged.AbsoluteDirectory, staged.Name);
             LegacyTrashRecoveryReason interrupted = returnConflict ? LegacyTrashRecoveryReason.ReturnConflict : LegacyTrashRecoveryReason.Displacement;
-            var interruptedRow = new LegacyTrashEntry(id, snapshot, stageIdentity, "archive fixture", [], DateTimeOffset.UtcNow,
+            MediaLibraryEntry ownerOccurrence = new(new ResourceId("4chan", "g", "100"), original.Name, 1, DateTimeOffset.UnixEpoch,
+                null, null, null, null, null, null, originalDirectory, "asset-" + original.Name, snapshot.Evidence.Sha256,
+                snapshot.Evidence.Length, "media-" + original.Name, "original", original.Name, SavedMediaKind.Image,
+                MediaLibraryPresence.Present, true, false);
+            string ownerRevision = JsonSerializer.Serialize(new LegacyTrashOwner(ownerOccurrence, null, null, new string('b', 64), 0));
+            var interruptedRow = new LegacyTrashEntry(id, snapshot, stageIdentity, ownerRevision, [], DateTimeOffset.UtcNow,
                 LegacyTrashPhase.RecoveryRequired, interrupted, displaced, staged, RecoveryRevision: 1, DisplacedFrom: original);
             using (ProfileLease lease = ProfileLease.Acquire(profile))
                 new LegacyTrashStore(lease).Insert(interruptedRow);

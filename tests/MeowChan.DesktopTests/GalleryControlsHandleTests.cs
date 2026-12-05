@@ -112,7 +112,7 @@ public sealed class GalleryControlsHandleTests
         Assert.True(viewer.Filmstrip.IsEffectivelyVisible);
         Assert.Equal(overlay, Find<Control>(viewer, "GalleryOverlayFooter").IsEffectivelyVisible);
         AssertHandleOutOfTheWay(viewer);
-    });
+    }, multipleEntries: true);
 
     [Fact]
     public void TaggingKeepsItsDecisionStripAndNavigationAccessibleDuringMotion() => WithGallery((viewer, host, entry) =>
@@ -321,7 +321,7 @@ public sealed class GalleryControlsHandleTests
     private static Avalonia.Controls.Shapes.Path Chevron(Button handle) =>
         Assert.Single(handle.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>());
 
-    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1) => BooruComponentDispatcher.Run(() =>
+    private static void WithGallery(Action<GalleryViewer, Window, GalleryEntry> test, double scaling = 1, bool multipleEntries = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         TransientPopupPolicy.Install();
@@ -345,7 +345,8 @@ public sealed class GalleryControlsHandleTests
                     Layout(host);
                     Assert.True(host.IsActive);
                     GalleryEntry entry = ImageEntry(directory);
-                    await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+                    GalleryEntry[] entries = multipleEntries ? [entry, ImageEntry(directory, "picture-2.png", "picture-2")] : [entry];
+                    await viewer.ShowAsync(entry, entries, 1, CancellationToken.None);
                     Layout(host);
                     Assert.IsAssignableFrom<Bitmap>(Find<Image>(viewer, "GalleryImage").Source);
                     test(viewer, host, entry);
@@ -357,16 +358,15 @@ public sealed class GalleryControlsHandleTests
         }
     });
 
-    private static GalleryEntry ImageEntry(string directory)
+    private static GalleryEntry ImageEntry(string directory, string name = "picture.png", string assetId = "picture")
     {
-        const string name = "picture.png";
         using SKBitmap bitmap = new(320, 180);
         bitmap.Erase(SKColors.SteelBlue);
         using SKData png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         byte[] bytes = png.ToArray();
         string path = Path.Combine(directory, name);
         File.WriteAllBytes(path, bytes);
-        MediaAssetReference asset = new("picture", "picture", "original", name, path, bytes.Length,
+        MediaAssetReference asset = new(assetId, assetId, "original", name, path, bytes.Length,
             Convert.ToHexString(SHA256.HashData(bytes)), "", name, true);
         MediaAssetSnapshot manifest = new(directory, MediaManifestStatus.Available, 1, "fixture", [asset]);
         return new(new(new("fixture", "g", "42"), directory, asset.AssetId), manifest, asset, null, null, false, false);

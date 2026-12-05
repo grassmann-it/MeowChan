@@ -448,7 +448,7 @@ public sealed class BundledPluginAutoAcceptTests
             pluginTransportFactory: offline.Client, acceptBundledPlugins: acceptBundledPlugins);
 
     private static string ReadRepoFile(string relative, [CallerFilePath] string source = "") =>
-        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../..", relative)));
+        File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "../..", relative))).ReplaceLineEndings("\n");
 
     private sealed class CapturingSink : ILogEventSink
     {
