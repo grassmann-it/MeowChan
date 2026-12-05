@@ -213,6 +213,90 @@ public sealed class PerformanceMonitorHubTests
     }
 
     [Fact]
+    public void ExportRetainsSeparateRecordingSegmentsAcrossTabChangesUntilClear()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        using PerformanceMonitorHub hub = new(probe, clock,
+            new PerformanceMonitorOptions { SampleIntervalMs = 2000 }, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+        void Sample(int diskMiB)
+        {
+            probe.Step(TimeSpan.FromSeconds(2), 200, (long)diskMiB << 20, 0, 0);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+
+        Sample(3);
+        (string Content, int RowCount) first = hub.BuildExportTsv();
+        Assert.Equal(1, first.RowCount);
+        sub.Mode = PerformanceMonitorMode.None;
+        Assert.Equal(first, hub.BuildExportTsv());
+
+        // Counters continue moving outside the Performance tab, but no gap belongs to either row.
+        TimeSpan gap = TimeSpan.FromMinutes(5);
+        probe.Step(gap, 50_000, 100L << 20, 0, 0);
+        clock.Advance(gap);
+        sub.Mode = PerformanceMonitorMode.Visible;
+        Assert.True(hub.Snapshot().CanExport);
+        Assert.Equal(first, hub.BuildExportTsv());
+        Assert.Equal(1, hub.Snapshot().SampleCount);
+
+        for (int i = 0; i < 30; i++) Sample(1);
+        Sample(7);
+        (string content, int rows) = hub.BuildExportTsv();
+        Assert.Equal(3, rows);
+        string[][] columns = content.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t')).ToArray();
+        int disk = Array.IndexOf(columns[0], "disk_read_mib");
+        Assert.Equal(new[] { "final", "minute", "final" }, columns.Skip(1).Select(row => row[2]));
+        Assert.Equal(new[] { "2.0", "60.0", "2.0" }, columns.Skip(1).Select(row => row[3]));
+        Assert.Equal(new[] { "3", "30", "7" }, columns.Skip(1).Select(row => row[disk]));
+        Assert.Equal(1, hub.Snapshot().CompletedMinutesCount);
+
+        sub.Mode = PerformanceMonitorMode.None;
+        sub.Mode = PerformanceMonitorMode.Visible;
+        sub.Mode = PerformanceMonitorMode.None; // A baseline-only visit must not duplicate the last partial.
+        Assert.Equal((content, rows), hub.BuildExportTsv());
+        hub.Clear();
+        Assert.False(hub.Snapshot().CanExport);
+        Assert.Equal((PerformanceMinuteFormatter.TsvHeader + "\n", 0), hub.BuildExportTsv());
+    }
+
+    [Fact]
+    public void PartialRowsAreBoundedWithoutEvictingFullMinutes()
+    {
+        IoManualClock clock = new(BaseUtc);
+        FakePerformanceProbe probe = new(BaseUtc);
+        PerformanceMonitorOptions options = new() { SampleIntervalMs = 2000, ExportMinutes = 11 };
+        using PerformanceMonitorHub hub = new(probe, clock, options, activateGlobalCounters: false);
+        using PerformanceMonitorSubscription sub = hub.Subscribe(PerformanceMonitorMode.Visible);
+
+        for (int i = 0; i < 30; i++)
+        {
+            probe.Step(TimeSpan.FromSeconds(2), 0, 0, 0, 0);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+        for (int i = 1; i <= 12; i++)
+        {
+            probe.Step(TimeSpan.FromSeconds(2), 0, (long)i << 20, 0, 0);
+            clock.Advance(TimeSpan.FromSeconds(2));
+            sub.Mode = PerformanceMonitorMode.None;
+            if (i < 12) sub.Mode = PerformanceMonitorMode.Visible;
+        }
+        Assert.Equal(12, hub.BuildExportTsv().RowCount); // 1 full minute + 11 partials
+        hub.Configure(options with { ExportMinutes = 10 });
+        (string content, int rows) = hub.BuildExportTsv();
+        Assert.Equal(11, rows);
+        Assert.Equal(1, hub.Snapshot().CompletedMinutesCount);
+        string[][] columns = content.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split('\t')).ToArray();
+        int disk = Array.IndexOf(columns[0], "disk_read_mib");
+        Assert.Equal("minute", columns[1][2]);
+        Assert.Equal(Enumerable.Range(3, 10).Select(i => i.ToString(CultureInfo.InvariantCulture)),
+            columns.Skip(2).Select(row => row[disk]));
+    }
+
+    [Fact]
     public void BuildExportTsvMatchesUnified63ColumnSchemaUnderGermanCultureAndIsNonDestructive()
     {
         CultureInfo previous = CultureInfo.CurrentCulture;
@@ -252,12 +336,12 @@ public sealed class PerformanceMonitorHubTests
             string[] finalCols = lines[2].Split('\t');
             Assert.Equal(expectedCols, minuteCols.Length);
             Assert.Equal(expectedCols, finalCols.Length);
-            Assert.Equal("minute", minuteCols[1]);
-            Assert.Equal("final", finalCols[1]);
-            Assert.Equal("60.0", minuteCols[4]);
-            Assert.Equal("10.0", finalCols[4]);
-            Assert.DoesNotContain(",", minuteCols[4]);
-            Assert.DoesNotContain(",", finalCols[4]);
+            Assert.Equal("minute", minuteCols[2]);
+            Assert.Equal("final", finalCols[2]);
+            Assert.Equal("60.0", minuteCols[3]);
+            Assert.Equal("10.0", finalCols[3]);
+            Assert.DoesNotContain(",", minuteCols[3]);
+            Assert.DoesNotContain(",", finalCols[3]);
         }
         finally
         {

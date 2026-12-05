@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using MeowChan.Diagnostics;
@@ -106,6 +107,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
     private PerformanceMonitorOptions _options;
     private PerformanceRing? _ring;
     private Queue<PerformanceMinuteDelta>? _minuteHistory;
+    // Separate budget: short visits must not evict the configured number of full minutes.
+    private Queue<PerformanceMinuteDelta>? _partialHistory;
     private ITimer? _sampleTimer;
     private IDisposable? _workCountersActivation;
     private PerformanceDiagnostics.PhaseObserver? _phaseObserver;
@@ -215,11 +218,8 @@ internal sealed class PerformanceMonitorHub : IDisposable
             if (_disposed || options == _options) return;
             _options = options;
             _ring?.Resize(options.HistorySamples);
-            if (_minuteHistory != null)
-            {
-                while (_minuteHistory.Count > options.ExportMinutes)
-                    _minuteHistory.Dequeue();
-            }
+            TrimExportHistoryLocked(_minuteHistory);
+            TrimExportHistoryLocked(_partialHistory);
             if (_mode != PerformanceMonitorMode.None && _sampleTimer != null && _sampleIntervalMs != options.SampleIntervalMs)
                 RestartTimerLocked(options.SampleIntervalMs);
         }
@@ -236,6 +236,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
             int generation = ++_recordingGeneration;
             _ring?.Clear();
             _minuteHistory?.Clear();
+            _partialHistory?.Clear();
             _phaseObserver?.TakeDelta();
             _previousReading = null;
             _minuteStartReading = null;
@@ -281,51 +282,55 @@ internal sealed class PerformanceMonitorHub : IDisposable
     /// <summary>
     /// Builds a UTF-8 tab-separated document in the exact 63-column unified schema of
     /// <see cref="PerformanceMinuteFormatter.TsvHeader"/> (consumed directly by <c>scripts/perf/parse-perf-minutes.py</c>
-    /// and <c>scripts/perf/meowperf-real.sh</c>). Includes all completed minute rows plus a final partial row when
-    /// at least 1 second has elapsed in the open minute (or when no full minute has finished yet).
+    /// and <c>scripts/perf/meowperf-real.sh</c>). Includes retained full minutes and the final partial row
+    /// of each recording segment, including the open segment if it has enough sampled time.
     /// </summary>
     internal (string Content, int RowCount) BuildExportTsv()
     {
         List<PerformanceMinuteDelta> rows;
         lock (_gate)
         {
-            rows = _minuteHistory != null ? new List<PerformanceMinuteDelta>(_minuteHistory.Count + 1) : new List<PerformanceMinuteDelta>(1);
-            if (_minuteHistory != null)
-            {
-                foreach (PerformanceMinuteDelta completed in _minuteHistory)
-                    rows.Add(completed);
-            }
-
-            if (_minuteStartReading is { } start && _latestReading is { } latest)
-            {
-                double elapsed = (latest.Minute.Uptime - start.Minute.Uptime).TotalSeconds;
-                if (elapsed >= 1.0 || (rows.Count == 0 && elapsed > 0.0))
-                {
-                    PerformancePhaseSnapshot phaseSnapshot = _phaseObserver?.PeekDelta()
-                        ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
-                    rows.Add(PerformanceMinuteDelta.Between(start.Minute, latest.Minute, phaseSnapshot, isFinal: true));
-                }
-            }
+            rows = new List<PerformanceMinuteDelta>((_minuteHistory?.Count ?? 0) + (_partialHistory?.Count ?? 0) + 1);
+            if (_minuteHistory != null) rows.AddRange(_minuteHistory);
+            if (_partialHistory != null) rows.AddRange(_partialHistory);
+            if (BuildPartialRowLocked() is { } partial) rows.Add(partial);
         }
 
         StringBuilder sb = new(PerformanceMinuteFormatter.TsvHeader.Length + rows.Count * 240);
         sb.Append(PerformanceMinuteFormatter.TsvHeader);
         sb.Append('\n');
-        for (int i = 0; i < rows.Count; i++)
+        // Stable ordering retains the order of partials if they end within the same uptime second.
+        foreach (PerformanceMinuteDelta row in rows.OrderBy(row => row.UptimeSeconds))
         {
-            PerformanceMinuteDelta row = rows[i];
             sb.Append(PerformanceMinuteFormatter.FormatTsvRow(in row));
             sb.Append('\n');
         }
         return (sb.ToString(), rows.Count);
     }
 
-    private bool CanExportLocked()
+    private bool CanExportLocked() =>
+        _minuteHistory is { Count: > 0 } || _partialHistory is { Count: > 0 } || HasExportablePartialLocked();
+
+    private bool HasExportablePartialLocked()
     {
-        if (_minuteHistory is { Count: > 0 }) return true;
-        if (_minuteStartReading is { } start && _latestReading is { } latest)
-            return (latest.Minute.Uptime - start.Minute.Uptime).TotalSeconds > 0.0;
-        return false;
+        if (_minuteStartReading is not { } start || _latestReading is not { } latest) return false;
+        double elapsed = (latest.Minute.Uptime - start.Minute.Uptime).TotalSeconds;
+        return elapsed >= 1.0 || (_minuteHistory is not { Count: > 0 } && elapsed > 0.0);
+    }
+
+    private PerformanceMinuteDelta? BuildPartialRowLocked()
+    {
+        if (!HasExportablePartialLocked()) return null;
+        PerformancePhaseSnapshot phases = _phaseObserver?.PeekDelta()
+            ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
+        return PerformanceMinuteDelta.Between(_minuteStartReading!.Value.Minute, _latestReading!.Value.Minute, phases, isFinal: true);
+    }
+
+    private void TrimExportHistoryLocked(Queue<PerformanceMinuteDelta>? history)
+    {
+        if (history == null) return;
+        while (history.Count > _options.ExportMinutes)
+            history.Dequeue();
     }
 
     private PerformanceMonitorMode WantedModeLocked()
@@ -386,6 +391,14 @@ internal sealed class PerformanceMonitorHub : IDisposable
 
     private void StopActiveLocked()
     {
+        // Seal only the sampled part of this segment, before disposing its phase observer.
+        // Clear the start immediately so repeated inactive transitions cannot append it again.
+        if (BuildPartialRowLocked() is { } partial)
+        {
+            (_partialHistory ??= new Queue<PerformanceMinuteDelta>()).Enqueue(partial);
+            TrimExportHistoryLocked(_partialHistory);
+        }
+        _minuteStartReading = null;
         _sampleTimer?.Dispose();
         _sampleTimer = null;
         _sampleGeneration++;
@@ -531,8 +544,7 @@ internal sealed class PerformanceMonitorHub : IDisposable
                         ?? new PerformancePhaseSnapshot(Stopwatch.Frequency, 0, 0, Array.Empty<PerformancePhaseTotal>());
                     PerformanceMinuteDelta minuteDelta = PerformanceMinuteDelta.Between(minuteStart.Minute, current.Minute, minutePhaseDelta, isFinal: false);
                     _minuteHistory.Enqueue(minuteDelta);
-                    while (_minuteHistory.Count > _options.ExportMinutes)
-                        _minuteHistory.Dequeue();
+                    TrimExportHistoryLocked(_minuteHistory);
                     _minuteStartReading = current;
                 }
             }
