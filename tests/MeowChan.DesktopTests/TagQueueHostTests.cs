@@ -81,7 +81,8 @@ public sealed class TagQueueHostTests
         });
         var local = TransferMeter.For(TransferMeter.LocalKey);
         long before = Interlocked.Read(ref local.DiskRead);
-        using var client = new HttpClient(new DesktopSessionHostTests.FixtureTransport());
+        using var transport = new DesktopSessionHostTests.FixtureTransport();
+        using var client = new HttpClient(transport, disposeHandler: false);
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile.Path, [new FourChanImageBoard(client)], mediaStore: store));
         await host.StartAsync().WaitAsync(deadline);
         Assert.Equal(0L, Interlocked.Read(ref local.DiskRead) - before);
