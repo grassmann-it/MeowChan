@@ -158,12 +158,13 @@ internal sealed class ProfileDirectoryIdentity
         }
     }
 
-    internal static void FlushPosixDirectory(SafeFileHandle handle)
+    internal static void FlushPosixDirectory(SafeFileHandle handle,
+        Func<SafeFileHandle, SafeFileHandle>? syncHandleForTests = null)
     {
         int error;
         do
         {
-            if (UnixSync(handle) == 0) return;
+            if (UnixSync(syncHandleForTests?.Invoke(handle) ?? handle) == 0) return;
             error = Marshal.GetLastPInvokeError();
         }
         while (error == 4 /* EINTR */);

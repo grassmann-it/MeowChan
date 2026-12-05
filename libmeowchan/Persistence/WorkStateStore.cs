@@ -10,6 +10,7 @@ using MeowChan.Downloader;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 using MeowChan.Storage;
 
 /// <summary>Authoritative watch intent and retry state. All writes are serialized by the profile lease.</summary>
@@ -683,7 +684,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     // Instance-scoped deterministic test observer, unset in production: invoked inside the open
     // deletion transaction after each owner's DELETE, with the number of owners processed so far.
     internal Action<int>? PruneDeleteObserver { get; set; }
-    internal Action? BeforePruneBackupDirectoryFlushForTests { get; set; }
+    internal Func<SafeFileHandle, SafeFileHandle>? PruneBackupSyncHandleForTests { get; set; }
 
     // The startup snapshot supplies only validated keys and generation fences. The write
     // transaction revalidates the owners that actually have something to prune.
@@ -778,8 +779,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 {
                     // Flushing the SQLite file does not make the rename durable. In WAL mode the
                     // following DELETE commit need not sync the directory with the backup entry.
-                    BeforePruneBackupDirectoryFlushForTests?.Invoke();
-                    ProfileDirectoryIdentity.FlushPosixDirectory(directory);
+                    ProfileDirectoryIdentity.FlushPosixDirectory(directory, PruneBackupSyncHandleForTests);
                     _lease.EnsureDirectoryIdentity(directory);
                 }
             }

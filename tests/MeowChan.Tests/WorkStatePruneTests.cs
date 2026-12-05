@@ -2,6 +2,7 @@ using System.Text.Json;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Tests;
 
@@ -190,21 +191,36 @@ public sealed class WorkStatePruneTests
         string[] before = AllRows(Journal(directory.Path));
         string backup = Path.Combine(directory.Path, WorkStateStore.PruneBackupFileName);
         work.PruneDeleteObserver = _ => throw new InvalidOperationException("Pruned without a durable backup.");
-        work.BeforePruneBackupDirectoryFlushForTests = () =>
+        using SafeFileHandle invalid = new(new IntPtr(-1), ownsHandle: false);
+        work.PruneBackupSyncHandleForTests = _ =>
         {
             Assert.Equal(before, AllRows(backup));
             Assert.Equal(before, AllRows(Journal(directory.Path)));
-            throw new IOException("Synthetic directory flush failure.");
+            Assert.False(File.Exists(backup + ".tmp"));
+            return invalid; // The actual fsync must fail with EBADF, not a separate observer.
         };
 
         WorkJournalPrune result = work.PruneSupersededMedia(null);
         Assert.Equal(0, result.Removed);
-        Assert.Contains("Synthetic directory flush failure.", result.Warning!, StringComparison.Ordinal);
+        Assert.Contains("native error 9", result.Warning!, StringComparison.Ordinal);
         Assert.Equal(before, AllRows(Journal(directory.Path)));
 
-        work.BeforePruneBackupDirectoryFlushForTests = null;
-        work.PruneDeleteObserver = null;
+        int syncAttempts = 0;
+        int deletes = 0;
+        work.PruneBackupSyncHandleForTests = handle =>
+        {
+            Assert.Equal(0, deletes);
+            Assert.False(File.Exists(backup + ".tmp"));
+            syncAttempts++;
+            return handle;
+        };
+        work.PruneDeleteObserver = processed =>
+        {
+            Assert.True(syncAttempts > 0);
+            deletes = processed;
+        };
         Assert.Equal(new WorkJournalPrune(4, null), work.PruneSupersededMedia(null));
+        Assert.True(deletes > 0);
         Assert.Equal(before, AllRows(backup));
     }
 
