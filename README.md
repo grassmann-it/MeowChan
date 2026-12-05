@@ -53,7 +53,36 @@ In the **Gallery**, the heart and five stars mark this cat portrait as a favouri
 | --- | --- |
 | [![Hearts beside saved threads with Pirate’s post open in the Reader](docs/screenshots/1.1.3/archive-favourite-hearts.png)](docs/screenshots/1.1.3/archive-favourite-hearts.png) | [![A checkerboard behind the cat’s ears and whiskers with the background menu open](docs/screenshots/1.1.3/gallery-checkerboard.png)](docs/screenshots/1.1.3/gallery-checkerboard.png) |
 
-[Earlier captures](docs/screenshots/) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
+[Earlier captures](docs/screenshots/) · [1.2.0 gallery plan](Assets/screenshots/1.2.0/README.md) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
+
+<!-- RELEASE-GALLERY-1.2.0:START:readme -->
+<!--
+## Take a look around · 1.2.0
+
+All 1.2.0 captures use a fixed 1600×1000 window over a neutral SFW demo profile in light and dark themes. [All 1.2.0 screenshots and capture notes](Assets/screenshots/1.2.0/README.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/downloads-details-en-dark.png">
+  <img src="Assets/screenshots/1.2.0/downloads-details-en-light.png" alt="MeowChan 1.2.0 — Downloads workspace with docked Details inspector">
+</picture>
+
+| Thread Reader | Media & Gallery |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/reader-en-dark.png"><img src="Assets/screenshots/1.2.0/reader-en-light.png" alt="MeowChan 1.2.0 — Offline Thread Reader with quotes, replies, and media sidebar"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/media-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/media-gallery-en-light.png" alt="MeowChan 1.2.0 — Media and Gallery viewer with filmstrip and ratings"></picture> |
+
+| Tagging | Booru Gallery |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/tagging-en-dark.png"><img src="Assets/screenshots/1.2.0/tagging-en-light.png" alt="MeowChan 1.2.0 — Tagging queue with stamp set and quick-tag panel"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/booru-gallery-en-dark.png"><img src="Assets/screenshots/1.2.0/booru-gallery-en-light.png" alt="MeowChan 1.2.0 — Booru search and inline gallery over SFW demo posts"></picture> |
+
+| Booru Watchers | Sources & Plugins |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/booru-watchers-en-dark.png"><img src="Assets/screenshots/1.2.0/booru-watchers-en-light.png" alt="MeowChan 1.2.0 — Booru watchers overview and status indicators"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/plugins-en-dark.png"><img src="Assets/screenshots/1.2.0/plugins-en-light.png" alt="MeowChan 1.2.0 — Merged Sources and Plugins page"></picture> |
+
+| Settings | Status & Performance |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/settings-en-dark.png"><img src="Assets/screenshots/1.2.0/settings-en-light.png" alt="MeowChan 1.2.0 — Settings editor with category navigation and search"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="Assets/screenshots/1.2.0/status-performance-en-dark.png"><img src="Assets/screenshots/1.2.0/status-performance-en-light.png" alt="MeowChan 1.2.0 — Status page with Statistics, Performance diagnostics, and Diagnostics"></picture> |
+-->
+<!-- RELEASE-GALLERY-1.2.0:END -->
 
 ## Quick start
 

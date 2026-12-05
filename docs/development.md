@@ -14,6 +14,7 @@ dotnet run --project MeowChan.csproj -c Release --no-build --no-restore
 - [Analyzer policy and baseline maintenance](analyzer-baseline.md)
 - [Desktop smoke harness](../tests/MeowChan.DesktopSmoke/README.md) and [package acceptance boundary](smoke-release-boundary.md)
 - [Rendered UI screenshot matrix](development/ui-render-matrix.md) (`scripts/ui/screenshot-matrix.sh`)
+- [Release 1.2.0 screenshot gallery](development/release-gallery.md) (`scripts/ui/release-gallery.sh`)
 - [Booru test coverage](development/booru-test-matrix.md)
 - [Plugin development](plugins/README.md)
 - [Platform requirements and dependency updates](platform-support.md)

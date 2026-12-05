@@ -3,7 +3,10 @@
 Dieses Verzeichnis enthält Hilfsskripte für die gerenderte visuelle UI-Abnahme von MeowChan im privaten Linux-Xvfb.
 
 - [screenshot-matrix.sh](screenshot-matrix.sh) — erzeugt Screenshots der 1.2.0-Flächen (`plugins`, `details`, `watchers`, `settings`, `firstrun`, `booru-gallery`) über die isolierte `MeowChan.DesktopSmoke`-Infrastruktur (`scripts/run-desktop-smoke.py`, `scripts/run-review-fixtures.py`) samt `matrix-manifest.json` und Offline-Prüfseite `index.html`.
+- [release-gallery.sh](release-gallery.sh) — erzeugt kuratierte 1.2.0-Release-Screenshots (`1600×1000`, hell/dunkel, `en`/`de`, verlustfrei PNG-optimiert) über das neutrale SFW-Demo-Profil (`tests/Fixtures/demo-profile/`) sowie `screenshot-matrix.sh`/`DesktopSmoke` für `Assets/screenshots/1.2.0/`, `README.md` und `docs/Help.md`.
 
-Ausführliche Anleitung, Matrix-Abdeckung, Sicherheitsregeln und die Schnittstelle für das direkte 108-Zellen-Szenario (`ui-render-matrix`):
+Ausführliche Anleitungen, Abdeckung, Sicherheitsregeln und Szenario-Verträge:
 
 - [docs/development/ui-render-matrix.md](../../docs/development/ui-render-matrix.md)
+- [docs/development/release-gallery.md](../../docs/development/release-gallery.md)
+- [tests/Fixtures/demo-profile/README.md](../../tests/Fixtures/demo-profile/README.md)
