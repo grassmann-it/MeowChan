@@ -67,6 +67,8 @@ internal sealed class ManualImportDialog : Window, IDisposable
     private readonly TaskCompletionSource _lifetimeEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _closed;
     private bool _syncing;
+    private bool _picking;
+    private string? _pickerErrorKey;
 
     internal ManualImportSession Session => _session;
     internal Task LifetimeEnded => _lifetimeEnded.Task;
@@ -131,12 +133,28 @@ internal sealed class ManualImportDialog : Window, IDisposable
         Border footer = DialogFooter.Build(_import, [_cancel, _close, _showBatch], _status);
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer, DialogFrame.ErrorStrip(_error)), modal: false, captionName: "ManualImportChrome");
 
-        _subfolders.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeSubfolders = _subfolders.IsChecked == true; };
-        _otherFiles.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeOtherFiles = _otherFiles.IsChecked == true; };
+        _subfolders.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncing) return;
+            bool include = _subfolders.IsChecked == true;
+            if (_session.IncludeSubfolders == include) return;
+            SetPickerError(null);
+            _session.IncludeSubfolders = include;
+        };
+        _otherFiles.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncing) return;
+            bool include = _otherFiles.IsChecked == true;
+            if (_session.IncludeOtherFiles == include) return;
+            SetPickerError(null);
+            _session.IncludeOtherFiles = include;
+        };
         _name.TextChanged += (_, _) =>
         {
             if (_syncing) return;
-            _session.BatchName = _name.Text ?? string.Empty;
+            string next = _name.Text ?? string.Empty;
+            if (next != _session.BatchName) _pickerErrorKey = null;
+            _session.BatchName = next;
             _import.IsEnabled = _session.CanImport;
             RefreshStatus();
         };
@@ -175,7 +193,11 @@ internal sealed class ManualImportDialog : Window, IDisposable
         (_session.Roots.Count == 0 ? _addFiles : (Control)_name).Focus();
     }
 
-    private void OnSessionUpdated() => Dispatcher.UIThread.Post(Refresh);
+    private void OnSessionUpdated() => Dispatcher.UIThread.Post(() =>
+    {
+        if (_session.MessageKey != null || _session.Stage is ManualImportStage.Importing or ManualImportStage.Done) _pickerErrorKey = null;
+        Refresh();
+    });
     private void OnSessionProgressUpdated() => Dispatcher.UIThread.Post(RefreshProgress);
     private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Refresh);
 
@@ -193,6 +215,8 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         try
         {
+            if (_closed || _session.Stage is ManualImportStage.Importing or ManualImportStage.Done) return;
+            SetPickerError(null);
             IReadOnlyList<string> files = ChooseFiles != null ? await ChooseFiles() : await PickFilesAsync();
             if (!_closed && files.Count > 0) _session.AddRoots(files);
         }
@@ -203,11 +227,43 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         try
         {
-            string? folder = ChooseFolder != null ? await ChooseFolder()
-                : (await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("import.addFolder"))) is { Status: LocalFolderPickStatus.Selected } picked ? picked.Path : null;
-            if (!_closed && folder != null) _session.AddRoots(new[] { folder });
+            if (_closed || _picking || _session.Stage is ManualImportStage.Importing or ManualImportStage.Done) return;
+            _picking = true;
+            SetPickerError(null);
+            try
+            {
+                LocalFolderPickResult result = ChooseFolder != null
+                    ? PickResult(await ChooseFolder())
+                    : await LocalFolderPicker.PickAsync(StorageProvider, Texts.T("import.addFolder"));
+                if (_closed || _session.Stage is ManualImportStage.Importing or ManualImportStage.Done) return;
+                switch (result.Status)
+                {
+                    case LocalFolderPickStatus.Selected:
+                        if (result.Path is { } folder && !string.IsNullOrWhiteSpace(folder)) _session.AddRoots(new[] { folder });
+                        break;
+                    case LocalFolderPickStatus.NonLocal:
+                        SetPickerError("settings.pickerLocalOnly");
+                        break;
+                    case LocalFolderPickStatus.Unavailable:
+                    case LocalFolderPickStatus.Failed:
+                        SetPickerError("setup.pickerFailed");
+                        break;
+                }
+            }
+            finally { _picking = false; }
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "import.pick.folder")) { }
+    }
+
+    private static LocalFolderPickResult PickResult(string? path) =>
+        string.IsNullOrWhiteSpace(path)
+            ? new(LocalFolderPickStatus.Cancelled)
+            : new(LocalFolderPickStatus.Selected, path);
+
+    private void SetPickerError(string? key)
+    {
+        _pickerErrorKey = key;
+        RefreshStatus();
     }
 
     private async Task<IReadOnlyList<string>> PickFilesAsync()
@@ -226,6 +282,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         try
         {
             if (!_session.CanImport) return;
+            SetPickerError(null);
             Task import = _session.ImportAsync();
             _cancel.IsVisible = _session.Busy;
             if (_cancel.IsVisible) _cancel.Focus();
@@ -251,6 +308,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
     {
         string text = _tagInput.Text ?? string.Empty;
         if (string.IsNullOrWhiteSpace(text)) return;
+        _pickerErrorKey = null;
         // Several tags in one entry (spaces, quotes, commas), each through the alias table to its unified name.
         TagEntry entry = TagEntryParser.Parse(text, _tagSnapshot());
         if (TagEntryParser.IsPlain(entry, text) || entry.Invalid.Count > 0) { if (_session.AddTag(text)) _tagInput.Text = string.Empty; return; }
@@ -292,6 +350,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
         if (content.Kind != DroppedContentKind.Files || _session.Busy || _session.Stage == ManualImportStage.Done)
         { e.DragEffects = DragDropEffects.None; return; }
         e.DragEffects = DroppedLinks.AcceptedEffect(e.DragEffects);
+        SetPickerError(null);
         _session.AddRoots(content.Paths);
     }
 
@@ -341,7 +400,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
             TextBlock text = new() { Text = root, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
             Button remove = new() { IsEnabled = editable };
             MeowChan.Desktop.Controls.WorkspaceIcons.MakeSquare(remove, MeowChan.Desktop.Controls.WorkspaceIcons.Close, Texts.T("import.roots.remove", System.IO.Path.GetFileName(root)), subtle: false);
-            remove.Click += (_, _) => _session.RemoveRoot(at);
+            remove.Click += (_, _) => { SetPickerError(null); _session.RemoveRoot(at); };
             row.Children.Add(text); row.Children.Add(remove); Grid.SetColumn(remove, 1);
             _roots.Children.Add(row);
         }
@@ -359,7 +418,7 @@ internal sealed class ManualImportDialog : Window, IDisposable
             Button chip = new() { Content = MeowChan.Desktop.Controls.WorkspaceChips.RemovableContent(name), IsEnabled = editable };
             string hint = Texts.T("import.tags.remove", name);
             AutomationProperties.SetName(chip, hint); ToolTip.SetTip(chip, hint);
-            chip.Click += (_, _) => _session.RemoveTag(name);
+            chip.Click += (_, _) => { SetPickerError(null); _session.RemoveTag(name); };
             _tagChips.Children.Add(chip);
         }
         if (_tagChips.Children.Count == 0)
@@ -392,6 +451,13 @@ internal sealed class ManualImportDialog : Window, IDisposable
 
     private void RefreshStatus()
     {
+        if (_session.Stage != ManualImportStage.Done && _pickerErrorKey != null)
+        {
+            _error.Text = Texts.T(_pickerErrorKey);
+            _status.Text = string.Empty;
+            _status.IsVisible = false;
+            return;
+        }
         string? key = _session.MessageKey;
         string message = _session.Stage == ManualImportStage.Done ? Summary(_session.Outcome!) : key != null
             ? ManualImportSession.MessageText(key, _session.MessageArguments) : !_session.BatchNameValid ? Texts.T("import.batch.invalid") : string.Empty;
