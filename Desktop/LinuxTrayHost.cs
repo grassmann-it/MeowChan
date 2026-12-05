@@ -148,7 +148,10 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
     internal bool HasConnection { get { lock (_sync) return _connection != null; } }
 
     /// <summary>One bounded check over the held connection, connecting (again) first if needed. Never throws.</summary>
-    internal async Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default)
+    internal Task<bool> IsAvailableAsync(CancellationToken cancellationToken = default) =>
+        CheckAvailabilityAsync(watchGeneration: null, cancellationToken);
+
+    private async Task<bool> CheckAvailabilityAsync(long? watchGeneration, CancellationToken cancellationToken = default)
     {
         ITrayBusConnection? connection = null;
         try
@@ -156,12 +159,12 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
             connection = await EnsureConnectedAsync(linked.Token).ConfigureAwait(false);
             if (connection == null) return false;
+            if (watchGeneration is { } generation && !await EnsureSubscribedAsync(connection, generation, linked.Token).ConfigureAwait(false))
+                return false;
             Interlocked.Increment(ref _queries);
             PerformanceDiagnostics.Record("tray.host", "query", value: 1);
-            bool available = await connection.QueryAsync(_processId).WaitAsync(LinuxTrayHost.QueryTimeout, _clock, linked.Token)
+            return await connection.QueryAsync(_processId).WaitAsync(LinuxTrayHost.QueryTimeout, _clock, linked.Token)
                 .ConfigureAwait(false);
-            if (available) await EnsureSubscribedAsync(connection).ConfigureAwait(false);
-            return available;
         }
         catch (Exception)
         {
@@ -178,7 +181,6 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
     internal void StartWatching(TimeSpan controlInterval, Action lost)
     {
         ArgumentNullException.ThrowIfNull(lost);
-        ITrayBusConnection? connection;
         lock (_sync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -187,11 +189,10 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
             _controlTimer?.Dispose();
             _controlTimer = _clock.CreateTimer(static state => ((LinuxTrayHostMonitor)state!).OnControlTimer(), this,
                 controlInterval, controlInterval);
-            connection = _connection;
         }
         PerformanceDiagnostics.Record("tray.host", "watch-start", value: (long)controlInterval.TotalSeconds);
-        // The minimize check normally subscribed already; a missing subscription is established once here.
-        if (connection != null) _ = EnsureSubscribedAsync(connection);
+        // Once subscribed, check immediately: host/item loss since the minimize check may not have sent us a signal.
+        RequestCheck();
     }
 
     /// <summary>Ends a watch: no timer, no subscription and no further <c>lost</c> callback. The connection stays for the next minimize.</summary>
@@ -257,14 +258,20 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
     {
         while (true)
         {
-            bool available = await IsAvailableAsync().ConfigureAwait(false);
+            bool available = await CheckAvailabilityAsync(generation).ConfigureAwait(false);
             Action? lost = null;
+            IDisposable? subscription = null;
             lock (_sync)
             {
                 if (!available && _lost != null && _watchGeneration == generation)
                 {
                     lost = _lost;
                     _lost = null; // Once per watch: the caller shows the window again.
+                    _controlTimer?.Dispose();
+                    _controlTimer = null;
+                    subscription = _subscription;
+                    _subscription = null;
+                    _subscribedConnection = null;
                 }
                 if (lost == null && _checkAgain && _lost != null && !_disposed)
                 {
@@ -278,7 +285,7 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
             if (lost != null)
             {
                 PerformanceDiagnostics.Record("tray.host", "lost", value: 1);
-                StopWatching(); // The watch ends here: no timer or subscription outlives the lost host.
+                DisposeQuietly(subscription); // Release only this watch; a newer minimize may already be starting.
                 try { lost(); }
                 catch (Exception) { /* The window's own handler logs; a failing observer must not end the bus reader. */ }
             }
@@ -323,33 +330,37 @@ internal sealed class LinuxTrayHostMonitor : IDisposable
         return connection;
     }
 
-    private async Task EnsureSubscribedAsync(ITrayBusConnection connection)
+    // Only the coalesced watch loop subscribes. A successful watch check always queries after the subscription is live.
+    private async Task<bool> EnsureSubscribedAsync(ITrayBusConnection connection, long generation, CancellationToken token)
     {
-        long generation;
         lock (_sync)
         {
-            if (_disposed || _lost == null || _subscription != null || _subscribedConnection != null
-                || !ReferenceEquals(_connection, connection)) return;
-            generation = _watchGeneration;
-            _subscribedConnection = connection; // Reserves the subscription for this connection and watch.
+            if (_disposed || _lost == null || _watchGeneration != generation || !ReferenceEquals(_connection, connection)) return false;
+            if (_subscription != null) return true;
         }
-        IDisposable? subscription = null;
-        try { subscription = await connection.WatchAsync(OnSignal).WaitAsync(LinuxTrayHost.QueryTimeout, _clock).ConfigureAwait(false); }
+        Task<IDisposable> subscribing = connection.WatchAsync(OnSignal);
+        IDisposable subscription;
+        try { subscription = await subscribing.WaitAsync(LinuxTrayHost.QueryTimeout, _clock, token).ConfigureAwait(false); }
         catch (Exception)
         {
-            lock (_sync) if (ReferenceEquals(_subscribedConnection, connection) && _subscription == null) _subscribedConnection = null;
-            return; // The control probe still runs; the next successful check subscribes again.
+            _ = subscribing.ContinueWith(static task =>
+            {
+                if (task.IsCompletedSuccessfully) DisposeQuietly(task.Result);
+                else _ = task.Exception;
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
         }
         lock (_sync)
         {
-            if (!_disposed && _lost != null && _watchGeneration == generation && _subscription == null
-                && ReferenceEquals(_connection, connection) && ReferenceEquals(_subscribedConnection, connection))
+            if (!_disposed && _lost != null && _watchGeneration == generation && ReferenceEquals(_connection, connection))
             {
                 _subscription = subscription;
-                subscription = null;
+                _subscribedConnection = connection;
+                return true;
             }
         }
         DisposeQuietly(subscription);
+        return false;
     }
 
     private void OnDisconnected(ITrayBusConnection connection)

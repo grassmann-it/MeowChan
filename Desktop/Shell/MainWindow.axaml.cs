@@ -941,6 +941,7 @@ public partial class MainWindow : Window
 
     private async void MinimizeWindow(bool toTray = true)
     {
+        if (!IsVisible) return; // A redundant request must not replace the watch of an already hidden window.
         int request = ++_trayMinimizeRequest;
         // Keep a taskbar route while the asynchronous Linux host check runs.
         ShowInTaskbar = true;
@@ -951,8 +952,10 @@ public partial class MainWindow : Window
             Log.Information("Tray minimization requested, but no native tray icon is available; keeping taskbar access.");
             return;
         }
-        bool available = !OperatingSystem.IsLinux()
-            || await (TrayHostMonitor()?.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true)) ?? Task.FromResult(false));
+        bool linux = OperatingSystem.IsLinux();
+        LinuxTrayHostMonitor? monitor = linux ? TrayHostMonitor() : null;
+        bool available = !linux || (monitor != null
+            && await monitor.IsAvailableAsync(_trayHostLifetime?.Token ?? new CancellationToken(true)));
         if (request != _trayMinimizeRequest || _isClosing || _trayIcon?.IsVisible != true) return;
         if (!available)
         {
@@ -961,8 +964,8 @@ public partial class MainWindow : Window
         }
         Hide();
         ShowInTaskbar = false;
-        if (OperatingSystem.IsLinux())
-            TrayHostMonitor()?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), OnTrayHostLost);
+        // Reconfirm immediately after subscribing; a host lost during the transition may not have signalled us.
+        monitor?.StartWatching(LinuxTrayHostMonitor.ProbeInterval(_session.Config.TrayHostProbeMinutes), () => OnTrayHostLost(request));
     }
 
     private LinuxTrayHostMonitor? TrayHostMonitor()
@@ -972,9 +975,9 @@ public partial class MainWindow : Window
     }
 
     // Runs on a bus or timer thread: a vanished panel, a restarted bus without a host or a missing icon brings the window back.
-    private void OnTrayHostLost() => Dispatcher.UIThread.Post(() =>
+    private void OnTrayHostLost(int request) => Dispatcher.UIThread.Post(() =>
     {
-        if (IsVisible || _isClosing || _trayHostLifetime == null) return;
+        if (request != _trayMinimizeRequest || IsVisible || _isClosing || _trayHostLifetime == null) return;
         Log.Information("The Linux StatusNotifier host or the registered application icon disappeared; showing the window again.");
         RestoreWindow();
     });
