@@ -27,13 +27,24 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private MediaPage? _mediaPage;
+    private bool _mediaCommandsRegistered;
+    private bool _mediaSidebarInfoCommandsRegistered;
     private volatile bool _mediaWorkspaceSelected;
     private int _mediaRefreshPending;
     private int _boundaryRefreshState;
     private int _boundaryRefreshRuns;
     private volatile MediaPersonSnapshot? _mediaPeopleSeen;
     private volatile object? _mediaQueueSeen;
-    internal MediaPage? MediaPageForTests => _mediaPage;
+    internal bool HasMediaPageForTests => _mediaPage != null;
+    internal MediaPage? MediaPageForTests
+    {
+        get
+        {
+            if (!_isClosing && _mediaPage == null && Dispatcher.UIThread.CheckAccess())
+                EnsureMediaPage();
+            return _mediaPage;
+        }
+    }
     internal int LocalMediaBoundaryRefreshRunsForTests => Volatile.Read(ref _boundaryRefreshRuns);
 
     private void RegisterMediaSidebarInfoCommands()
@@ -51,10 +62,24 @@ public partial class MainWindow
                     () => _gallery == null && !HasBlockingPageDecision() && (_largeReaderOpen || _selectedPage == WorkspacePage.Archive),
                     () => archive.CanToggleMediaSidebar,
                     () => Report(archive.RunSidebarCommand(id)), Priority: 100));
-            if (_mediaPage is { } media)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
-                    () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
-                    () => media.CanTogglePanel, () => Report(media.RunSidebarCommand(id)), Priority: 100));
+        }
+        RegisterMediaPageSidebarInfoCommands();
+    }
+
+    private void RegisterMediaPageSidebarInfoCommands()
+    {
+        if (_shortcutRouter == null || _mediaPage is not { } media || _mediaSidebarInfoCommandsRegistered) return;
+        _mediaSidebarInfoCommandsRegistered = true;
+        foreach (string id in new[] { "media.sidebar.info", "media.sidebar.autohide" })
+        {
+            void Report(string? hint)
+            {
+                if (!string.IsNullOrWhiteSpace(hint))
+                    ShowNotification(CommandCatalog.Label(id), hint, NotificationType.Information);
+            }
+            _shortcutRouter.RegisterOwned(new CommandRegistration(id, media,
+                () => _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null,
+                () => media.CanTogglePanel, () => Report(media.RunSidebarCommand(id)), Priority: 100));
         }
     }
 
@@ -86,15 +111,21 @@ public partial class MainWindow
         ConfigureTaggingPanelVideo();
     }
 
-    private void InitializeMediaPage()
+    private void InitializeMediaHostAutomation()
     {
+        AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
+        AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
+    }
+
+    private void EnsureMediaPage()
+    {
+        if (_isClosing) return;
         if (_mediaPage != null)
         {
             if (!ReferenceEquals(MediaPageHost.Content, _mediaPage)) MediaPageHost.Content = _mediaPage;
             return;
         }
-        AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
-        AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
+        InitializeMediaHostAutomation();
         _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), profileDirectory: _session.ProfileDirectory)
         {
             SidebarVideoSettings = CreateQuickSettingsHost(),
@@ -196,6 +227,8 @@ public partial class MainWindow
         _mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };
         // Work views (WV5): the page applies the window's view now and again whenever the window applies another one.
         _mediaPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
+        _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
+        _mediaPage.IsAvailable = WorkspaceEditorsAvailable;
         _workViews.Changed += (_, view) => _mediaPage?.ApplyWorkView(view, viewChanged: true);
         // Leaving Media hides its host without ending the page lifetime. Retire windows
         // describing this projection before another workspace can change its sources.
@@ -207,6 +240,8 @@ public partial class MainWindow
         };
         MediaPageHost.Content = _mediaPage;
         AttachBooruOverflow(_mediaPage);
+        RegisterMediaPageCommands();
+        RegisterMediaPageSidebarInfoCommands();
     }
 
     private void RememberMediaProjection()

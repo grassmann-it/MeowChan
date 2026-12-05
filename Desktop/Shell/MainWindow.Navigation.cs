@@ -235,7 +235,7 @@ public partial class MainWindow
         };
         ArchivePageHost.Content = _archivePage;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "archive-done");
-        InitializeMediaPage();
+        InitializeMediaHostAutomation();
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "media-done");
         InitializeReadingResume();
         InitializePostBookmarks();
@@ -375,6 +375,7 @@ public partial class MainWindow
             case WorkspacePage.Settings: EnsureSettingsPage(); break;
             case WorkspacePage.Status: EnsureStatusPage(); break;
             case WorkspacePage.Rules: EnsureRulesPage(); break;
+            case WorkspacePage.Media: EnsureMediaPage(); break;
             case WorkspacePage.Sources: EnsureSourcesPage(); break;
         }
         if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
