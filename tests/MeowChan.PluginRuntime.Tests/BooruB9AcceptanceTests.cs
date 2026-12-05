@@ -782,7 +782,21 @@ public sealed class BooruB9AcceptanceTests
             .Where(path => !Path.GetFileName(path).StartsWith(".meowchan-profile", StringComparison.Ordinal)
                 && !Path.GetFileName(path).EndsWith(".lock", StringComparison.Ordinal))
             .ToDictionary(path => Path.GetRelativePath(root, path),
-                path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), StringComparer.Ordinal);
+                InventoryHash, StringComparer.Ordinal);
+
+    private static string InventoryHash(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        if (Path.GetFileName(path) == "work-state.sqlite")
+        {
+            // Opening local SQLite in WAL and closing in DELETE updates two header counters.
+            // Keep the entire schema, every row and all other header fields in the hash.
+            Assert.True(bytes.Length >= 100 && bytes.AsSpan().StartsWith("SQLite format 3\0"u8));
+            bytes.AsSpan(24, 4).Clear(); // File change counter.
+            bytes.AsSpan(92, 4).Clear(); // Version-valid-for counter.
+        }
+        return Convert.ToHexString(SHA256.HashData(bytes));
+    }
 
     private static void AssertUnchanged(Dictionary<string, string> before, Dictionary<string, string> after,
         string[] allowedNew, string? allowedNewPrefix = null)

@@ -33,6 +33,7 @@ internal static class SourcesChecks
         Config initial = Config.LoadConfig();
         double width = window.Width;
         double height = window.Height;
+        await SmokeNavigation.GoToAsync(window, MainWindow.WorkspacePage.Sources);
         ContentControl host = window.FindControl<ContentControl>("SourcesPageHost")!;
         object? previous = host.Content;
         if (previous is SourcesPage livePage)

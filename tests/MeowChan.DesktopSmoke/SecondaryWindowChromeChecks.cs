@@ -118,7 +118,7 @@ internal static class SecondaryWindowChromeChecks
     // Modal list dialog on the dialog factory (modals plan MD2): Dialog variant, no minimize; Escape keeps closing it.
     private static async Task CheckRatingsManagerAsync(MainWindow owner)
     {
-        var dialog = new MediaRatingsManagerDialog(owner.SessionHost);
+        using var dialog = new MediaRatingsManagerDialog(owner.SessionHost);
         bool closed = false;
         dialog.Closed += (_, _) => closed = true;
         try

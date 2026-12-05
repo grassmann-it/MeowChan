@@ -435,7 +435,7 @@ internal static partial class MediaRatingChecks
     private static async Task ManagerCancelFocus(string? captureName = null)
     {
         Log("Open production metadata manager", "production dialog fixture entry point");
-        MediaRatingsManagerDialog manager = new(_window.SessionHost);
+        using MediaRatingsManagerDialog manager = new(_window.SessionHost);
         Task? showTask = null;
         int expectedRows = _window.SessionHost.GetMediaRatings().Count;
         ListBox? ManagerList() => manager.GetVisualDescendants().OfType<ListBox>().FirstOrDefault(control => control.Name == "MediaRatingsList");

@@ -275,6 +275,9 @@ internal static class GalleryCaptionChecks
                     if (!panel.IsEffectivelyVisible || panel.ActualThemeVariant != variant)
                         throw new InvalidOperationException(name + " lost its visible host theme during live theme change: " + state);
                     Color background = Solid(panel.Background);
+                    // The docked info line deliberately uses the gallery surface as its backdrop.
+                    if (name == "GalleryOverlayInfo" && background.A == 0)
+                        background = Solid(viewer.Background);
                     colors.Add(name + ".background", background);
                     // Native button/selector text has its own state surfaces; its contrast
                     // is checked separately against the actual rendered template brushes.
@@ -283,8 +286,10 @@ internal static class GalleryCaptionChecks
                         .Where(text => !text.GetVisualAncestors().Any(parent => parent is Button or ComboBox)))
                     {
                         colors.Add(name + ".text" + index++, Solid(text.Foreground));
-                        if (Contrast(text.Foreground, background) < 4.5)
-                            throw new InvalidOperationException(name + " metadata/help text lost 4.5:1 contrast.");
+                        double contrast = Contrast(text.Foreground, background);
+                        if (contrast < 4.5)
+                            throw new InvalidOperationException(FormattableString.Invariant(
+                                $"{name} metadata/help text '{text.Text}' lost 4.5:1 contrast ({contrast:F2}:1 on {background})."));
                     }
                 }
                 TextBlock status = Find<TextBlock>(viewer, "GalleryStatus");

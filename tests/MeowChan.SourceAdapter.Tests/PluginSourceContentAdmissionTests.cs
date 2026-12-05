@@ -56,6 +56,8 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
         await queue.WaitForIdleAsync().WaitAsync(Deadline);
         long generation = Assert.Single(store.LoadResources()).Generation;
         typeof(DownloadQueue).GetProperty("CompletedMediaVerificationsPerMinute", Hidden)!.SetValue(queue, 600);
+        // Manual checks use a stopped monitor. Exercise the receipt path with inactive verification enabled.
+        typeof(DownloadQueue).GetProperty("CheckInactiveMediaOnlyOnChange", Hidden)!.SetValue(queue, false);
         AssertCompleted("777", "778");
         await AssertNoMediaWorkAsync(second, expectedReads: 2);
         await CheckAsync(added);
@@ -260,9 +262,9 @@ public sealed partial class PluginSourceContentAdmissionTests(Xunit.Abstractions
             restored.Release.TrySetResult();
             await settled.Task.WaitAsync(Deadline);
         }
-        await reopenedThread.StopMonitoringAsync().WaitAsync(Deadline);
         if (!canProve || mutation != "unchanged") await WaitForHashesAsync(f.Queues[1], run, 1);
         await f.Queues[1].WaitForIdleAsync().WaitAsync(Deadline);
+        await reopenedThread.StopMonitoringAsync().WaitAsync(Deadline);
         Assert.Null(reopenedThread.LastCheckFailure);
         Assert.Equal(mutation == "unchanged" ? 1 : 2, f.HttpRequests);
         MediaWork after = Assert.Single(reopened.LoadMedia(Url, generation));

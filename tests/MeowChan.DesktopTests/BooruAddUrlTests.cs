@@ -1,3 +1,4 @@
+using MeowChan.Archive;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -52,7 +53,7 @@ public sealed class BooruAddUrlTests : IDisposable
         _h.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
             BooruUiFixtures.Post(id, BooruOriginalAccess.Available, MeowChan.Booru.BooruRating.Explicit)));
         BooruWorkbenchServices services = WithContent(MeowChan.Booru.BooruContentProfileState.Ready,
-            MeowChan.Booru.BooruPostClaimRating.General);
+            BooruPostClaimRating.General);
 
         BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, "8", CancellationToken.None);
 
@@ -144,7 +145,7 @@ public sealed class BooruAddUrlTests : IDisposable
     }
 
     private BooruWorkbenchServices WithContent(MeowChan.Booru.BooruContentProfileState state,
-        MeowChan.Booru.BooruPostClaimRating? maximumRating)
+        BooruPostClaimRating? maximumRating)
     {
         MeowChan.Booru.BooruContentSettings settings = new(maximumRating, string.Empty, []);
         BooruWorkspaceContent content = new(new MeowChan.Booru.BooruContentProfileSnapshot(

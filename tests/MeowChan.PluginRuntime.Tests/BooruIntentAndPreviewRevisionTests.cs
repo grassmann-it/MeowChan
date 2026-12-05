@@ -209,7 +209,7 @@ public sealed partial class BooruIntentAndPreviewRevisionTests
         Task<byte[]?> before = previews.LoadAsync(url, deadline.Token);
         previews.InvalidateAccess(); // logout between redirect/response and delivery
         Assert.Null(await before.WaitAsync(deadline.Token));
-        handler.Release.TrySetResult();
+        // Keep the first response blocked until the transport itself observes cancellation.
         await handler.Canceled.Task.WaitAsync(deadline.Token);
         Assert.Equal(0, previews.CachedPreviewBytes);
 
@@ -342,11 +342,18 @@ public sealed partial class BooruIntentAndPreviewRevisionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             int index = Interlocked.Increment(ref _requests);
-            using CancellationTokenRegistration registration = cancellationToken.Register(() => Canceled.TrySetResult());
-            // Only the first transfer of a test is held; later ones answer at once.
-            if (index == 1) await Release.Task.WaitAsync(cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            return Image(request);
+            try
+            {
+                // Only the first transfer of a test is held; later ones answer at once.
+                if (index == 1) await Release.Task.WaitAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return Image(request);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                Canceled.TrySetResult();
+                throw;
+            }
         }
     }
 

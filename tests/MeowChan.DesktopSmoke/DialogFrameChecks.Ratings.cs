@@ -31,7 +31,7 @@ internal static partial class DialogFrameChecks
     private static async Task RatingsManagerFrameAsync(MainWindow owner)
     {
         MediaRatingEntry[] entries = Enumerable.Range(0, 40).Select(index => new MediaRatingEntry(RatingFrameKey("m" + index), 1 + index % 5)).ToArray();
-        MediaRatingsManagerDialog manager = new(RatingFrameHost(entries, disposed: false));
+        using MediaRatingsManagerDialog manager = new(RatingFrameHost(entries, disposed: false));
         Task shown = manager.ShowDialog(owner);
         try
         {
@@ -61,7 +61,7 @@ internal static partial class DialogFrameChecks
     private static async Task RatingsManagerLoadErrorFrameAsync(MainWindow owner)
     {
         // The inert host is marked disposed, so the open-time read fails without touching any store.
-        MediaRatingsManagerDialog manager = new(RatingFrameHost(Array.Empty<MediaRatingEntry>(), disposed: true));
+        using MediaRatingsManagerDialog manager = new(RatingFrameHost(Array.Empty<MediaRatingEntry>(), disposed: true));
         Task shown = manager.ShowDialog(owner);
         try
         {

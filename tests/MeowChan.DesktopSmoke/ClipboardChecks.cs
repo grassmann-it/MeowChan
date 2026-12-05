@@ -271,8 +271,15 @@ internal static class ClipboardChecks
                 menu.Hide();
                 await WaitUntilAsync(() => config.SubmitUrlsOnPaste == enabled && option.IsChecked == enabled
                     && option.IsEnabled && settingsToggle.IsChecked == enabled);
-                if (WorkspaceIcons.KeyOf(option.Icon) != (enabled ? WorkspaceIcons.Check : null))
-                    throw new InvalidOperationException("The Downloads menu did not render the confirmed paste preference as a checkmark.");
+                menu.ShowAt(anchor);
+                try
+                {
+                    await WaitUntilAsync(() => menu.IsOpen && option.IsEffectivelyVisible && option.Bounds.Width > 0);
+                    Border mark = option.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "PART_CheckBar");
+                    if (mark.IsEffectivelyVisible != enabled || enabled && mark.Bounds.Width <= 0)
+                        throw new InvalidOperationException("The Downloads menu did not render its check indicator for the confirmed paste setting.");
+                }
+                finally { menu.Hide(); }
             }
 
             await SetFromMenuAsync(true);
