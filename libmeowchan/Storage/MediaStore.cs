@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -149,8 +150,21 @@ public sealed partial class MediaStore
                 LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, bound.Path);
                 return bound;
             }
-            // New observed references require their own acquisition, never legacy size/mediaId inference.
-            if (item.AttachmentReferences.Count > 0) return null;
+            // New observed references require their own binding. A relocated 2ch original can supply its verified bytes.
+            if (item.AttachmentReferences.Count > 0)
+            {
+                if (await FindDvachArchiveOriginalAsync(manifestRead.Manifest, item, directory, expectedMd5, cancellationToken)
+                    .ConfigureAwait(false) is not { } archive) return null;
+                using IDisposable? publication = item.AcquirePublicationFence == null ? null
+                    : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                RequireTargetVolume(directory, item);
+                item.AuthorizePublication?.Invoke();
+                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, archive.Path);
+                if (RegularProfileFile.TryGetIdentity(archive.Path) != archive.Digest.Identity) return null;
+                var restored = await SaveRestoredOriginalAsync(directory, manifestRead, item, archive.Path, archive.Digest).ConfigureAwait(false);
+                return restored with { PublishedFile = archive.Digest.Identity };
+            }
             (MediaCommitResult? strict, bool ambiguous) = await TryRestoreStrictAsync(manifestRead.Manifest, item,
                 destination, directory, expectedMd5, cancellationToken, manifestStamp).ConfigureAwait(false);
             if (strict != null)
@@ -259,14 +273,19 @@ public sealed partial class MediaStore
         for (int attempt = 0; ; attempt++)
         {
             VerifiedManifestStamp? verifiedManifest = GetVerifiedManifest(item, directory, read.ReceiptIdentity);
+            var fresh = item.AttachmentReferences.Where(reference => !read.Manifest.AttachmentBindings.ContainsKey(reference.RevisionKey)).ToArray();
             DetachWriterManifest(directory);
             bool changed = AddManifestEntry(read.Manifest, item, path, digest);
+            var handoverIndex = fresh.Length == 0 ? null : AcquireHandoverIndex(read);
+            var handovers = handoverIndex?.Handovers(read.Manifest.AttachmentBindings, fresh);
             try
             {
-                var (_, revision) = await SaveManifestAsync(directory, read, CancellationToken.None,
+                var (identity, revision) = await SaveManifestAsync(directory, read, CancellationToken.None,
                     item: item, changed: changed, verifiedManifest: verifiedManifest, changedAssetId: restored.AssetId).ConfigureAwait(false);
+                if (handoverIndex != null) handoverIndex.Identity = identity;
                 return restored with
                 {
+                    TagHandovers = handovers ?? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>(),
                     Verification = VerifiedOriginalStamp.Create(path, digest.ReceiptIdentity,
                         GetVerifiedManifest(item, directory, revision), restored.AssetId)
                 };

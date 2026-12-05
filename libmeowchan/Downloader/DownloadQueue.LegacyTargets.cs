@@ -17,36 +17,35 @@ public partial class DownloadQueue
     internal const int StorageCommitBatchSize = 16;
     internal volatile StorageConfirmationResult? LatestStorageConfirmation;
 
-    // Inline callers (restore, settings and provider observations) can only inspect metadata.
-    // The background lane alone opens an original to measure its bytes.
+    // Inline callers can inspect file metadata. The background lane opens manifests and originals.
     internal void RestoreLegacyTargets(IThread? thread, IReadOnlyList<MediaWork> media,
         DownloadRootBinding? root, string configuredPath, ProfileAdmissionToken? admission, CancellationToken token)
     {
         List<(MediaWork Old, MediaWork Next)> changes = [];
-        var manifest = new MediaStore.LegacyTargetManifest();
         var backgroundManifest = new MediaStore.LegacyTargetManifest();
         foreach (MediaWork row in media)
         {
             token.ThrowIfCancellationRequested();
             if (row.Status == MediaWorkStatus.Excluded || row.LegacyTarget?.IsKnownMismatch(row.DestinationPath) == true) continue;
-            if (row is { Status: MediaWorkStatus.Succeeded, TargetVolume: not null, VerificationReceipt.ProvisionalUntil: not null })
+            if (CanAdoptStorageMetadata(row)
+                && row is { Status: MediaWorkStatus.Succeeded, TargetVolume: not null, VerificationReceipt.ProvisionalUntil: not null })
             {
                 QueueProvisionalRenewal(thread, row, validateStamp: true);
                 continue;
             }
-            // Only old, unversioned receipts may be upgraded. Expiry or a changed strong stamp always needs bytes.
-            bool bootstrap = OperatingSystem.IsLinux() && (row.VerificationReceipt == null ||
-                row.VerificationReceipt is { ProvisionalUntil: null, Stamp.File.ChangeJournal: null, Stamp.File.ChangeSequence: null,
-                    Stamp.Manifest.ChangeJournal: null, Stamp.Manifest.ChangeSequence: null });
+            bool bootstrap = CanBootstrapLinuxReceipt(row);
             if (!row.NeedsStorageCheck && !bootstrap) continue;
-            // A bound completion owns this exact destination even if a later setting selected another root.
-            var target = !row.NeedsStorageCheck && row.TargetVolume is { } volume
-                ? new DownloadRootBinding(Path.GetDirectoryName(row.DestinationPath)!, volume) : root;
-            var inspection = CheckStoredTarget(row, target, configuredPath, token, manifest,
-                mode: bootstrap ? StorageCheckMode.Bootstrap : StorageCheckMode.Inspect);
+            var target = StoredTargetBinding(row, root);
+            if (bootstrap && CanInspectBootstrapManifest(row, target))
+            {
+                QueueLegacyTarget(thread, row, target, configuredPath, backgroundManifest, mode: StorageCheckMode.Bootstrap);
+                continue;
+            }
+            var inspection = CheckStoredTarget(row, target, configuredPath, token);
             if (inspection.NeedsHash && (row.NeedsStorageCheck || row.CommittedAssetId != null
                 || row.LocalOriginal != null || row.VerificationReceipt != null || row.LegacyTarget != null))
-                QueueLegacyTarget(thread, row, target, configuredPath, backgroundManifest, renewReceipt: bootstrap);
+                QueueLegacyTarget(thread, row, target, configuredPath, backgroundManifest,
+                    mode: bootstrap ? StorageCheckMode.Renew : StorageCheckMode.Measure);
             else if (inspection.Next != row)
             {
                 changes.Add((row, inspection.Next));
@@ -61,6 +60,32 @@ public partial class DownloadQueue
     }
 
     private enum StorageCheckMode { Inspect, Bootstrap, Measure, Renew }
+
+    // Repair intent and measured failures require proof of the bytes, even if a manifest and stamp agree.
+    private static bool CanAdoptStorageMetadata(MediaWork row) =>
+        !row.ManualAttempt && !row.HasFailure && row.LegacyTarget?.Mismatch == null;
+
+    // Expiry or a changed strong stamp always needs bytes.
+    private static bool CanBootstrapLinuxReceipt(MediaWork row) => OperatingSystem.IsLinux()
+        && row.Status != MediaWorkStatus.Excluded && CanAdoptStorageMetadata(row) && (row.VerificationReceipt == null
+            || row.VerificationReceipt is { ProvisionalUntil: null, Stamp.File.ChangeJournal: null, Stamp.File.ChangeSequence: null,
+                Stamp.Manifest.ChangeJournal: null, Stamp.Manifest.ChangeSequence: null });
+
+    // A bound completion owns this exact destination even if a later setting selected another root.
+    private static DownloadRootBinding? StoredTargetBinding(MediaWork row, DownloadRootBinding? root) =>
+        !row.NeedsStorageCheck && row.TargetVolume is { } volume
+            ? new DownloadRootBinding(Path.GetDirectoryName(row.DestinationPath)!, volume) : root;
+
+    private static bool CanInspectBootstrapManifest(MediaWork row, DownloadRootBinding? root)
+    {
+        try
+        {
+            return root != null && IsUnderRoot(row.DestinationPath, root.Path)
+                && MediaStore.LegacyTargetManifest.ExistsIn(Path.GetDirectoryName(row.DestinationPath)!);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        { return false; }
+    }
 
     internal readonly record struct StorageInspection(MediaWork Next, bool Missing = false, bool NeedsHash = false);
 
@@ -88,12 +113,17 @@ public partial class DownloadQueue
     }
 
     private StorageInspection MeasureStorageTarget(MediaWork row, DownloadRootBinding? root, string configuredPath,
-        CancellationToken token, MediaStore.LegacyTargetManifest? manifest = null, bool explicitCheck = false, bool renewReceipt = false)
+        CancellationToken token, MediaStore.LegacyTargetManifest? manifest = null, bool explicitCheck = false,
+        StorageCheckMode mode = StorageCheckMode.Measure)
     {
         long startedAt = _timeProvider.GetTimestamp();
         using var measured = MeasureVerificationReads();
-        try { return CheckStoredTarget(row, root, configuredPath, token, manifest, explicitCheck,
-            renewReceipt ? StorageCheckMode.Renew : StorageCheckMode.Measure); }
+        try
+        {
+            var check = CheckStoredTarget(row, root, configuredPath, token, manifest, explicitCheck, mode);
+            return mode == StorageCheckMode.Bootstrap && check.NeedsHash
+                ? CheckStoredTarget(row, root, configuredPath, token, manifest, explicitCheck, StorageCheckMode.Renew) : check;
+        }
         finally
         {
             if (measured.Bytes > 0)
@@ -153,8 +183,7 @@ public partial class DownloadQueue
                         && _cleanupReservations.Any(reservation => reservation.MatchesPath(row.DestinationPath)
                             || thread != null && reservation.Matches(thread));
                 // Files earlier in the batch may have changed while later ones were hashed.
-                var target = !change.Old.NeedsStorageCheck && change.Old.TargetVolume is { } volume
-                    ? new DownloadRootBinding(Path.GetDirectoryName(row.DestinationPath)!, volume) : root;
+                var target = StoredTargetBinding(change.Old, root);
                 if (!busy && CanPublishStorageCheck(row, configuredPath, target)) return false;
                 if (bulk != null && row.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Ready) bulk.Unresolved++;
                 return true;
@@ -317,7 +346,7 @@ public partial class DownloadQueue
     }
 
     private sealed record DeferredLegacyTarget(IThread? Thread, MediaWork Row, DownloadRootBinding? Root, string ConfiguredPath,
-        MediaStore.LegacyTargetManifest? Manifest, long Epoch, bool RenewReceipt);
+        MediaStore.LegacyTargetManifest? Manifest, long Epoch, StorageCheckMode Mode);
 
     // The row the lane is measuring. An explicit pass over it cancels the measurement and waits for Done.
     private sealed record LegacyTargetCheck(DeferredLegacyTarget Target, CancellationTokenSource Cancel, TaskCompletionSource Done);
@@ -392,13 +421,19 @@ public partial class DownloadQueue
         lock (_legacyPublication)
         lock (_stateLock)
         {
+            running = _legacyTargetInFlight;
+            if (cancel) _provisionalRenewals.Clear();
+            else if (running?.Target is { Mode: StorageCheckMode.Renew, Row.VerificationReceipt.ProvisionalUntil: not null } renewal
+                && renewal.Epoch == _legacyEpoch)
+            {
+                // This receipt still needs its first hash. The current attempt was already removed from the due queue.
+                _provisionalRenewals.Enqueue((renewal.Thread, renewal.Row), _timeProvider.GetUtcNow());
+            }
             _legacyEpoch++;
             _legacyChecksCanceled = cancel;
-            if (cancel) _provisionalRenewals.Clear();
             _legacyTotal = 0;
             _deferredLegacyTargets.Clear();
             _deferredLegacyTargetKeys.Clear();
-            running = _legacyTargetInFlight;
             _wakeStorageLane.TrySetResult();
             if (_scheduleTask != null) SignalScheduleLocked();
         }
@@ -408,7 +443,7 @@ public partial class DownloadQueue
     }
 
     private bool QueueLegacyTarget(IThread? thread, MediaWork row, DownloadRootBinding? root, string configuredPath,
-        MediaStore.LegacyTargetManifest? manifest = null, long? epoch = null, bool renewReceipt = false)
+        MediaStore.LegacyTargetManifest? manifest = null, long? epoch = null, StorageCheckMode mode = StorageCheckMode.Measure)
     {
         lock (_stateLock)
         {
@@ -416,7 +451,7 @@ public partial class DownloadQueue
             if (_stopping || _legacyChecksCanceled || epoch != null && epoch != _legacyEpoch) return false;
             if (_explicitStorageKeys.Contains(key) || !_deferredLegacyTargetKeys.Add(key)) return true;
             _legacyTotal = _deferredLegacyTargetKeys.Count == 1 ? 1 : _legacyTotal + 1;
-            _deferredLegacyTargets.AddLast(new DeferredLegacyTarget(thread, row, root, configuredPath, manifest, _legacyEpoch, renewReceipt));
+            _deferredLegacyTargets.AddLast(new DeferredLegacyTarget(thread, row, root, configuredPath, manifest, _legacyEpoch, mode));
             if (!_deferLegacyTargetChecks) _legacyTargetLane ??= Task.Run(RunLegacyTargetLaneAsync);
             _wakeStorageLane.TrySetResult();
             return true;
@@ -501,13 +536,16 @@ public partial class DownloadQueue
         {
             if (_legacyTargetInFlight is { } running && MediaWorkKey.Of(running.Target.Row) == key) return false;
             if (_explicitStorageKeys.Contains(key)) return false;
-            if (!_deferredLegacyTargetKeys.Remove(key)) return true;
+            if (!_deferredLegacyTargetKeys.Contains(key)) return true;
             for (LinkedListNode<DeferredLegacyTarget>? node = _deferredLegacyTargets.First; node != null; node = node.Next)
             {
                 if (MediaWorkKey.Of(node.Value.Row) != key) continue;
+                // The manifest may name a published conflict file even when the nominal path is absent.
+                if (node.Value.Mode == StorageCheckMode.Bootstrap) return false;
                 _deferredLegacyTargets.Remove(node);
                 break;
             }
+            _deferredLegacyTargetKeys.Remove(key);
             return true;
         }
     }
@@ -517,7 +555,12 @@ public partial class DownloadQueue
         var manifest = new MediaStore.LegacyTargetManifest();
         foreach (var row in rows)
         {
-            if (row.NeedsStorageCheck && !QueueLegacyTarget(thread, row, root, root.Path, manifest, epoch)) return;
+            var target = StoredTargetBinding(row, root);
+            if (CanBootstrapLinuxReceipt(row) && CanInspectBootstrapManifest(row, target))
+            {
+                if (!QueueLegacyTarget(thread, row, target, root.Path, manifest, epoch, StorageCheckMode.Bootstrap)) return;
+            }
+            else if (row.NeedsStorageCheck && !QueueLegacyTarget(thread, row, root, root.Path, manifest, epoch)) return;
         }
         _changes.Signal();
     }
@@ -583,7 +626,7 @@ public partial class DownloadQueue
                                 if (_explicitStorageKeys.Contains(key) || !_deferredLegacyTargetKeys.Add(key)) continue;
                                 _legacyTotal = 1;
                                 string directory = Path.GetDirectoryName(row.DestinationPath)!;
-                                target = new(thread, row, new(directory, row.TargetVolume!), directory, null, _legacyEpoch, RenewReceipt: true);
+                                target = new(thread, row, new(directory, row.TargetVolume!), directory, null, _legacyEpoch, StorageCheckMode.Renew);
                             }
                             _legacyTargetCheckActive = true;
                             pause = _transferEpoch.Token;
@@ -665,7 +708,7 @@ public partial class DownloadQueue
         {
             // A provider can refresh journal metadata during the 72-hour wait. Follow the same
             // still-outstanding receipt while giving a retry, a new asset or a new receipt precedence.
-            if (!deferred.RenewReceipt || row.VerificationReceipt?.ProvisionalUntil == null
+            if (deferred.Mode != StorageCheckMode.Renew || row.VerificationReceipt?.ProvisionalUntil == null
                 || current is not { Status: MediaWorkStatus.Succeeded, ManualAttempt: false }
                 || current.VerificationReceipt != row.VerificationReceipt || current.TargetVolume != row.TargetVolume
                 || current.CommittedAssetId != row.CommittedAssetId) return;
@@ -673,7 +716,7 @@ public partial class DownloadQueue
         }
         if (access.FindOwnerSummary(row.ResourceUrl) is not { } owner || owner.Generation != row.Generation
             || owner.Intent == WorkIntent.Suppressed) return;
-        MediaWork next = MeasureStorageTarget(row, deferred.Root, deferred.ConfiguredPath, token, deferred.Manifest, renewReceipt: deferred.RenewReceipt).Next;
+        MediaWork next = MeasureStorageTarget(row, deferred.Root, deferred.ConfiguredPath, token, deferred.Manifest, mode: deferred.Mode).Next;
         if (next == row) return;
         // A withdrawal during the read wins. The explicit pass revalidates the journal before publishing.
         token.ThrowIfCancellationRequested();
@@ -756,7 +799,8 @@ public partial class DownloadQueue
                 && row.CommittedAssetId != null && stamp.AssetId == row.CommittedAssetId
                 && SameReceiptDirectory(directory, stamp, profile) && stamp.Matches())
             {
-                if (mode != StorageCheckMode.Renew && verified.IsFresh(now, CompletedMediaVerificationHours))
+                if (mode != StorageCheckMode.Renew && CanAdoptStorageMetadata(row)
+                    && verified.IsFresh(now, CompletedMediaVerificationHours))
                     return Adopt(row, root);
                 // Both revisions still match the original manifest lookup. Hash its actual file directly.
                 if (verified.ProvisionalUntil != null) candidate = stamp;
@@ -781,7 +825,7 @@ public partial class DownloadQueue
             }
             // A previous full legacy measurement still has its ordinary lifetime, including on a volume
             // without a manifest. A restart must not issue another read for the same unchanged evidence.
-            if (mode == StorageCheckMode.Bootstrap && !row.NeedsStorageCheck && row.VerificationReceipt == null
+            if ((mode is StorageCheckMode.Bootstrap or StorageCheckMode.Inspect) && !row.NeedsStorageCheck && row.VerificationReceipt == null
                 && row.LegacyTarget is { File: { } measured, CheckedAt: { } lastHash } && now >= lastHash
                 && now - lastHash < TimeSpan.FromHours(CompletedMediaVerificationHours)
                 && (row.LocalOriginal == null || row.LocalOriginal.FileIdentity == measured)

@@ -37,7 +37,8 @@ public sealed class ProvisionalLinuxReceiptTests
 
         int hashes = 0;
         var start = DateTimeOffset.UtcNow;
-        var first = await RestoreAt(start);
+        var first = await RestoreAt(start,
+            waitFor: r => r.All(m => m.VerificationReceipt?.ProvisionalUntil != null));
         Assert.Equal(0, hashes);
         Assert.All(first, row =>
         {
@@ -88,6 +89,145 @@ public sealed class ProvisionalLinuxReceiptTests
             }
             return Read();
         }
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task LegacyManifestBootstrapWaitsForTheBackgroundLane()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(root.Path, "a"));
+        File.AppendAllText(Path.Combine(root.Path, MediaStore.ManifestFileName), new string(' ', 512 * 1024));
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes)))
+        { DeferLegacyTargetChecks = true, CompletedMediaVerificationReadMiBPerMinute = 256 };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        // Desktop opens the lane after Ready. Commands can use the registry while the receipt is still pending.
+        Assert.Equal(1, queue.DeferredLegacyTargetCount);
+        Assert.Null(Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt);
+        await registry.ApplyOptionsAsync(new() { DownloadPath = root.Path, ConfirmedDownloadRoot = root },
+            persistSession: false).WaitAsync(TestWait.Timeout);
+
+        queue.DeferLegacyTargetChecks = false;
+        await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt?.ProvisionalUntil != null);
+        Assert.Equal(0, hashes);
+        Assert.Equal(root.Volume, Assert.Single(work.LoadMedia(Url, 1)).TargetVolume);
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task RestoreRequiresByteProofForAConfirmedRetryAndRowsWithFailureEvidence()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var rows = WriteManifest(downloads.Path, "manual", "failure", "mismatch");
+        foreach (var row in rows) File.WriteAllBytes(row.DestinationPath, [1, 2, 4]);
+        // The mismatch stamp can become stale without making the replacement file trustworthy.
+        var mismatch = RegularProfileFile.TryGetIdentity(rows[2].DestinationPath);
+        Assert.NotNull(mismatch);
+        File.Delete(rows[2].DestinationPath);
+        File.WriteAllBytes(rows[2].DestinationPath, [1, 2, 5]);
+        Assert.NotEqual(mismatch, RegularProfileFile.TryGetIdentity(rows[2].DestinationPath));
+
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            // A confirmed retry clears the previous mismatch and receipts before the worker starts.
+            Assert.True(store.CommitMedia(rows[0] with { TargetVolume = root.Volume, Status = MediaWorkStatus.Ready, ManualAttempt = true }));
+            Assert.True(store.CommitMedia(rows[1] with { Status = MediaWorkStatus.NeedsIntervention, Failure = "previous verification failed" }));
+            Assert.True(store.CommitMedia(rows[2] with { Status = MediaWorkStatus.NeedsIntervention, LegacyTarget = new(null, null, null, mismatch) }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30,
+            new MediaStore(File.Move, onFileHashStarting: _ => Interlocked.Increment(ref hashes))) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        var restored = work.LoadMedia(Url, 1);
+        Assert.Equal(0, hashes);
+        Assert.Equal(3, restored.Count);
+        Assert.All(restored, row =>
+        {
+            Assert.NotEqual(MediaWorkStatus.Succeeded, row.Status);
+            Assert.Null(row.VerificationReceipt);
+        });
+        Assert.Equal(MediaWorkStatus.Ready, Assert.Single(restored, row => row.ManualAttempt).Status);
+
+        var retry = Assert.Single(restored, row => row.ManualAttempt);
+        var failed = await queue.MeasureStorageTargetAsync(retry, root, root.Path, CancellationToken.None).WaitAsync(TestWait.Timeout);
+        Assert.Equal(retry, failed.Next);
+        File.WriteAllBytes(retry.DestinationPath, Bytes);
+        var verified = await queue.MeasureStorageTargetAsync(retry, root, root.Path, CancellationToken.None).WaitAsync(TestWait.Timeout);
+        Assert.Equal(2, hashes);
+        Assert.Equal(MediaWorkStatus.Succeeded, verified.Next.Status);
+        Assert.False(verified.Next.ManualAttempt);
+    }
+
+    [UnixMediaReceiptFact]
+    public async Task ReconfirmingTheSameRootDuringTheFirstHashKeepsTheReceiptScheduled()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        var root = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(downloads.Path));
+        var row = Assert.Single(WriteManifest(downloads.Path, "a"));
+        var stamp = Assert.IsType<VerifiedOriginalStamp>(new MediaStore.LegacyTargetManifest()
+            .CaptureLinuxStamp(row, CancellationToken.None, upgrade: true));
+        var now = DateTimeOffset.UtcNow;
+        using (var seed = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore store = new(profile.Path, seed);
+            store.CommitIntent(new() { Url = Url, OutputRoot = root.Path, Generation = 1, IsThread = true, Intent = WorkIntent.Completed });
+            Assert.True(store.CommitMedia(row with { TargetVolume = root.Volume,
+                VerificationReceipt = new(stamp, root.Volume, now.AddMinutes(-1), now) }));
+        }
+
+        using var lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        TaskCompletionSource hashing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        int hashes = 0;
+        await using DownloadQueue queue = new(1, 1L << 30, new MediaStore(File.Move, onFileHashStarting: _ =>
+        {
+            if (Interlocked.Increment(ref hashes) != 1) return;
+            hashing.TrySetResult();
+            if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("The root confirmation did not release the first hash.");
+        }), timeProvider: new Clock(now)) { DeferLegacyTargetChecks = true };
+        await using Registry registry = new([], queue, root.Path, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work) { ConfirmedDownloadRoot = root };
+        await registry.StartAsync(lease).WaitAsync(TestWait.Timeout);
+
+        queue.DeferLegacyTargetChecks = false;
+        try
+        {
+            await hashing.Task.WaitAsync(TestWait.Timeout);
+            using var admission = lease.Admission.EnterStoreWriter();
+            await registry.ApplyOptionsAdmittedAsync(new() { DownloadPath = root.Path, ConfirmedDownloadRoot = root },
+                persistSession: false, commitSettings: null, admission: admission, reconfirmedRoot: true).WaitAsync(TestWait.Timeout);
+            Assert.Equal(now, Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt!.ProvisionalUntil);
+        }
+        finally { release.Set(); }
+
+        await TestWait.UntilAsync(() => Assert.Single(work.LoadMedia(Url, 1)).VerificationReceipt is { ProvisionalUntil: null });
+        Assert.Equal(2, hashes);
     }
 
     [UnixMediaReceiptFact]

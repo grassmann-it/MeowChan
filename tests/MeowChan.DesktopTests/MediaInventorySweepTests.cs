@@ -3,8 +3,10 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Extensions.Time.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -172,6 +174,74 @@ public sealed class MediaInventorySweepTests
         }
     }
 
+    [Fact]
+    public async Task BooruRuleWithdrawalDuringBudgetWaitStopsBeforeTheNextBlock()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        lease.Admission.CompleteStartup();
+        BooruCatalogStore catalog = new(temp.Path, lease);
+        BooruContentProfileStore rules = new(lease);
+        const string source = "danbooru", id = "123";
+        const int block = 128 * 1024;
+        using CancellationTokenSource stop = new(TimeSpan.FromSeconds(10));
+        var ct = stop.Token;
+        var original = await SeedAsync(temp.Path, BooruMediaKey.Original(BooruPostKey.FromLegacy(source, id)).StorageId,
+            new byte[3 * block]);
+        catalog.UpsertPost(new(source, id, BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.Explicit, RawRating: "e"), Now, ct);
+        var post = catalog.LinkLocalAsset(source, id, original.AssetId, original.Path, ct);
+        SetCeiling(BooruPostClaimRating.Explicit);
+        var sweep = new MediaInventorySweep(temp.Path, (_, reason) => Assert.Fail(reason));
+        Assert.False(await ObserveAsync(Now));
+
+        var clock = new BudgetWaitClock();
+        using var reads = IntegrityReadMeter.Measure(new BandwidthLimiter(block, clock));
+        Task<bool> pass = ObserveAsync(Now + Period);
+        try
+        {
+            await clock.FirstWait.Task.WaitAsync(ct);
+            SetCeiling(BooruPostClaimRating.General);
+            clock.Advance(TimeSpan.FromSeconds(1));
+
+            // A second throttle would mean a second block was already read under the revoked rules.
+            Assert.Same(pass, await Task.WhenAny(pass, clock.SecondWait.Task).WaitAsync(ct));
+            Assert.True(await pass);
+        }
+        finally
+        {
+            stop.Cancel();
+            try { await pass; } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        }
+
+        Task<bool> ObserveAsync(DateTimeOffset now) => DesktopSessionHost.ObserveBooruInventoryOriginalAsync(
+            sweep, lease, catalog, post, () => true, () => true, true, Period, now, ct);
+
+        void SetCeiling(BooruPostClaimRating ceiling)
+        {
+            using var writer = lease.Admission.EnterOrdinaryWriter(ct);
+            rules.SaveAdmitted(new(ceiling, "", []), rules.Load().Revision, writer, ct);
+        }
+    }
+
+    private sealed class BudgetWaitClock : TimeProvider
+    {
+        private readonly FakeTimeProvider _clock = new();
+        internal TaskCompletionSource FirstWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource SecondWait { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override long TimestampFrequency => _clock.TimestampFrequency;
+        public override long GetTimestamp() => _clock.GetTimestamp();
+        internal void Advance(TimeSpan duration) => _clock.Advance(duration);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = _clock.CreateTimer(callback, state, dueTime, period);
+            if (!FirstWait.TrySetResult()) SecondWait.TrySetResult();
+            return timer;
+        }
+    }
+
     [Theory]
     [InlineData("Active", "Completed", 1, 1, true)]
     [InlineData("Checking", "PartialBudgetLimited", 1, 2, true)]
@@ -289,10 +359,10 @@ public sealed class MediaInventorySweepTests
         Assert.Null(DesktopSessionHost.TryMatchKnownManifestPath(media with { MediaIdentifier = "999" }, asset));
     }
 
-    private static async Task<MediaInventorySweep.Original> SeedAsync(string directory, string mediaId = "123")
+    private static async Task<MediaInventorySweep.Original> SeedAsync(string directory, string mediaId = "123", byte[]? bytes = null)
     {
         var ct = CancellationToken.None;
-        byte[] bytes = [1, 2, 3, 4];
+        bytes ??= [1, 2, 3, 4];
         const string name = "original.png";
         string path = Path.Combine(directory, name);
         await File.WriteAllBytesAsync(path, bytes, ct);

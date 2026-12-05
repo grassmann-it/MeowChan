@@ -13,14 +13,18 @@ public sealed partial class MediaStore
     // Keep only the last read, scoped to this thread, and invalidate it on a path or identity change.
     internal sealed class LegacyTargetManifest
     {
+        private static readonly string[] ManifestNames = [ManifestFileName, ClaimedManifest, LegacyManifestFileName];
         private string? _path;
         private ManifestRead? _read;
         private HashSet<string>? _conflictingNames;
 
+        internal static bool ExistsIn(string directory) => ManifestNames.Any(name =>
+            RegularProfileFile.TryGetEntryAttributes(Path.Combine(directory, name), out _));
+
         private ManifestRead? Read(MediaWork row, CancellationToken token)
         {
             string directory = Path.GetDirectoryName(row.DestinationPath)!;
-            foreach (string manifestName in new[] { ManifestFileName, ClaimedManifest, LegacyManifestFileName })
+            foreach (string manifestName in ManifestNames)
             {
                 string path = Path.Combine(directory, manifestName);
                 if (!RegularProfileFile.TryGetEntryAttributes(path, out _)) continue;

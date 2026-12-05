@@ -694,7 +694,7 @@ public sealed partial class Registry : IAsyncDisposable
             foreach (var cached in _workCacheEntries.Values)
             {
                 var snapshot = cached.Snapshot;
-                if (snapshot.Intent == WorkIntent.Suppressed || !snapshot.NeedsStorageCheck) continue;
+                if (snapshot.Intent == WorkIntent.Suppressed || !OperatingSystem.IsLinux() && !snapshot.NeedsStorageCheck) continue;
                 Resolve(snapshot.Url, out Resource? resource);
                 if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
                 selected.Add((LiveStorageThread(resource) ?? resource?.Thread, snapshot.Media));
