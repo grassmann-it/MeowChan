@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Booru;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 
 namespace MeowChan.Archive;
 
@@ -1126,7 +1127,7 @@ internal sealed class BooruCatalogStore
             // Constructor parameters without a default (identities, timestamps, collections, media URLs) must be
             // present; a missing key is an incomplete record and fails closed instead of binding a default. Keys
             // added later (the watcher restart fields, the original intent) have defaults and stay optional.
-            // Repeated keys are refused before deserialization (JsonDuplicateProperties in Parse).
+            // Repeated keys are also refused in raw JSON, including members the serializer does not visit.
             RespectRequiredConstructorParameters = true,
             // P-066: compact documents. Indented catalogs from older versions read unchanged and are rewritten
             // compactly by their first real commit.
@@ -1219,12 +1220,21 @@ internal sealed class BooruCatalogStore
 
         _cache = null;
         byte[] bytes;
-        try { bytes = ReadBounded(_path); }
+        RegularProfileFileIdentity? opened;
+        try { bytes = ReadBounded(_path, out opened); }
         catch (FileNotFoundException) { return new Cache(BooruCatalogSnapshot.Empty, 0, null); }
         Interlocked.Increment(ref _fullReads);
-        BooruCatalogSnapshot snapshot = Parse(bytes);
         RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(_path);
-        RegularProfileFileIdentity? identity = before is { } stable && after == stable ? stable : null;
+        RegularProfileFileIdentity? identity = before is { } stable && after == stable
+            && (opened == stable || stable is { Inode: 0, InodeHigh: 0 }) ? stable : null;
+        RegularProfileFileIdentity? inspectedIdentity = opened == identity ? opened : null;
+        ValidatedProfileDocuments documents = ValidatedProfileDocuments.ForLease(_lease);
+        if (!documents.TryGetSnapshot(_path, inspectedIdentity, out BooruCatalogJsonInspection inspection))
+        {
+            inspection = BooruCatalogJsonInspection.Read(bytes);
+            documents.RememberSnapshot(_path, inspectedIdentity, inspection);
+        }
+        BooruCatalogSnapshot snapshot = Parse(bytes, inspection);
         BooruWatcherPauseFile.Generation? timedPauses = BooruWatcherPauseFile.Read(_path, bytes, identity);
         if (timedPauses is not null)
             snapshot = snapshot with { Watchers = RestorePauseDeadlines(snapshot.Watchers, timedPauses.Deadlines) };
@@ -1575,21 +1585,24 @@ internal sealed class BooruCatalogStore
         return true;
     }
 
-    private BooruCatalogSnapshot Parse(byte[] bytes)
+    private BooruCatalogSnapshot Parse(byte[] bytes, BooruCatalogJsonInspection inspection)
     {
         if (bytes.Length > MaximumDocumentBytes)
             throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
         try
         {
-            // Fails closed like any other damage: the serializer keeps the last of two equal names, so a second "posts"
-            // would replace the whole catalog with an empty one, and this store has no backup to fall back to.
-            if (JsonDuplicateProperties.Any(bytes, _json.MaxDepth))
+            if (inspection.Malformed || inspection.UndecodableProperty)
+                throw new InvalidDataException("The Booru catalog is malformed.");
+            if (inspection.InvalidMarker)
+                throw new InvalidDataException("The Booru catalog has an invalid format marker.");
+            if (inspection.RepeatedProperty)
                 throw new InvalidDataException("The Booru catalog repeats a property.");
             // The DTOs retain caller-friendly null-to-empty normalization for programmatic construction. That
             // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
             // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw
             // document first; missing keys keep their existing required/additive-key semantics below.
-            RejectExplicitNullCollections(bytes);
+            if (inspection.NullCollection)
+                throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
             BooruCatalogSnapshot value = JsonSerializer.Deserialize<BooruCatalogSnapshot>(bytes, _json)
                 ?? throw new InvalidDataException("The Booru catalog is empty.");
             ValidateSnapshot(value);
@@ -1600,25 +1613,6 @@ internal sealed class BooruCatalogStore
             or OverflowException or FormatException)
         {
             throw new InvalidDataException("The Booru catalog is malformed.", exception);
-        }
-    }
-
-    private static void RejectExplicitNullCollections(ReadOnlySpan<byte> bytes)
-    {
-        Utf8JsonReader reader = new(bytes);
-        while (reader.Read())
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName) continue;
-            bool collection = reader.ValueTextEquals("posts"u8) || reader.ValueTextEquals("watchers"u8)
-                || reader.ValueTextEquals("findings"u8) || reader.ValueTextEquals("tags"u8)
-                || reader.ValueTextEquals("media"u8) || reader.ValueTextEquals("knownPostIds"u8);
-            bool visit = collection || reader.ValueTextEquals("post"u8);
-            reader.Read();
-            if (collection && reader.TokenType == JsonTokenType.Null)
-                throw new InvalidDataException("The Booru catalog contains an explicit null collection.");
-            // Only descend into catalog records and their claims. An ignored extension can
-            // contain arbitrary JSON, including a property with the same spelling.
-            if (!visit) reader.Skip();
         }
     }
 
@@ -2119,14 +2113,16 @@ internal sealed class BooruCatalogStore
         FreezePosts(snapshot.Posts),
         FreezeWatchers(snapshot.Watchers));
 
-    private static byte[] ReadBounded(string path)
+    private static byte[] ReadBounded(string path, out RegularProfileFileIdentity? identity)
     {
         using FileStream stream = RegularProfileFile.OpenRead(path);
+        RegularProfileFileIdentity? before = BooruCatalogJsonInspection.FileIdentity(stream);
         long length = stream.Length;
         ProfileBooruCatalogReadStream.CheckLength(length);
         byte[] bytes = GC.AllocateUninitializedArray<byte>((int)length);
         stream.ReadExactly(bytes);
         if (stream.ReadByte() != -1) throw new InvalidDataException("The Booru catalog grew during the read.");
+        identity = before is { } stable && BooruCatalogJsonInspection.FileIdentity(stream) == stable ? stable : null;
         return bytes;
     }
 }

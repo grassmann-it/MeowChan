@@ -138,7 +138,7 @@ internal static class ProfileUpgrade
             ProfileInstanceIdentity identity = ProfileInstanceIdentity.ReadOrCreate(lease);
             // Hold database admission through inspection and publication, not just recovery.
             using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
-            var parts = ProfileManifest.Inspect(lease.ProfileDirectory);
+            var parts = ProfileManifest.Inspect(lease);
             ProfileManifest complete = existing is null
                 ? ProfileManifest.New(identity.Id, ProfileManifest.Ready, parts, externalRoots)
                 : existing with { State = ProfileManifest.Ready, Parts = parts, ExternalMediaRoots = externalRoots };
@@ -181,7 +181,7 @@ internal static class ProfileUpgrade
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
                 var parts = RunWithRecoveredDatabases(lease, operation.Token,
-                    () => ProfileManifest.Inspect(prepared, operation.Token));
+                    () => ProfileManifest.Inspect(lease, operation.Token));
                 string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
                     sourceDirectory: source, legacyDownloads: defaultDownloads);
                 var active = initial with { Parts = parts, ExternalMediaRoots = roots };
@@ -236,7 +236,7 @@ internal static class ProfileUpgrade
         RequireIdentity(lease, manifest);
         // A published generation and a directly opened profile use the same lease + drain scope.
         RunWithRecoveredDatabases(lease, operation.Token,
-            () => ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token));
+            () => ProfileManifest.Inspect(lease, operation.Token));
         operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
