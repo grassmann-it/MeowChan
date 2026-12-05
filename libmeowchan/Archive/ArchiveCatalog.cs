@@ -261,7 +261,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     internal Task CaptureAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot snapshot,
         CancellationToken cancellationToken = default)
-        => CapturePreservingRevisionsAdmittedAsync(admission, StampObservedAttachments(snapshot), cancellationToken);
+        => CaptureFrozenAsync(admission, StampObservedAttachments(snapshot), cancellationToken);
 
     // Runtime restores/replays are not new observations. Their explicit legacy null keys
     // and previously frozen revisions must survive persistence without reclassification.
@@ -273,8 +273,10 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
 
     internal Task CapturePreservingRevisionsAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot snapshot,
         CancellationToken cancellationToken = default)
+        => CaptureFrozenAsync(admission, ArchiveValidation.CopySnapshot(snapshot), cancellationToken);
+
+    private Task CaptureFrozenAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot captured, CancellationToken cancellationToken)
     {
-        CapturedThreadSnapshot captured = ArchiveValidation.CopySnapshot(snapshot);
         BeforeWriteDispatchForTests?.Invoke(admission);
         return CaptureCoreAsync();
 

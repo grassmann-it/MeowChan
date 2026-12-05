@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
 using MeowChan.Storage;
 
@@ -10,23 +9,7 @@ namespace MeowChan.Archive;
 public sealed partial class ArchiveCatalog
 {
     internal static CapturedThreadSnapshot StampObservedAttachments(CapturedThreadSnapshot snapshot)
-    {
-        snapshot = ArchiveValidation.CopySnapshot(snapshot);
-        return snapshot with { Posts = Array.AsReadOnly(snapshot.Posts.Select(post => post with
-        {
-            Attachments = post.Attachments == null ? null : Array.AsReadOnly(post.Attachments.Select(attachment =>
-            {
-                // An identity-free deletion marker retains the previous full attachment during merge.
-                if (attachment.MediaId == null) return attachment;
-                string key = MediaRevisionKeys.CreateAttachmentKey(snapshot.Id, post.PostId, attachment.Position,
-                    new(attachment.MediaId, attachment.Variant, attachment.Url!, attachment.OriginalFileName,
-                        attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint });
-                if (attachment.AttachmentRevisionKey != null && attachment.AttachmentRevisionKey != key)
-                    throw new ArgumentException("The captured attachment revision differs from its provider metadata.");
-                return attachment with { AttachmentRevisionKey = key };
-            }).ToArray())
-        }).ToArray()) };
-    }
+        => ArchiveValidation.CopySnapshot(snapshot, stampObserved: true);
 
     private static void ValidateCandidateIntegrity(CandidateMetadata metadata)
     {

@@ -202,7 +202,11 @@ public static class ArchiveCaptureMerge
         return next with { Width = next.Width ?? previous.Width, Height = next.Height ?? previous.Height };
     }
 
-    internal static CapturedPost CopyPost(CapturedPost post)
+    internal static CapturedPost CopyPost(CapturedPost post) =>
+        WithFrozenAttachments(post, post.Fields.HasFlag(PostFieldPresence.Attachments) && post.Attachments != null
+            ? Array.AsReadOnly(post.Attachments.ToArray()) : null);
+
+    internal static CapturedPost WithFrozenAttachments(CapturedPost post, IReadOnlyList<CapturedAttachment>? attachments)
     {
         bool Has(PostFieldPresence field) => (post.Fields & field) != 0;
         return post with
@@ -212,9 +216,7 @@ public static class ArchiveCaptureMerge
             Author = Has(PostFieldPresence.Author) ? post.Author : null,
             Html = Has(PostFieldPresence.Html) ? post.Html : null,
             IsDeleted = Has(PostFieldPresence.IsDeleted) && post.IsDeleted,
-            Attachments = Has(PostFieldPresence.Attachments) && post.Attachments == null ? null
-                : Array.AsReadOnly((Has(PostFieldPresence.Attachments)
-                    ? post.Attachments! : Array.Empty<CapturedAttachment>()).ToArray())
+            Attachments = Has(PostFieldPresence.Attachments) ? attachments : Array.Empty<CapturedAttachment>()
         };
     }
 }
