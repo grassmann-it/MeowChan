@@ -186,6 +186,23 @@ public sealed partial class ArchiveCatalog
     }
 
 
+    // Binding belongs to the active catalog. Reuse its validated reader instead of opening a passive
+    // reader per thread. The opening post, attachments and decisions still share one SQLite snapshot.
+    internal Task<ArchiveWatchBinding?> ReadWatchBindingAsync(ResourceId resource, CancellationToken cancellationToken)
+    {
+        ArchiveValidation.ValidateId(resource);
+        return ReadAsync(connection =>
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            ArchiveWatchBinding? result;
+            try { result = ArchiveSql.ReadWatchBinding(connection, transaction, resource, cancellationToken); }
+            catch (Exception) when (cancellationToken.IsCancellationRequested) { throw new OperationCanceledException(cancellationToken); }
+            cancellationToken.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return result;
+        }, cancellationToken);
+    }
+
     internal Task<CandidateDecision?> RecordFilterOmissionAsync(CandidateDecision expected, bool? noMatch,
         string reason, CancellationToken cancellationToken)
     {

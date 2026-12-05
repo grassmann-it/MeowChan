@@ -628,8 +628,7 @@ internal sealed class ThreadContentContext
     {
         // P-018: one narrow read transaction supplies decisions, the opening post and attachment references.
         // Reply HTML is not loaded; the decision list is kept for the first restore of this binding.
-        await using ArchiveReader reader = await _runtime.OpenReaderAsync(token).ConfigureAwait(false);
-        ArchiveWatchBinding? binding = await reader.ReadWatchBindingAsync(_id, token).ConfigureAwait(false);
+        ArchiveWatchBinding? binding = await _runtime.Catalog.ReadWatchBindingAsync(_id, token).ConfigureAwait(false);
         IReadOnlyList<CandidateDecision> decisions = binding?.Decisions
             ?? await _runtime.Catalog.GetDecisionsAsync(_id, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
