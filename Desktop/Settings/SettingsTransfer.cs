@@ -148,6 +148,7 @@ public static class SettingsTransfer
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs,
             SlashTagSuggestionCount = source.SlashTagSuggestionCount,
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones,
             PrivateTagLimit = source.PrivateTagLimit,

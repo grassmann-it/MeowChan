@@ -88,6 +88,8 @@ public partial class DownloadQueue : IAsyncDisposable
     private TaskCompletionSource? _stopCompletion;
     private int _maxParallelDownloads;
     private int _activeDownloads;
+    private int _activeDownloadJobs;
+    private long _finishedDownloadJobs;
     private long _receivedMediaBytes;
     private bool _stopping;
     private bool _paused;
@@ -1003,6 +1005,11 @@ public partial class DownloadQueue : IAsyncDisposable
             _admissionWaiters.Count);
     }
 
+    internal (int Active, long Finished) GetMemoryTrimProgress()
+    {
+        lock (_stateLock) return (_activeDownloadJobs, _finishedDownloadJobs);
+    }
+
     /// <summary>
     /// Atomically reserves a job. Returns false for a duplicate, a stopped queue,
     /// a cancelled instance, unavailable capacity or a still-active older instance of the same thread.
@@ -1874,6 +1881,7 @@ public partial class DownloadQueue : IAsyncDisposable
             chosen.List!.Remove(chosen);
             if (job.Verification == null)
             {
+                _activeDownloadJobs++;
                 _userHighDispatchStreak = UserPriorityPolicy.Advance(_userHighDispatchStreak, group!.Value);
                 _preferManualDispatch = GetPriorityLocked(job.Item.Thread) != DownloadPriority.Manual;
             }
@@ -2168,6 +2176,11 @@ public partial class DownloadQueue : IAsyncDisposable
             lock (_stateLock)
             {
                 _activeDownloads--;
+                if (job.Verification == null)
+                {
+                    _activeDownloadJobs--;
+                    _finishedDownloadJobs++;
+                }
                 string source = job.Identity.Thread.Source;
                 int remainingForSource = _activeDownloadsBySource[source] - 1;
                 if (remainingForSource == 0) _activeDownloadsBySource.Remove(source);

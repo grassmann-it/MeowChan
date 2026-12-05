@@ -398,6 +398,11 @@ namespace MeowChan
         internal int CompletionScanVisibleMilliseconds { get; set; } = Registry.CompletionScanVisibleMillisecondsDefault;
         [JsonInclude]
         internal int CompletionScanTrayMilliseconds { get; set; } = Registry.CompletionScanTrayMillisecondsDefault;
+        [JsonInclude]
+        internal int DownloadTrimAfterJobs { get; set; } = DownloadTrimAfterJobsDefault;
+        internal const int DownloadTrimAfterJobsDefault = 32;
+        internal const int DownloadTrimAfterJobsMinimum = 0;
+        internal const int DownloadTrimAfterJobsMaximum = 4096;
         /// <summary>Most slash-marker suggestions offered, without changing the text/token scan ceilings.</summary>
         public int SlashTagSuggestionCount { get; set; } = SlashTagSuggestionCountDefault;
         internal const int SlashTagSuggestionCountDefault = Tags.SlashTagSuggestions.DefaultSuggestionCount;
@@ -1344,6 +1349,7 @@ namespace MeowChan
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
             CompletionScanTrayMilliseconds = Math.Clamp(CompletionScanTrayMilliseconds,
                 Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum);
+            DownloadTrimAfterJobs = Math.Clamp(DownloadTrimAfterJobs, DownloadTrimAfterJobsMinimum, DownloadTrimAfterJobsMaximum);
             BooruLocalTagSuggestionCount = Math.Clamp(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionMinimum, BooruLocalTagSuggestionMaximum);
             SlashTagSuggestionCount = Math.Clamp(SlashTagSuggestionCount, SlashTagSuggestionCountMinimum, SlashTagSuggestionCountMaximum);
             GalleryVideoSeekStepSeconds = Math.Clamp(GalleryVideoSeekStepSeconds, GalleryVideoSeekStepSecondsMinimum, GalleryVideoSeekStepSecondsMaximum);
@@ -2095,6 +2101,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanVisibleMilliseconds), $"Visible completion scan spacing must be between {Registry.CompletionScanVisibleMillisecondsMinimum} and {Registry.CompletionScanVisibleMillisecondsMaximum} milliseconds.");
             if (CompletionScanTrayMilliseconds is < Registry.CompletionScanTrayMillisecondsMinimum or > Registry.CompletionScanTrayMillisecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(CompletionScanTrayMilliseconds), $"Hidden completion scan spacing must be between {Registry.CompletionScanTrayMillisecondsMinimum} and {Registry.CompletionScanTrayMillisecondsMaximum} milliseconds.");
+            if (DownloadTrimAfterJobs is < DownloadTrimAfterJobsMinimum or > DownloadTrimAfterJobsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(DownloadTrimAfterJobs));
             if (SlashTagSuggestionCount is < SlashTagSuggestionCountMinimum or > SlashTagSuggestionCountMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SlashTagSuggestionCount), "SlashTagSuggestionCount is outside its supported range (" + SlashTagSuggestionCountMinimum + " to " + SlashTagSuggestionCountMaximum + ").");
             if (PrivateTagLimit is < PrivateTagMinimumLimit or > PrivateTagMaximumLimit)
@@ -2447,6 +2455,7 @@ namespace MeowChan
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
+                DownloadTrimAfterJobs = DownloadTrimAfterJobs,
                 SlashTagSuggestionCount = SlashTagSuggestionCount,
                 ShrinkWindowForBarebones = ShrinkWindowForBarebones,
                 PrivateTagLimit = PrivateTagLimit,
@@ -2806,6 +2815,7 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;
@@ -3111,6 +3121,7 @@ namespace MeowChan
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
+            DownloadTrimAfterJobs = source.DownloadTrimAfterJobs;
             SlashTagSuggestionCount = source.SlashTagSuggestionCount;
             ShrinkWindowForBarebones = source.ShrinkWindowForBarebones;
             PrivateTagLimit = source.PrivateTagLimit;

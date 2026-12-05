@@ -10,7 +10,7 @@ namespace MeowChan.Desktop;
 /// release delay. Releasing previews and derived page data only frees them inside the process: the background
 /// collector does not compact, so half-empty heap regions stay committed, and the native allocator keeps freed pixel
 /// buffers in its arenas. One compacting collection and, on Linux, one trim of the native heap hand that memory back.
-/// It runs on a worker thread, once per hide, never while the window is visible.
+/// The desktop requests it from a hidden window after preview release or a quiet period following download work.
 /// </summary>
 internal static class HiddenMemoryTrim
 {
