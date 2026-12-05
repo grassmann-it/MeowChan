@@ -180,9 +180,8 @@ public partial class DownloadQueue
                 VerificationReceipt = null
             };
             access.TryCommitMedia(retired, candidate, admission);
-            JobIdentity previewJob = new(GetThreadIdentity(originalItem.Thread), candidate.MediaIdentifier,
-                candidate.Variant, candidate.DestinationPath);
-            lock (_stateLock) _scheduled.Remove(previewJob);
+            RetireAdoptedSchedule(Prepare(originalItem.Thread, candidate.MediaIdentifier,
+                candidate.Variant, candidate.DestinationPath).Job);
         }
     }
 }
