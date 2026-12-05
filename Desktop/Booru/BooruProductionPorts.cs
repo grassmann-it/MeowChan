@@ -203,6 +203,15 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId || !_originals.Owns(post.Identity))
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
+
+        if (post.OriginalAccess == BooruOriginalAccess.Available && MapObservedPost(post) is { } claim)
+        {
+            BooruFindingKind kind = origin == BooruLoadOrigin.OneShot ? BooruFindingKind.OneShot : BooruFindingKind.Search;
+            return await RunOriginalActionAsync(post.PostId, token => _originals.RetryAsync(claim, kind,
+                Provenance(kind, query, _sourceId, _profile), post.ObservationStamp, token), cancellationToken).ConfigureAwait(false);
+        }
+
+        // An unusable row cannot supply a fallback claim, but may still retry a usable stored original.
         bool stored;
         try { stored = await Task.Run(() => _catalog.TryGetPost(post.Identity) is not null, cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -218,7 +227,13 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<BooruLoadResult> SaveOriginalRefusalAsync(string postId, CancellationToken cancellationToken) =>
         RetryOriginalAsync(postId, saveRefusalOnly: true, cancellationToken);
 
-    private async Task<BooruLoadResult> RetryOriginalAsync(string postId, bool saveRefusalOnly, CancellationToken cancellationToken)
+    private Task<BooruLoadResult> RetryOriginalAsync(string postId, bool saveRefusalOnly, CancellationToken cancellationToken) =>
+        RunOriginalActionAsync(postId,
+            token => saveRefusalOnly ? _originals.SaveRefusalAsync(postId, token) : _originals.RetryAsync(postId, token),
+            cancellationToken);
+
+    private async Task<BooruLoadResult> RunOriginalActionAsync(string postId,
+        Func<CancellationToken, Task<BooruOriginalAdmission>> action, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
@@ -227,8 +242,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             Task<BooruOriginalAdmission>? pending = null;
             bool accepted = await Task.Run(() => operation.TryStart(
-                () => saveRefusalOnly ? _originals.SaveRefusalAsync(postId, operation.Token)
-                    : _originals.RetryAsync(postId, operation.Token), out pending), operation.Token).ConfigureAwait(false);
+                () => action(operation.Token), out pending), operation.Token).ConfigureAwait(false);
             if (!accepted || pending is null || !operation.IsCurrent) return Unavailable();
             BooruOriginalAdmission admission = await pending.ConfigureAwait(false);
             if (!operation.IsCurrent) return Unavailable();
@@ -239,7 +253,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) when (!operation.IsCurrent) { return Unavailable(); }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or IOException
-            or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+            or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException or OperationCanceledException)
         {
             if (operation.IsCurrent) Log.Warning(exception, "Danbooru original retry failed for post {PostId}", postId);
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.NotAdmitted);

@@ -52,7 +52,7 @@ public partial class MainWindow
         BooruMd5Batch batch = new(visible, readMd5, source.Search,
             () => _session.Config.BooruMd5BatchEnabled && CanOpenBooru && _session.ActiveBooruServices.Contains(source),
             ReadFilter, source.Clock, _session.Config.BooruSearchPostsPerPage, source.Queue, AllowsSource);
-        BooruMd5BatchWindow dialog = new(batch, ReadFilter() is not null, _session.Config.BooruMd5BatchEnabled,
+        BooruMd5BatchWindow dialog = new(batch, _session.Config.BooruMd5BatchEnabled,
             enabled => _session.SaveViewPreferencesAsync(config => config.BooruMd5BatchEnabled = enabled), token);
         void Refresh() => Dispatcher.UIThread.Post(dialog.RefreshContentBoundary, DispatcherPriority.Send);
         var catalog = _session.LocalMediaCatalog;

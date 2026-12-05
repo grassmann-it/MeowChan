@@ -175,6 +175,10 @@ public sealed partial class BooruOriginalWithdrawalTests
             Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
             Assert.Equal(BooruLoadStatus.Restricted,
                 (await target.Port.LoadOriginalAsync(stalePost, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+            Assert.Equal(BooruLoadStatus.NoOriginal,
+                (await target.Port.RetryOriginalAsync(stalePost, BooruLoadOrigin.Search, null, default).WaitAsync(Deadline)).Status);
+            AssertWithdrawn(first, key);
+            Assert.Empty(first.Catalog.TryGetPost(key)!.Findings);
             first.Tabs.Write(tabs.CaptureTargets());
         }
 
@@ -192,6 +196,8 @@ public sealed partial class BooruOriginalWithdrawalTests
 
         Assert.Equal(BooruLoadStatus.Restricted,
             (await reopened.Port.LoadOriginalAsync(oldRow.Post, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        Assert.Equal(BooruLoadStatus.NoOriginal,
+            (await reopened.Port.RetryOriginalAsync(oldRow.Post, BooruLoadOrigin.Search, null, default).WaitAsync(Deadline)).Status);
         Assert.Empty(await reopened.Originals.RecoverPendingAsync().WaitAsync(Deadline));
         AssertWithdrawn(session, key);
         Assert.Single(session.Catalog.Read().Posts);
