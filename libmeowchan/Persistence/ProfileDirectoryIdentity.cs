@@ -29,13 +29,19 @@ internal sealed class ProfileDirectoryIdentity
     internal string RelocationToken => FormattableString.Invariant(
         $"{_volume:x16}-{_file:x16}-{_birthTime:x16}-{_birthFraction:x16}");
 
-    // A caller can ignore the boot-local Linux device number only after
-    // matching independent, durable filesystem evidence.
-    internal bool MatchesRelocationToken(string recorded, bool confirmedVolume)
+    internal static bool UsesBootLocalDeviceNumber => OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
+
+    // A caller can ignore the boot-local POSIX device number (Linux or macOS st_dev)
+    // only after matching independent, durable filesystem evidence.
+    internal bool MatchesRelocationToken(string recorded, bool confirmedVolume) =>
+        MatchesRelocationToken(RelocationToken, recorded, confirmedVolume, UsesBootLocalDeviceNumber);
+
+    internal static bool MatchesRelocationToken(string actual, string recorded, bool confirmedVolume,
+        bool allowsDeviceReassignment)
     {
-        string actual = RelocationToken;
         const int devicePrefixLength = 17;
-        return actual == recorded || confirmedVolume && OperatingSystem.IsLinux() && actual.Length == recorded.Length
+        return actual == recorded || confirmedVolume && allowsDeviceReassignment && actual.Length == recorded.Length
+            && actual.Length > devicePrefixLength
             && actual.AsSpan(devicePrefixLength).SequenceEqual(recorded.AsSpan(devicePrefixLength));
     }
 

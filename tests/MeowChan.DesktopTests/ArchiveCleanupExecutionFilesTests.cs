@@ -93,7 +93,7 @@ public sealed class ArchiveCleanupExecutionFilesTests
     [InlineData(true)]
     public async Task InterruptedDeletionAfterLinuxRemountRequiresTheRecordedFile(bool replaceRemaining)
     {
-        if (!OperatingSystem.IsLinux()) return;
+        if (!ProfileDirectoryIdentity.UsesBootLocalDeviceNumber) return;
         using Fixture fixture = new();
         var row = await fixture.CreateAsync();
         const string binding = "remount-fixture";
