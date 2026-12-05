@@ -2020,17 +2020,18 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     /// Saves the shown frame into <paramref name="directory"/> as "{file name}-{m-ss-mmm}.png" (a free name) if the
     /// video selection from the save request is still current. Returns the path, or null when no frame could be saved.
     /// </summary>
-    internal async Task<string?> SaveVideoFrameAsync(GalleryEntry entry, int request, string directory)
+    internal async Task<string?> SaveVideoFrameAsync(GalleryEntry entry, int request, string directory,
+        Func<bool>? allowed = null)
     {
-        if (_video is not { } video || !CanRequestSaveFrame || !IsRequestedVideoCurrent()) return null;
+        if (_video is not { } video || !CanRequestSaveFrame || !IsRequestedVideoCurrent() || allowed?.Invoke() == false) return null;
         if (!await Task.Run(() => System.IO.Directory.Exists(directory)).ConfigureAwait(true)) return null;
-        if (!CanRequestSaveFrame || !IsRequestedVideoCurrent()) return null;
+        if (!CanRequestSaveFrame || !IsRequestedVideoCurrent() || allowed?.Invoke() == false) return null;
         string fileName = entry.Asset.OriginalFileName ?? entry.Asset.RequestedFileName ?? string.Empty;
         long position = video.PositionMs;
         // Written under a temporary name and moved into place without replacing a file (a frame is never overwritten).
         string temporary = GalleryFrameFile.TemporaryPath(directory);
         bool saved = await (CaptureVideoFrameForTests?.Invoke(entry, temporary) ?? video.SaveFrameAsync(temporary))
-            .ConfigureAwait(true) && IsRequestedVideoCurrent();
+            .ConfigureAwait(true) && IsRequestedVideoCurrent() && allowed?.Invoke() != false;
         string? path = saved ? await Task.Run(() => GalleryFrameFile.Commit(temporary, directory, fileName, position)).ConfigureAwait(true) : null;
         if (!saved) await Task.Run(() => GalleryFrameFile.Discard(temporary)).ConfigureAwait(true);
         return path;
