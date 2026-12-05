@@ -101,13 +101,14 @@ public sealed partial class Registry
 
     /// <summary>
     /// The cached rows of one watch with the given changed rows read again, in their unchanged order. Null when the
-    /// rows cannot be exchanged in place: a row that is new, was removed or belongs to another generation. The
-    /// caller then rereads the watch and all its rows, which also establishes the journal's row order for a new row.
-    /// Caller holds the resource fence.
+    /// rows cannot be exchanged in place: a row that is new, was removed or belongs to another generation, or a store
+    /// that has no point reads. The caller then rereads the watch and all its rows, which also establishes the
+    /// journal's row order for a new row. Caller holds the resource fence.
     /// </summary>
     internal static MediaWork[]? TryRefreshMediaRows(WorkStateAccess access, IReadOnlyList<MediaWork> current,
         long generation, MediaWorkKey[] rows)
     {
+        if (!access.SupportsPointReads) return null;
         MediaWork[]? next = null;
         foreach (MediaWorkKey key in rows)
         {

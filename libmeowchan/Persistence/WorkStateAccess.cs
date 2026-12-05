@@ -74,6 +74,11 @@ internal sealed class WorkStateAccess
     internal WorkQueryCounts Counts => new(Interlocked.Read(ref _resourcePoints), Interlocked.Read(ref _mediaPoints),
         Interlocked.Read(ref _conditionalWrites), Interlocked.Read(ref _fallbackReads), Interlocked.Read(ref _fallbackWrites));
     internal int GateCount => _gates.Count;
+    /// <summary>
+    /// True when the store answers a single row directly. A store without that capability serves a point read by
+    /// loading every row of the resource, so reading rows one by one would cost more than one batch read.
+    /// </summary>
+    internal bool SupportsPointReads => _store is IConditionalWorkStateStore;
 
     /// <summary>
     /// A setting. Repeated changes of one resource count once: the projection reads its latest row. Only the first resource

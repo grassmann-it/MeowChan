@@ -126,6 +126,35 @@ public sealed class WorkCacheRowRefreshTests
         Assert.Null(Registry.TryRefreshMediaRows(access, cached, 1, [MediaWorkKey.Of(cached[0]), MediaWorkKey.Of(added)]));
     }
 
+    [Fact]
+    public void AStoreWithoutPointReadsKeepsTheBatchReread()
+    {
+        using TempDirectory profile = new();
+        MemoryWorkStateStore inner = new();
+        inner.CommitIntent(new WorkResource { Url = Url, OutputRoot = profile.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
+        for (int index = 0; index < 3; index++) Assert.True(inner.CommitMedia(Row(profile.Path, "m" + index)));
+        BatchOnlyStore store = new(inner);
+        WorkStateAccess access = WorkStateAccess.For(store);
+        IReadOnlyList<MediaWork> cached = store.LoadMedia(Url, 1);
+
+        // Reading single rows from such a store would load all rows of the thread once per changed row.
+        Assert.False(access.SupportsPointReads);
+        Assert.Null(Registry.TryRefreshMediaRows(access, cached, 1, [MediaWorkKey.Of(cached[0])]));
+        Assert.Equal(0, access.Counts.FallbackReads);
+        Assert.True(WorkStateAccess.For(inner).SupportsPointReads);
+    }
+
+    private sealed class BatchOnlyStore(IWorkStateStore inner) : IWorkStateStore
+    {
+        public IReadOnlyList<WorkResource> LoadResources() => inner.LoadResources();
+        public IReadOnlyList<MediaWork> LoadMedia(string url, long generation) => inner.LoadMedia(url, generation);
+        public WorkResource CommitIntent(WorkResource resource) => inner.CommitIntent(resource);
+        public WorkResource? CommitEnd(string url, long generation, ThreadSourceStateValue source, DateTimeOffset observedAt,
+            string? finalSnapshotJson = null) => inner.CommitEnd(url, generation, source, observedAt, finalSnapshotJson);
+        public WorkResource? CommitState(WorkResource resource) => inner.CommitState(resource);
+        public bool CommitMedia(MediaWork media) => inner.CommitMedia(media);
+    }
+
     private static MediaWorkKey Key(string id) => new(Url, 1, id, "original", "/media/" + id);
 
     private static void Seed(WorkStateStore work, string root, int media)
