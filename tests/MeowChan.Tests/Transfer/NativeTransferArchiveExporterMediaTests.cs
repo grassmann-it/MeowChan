@@ -107,6 +107,47 @@ public sealed class NativeTransferArchiveExporterMediaTests
         Assert.Equal(3, (await MediaAssetReader.OpenAsync(fixture.MediaDirectory)).Count);
     }
     [Fact]
+    public async Task ArchivePreviewFallbackThumbnailDoesNotBlockV3OrV4NativeTransferExport()
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        byte[] previewBytes = [0xFF, 0xD8, 0xFF, 0xD9];
+        await CommitArchivePreviewAsync(fixture, "113", previewBytes,
+            Path.Combine(fixture.MediaDirectory, "113~preview.jpg"), fixture.UnavailableRevision);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(fixture.MediaDirectory);
+        Assert.Equal(3, manifest.Count);
+        Assert.Single(manifest.GetPage(), asset => asset.PreviewOnly);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        TransferArchiveFreezeResult frozenV3 = await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, PackageId);
+        Assert.True(frozenV3.IsFrozen, frozenV3.Error.ToString());
+        Assert.Equal(2, frozenV3.Snapshot!.Payloads.Length);
+        Assert.DoesNotContain(frozenV3.Snapshot.Payloads, payload => payload.Descriptor.Sha256 == Hash(previewBytes));
+        using (MemoryStream stageV3 = new())
+        {
+            TransferArchiveWriteResult writtenV3 = await NativeTransferArchiveExporter.WriteAsync(frozenV3.Snapshot, stageV3);
+            Assert.True(writtenV3.IsComplete, writtenV3.Error + " / " + writtenV3.WriteError);
+            TransferAttachment missingV3 = writtenV3.Package!.Catalog.Threads.Single().Posts
+                .Single(p => p.Metadata.PostId == NativeTransferArchiveFixture.UnavailablePostId).Attachments.Single();
+            Assert.Equal(TransferContentStatus.Unknown, missingV3.Status);
+            Assert.Null(missingV3.PayloadSha256);
+        }
+
+        NativeTransferArchiveMediaOptions inventoryOptions = new(ReadInventory: true, IncludeOriginals: true, IncludeDerived: false);
+        TransferArchiveFreezeResult frozenV4 = await NativeTransferArchiveExporter.FreezeAsync(reader, fixture.ThreadId, At, PackageId, inventoryOptions);
+        Assert.True(frozenV4.IsFrozen, frozenV4.Error.ToString());
+        Assert.Equal(2, frozenV4.Snapshot!.Payloads.Length);
+        Assert.DoesNotContain(frozenV4.Snapshot.Payloads, payload => payload.Descriptor.Sha256 == Hash(previewBytes));
+        using (MemoryStream stageV4 = new())
+        {
+            TransferArchiveWriteResult writtenV4 = await NativeTransferArchiveExporter.WriteAsync(frozenV4.Snapshot, stageV4);
+            Assert.True(writtenV4.IsComplete, writtenV4.Error + " / " + writtenV4.WriteError);
+            TransferAttachment missingV4 = writtenV4.Package!.Catalog.Threads.Single().Posts
+                .Single(p => p.Metadata.PostId == NativeTransferArchiveFixture.UnavailablePostId).Attachments.Single();
+            Assert.Equal(TransferContentStatus.Unknown, missingV4.Status);
+            Assert.Null(missingV4.PayloadSha256);
+        }
+    }
+    [Fact]
     public async Task ExactBoundNoncurrentAssetIsIncludedWhenEveryOtherRetainedAssetAlsoHasARealOccurrence()
     {
         await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
@@ -233,6 +274,20 @@ public sealed class NativeTransferArchiveExporterMediaTests
         using StubImageBoard board = StubImageBoardFactory.Create((_, _) => throw new InvalidOperationException("No network in synthetic commit."));
         DownloadItem item = new(new Uri("https://i.4cdn.org/b/" + mediaId + ".jpg"), path, board,
             board.GetThread(new Uri("https://stub.test/g/thread/7001")), mediaId, bytes.Length, Convert.ToBase64String(MD5.HashData(bytes)), "synthetic-extra.jpg");
+        using MemoryStream input = new(bytes, false);
+        return await new MediaStore().CommitAsync(item, input, CancellationToken.None);
+    }
+    private static async Task<MediaCommitResult> CommitArchivePreviewAsync(NativeTransferArchiveFixture fixture, string mediaId,
+        byte[] bytes, string path, string previewForRevisionKey)
+    {
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) => throw new InvalidOperationException("No network in synthetic commit."));
+        DownloadItem item = new(new Uri("https://i.4cdn.org/b/" + mediaId + "s.jpg"), path, board,
+            board.GetThread(new Uri("https://stub.test/g/thread/7001")), mediaId, expectedSize: null, expectedMd5: null,
+            originalFileName: null, legacyPath: null, variant: ArchivePreviewMedia.Variant)
+        {
+            PreviewOnly = true,
+            PreviewForRevisionKeys = previewForRevisionKey
+        };
         using MemoryStream input = new(bytes, false);
         return await new MediaStore().CommitAsync(item, input, CancellationToken.None);
     }

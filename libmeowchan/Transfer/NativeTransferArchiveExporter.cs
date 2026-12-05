@@ -266,7 +266,8 @@ internal static partial class NativeTransferArchiveExporter
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
-                        if (!represented.Contains((manifest.Directory, asset.AssetId))) return FreezeFail(TransferArchiveError.UnrepresentedAssets);
+                        if (!ArchivePreviewMedia.IsPreviewAsset(asset) && !represented.Contains((manifest.Directory, asset.AssetId)))
+                            return FreezeFail(TransferArchiveError.UnrepresentedAssets);
                 }
             NativeTransferArchiveSnapshot snapshot = new(reader, views[0], metadata,
                 metadataCatalog with { Threads = completed.ToImmutable() }, frozenManifests,

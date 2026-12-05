@@ -113,7 +113,8 @@ internal static partial class NativeTransferArchiveExporter
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
-                    if (!represented.Contains((manifest.Directory, asset.AssetId))
+                    if (!ArchivePreviewMedia.IsPreviewAsset(asset)
+                        && !represented.Contains((manifest.Directory, asset.AssetId))
                         && !MediaAttachmentResolver.IsSuperseded(manifests, manifest, asset))
                         return FreezeFail(TransferArchiveError.UnrepresentedAssets);
             }
