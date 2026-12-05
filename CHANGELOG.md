@@ -10,12 +10,110 @@
 - Open the Thread section at the bottom of the gallery's Tags sidebar to add
   or remove thread tags.
 - Search AIBooru from the Booru source picker. AIBooru has its own source switch.
-- Enable Gelbooru.com in Sources and add an API key and a numeric user ID.
-  Approve access for searches and single posts separately from access for watchers.
+- Enable Gelbooru.com in Sources and approve access for searches and single posts
+  using an API key and numeric user ID. Gelbooru.com watchers are unavailable in
+  1.2.0; account approval does not enable them.
 - Search Derpibooru by tags or look up a single post by link or ID. An API key
   is optional.
-- The Endchan plugin supports Magrathea as a separate source, including board and
-  thread watches, rechecks and original downloads from its own backend.
+- With the new bundled Endchan build, follow boards and threads and save originals
+  from Magrathea as a separate experimental source. Supported older bundled
+  Endchan declarations can migrate to the new build; this is not guaranteed for
+  manually installed or differing builds.
+- The Plugins page groups sources by type. Its overview groups notices by the
+  saved on/off state and offers a next-step button where available. Plugin details
+  show the selected build and any next step.
+- Open **Downloads → Booru Watchers** to see how many watchers you have, filter
+  them by status and remove supported watchers from the details menu, the context
+  menu or with Delete. Findings and the last check report use plainer wording.
+- The download queue keeps verification receipts in the work journal across
+  restarts. A fresh receipt can skip rereading an unchanged original. Under
+  **Settings → Downloads**, set the receipt lifetime (default 72 hours, range
+  1–720) and the idle recheck rate cap (default 60 files/minute, range 1–600).
+  Expiry alone does not schedule a check. **Check local files…** works
+  independently of receipts. On Linux, receipts are issued for files on local
+  filesystems with fine-grained timestamps and only while no process holds the
+  file open for writing; network and FUSE filesystems and macOS keep hashing.
+  On the first start after an upgrade, files MeowChan has already verified and
+  whose size matches the manifest get a provisional receipt without being read;
+  the full check follows spread over the receipt lifetime, within the read
+  budget, and replaces it.
+- **Check saved media from ended threads only when changed** (on by default)
+  checks file metadata only occasionally for ended threads and paused,
+  unwatched or unreachable sources. A detected change, a manual check or an
+  export still triggers a full check; turning it off restores the previous
+  background check schedule.
+- Background rechecks of saved files are capped by a read budget in MiB per
+  minute in addition to the files-per-minute rate (default 64 MiB/min, range
+  1–256). Receipt checks and the storage check share this budget, and it applies
+  within large files too. Background folder hashing of media folders has its
+  own budget (default 64 MiB/min, range 1–4096); gallery and manual folder
+  requests read at full speed. Downloads, repairs and retries are not limited
+  by either budget.
+- Threads whose saved files MeowChan cannot yet match to the confirmed download
+  folder show **Confirm storage location**. Choose **Confirm storage location
+  (n)** in the **⋯** menu next to **Add** in Downloads, or in a thread's context
+  menu, to confirm the folder once for all affected or all selected threads;
+  the same action is on **Status → Diagnostics**. MeowChan checks locally, counts
+  files that are already there as saved, queues only missing ones and never
+  downloads existing files again. The status line shows progress, and
+  **Cancel storage check** stops between two threads. Adding threads, saving
+  settings, the Tagging queue, retry and pause keep working during the check.
+  On restart, matching files at their expected path are adopted from file
+  metadata and a valid receipt. Diagnostics groups entries of the same kind and
+  keeps its table size next to long messages.
+- Restored watches spread their first automatic check over a configurable
+  start window (default 120 seconds, range 0–900; 0 starts all first checks at
+  once), so a large profile no longer checks everything in the first seconds.
+  New watches and **Check now** still start immediately.
+- Under **Settings → Downloads**, **Parallel downloads per source** caps how
+  many transfer slots a single source may use within the total limit (default
+  256, range 1–256). The default adds no cap beyond the total limit; lower it
+  so that a busy source cannot fill the whole queue.
+- Bundled source plugins can share worker processes: each runs in its own
+  isolated slot in a shared host and reuses its runtime and protocol memory,
+  while plugin contexts and permissions stay separate. Plugins and Sources show
+  which plugins share a worker. Under
+  **Settings → Storage and limits**, set how many delivered source plugins may
+  share one worker (default 8, range 1–32; 1 gives every source plugin its own
+  process). Own builds, marketplace packages, filters and taggers always run
+  in their own process. The change applies after a restart.
+- 2ch / Двач accepts archive thread pages on 2ch.su, 2ch.hk, 2ch.life and
+  2ch.org, such as `https://2ch.life/media/arch/2022-09-23/res/471209.html`,
+  and Wizchan accepts its archived thread pages. An archive thread is captured
+  once, without continuous polling or a false alarm for a missing page, and
+  already saved media is not downloaded again. Where 2ch no longer serves an
+  original, MeowChan can save the preview image instead and marks the thread as
+  archived with previews only; a preview is never shown as the original and
+  the original replaces it if it becomes available. A setting turns this off.
+- Technical limits in Settings are grouped: **Advanced: storage & performance**
+  (Downloads), **Advanced: background, tray & pacing** and **Advanced: plugin
+  processes** (Storage and limits). They start collapsed in Barebones and
+  Simple, open in Advanced, and open on their own for changes, errors or
+  search hits. Each group has **Reset group…**; labels name their units.
+- The network history graph keeps recording while the window is hidden in the
+  tray or minimized; only drawing pauses, and restoring the window shows the
+  collected history. The tray update interval now serves the tray tooltip
+  alone.
+- On macOS, clicking the Dock icon restores a main window hidden in the tray
+  or minimized, keeping its previous state such as maximized.
+- The Reader recognizes plain-text replies such as `>>123` and can link to
+  captured posts even when the source did not provide a hyperlink.
+- Automatic hardware video decoding uses the GPU when possible. MeowChan can
+  retry playback on the CPU after a detected failure. If a crash leaves an
+  automatic attempt unfinished, the next session uses the CPU. To force CPU
+  decoding, choose **Off** under **Settings → Reading & media**; this takes effect
+  when you next open a video.
+- Toolbars move actions that can change places into **More** in a fixed order as
+  space runs out. Some actions are always in the menu.
+- The Downloads details bar shows labels beside its action icons while the row
+  has room; **Check** names the next watch check in its short form, with the
+  full wording in the tooltip and screen-reader name. Optional actions such as
+  **Export** and **Retry missing media** move into **More** first when space
+  runs out, then labels give way from right to left; the details column can be
+  widened up to 600 pixels. The Booru gallery toolbar likewise labels its
+  open-post and new-window actions while the bar has room.
+- The ten preview languages are stored compressed in the app and load only when
+  you choose them.
 
 ## 1.1.3 — 2026-11-29 (planned)
 

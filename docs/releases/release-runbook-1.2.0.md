@@ -80,12 +80,14 @@ Die öffentlichen Namen entsprechen dem Staging:
 
 ## 3. Draft erstellen und geprüfte Bytes laden
 
-Den freigegebenen bilingualen Release-Body unter `$W/body.md` ablegen. Die
-Downloadlinks müssen auf die Namen aus der Tabelle zeigen. Validierungsstatus
-und manuelle Plattformnachweise am konkreten Run festmachen.
+Die [bilingualen Release Notes](v1.2.0.md) sind der kanonische öffentliche
+Release-Body. Für den Draft die Fassung vom freigegebenen Commit unverändert
+übernehmen. Die Downloadlinks müssen auf die Namen aus der Tabelle zeigen.
+Validierungsstatus und manuelle Plattformnachweise am konkreten Run festmachen.
 
 ```bash
 test "$(git ls-remote --exit-code origin "refs/heads/$BR" | cut -f1)" = "$SHA"
+git --no-pager show "$SHA:docs/releases/v1.2.0.md" > "$W/body.md"
 gh release create "$TAG" --target "$SHA" --draft \
   --title 'MeowChan 1.2.0 🐾' --notes-file "$W/body.md"
 export DRAFT_ID
