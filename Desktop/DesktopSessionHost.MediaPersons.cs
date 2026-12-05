@@ -60,6 +60,8 @@ internal sealed partial class DesktopSessionHost
 {
     private MediaPersonStore? _mediaPersonStore;
     private MediaPersonSnapshot? _publishedMediaPersons;
+    private long _mediaPersonDiskReads;
+    internal long MediaPersonDiskReadsForTests => Interlocked.Read(ref _mediaPersonDiskReads);
 
     private MediaPersonStore EnsureMediaPersonStore() =>
         _profileLease.RunExclusive(() => _mediaPersonStore ??= new(_profileLease.ProfileDirectory, _profileLease));
@@ -74,6 +76,7 @@ internal sealed partial class DesktopSessionHost
         bool changed = false;
         MediaPersonSnapshot? snapshot = _profileLease.RunExclusive(() =>
         {
+            Interlocked.Increment(ref _mediaPersonDiskReads);
             MediaPersonSnapshot? read;
             try { read = EnsureMediaPersonStore().ReadSnapshot(); }
             catch (Exception error) when (MetadataReadError(error)) { read = null; }

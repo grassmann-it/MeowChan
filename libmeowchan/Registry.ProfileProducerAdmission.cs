@@ -30,6 +30,9 @@ public sealed partial class Registry
     private bool _producerSuspended;
     private bool _producerIngress = true;
     private volatile bool _producerStopRequested;
+    // Set at the end of a clean RestoreAdmittedAsync and consumed once on initial activation.
+    // Avoids repeating a full work-cache rebuild and queue re-bind when no journal write intervened.
+    private (long Connection, long Version, long CommittedWrites)? _restoredCleanJournalVersion;
     private bool ProducersMayRun { get { lock (_state) return !_producerSuspended && !_producerStopRequested && !_stopping && !_queue.IsPaused; } }
 
     // Host explicitly binds even foreign stores. Standalone composition discovers
@@ -131,11 +134,21 @@ public sealed partial class Registry
                     _producerIngress = true;
                     _producerPrepared = false;
                 }
-                WorkStateAccess.For(_workStore!).InvalidateAll();
-                RefreshWorkCache();
-                // Replay durable Ready/Waiting descriptors whose canceled monitor or
-                // parked admission did not yet publish a logical queue reservation.
-                _queue.RevalidateProfileWork();
+                var cleanRestoreVersion = _restoredCleanJournalVersion;
+                _restoredCleanJournalVersion = null;
+                WorkStateAccess workAccess = WorkStateAccess.For(_workStore!);
+                bool reuseCleanRestore = cleanRestoreVersion is { } expectedVersion
+                    && _workStore is WorkStateStore sqlite
+                    && !workAccess.HasDirtyChanges
+                    && sqlite.ReadJournalVersion() == expectedVersion;
+                if (!reuseCleanRestore)
+                {
+                    workAccess.InvalidateAll();
+                    RefreshWorkCache();
+                    // Replay durable Ready/Waiting descriptors whose canceled monitor or
+                    // parked admission did not yet publish a logical queue reservation.
+                    _queue.RevalidateProfileWork();
+                }
                 // Callback ownership must advance even for user-paused watches.
                 // Old captured closures still fail the exact-generation Track check.
                 foreach (var entry in _watches.ToArray())

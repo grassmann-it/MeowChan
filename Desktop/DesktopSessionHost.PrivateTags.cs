@@ -28,6 +28,9 @@ internal sealed partial class DesktopSessionHost
     // Write limits from Settings, shared by every tag store instance of this profile (including media tag carry-over).
     private readonly PrivateTagLimits _privateTagLimits = new();
     private PrivateTagLoadSnapshot _publishedPrivateTags = new(PrivateTagLoadState.Unavailable, null, "Private tags are loading.");
+    private bool _passiveMetadataInitialized;
+    private long _privateTagDiskReads;
+    internal long PrivateTagDiskReadsForTests => Interlocked.Read(ref _privateTagDiskReads);
 
     /// <summary>Hands the configured own-tag limits (Settings, validated by <see cref="Config.Validate"/>) to the stores.</summary>
     private void ApplyPrivateTagLimits()
@@ -63,6 +66,7 @@ internal sealed partial class DesktopSessionHost
         ObjectDisposedException.ThrowIf(_disposed, this);
         lock (_privateTagsSync)
         {
+            Interlocked.Increment(ref _privateTagDiskReads);
             try
             {
                 _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
@@ -401,15 +405,23 @@ internal sealed partial class DesktopSessionHost
     /// threads that carry media tags.
     /// </summary>
     private void StartMediaTagReconcile()
-        => _mediaTagReconcile ??= Task.Run(() => ReconcileMediaTagKeysAsync(_startupCancellation.Token));
+        => _mediaTagReconcile ??= Task.Run(() => ReconcileMediaTagKeysAsync(_startupCancellation.Token, reusePublished: true));
 
-    internal async Task ReconcileMediaTagKeysAsync(CancellationToken token)
+    internal Task ReconcileMediaTagKeysAsync(CancellationToken token) =>
+        ReconcileMediaTagKeysAsync(token, reusePublished: false);
+
+    private async Task ReconcileMediaTagKeysAsync(CancellationToken token, bool reusePublished)
     {
         try
         {
             using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.tags.reconcile", epoch: _epoch);
-            PrivateTagStoreSnapshot? tags = GetPrivateTagSnapshot().Snapshot;
-            MediaPersonSnapshot? persons = GetMediaPersonSnapshot();
+            bool usePublished = reusePublished && Volatile.Read(ref _passiveMetadataInitialized);
+            PrivateTagStoreSnapshot? tags = usePublished
+                ? GetPublishedPrivateTagSnapshot().Snapshot
+                : GetPrivateTagSnapshot().Snapshot;
+            MediaPersonSnapshot? persons = usePublished
+                ? GetPublishedMediaPersonSnapshot()
+                : GetMediaPersonSnapshot();
             var targets = (tags?.MediaAssignments.Select(a => a.Target) ?? [])
                 .Concat(persons?.Assignments.Select(a => a.Bound).OfType<PrivateMediaTagTarget>() ?? []).ToArray();
             if (targets.Length == 0) return;

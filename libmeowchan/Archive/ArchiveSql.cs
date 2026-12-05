@@ -380,6 +380,12 @@ internal static partial class ArchiveSql
         CancellationToken cancellationToken)
     {
         if (ReadSummary(connection, transaction, id) == null) return null;
+        return ReadWatchBindingForExistingThread(connection, transaction, id, cancellationToken);
+    }
+
+    internal static ArchiveWatchBinding ReadWatchBindingForExistingThread(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId id, CancellationToken cancellationToken)
+    {
         string? openingHtml = null;
         using (SqliteCommand opening = Command(connection, transaction,
             "SELECT fields,html FROM archive_posts WHERE source=$source AND board=$board AND thread=$thread AND post=$post"))

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Runtime;
 
 namespace MeowChan.PluginHost.Compilation;
 
@@ -19,7 +20,7 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
     private sealed record CompilationEntry(int SchemaVersion, string CompilationFingerprint, string SourceFingerprint,
         string AssemblySha256, string SdkFingerprint, string CompilerFingerprint, PluginBuildDiagnostic[] Diagnostics);
     private sealed record ArtifactEntry(int SchemaVersion, string ExecutionRevision, CompilationEntry Compilation, PluginArtifactResource[] Resources);
-    private sealed record ResourceSnapshot(PluginArtifactResource Resource, byte[] Bytes);
+    private sealed record ResourceSnapshot(PluginArtifactResource Resource, byte[] Bytes, string SourcePath, FileStamp SourceStamp);
 
     public PluginCompilationService(PluginCompilerOptions options)
     {
@@ -246,10 +247,11 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
                 !identities.Add(input.Name + "\n" + input.Rid) || !paths.Add(input.RelativePath))
                 throw new InvalidDataException("Resource names/RIDs and paths must be unique and bounded.");
             _ = CompilerWire.ResolvePath(_cache, input.RelativePath);
-            byte[] bytes = await CompilerWire.ReadBoundedAsync(Path.GetFullPath(input.SourcePath), _options.MaximumResourceBytes, cancellationToken).ConfigureAwait(false);
+            string fullSource = Path.GetFullPath(input.SourcePath);
+            (byte[] bytes, FileStamp stamp) = await CompilerWire.ReadBoundedWithStampAsync(fullSource, _options.MaximumResourceBytes, cancellationToken).ConfigureAwait(false);
             total += bytes.Length;
             if (total > _options.MaximumTotalResourceBytes) throw new InvalidDataException("The bundle exceeds the total resource size limit.");
-            snapshots.Add(new(new(input.Name, input.RelativePath, CompilerWire.Hash(bytes), input.Rid), bytes));
+            snapshots.Add(new(new(input.Name, input.RelativePath, CompilerWire.Hash(bytes), input.Rid), bytes, fullSource, stamp));
         }
         return snapshots;
     }
@@ -264,8 +266,8 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         {
             CompilationEntry entry = await ReadJsonAsync<CompilationEntry>(CompilerWire.ResolvePath(directory, "compilation.json"), cancellationToken).ConfigureAwait(false);
             if (!ValidCompilation(entry) || entry.CompilationFingerprint != fingerprint) return null;
-            byte[] assembly = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(directory, "plugin.dll"), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-            return CompilerWire.Hash(assembly) == entry.AssemblySha256 ? entry : null;
+            (_, string actual) = await CompilerWire.HashBoundedAsync(CompilerWire.ResolvePath(directory, "plugin.dll"), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+            return actual == entry.AssemblySha256 ? entry : null;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { return null; }
     }
@@ -286,20 +288,37 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
                 entry.Resources.Select(r => r.RelativePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entry.Resources.Length ||
                 ExecutionRevision(entry.Compilation.CompilationFingerprint, entry.Resources) != revision) return null;
             string assemblyPath = CompilerWire.ResolvePath(directory, "plugin.dll");
-            byte[] assembly = await CompilerWire.ReadBoundedAsync(assemblyPath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-            if (CompilerWire.Hash(assembly) != entry.Compilation.AssemblySha256) return null;
+            (_, string assemblySha256, FileStamp assemblyStamp) = await CompilerWire.HashBoundedWithStampAsync(assemblyPath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+            if (assemblySha256 != entry.Compilation.AssemblySha256) return null;
+            List<(string Path, string Sha256, FileStamp Stamp)> verifiedResources = new(entry.Resources.Length);
             long total = 0;
             foreach (PluginArtifactResource resource in entry.Resources)
             {
                 if (resource.RelativePath.Equals("plugin.dll", StringComparison.OrdinalIgnoreCase) || resource.RelativePath.Equals("artifact.json", StringComparison.OrdinalIgnoreCase)) return null;
-                byte[] bytes = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(directory, resource.RelativePath), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
-                total += bytes.Length;
-                if (total > 64 * 1024 * 1024 || CompilerWire.Hash(bytes) != resource.Sha256) return null;
+                string resourcePath = CompilerWire.ResolvePath(directory, resource.RelativePath);
+                (long length, string actualSha256, FileStamp resourceStamp) = await CompilerWire.HashBoundedWithStampAsync(resourcePath, 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
+                total += length;
+                if (total > 64 * 1024 * 1024 || actualSha256 != resource.Sha256) return null;
+                verifiedResources.Add((resourcePath, actualSha256, resourceStamp));
             }
+            // Seed the runtime stamp cache with the exact native handles verified here so subsequent worker startup
+            // does not re-read and re-hash the same immutable cache artifact seconds later.
+            ArtifactVerifier.RecordVerifiedStamp(assemblyPath, assemblySha256, assemblyStamp);
+            foreach (var verified in verifiedResources)
+                ArtifactVerifier.RecordVerifiedStamp(verified.Path, verified.Sha256, verified.Stamp);
             return new(entry.Compilation.CompilationFingerprint, revision, assemblyPath, entry.Compilation.AssemblySha256,
                 entry.Compilation.SdkFingerprint, entry.Compilation.CompilerFingerprint, Array.AsReadOnly(entry.Resources), directory);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException) { return null; }
+    }
+
+    internal static void ConfigureCompilerEnvironment(IDictionary<string, string?> environment)
+    {
+        environment["DOTNET_GCHeapHardLimit"] = "10000000"; // 256 MiB of managed heap; process memory remains an OS concern.
+        environment["DOTNET_GCConserveMemory"] = "9";
+        // One-shot compiler processes do not expose diagnostics pipes and exit before Dynamic PGO can amortize.
+        environment["DOTNET_EnableDiagnostics"] = "0";
+        environment["DOTNET_TieredPGO"] = "0";
     }
 
     private async Task<CompilerResponse> RunCompilerAsync(CompilerRequest request, CancellationToken cancellationToken)
@@ -312,8 +331,7 @@ public sealed partial class PluginCompilationService : IPluginCompilationService
         if (_options.EntryArgument is { } entryArgument) start.ArgumentList.Add(entryArgument);
         start.ArgumentList.Add("--compile");
         start.ArgumentList.Add(_options.ToolchainDirectory);
-        start.Environment["DOTNET_GCHeapHardLimit"] = "10000000"; // 256 MiB of managed heap; process memory remains an OS concern.
-        start.Environment["DOTNET_GCConserveMemory"] = "9";
+        ConfigureCompilerEnvironment(start.Environment);
         using Process process = new() { StartInfo = start };
         if (!process.Start()) throw new CompilerProcessException("The compiler process could not start.");
         using CancellationTokenSource timeout = new(_options.BuildTimeout);

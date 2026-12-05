@@ -173,6 +173,70 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         }
     }
 
+    // Combines thread registration and watch-binding read into one admitted transaction so restoring or adding a
+    // watch avoids a second pool hop, a second read snapshot and a duplicate ReadSummary query.
+    internal Task<ArchiveWatchRegistrationResult> BindThreadAdmittedAsync(ProfileAdmissionToken admission,
+        ArchiveThreadRegistration registration, CancellationToken cancellationToken = default)
+    {
+        ArchiveValidation.ValidateRegistration(registration);
+        BeforeWriteDispatchForTests?.Invoke(admission);
+        return BindCoreAsync();
+
+        async Task<ArchiveWatchRegistrationResult> BindCoreAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            PreloadedProof? proof = await PreloadRegistrationProofAsync(registration.Id, registration.MediaDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            return await WriteAdmittedAsync(admission, (connection, transaction) =>
+            {
+                Register(connection, transaction, registration, DateTimeOffset.UtcNow, proof, cancellationToken);
+                ArchiveThreadSummary summary = ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
+                ArchiveWatchBinding binding = ArchiveSql.ReadWatchBindingForExistingThread(connection, transaction, registration.Id, cancellationToken);
+                return new ArchiveWatchRegistrationResult(summary, binding);
+            }, cancellationToken, dispatched: true).ConfigureAwait(false);
+        }
+    }
+
+    // Batches startup restore registration and watch-binding reads into one proof precheck and one write transaction
+    // instead of 3 pool hops and 1 write transaction per restored watch.
+    internal Task<Dictionary<ResourceId, ArchiveWatchRegistrationResult>> BindThreadsBatchAdmittedAsync(
+        ProfileAdmissionToken admission, IReadOnlyList<ArchiveThreadRegistration> registrations,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(registrations);
+        foreach (ArchiveThreadRegistration registration in registrations)
+            ArchiveValidation.ValidateRegistration(registration);
+        if (registrations.Count == 0)
+            return Task.FromResult(new Dictionary<ResourceId, ArchiveWatchRegistrationResult>());
+        BeforeWriteDispatchForTests?.Invoke(admission);
+        return BindBatchCoreAsync();
+
+        async Task<Dictionary<ResourceId, ArchiveWatchRegistrationResult>> BindBatchCoreAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Dictionary<ResourceId, PreloadedProof> proofs = await PreloadRegistrationProofsAsync(registrations, cancellationToken)
+                .ConfigureAwait(false);
+            return await WriteAdmittedAsync(admission, (connection, transaction) =>
+            {
+                DateTimeOffset now = DateTimeOffset.UtcNow;
+                bool hasRelocations = HasStorageRelocations(connection, transaction);
+                bool checkCleanupJournals = ArchiveCleanupJournal.HasJournals(_lease.ProfileDirectory);
+                Dictionary<ResourceId, ArchiveWatchRegistrationResult> results = new(registrations.Count);
+                foreach (ArchiveThreadRegistration registration in registrations)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    proofs.TryGetValue(registration.Id, out PreloadedProof? proof);
+                    Register(connection, transaction, registration, now, proof, cancellationToken,
+                        observedContent: false, checkCleanupJournals: checkCleanupJournals, hasRelocations: hasRelocations);
+                    ArchiveThreadSummary summary = ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
+                    ArchiveWatchBinding binding = ArchiveSql.ReadWatchBindingForExistingThread(connection, transaction, registration.Id, cancellationToken);
+                    results[registration.Id] = new ArchiveWatchRegistrationResult(summary, binding);
+                }
+                return results;
+            }, cancellationToken, dispatched: true).ConfigureAwait(false);
+        }
+    }
+
     // Metadata-only observation. Does not enable capture, save posts, or claim a
     // content capture timestamp. Registration/startup is deliberately not observation.
     internal Task UpdateObservedTitleAsync(ResourceId id, string title, CancellationToken cancellationToken = default)
@@ -498,13 +562,60 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error)) { return null; }
     }
 
+    private async Task<Dictionary<ResourceId, PreloadedProof>> PreloadRegistrationProofsAsync(
+        IReadOnlyList<ArchiveThreadRegistration> registrations, CancellationToken token)
+    {
+        List<(ResourceId Id, string Directory)> missing = await ReadAsync(connection =>
+        {
+            List<(ResourceId Id, string Directory)> fresh = new();
+            bool hasRelocations = HasStorageRelocations(connection, null);
+            using SqliteCommand known = ArchiveSql.Command(connection, null,
+                "SELECT 1 FROM archive_media_directories WHERE source=$source AND board=$board AND thread=$thread AND directory=$directory");
+            SqliteParameter source = known.Parameters.Add("$source", SqliteType.Text);
+            SqliteParameter board = known.Parameters.Add("$board", SqliteType.Text);
+            SqliteParameter thread = known.Parameters.Add("$thread", SqliteType.Text);
+            SqliteParameter dir = known.Parameters.Add("$directory", SqliteType.Text);
+            foreach (ArchiveThreadRegistration registration in registrations)
+            {
+                token.ThrowIfCancellationRequested();
+                string directory = hasRelocations
+                    ? RelocatedRegistrationDirectory(connection, null, registration.Id, registration.MediaDirectory)
+                    : registration.MediaDirectory;
+                source.Value = registration.Id.Source;
+                board.Value = registration.Id.Board;
+                thread.Value = registration.Id.Thread!;
+                dir.Value = directory;
+                if (known.ExecuteScalar() == null) fresh.Add((registration.Id, directory));
+            }
+            return fresh;
+        }, token).ConfigureAwait(false);
+
+        Dictionary<ResourceId, PreloadedProof> proofs = new();
+        foreach (var (id, directory) in missing)
+        {
+            token.ThrowIfCancellationRequested();
+            proofs[id] = new PreloadedProof(directory, await CaptureExportProofAsync(directory, token).ConfigureAwait(false));
+        }
+        return proofs;
+    }
+
+    private static bool HasStorageRelocations(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        using SqliteCommand check = ArchiveSql.Command(connection, transaction,
+            "SELECT 1 FROM storage_relocation_directories LIMIT 1");
+        return check.ExecuteScalar() != null;
+    }
+
     private void Register(SqliteConnection connection, SqliteTransaction transaction,
         ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, PreloadedProof? preloaded, CancellationToken token,
-        bool observedContent = false)
+        bool observedContent = false, bool checkCleanupJournals = true, bool hasRelocations = true)
     {
-        string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
-        ArchiveCleanupJournal.RemoveBeforeRegistration(_lease.ProfileDirectory, CanonicalDeletionDirectory(mediaDirectory),
-            () => ReadCleanupOwnedDirectories(connection, transaction, token));
+        string mediaDirectory = hasRelocations
+            ? RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory)
+            : registration.MediaDirectory;
+        if (checkCleanupJournals)
+            ArchiveCleanupJournal.RemoveBeforeRegistration(_lease.ProfileDirectory, CanonicalDeletionDirectory(mediaDirectory),
+                () => ReadCleanupOwnedDirectories(connection, transaction, token));
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
             INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision,search_text)
             VALUES($source,$board,$thread,$url,$title,$directory,$state,$capture,$first,0,$search)
@@ -622,3 +733,5 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         }
     }
 }
+
+internal sealed record ArchiveWatchRegistrationResult(ArchiveThreadSummary Summary, ArchiveWatchBinding Binding);

@@ -324,6 +324,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             || !WorkStateComparison.Equal(FindMedia(db, transaction, MediaWorkKey.Of(next)), expected)) return false;
         WriteMedia(db, transaction, next);
         transaction.Commit();
+        WorkStateAccess.For(this).NoteCommittedWrite();
         return true;
     });
 
@@ -351,7 +352,11 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             WriteMedia(db, transaction, next);
             committed.Add(next);
         }
-        if (committed.Count > 0) transaction.Commit();
+        if (committed.Count > 0)
+        {
+            transaction.Commit();
+            WorkStateAccess.For(this).NoteCommittedWrite();
+        }
         return committed;
     });
 
@@ -397,6 +402,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 WriteLocalOriginalLocator(db, transaction, next);
             }
             transaction.Commit();
+            WorkStateAccess.For(this).NoteCommittedWrite();
             return true;
         });
         if (updated) WorkStateAccess.For(this).MarkDirty(first.ResourceUrl);
@@ -500,6 +506,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             throw new InvalidOperationException("Watch generation must advance when intent changes.");
         WriteResource(db, transaction, resource);
         transaction.Commit();
+        WorkStateAccess.For(this).NoteCommittedWrite();
         return resource;
     });
 
@@ -524,6 +531,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         };
         WriteResource(db, transaction, next);
         transaction.Commit();
+        WorkStateAccess.For(this).NoteCommittedWrite();
         return next;
     });
 
@@ -547,6 +555,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             ? resource with { FinalSnapshotJson = previous.FinalSnapshotJson } : resource;
         WriteResource(db, transaction, stored);
         transaction.Commit();
+        WorkStateAccess.For(this).NoteCommittedWrite();
         return resource;
     });
 
@@ -559,6 +568,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         if (owner == null || owner.Value.Generation != media.Generation || owner.Value.Intent == WorkIntent.Suppressed) return false;
         WriteMedia(db, transaction, media);
         transaction.Commit();
+        WorkStateAccess.For(this).NoteCommittedWrite();
         return true;
     });
 
@@ -631,6 +641,13 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         string partial = backup + ".tmp";
         try
         {
+            // Fast read-only precheck: avoid opening a transient write transaction or copying/deserializing
+            // FinalSnapshotJson blobs on the common startup path where no superseded work_media rows exist.
+            if (generations is { Count: 0 } || generations is null && !HasSupersededMedia())
+            {
+                PerformanceDiagnostics.Record("work.sql", "media-prune", value: 0);
+                return new WorkJournalPrune(0, null);
+            }
             generations ??= LoadReadableResources().Resources.Where(resource => resource.Generation > 1)
                 .Select(resource => (resource.Url, resource.Generation)).ToArray();
             using SqliteConnection db = OpenTransient(SqliteOpenMode.ReadWriteCreate);
@@ -715,6 +732,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             if (removed != superseded)
                 return new WorkJournalPrune(0, "Superseded work journal media changed during pruning; every row was kept.");
             transaction.Commit();
+            WorkStateAccess.For(this).NoteCommittedWrite();
             PerformanceDiagnostics.Record("work.sql", "media-prune", value: removed);
             return new WorkJournalPrune(removed, null);
         }
@@ -724,6 +742,34 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             PerformanceDiagnostics.Record("work.sql", "media-prune-failed", value: 0);
             return new WorkJournalPrune(0, $"Superseded work journal media could not be removed ({exception.Message}); every row was kept.");
         }
+    }
+
+    private bool HasSupersededMedia()
+    {
+        using ProfileSqliteSession.SessionConnection db = OpenReadOnly();
+        using SqliteTransaction transaction = db.BeginTransaction(deferred: true);
+        List<(string Url, long MinGeneration)> candidates = new();
+        using (SqliteCommand command = db.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT resource_url, MIN(generation) FROM work_media GROUP BY resource_url";
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read()) candidates.Add((reader.GetString(0), reader.GetInt64(1)));
+        }
+        if (candidates.Count == 0) return false;
+        foreach (var (url, minGeneration) in candidates)
+        {
+            try
+            {
+                if (FindOwnerSummary(db, transaction, url) is { } owner && minGeneration < owner.Generation)
+                    return true;
+            }
+            catch (Exception exception) when (exception is InvalidDataException or JsonException)
+            {
+                // An unreadable resource row keeps its media untouched, matching the full prune pass.
+            }
+        }
+        return false;
     }
 
     private static (long Media, long Resources) CountRows(SqliteConnection db, SqliteTransaction? transaction)
@@ -797,6 +843,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 command.ExecuteNonQuery();
             }
             transaction.Commit();
+            WorkStateAccess.For(this).NoteCommittedWrite();
             foreach (string url in urls) WorkStateAccess.For(this).MarkDirty(url);
             return true;
         });
@@ -922,6 +969,16 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     {
         using ProfileSqliteSession.SessionConnection db = Session.ObserveExternalChanges();
         return GetProjectionVersion(db);
+    });
+
+    internal (long Connection, long Version, long CommittedWrites) ReadJournalVersion() => RunRead(() =>
+    {
+        WorkStateAccess access = WorkStateAccess.For(this);
+        long before = access.CommittedWrites;
+        using ProfileSqliteSession.SessionConnection db = Session.ObserveExternalChanges();
+        (long connection, long version) = GetProjectionVersion(db);
+        long after = access.CommittedWrites;
+        return (connection, version, before == after ? before : after);
     });
 
     private static (long Connection, long Version) GetProjectionVersion(ProfileSqliteSession.SessionConnection db,

@@ -1647,10 +1647,10 @@ internal sealed class BooruCatalogStore
         {
             if (inspection.Malformed || inspection.UndecodableProperty)
                 throw new InvalidDataException("The Booru catalog is malformed.");
-            if (inspection.InvalidMarker)
-                throw new InvalidDataException("The Booru catalog has an invalid format marker.");
             if (inspection.RepeatedProperty)
                 throw new InvalidDataException("The Booru catalog repeats a property.");
+            if (inspection.InvalidMarker)
+                throw new InvalidDataException("The Booru catalog has an invalid format marker.");
             // The DTOs retain caller-friendly null-to-empty normalization for programmatic construction. That
             // initializer runs before the serializer's object is validated, however, so an explicit JSON null in
             // one of the schema collections would otherwise look exactly like a valid empty array. Inspect the raw

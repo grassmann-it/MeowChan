@@ -55,6 +55,19 @@ internal sealed class ProfileSqliteSession
     /// <summary>Point reads that ran a statement the session reader had already compiled (tests, diagnostics).</summary>
     internal long ReaderCommandReuses => Interlocked.Read(ref _readerCommandReuses);
 
+    internal bool TryReadUserVersionDuringMaintenance(out int userVersion)
+    {
+        if (!_lease.DatabaseGate.IsDrainingOnCurrentThread)
+            throw new InvalidOperationException("Reading the open database version requires maintenance admission.");
+        userVersion = 0;
+        SqliteConnection? connection = _writer ?? _reader;
+        if (connection?.State != ConnectionState.Open) return false;
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version";
+        userVersion = checked((int)(long)command.ExecuteScalar()!);
+        return true;
+    }
+
     /// <summary>The read-only connection; dispose the result to release it (it closes only when short-lived).</summary>
     internal SessionConnection Read() => Enter(write: false);
 
@@ -103,10 +116,10 @@ internal sealed class ProfileSqliteSession
             }
             if (_reader == null)
             {
-                _reader = OpenReader();
+                Volatile.Write(ref _reader, OpenReader());
                 _readerGeneration = Interlocked.Increment(ref _connectionGeneration);
             }
-            return new SessionConnection(this, pin, _reader, transient: false, _readerGeneration, _readerGate);
+            return new SessionConnection(this, pin, _reader!, transient: false, _readerGeneration, _readerGate);
         }
         catch
         {
@@ -128,8 +141,8 @@ internal sealed class ProfileSqliteSession
 
     private void Discard(SqliteConnection connection)
     {
-        if (ReferenceEquals(connection, _writer)) { _writer = null; JournalMode = null; Synchronous = null; }
-        if (ReferenceEquals(connection, _reader)) { _reader = null; DisposeReaderCommands(); }
+        if (ReferenceEquals(connection, _writer)) { Volatile.Write(ref _writer, null); JournalMode = null; Synchronous = null; }
+        if (ReferenceEquals(connection, _reader)) { Volatile.Write(ref _reader, null); DisposeReaderCommands(); }
         connection.Dispose();
     }
 
@@ -200,8 +213,8 @@ internal sealed class ProfileSqliteSession
         {
             Interlocked.Increment(ref _quiesces);
             SqliteConnection? reader = _reader, writer = _writer;
-            _reader = null;
-            _writer = null;
+            Volatile.Write(ref _reader, null);
+            Volatile.Write(ref _writer, null);
             try
             {
                 DisposeReaderCommands();

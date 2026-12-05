@@ -17,6 +17,9 @@ namespace MeowChan.Persistence;
 
 internal sealed record ProfilePartFormat(int Version, string MinimumReader, string MinimumWriter);
 
+internal sealed record ProfileInspectionSnapshot(Dictionary<string, ProfilePartFormat> Parts,
+    Dictionary<string, RegularProfileFileIdentity?> FileIdentities);
+
 internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generation, string State,
     Dictionary<string, ProfilePartFormat> Parts, string[] ExternalMediaRoots)
 {
@@ -84,32 +87,135 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         ProfileSnapshot.PublishJson(Path.Combine(directory, FileName), this, Json);
 
     internal static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken = default) =>
-        Inspect(directory, cancellationToken, null);
+        InspectWithIdentities(directory, cancellationToken).Parts;
 
     internal static Dictionary<string, ProfilePartFormat> Inspect(ProfileLease lease, CancellationToken cancellationToken = default) =>
-        lease.RunExclusive(() => Inspect(lease.ProfileDirectory, cancellationToken, ValidatedProfileDocuments.ForLease(lease)));
+        InspectWithIdentities(lease, cancellationToken).Parts;
 
-    private static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken,
-        ValidatedProfileDocuments? documents)
+    internal static ProfileInspectionSnapshot InspectWithIdentities(ProfileLease lease, CancellationToken cancellationToken) =>
+        lease.RunExclusive(() => InspectWithIdentities(lease.ProfileDirectory, cancellationToken, lease));
+
+    private static ProfileInspectionSnapshot InspectWithIdentities(string directory, CancellationToken cancellationToken = default,
+        ProfileLease? lease = null)
     {
         Dictionary<string, ProfilePartFormat> parts = new(StringComparer.Ordinal);
+        Dictionary<string, RegularProfileFileIdentity?> identities = new(StringComparer.Ordinal);
         foreach (string path in Directory.EnumerateFiles(directory))
         {
             cancellationToken.ThrowIfCancellationRequested();
             string name = Path.GetFileName(path);
             if (!TryLimits(name, out var limits)) continue;
+            RegularProfileFileIdentity? before = RegularProfileFile.TryGetIdentity(path);
             int? version;
-            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name, cancellationToken, documents); }
+            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name, cancellationToken, lease); }
             catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase)) { continue; }
+            RegularProfileFileIdentity? after = RegularProfileFile.TryGetIdentity(path);
+            identities[name] = before != null && before == after ? before : null;
             // A malformed file has no declared format. The existing owner on the
             // working copy still decides whether its backup or recovery is usable.
             if (version is null) continue;
-            if (version < limits.Minimum || version > limits.Maximum)
-                throw new InvalidDataException($"The profile file '{name}' uses unsupported format {version}.");
-            string minimum = version <= limits.LegacyMaximum ? Legacy : Current;
-            parts.Add(name, new(version.Value, minimum, minimum));
+            parts.Add(name, ValidatePartVersion(name, version.Value, limits));
+        }
+        return new ProfileInspectionSnapshot(parts, identities);
+    }
+
+    internal static Dictionary<string, ProfilePartFormat> InspectForCompletion(ProfileLease lease,
+        ProfileInspectionSnapshot? prior, CancellationToken cancellationToken = default)
+    {
+        string directory = lease.ProfileDirectory;
+        Dictionary<string, ProfilePartFormat> parts = new(StringComparer.Ordinal);
+        List<(string Path, string Name, (int Minimum, int Maximum, int LegacyMaximum) Limits)> pendingDatabases = new();
+        foreach (string path in Directory.EnumerateFiles(directory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = Path.GetFileName(path);
+            if (!TryLimits(name, out var limits)) continue;
+            if (Database(name))
+            {
+                if (TryInspectDatabaseWithoutDrain(lease, prior, path, name, limits, out bool hasPart, out ProfilePartFormat? part))
+                {
+                    if (hasPart) parts.Add(name, part!);
+                    continue;
+                }
+                pendingDatabases.Add((path, name, limits));
+                continue;
+            }
+            if (prior is not null
+                && prior.FileIdentities.TryGetValue(name, out RegularProfileFileIdentity? priorIdentity)
+                && priorIdentity is { } prev
+                && RegularProfileFile.TryGetIdentity(path) is { } current
+                && current == prev)
+            {
+                if (prior.Parts.TryGetValue(name, out ProfilePartFormat? reused))
+                    parts.Add(name, reused);
+                continue;
+            }
+            int? version = InspectDocument(path, name, cancellationToken, lease);
+            if (version is null) continue;
+            parts.Add(name, ValidatePartVersion(name, version.Value, limits));
+        }
+        if (pendingDatabases.Count > 0)
+        {
+            // Hold database admission through recovery and inspection for any database not already open and verified.
+            using IDisposable databases = lease.DrainDatabaseSessions(forCopy: false);
+            foreach (var (path, name, limits) in pendingDatabases)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int? version;
+                try { version = InspectDatabase(path); }
+                catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase)) { continue; }
+                if (version is null) continue;
+                parts.Add(name, ValidatePartVersion(name, version.Value, limits));
+            }
         }
         return parts;
+    }
+
+    private static bool TryInspectDatabaseWithoutDrain(ProfileLease lease, ProfileInspectionSnapshot? prior,
+        string path, string name, (int Minimum, int Maximum, int LegacyMaximum) limits,
+        out bool hasPart, out ProfilePartFormat? part)
+    {
+        hasPart = false;
+        part = null;
+        if (prior is null
+            || !prior.FileIdentities.TryGetValue(name, out RegularProfileFileIdentity? priorIdentity)
+            || priorIdentity is not { } prev
+            || RegularProfileFile.TryGetIdentity(path) is not { } current)
+            return false;
+        if (current.Device == prev.Device && current.Inode == prev.Inode && current.InodeHigh == prev.InodeHigh)
+        {
+            try
+            {
+                if (lease.TryReadOpenDatabaseUserVersion(path, out int liveVersion))
+                {
+                    part = ValidatePartVersion(name, liveVersion, limits);
+                    hasPart = true;
+                    return true;
+                }
+            }
+            catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            catch (SqliteException)
+            {
+                return false;
+            }
+        }
+        if (current == prev && !File.Exists(path + "-wal") && !File.Exists(path + "-journal"))
+        {
+            hasPart = prior.Parts.TryGetValue(name, out part);
+            return true;
+        }
+        return false;
+    }
+
+    private static ProfilePartFormat ValidatePartVersion(string name, int version, (int Minimum, int Maximum, int LegacyMaximum) limits)
+    {
+        if (version < limits.Minimum || version > limits.Maximum)
+            throw new InvalidDataException($"The profile file '{name}' uses unsupported format {version}.");
+        string minimum = version <= limits.LegacyMaximum ? Legacy : Current;
+        return new(version, minimum, minimum);
     }
 
     private static bool Supports(string minimum) =>
@@ -125,8 +231,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase);
 
-    private static int? InspectDocument(string path, string name, CancellationToken cancellationToken,
-        ValidatedProfileDocuments? documents)
+    private static int? InspectDocument(string path, string name, CancellationToken cancellationToken, ProfileLease? lease = null)
     {
         string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
         bool optionalTabs = primary.Equals(BooruTabDocument.FileName, StringComparison.OrdinalIgnoreCase);
@@ -135,10 +240,12 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             using FileStream stream = RegularProfileFile.OpenRead(path);
             if (primary.Equals(BooruCatalogStore.FileName, StringComparison.OrdinalIgnoreCase))
             {
+                ValidatedProfileDocuments? documents = lease == null ? null : ValidatedProfileDocuments.ForLease(lease);
                 bool checkCollections = documents != null && name == BooruCatalogStore.FileName;
                 var identity = documents == null ? null : BooruCatalogJsonInspection.FileIdentity(stream);
                 if (documents == null || !documents.TryGetSnapshot(path, identity, out BooruCatalogJsonInspection inspection))
                 {
+                    lease?.NoteBooruCatalogInspection();
                     using var bounded = new ProfileBooruCatalogReadStream(stream);
                     inspection = InspectBooruCatalog(bounded, checkCollections, cancellationToken);
                     if (identity is { } before && BooruCatalogJsonInspection.FileIdentity(stream) == before)

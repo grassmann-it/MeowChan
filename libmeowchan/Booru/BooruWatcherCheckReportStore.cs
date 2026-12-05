@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -34,6 +35,30 @@ internal static class BooruWatcherCheckReportStore
 
     private sealed record Document(int Version, Guid ProfileId, Entry[] Entries);
 
+    private sealed class CachedReports
+    {
+        internal bool HasDocument;
+        internal RegularProfileFileIdentity ReportIdentity;
+        internal RegularProfileFileIdentity InstanceIdentity;
+        internal Guid ProfileId;
+        internal Document? ParsedDocument;
+        internal BooruCatalogSnapshot? CatalogSnapshot;
+        internal IReadOnlyList<BooruWatcherRecord>? ResolvedWatchers;
+        internal long FullReads;
+
+        internal void Clear()
+        {
+            HasDocument = false;
+            ParsedDocument = null;
+            CatalogSnapshot = null;
+            ResolvedWatchers = null;
+        }
+    }
+
+    private static readonly ConditionalWeakTable<ProfileLease, CachedReports> Cache = new();
+    internal static long FullReadsFor(ProfileLease lease) =>
+        Cache.TryGetValue(lease, out CachedReports? cached) ? Interlocked.Read(ref cached.FullReads) : 0;
+
     /// <summary>Reads useful reports against one catalog snapshot under the same profile lease.</summary>
     internal static BooruCatalogSnapshot ReadCatalog(BooruCatalogStore catalog)
     {
@@ -41,23 +66,63 @@ internal static class BooruWatcherCheckReportStore
         return lease.RunExclusive(() =>
         {
             BooruCatalogSnapshot snapshot = catalog.Read();
+            CachedReports cache = Cache.GetOrCreateValue(lease);
             try
             {
-                string? data = RegularProfileFile.ReadBoundedText(Path.Combine(lease.ProfileDirectory, FileName), MaximumBytes);
-                if (data is null || ProfileInstanceIdentity.TryRead(lease.ProfileDirectory) is not { } identity)
-                    return snapshot;
-                Dictionary<string, Entry> entries = ReadEntries(data, identity.Id, snapshot);
-                if (entries.Count == 0) return snapshot;
-                return snapshot with
+                string reportPath = Path.Combine(lease.ProfileDirectory, FileName);
+                string instancePath = Path.Combine(lease.ProfileDirectory, ProfileInstanceIdentity.FileName);
+                RegularProfileFileIdentity? reportIdentity = RegularProfileFile.TryGetIdentity(reportPath);
+                RegularProfileFileIdentity? instanceIdentity = RegularProfileFile.TryGetIdentity(instancePath);
+                if (cache.HasDocument
+                    && reportIdentity is { } curReport && curReport == cache.ReportIdentity
+                    && instanceIdentity is { } curInstance && curInstance == cache.InstanceIdentity)
                 {
-                    Watchers = Array.AsReadOnly(snapshot.Watchers.Select(watcher =>
-                        entries.TryGetValue(watcher.WatcherId, out Entry? entry)
-                            ? watcher with { LastCheckReport = Freeze(entry.Report) }
-                            : watcher).ToArray())
-                };
+                    if (ReferenceEquals(cache.CatalogSnapshot, snapshot))
+                    {
+                        return cache.ResolvedWatchers is { } resolved
+                            ? snapshot with { Watchers = resolved }
+                            : snapshot;
+                    }
+                    IReadOnlyList<BooruWatcherRecord>? reapplied = ApplyDocument(cache.ParsedDocument, cache.ProfileId, snapshot);
+                    cache.CatalogSnapshot = snapshot;
+                    cache.ResolvedWatchers = reapplied;
+                    return reapplied is not null ? snapshot with { Watchers = reapplied } : snapshot;
+                }
+                if (reportIdentity is null && !File.Exists(reportPath))
+                {
+                    cache.Clear();
+                    return snapshot;
+                }
+                Interlocked.Increment(ref cache.FullReads);
+                string? data = RegularProfileFile.ReadBoundedText(reportPath, MaximumBytes);
+                if (data is null || ProfileInstanceIdentity.TryRead(lease.ProfileDirectory) is not { } identity)
+                {
+                    cache.Clear();
+                    return snapshot;
+                }
+                Document? document = ParseDocument(data);
+                IReadOnlyList<BooruWatcherRecord>? attached = ApplyDocument(document, identity.Id, snapshot);
+                if (reportIdentity is { } stableReport && instanceIdentity is { } stableInstance
+                    && RegularProfileFile.TryGetIdentity(reportPath) == stableReport
+                    && RegularProfileFile.TryGetIdentity(instancePath) == stableInstance)
+                {
+                    cache.HasDocument = true;
+                    cache.ReportIdentity = stableReport;
+                    cache.InstanceIdentity = stableInstance;
+                    cache.ProfileId = identity.Id;
+                    cache.ParsedDocument = document;
+                    cache.CatalogSnapshot = snapshot;
+                    cache.ResolvedWatchers = attached;
+                }
+                else
+                {
+                    cache.Clear();
+                }
+                return attached is not null ? snapshot with { Watchers = attached } : snapshot;
             }
             catch (Exception exception) when (IsStoreError(exception))
             {
+                cache.Clear();
                 return snapshot;
             }
         });
@@ -80,31 +145,45 @@ internal static class BooruWatcherCheckReportStore
             Guid profileId = ProfileInstanceIdentity.ReadOrCreateAdmitted(lease, token).Id;
             string path = Path.Combine(lease.ProfileDirectory, FileName);
             string? data = RegularProfileFile.ReadBoundedText(path, MaximumBytes);
-            Dictionary<string, Entry> entries = ReadEntries(data, profileId, snapshot);
+            Dictionary<string, Entry> entries = FilterEntries(ParseDocument(data), profileId, snapshot);
             entries[watcherId] = new(sourceId, Instance, watcherId, Checkpoint(profileId, watcher), report);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, profileId, entries.Values.ToArray()), Json);
             if (bytes.Length > MaximumBytes) throw new InvalidDataException("Booru watcher check reports exceed the profile limit.");
             AtomicJsonFile.ReplaceUnderLease(path, bytes, lease.EnsureDirectoryIdentity, CancellationToken.None);
+            if (Cache.TryGetValue(lease, out CachedReports? cached)) cached.Clear();
             return true;
         });
     }
 
-    private static Dictionary<string, Entry> ReadEntries(string? data, Guid profileId, BooruCatalogSnapshot snapshot)
+    private static IReadOnlyList<BooruWatcherRecord>? ApplyDocument(Document? file, Guid profileId, BooruCatalogSnapshot snapshot)
     {
-        Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
-        if (data is null) return entries;
-        Document? file;
+        Dictionary<string, Entry> entries = FilterEntries(file, profileId, snapshot);
+        if (entries.Count == 0) return null;
+        return Array.AsReadOnly(snapshot.Watchers.Select(watcher =>
+            entries.TryGetValue(watcher.WatcherId, out Entry? entry)
+                ? watcher with { LastCheckReport = Freeze(entry.Report) }
+                : watcher).ToArray());
+    }
+
+    private static Document? ParseDocument(string? data)
+    {
+        if (data is null) return null;
         try
         {
             using JsonDocument parsed = JsonDocument.Parse(data);
             JsonElement root = parsed.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out JsonElement marker)
                 || marker.ValueKind != JsonValueKind.Number || !marker.TryGetInt32(out int version))
-                return entries;
+                return null;
             if (version != Version) throw new InvalidDataException("Unsupported Booru watcher check report format.");
-            file = root.Deserialize<Document>(Json);
+            return root.Deserialize<Document>(Json);
         }
-        catch (JsonException) { return entries; }
+        catch (JsonException) { return null; }
+    }
+
+    private static Dictionary<string, Entry> FilterEntries(Document? file, Guid profileId, BooruCatalogSnapshot snapshot)
+    {
+        Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
         if (file is null || file.ProfileId != profileId || file.Entries is null) return entries;
 
         Dictionary<string, BooruWatcherRecord> watchers = snapshot.Watchers.ToDictionary(
