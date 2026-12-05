@@ -7030,6 +7030,8 @@
     "work.guidance.waitingAuto": "Nessuna azione necessaria — MeowChan riproverà automaticamente. Puoi comunque avviare un tentativo anticipato qui sotto.",
     "work.guidance.waitingThrottled": "Nessuna azione necessaria — la fonte ha chiesto di rallentare (HTTP 429) e MeowChan riproverà automaticamente dopo la pausa.",
     "work.guidance.expired": "I tentativi automatici sono terminati dopo che il thread ha lasciato la fonte. I file salvati restano nel tuo archivio; è ancora possibile un tentativo manuale.",
-    "diagnostics.mediaWaiting": "Media in attesa"
+    "diagnostics.mediaWaiting": "Media in attesa",
+    "detail.panel.resize": "Trascina per cambiare la larghezza del pannello dei dettagli, oppure usa le frecce quando questo bordo ha il focus",
+    "plugins.probeResult": "Risultato del test"
   }
 }

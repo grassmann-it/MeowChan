@@ -383,8 +383,10 @@ public static class CommandBindings
         {
             Width = size,
             Height = size,
-            OpacityMask = mask
+            OpacityMask = mask,
+            IsHitTestVisible = false
         };
+        AutomationProperties.SetAccessibilityView(visual, AccessibilityView.Raw);
         visual.Bind(Border.BackgroundProperty, visual.GetObservable(TextElement.ForegroundProperty));
         if (deferMask)
         {

@@ -181,8 +181,10 @@ public partial class PluginsPage
         content.Children.Add(label);
         var button = new Button { Content = content, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left, Tag = choice.Key };
-        ToolTip.SetTip(button, choice.Path ?? choice.Key);
+        string buildHelp = choice.Path ?? choice.Key;
+        ToolTip.SetTip(button, buildHelp);
         AutomationProperties.SetName(button, shown ? choice.Label + " · " + Texts.T("plugins.fileShown") : choice.Label);
+        AutomationProperties.SetHelpText(button, buildHelp);
         string key = choice.Key;
         button.Click += (_, _) => { if (!_busy && key != _selectedKey) { _focusFileChoice = true; Select(key); } };
         return button;

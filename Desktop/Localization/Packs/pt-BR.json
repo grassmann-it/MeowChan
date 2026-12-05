@@ -7030,6 +7030,8 @@
     "work.guidance.waitingAuto": "Nenhuma ação necessária — o MeowChan tentará novamente automaticamente. Você ainda pode antecipar a tentativa abaixo.",
     "work.guidance.waitingThrottled": "Nenhuma ação necessária — a fonte pediu para desacelerar (HTTP 429) e o MeowChan tentará automaticamente após a pausa.",
     "work.guidance.expired": "As tentativas automáticas terminaram depois que o tópico saiu da fonte. Os arquivos salvos permanecem no acervo; uma tentativa manual continua possível.",
-    "diagnostics.mediaWaiting": "Mídia aguardando"
+    "diagnostics.mediaWaiting": "Mídia aguardando",
+    "detail.panel.resize": "Arraste para mudar a largura do painel de detalhes, ou use as setas quando esta borda estiver com o foco",
+    "plugins.probeResult": "Resultado do teste"
   }
 }

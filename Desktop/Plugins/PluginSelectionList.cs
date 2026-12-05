@@ -289,10 +289,9 @@ public sealed class PluginSelectionList : ListBox
                 MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
                 Children = { _status, _repair }
             };
-            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { statusSlot, _toggle } };
             var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
             Grid.SetColumn(_name, 1);
-            rowGrid.Children.Add(identity);
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 10, Children = { identity, statusSlot, _toggle } };
             Grid.SetColumn(statusSlot, 1);
             Grid.SetColumn(_toggle, 2);
             var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 3), Classes = { "plugin-list-row" } };

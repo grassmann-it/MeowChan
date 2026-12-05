@@ -121,6 +121,7 @@ public partial class SourcesPage
         details.IsEnabled = !IsBusy;
         Button more = this.FindControl<Button>("SourcePluginMore")!;
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
+        AutomationProperties.SetName(more, Texts.T("plugins.actionsFor", plugin.Name));
         more.IsEnabled = !IsBusy;
     }
 

@@ -6896,6 +6896,8 @@
     "work.guidance.waitingAuto": "操作は不要です。MeowChan が自動で再試行します。下から早めに試すこともできます。",
     "work.guidance.waitingThrottled": "操作は不要です。ソースが待機を求めているため（HTTP 429）、待機時間後に MeowChan が自動で再試行します。",
     "work.guidance.expired": "スレッドがソースから消えたため自動再試行は終了しました。保存済みファイルはアーカイブに残ります。手動での再試行は引き続き可能です。",
-    "diagnostics.mediaWaiting": "メディア待機中"
+    "diagnostics.mediaWaiting": "メディア待機中",
+    "detail.panel.resize": "ドラッグして詳細パネルの幅を変更します。この端にフォーカスがあるときは矢印キーでも変更できます",
+    "plugins.probeResult": "テスト取得の結果"
   }
 }

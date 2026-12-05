@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -214,6 +215,22 @@ public partial class MainWindow
         InspectorTileSize.Value = _config.InspectorTileSize;
     }
 
+    private void OnInspectorMediaSettingsOpened(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isClosing && InspectorMediaSettings.Flyout?.IsOpen == true && InspectorPostCount.IsEffectivelyVisible)
+                InspectorPostCount.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+
+    private void OnInspectorMediaSettingsClosed(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing || !InspectorMediaSettings.IsEffectivelyVisible || !InspectorMediaSettings.IsEffectivelyEnabled) return;
+            object? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (focused == null || ReferenceEquals(focused, TopLevel.GetTopLevel(this)))
+                InspectorMediaSettings.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+
     private async void OnInspectorMediaSettingsSave(object? sender, RoutedEventArgs e)
     {
         if (InspectorPostCount.Value is not decimal posts || InspectorTileCount.Value is not decimal count
@@ -230,6 +247,7 @@ public partial class MainWindow
             });
             if (_isClosing) return;
             InspectorMediaSettings.Flyout?.Hide();
+            InspectorMediaSettings.Focus(NavigationMethod.Tab);
             RefreshWorkspaceInspector();
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "inspector.preview-settings")) { }

@@ -382,6 +382,7 @@ internal static class PluginCatalog
         ("plugins.probe", "Fetch test URL", "Test-URL abrufen"),
         ("plugins.probing", "Fetching metadata in a test worker…", "Metadatenabruf im Testworker…"),
         ("plugins.probeFinished", "Probe finished. The result is shown below.", "Probeabruf beendet. Das Ergebnis steht unten."),
+        ("plugins.probeResult", "Probe result", "Probeergebnis"),
         ("plugins.threadResult", "Normalized result: posts: {0}, attachments: {1}.", "Normalisiertes Ergebnis: Posts: {0}, Anhänge: {1}."),
         ("plugins.catalogResult", "Normalized catalog: {0} threads.", "Normalisierter Katalog: {0} Threads."),
         ("plugins.previewLimited", "Preview shows the first 100 entries.", "Vorschau zeigt die ersten 100 Einträge."),

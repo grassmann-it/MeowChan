@@ -7024,6 +7024,8 @@
     "work.guidance.waitingAuto": "Aucune action requise — MeowChan réessaiera automatiquement. Vous pouvez tout de même lancer une tentative plus tôt ci-dessous.",
     "work.guidance.waitingThrottled": "Aucune action requise — la source demande de ralentir (HTTP 429) et MeowChan réessaiera automatiquement après la pause.",
     "work.guidance.expired": "Les tentatives automatiques ont pris fin après la disparition du fil sur la source. Les fichiers enregistrés restent dans votre archive ; une tentative manuelle reste possible.",
-    "diagnostics.mediaWaiting": "Médias en attente"
+    "diagnostics.mediaWaiting": "Médias en attente",
+    "detail.panel.resize": "Faites glisser pour modifier la largeur du panneau de détails, ou utilisez les flèches quand ce bord a le focus",
+    "plugins.probeResult": "Résultat du test"
   }
 }

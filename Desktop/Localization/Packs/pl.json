@@ -7091,6 +7091,8 @@
     "work.guidance.waitingAuto": "Nie trzeba nic robić — MeowChan ponowi próbę automatycznie. Poniżej możesz też uruchomić próbę wcześniej.",
     "work.guidance.waitingThrottled": "Nie trzeba nic robić — źródło poprosiło o przerwę (HTTP 429), a MeowChan ponowi próbę automatycznie po przerwie.",
     "work.guidance.expired": "Automatyczne próby zakończyły się, odkąd wątek zniknął ze źródła. Zapisane pliki pozostają w archiwum; ręczna próba jest nadal możliwa.",
-    "diagnostics.mediaWaiting": "Media oczekujące"
+    "diagnostics.mediaWaiting": "Media oczekujące",
+    "detail.panel.resize": "Przeciągnij, aby zmienić szerokość panelu szczegółów, lub użyj strzałek, gdy ta krawędź ma fokus",
+    "plugins.probeResult": "Wynik testowego pobrania"
   }
 }

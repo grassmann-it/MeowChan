@@ -353,8 +353,14 @@ public partial class MainWindow
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
-        ToolTip.SetTip(InspectorCloseButton, Texts.T("action.hideDetails") + " · Esc");
-        AutomationProperties.SetName(InspectorCloseButton, Texts.T("action.hideDetails"));
+        string closeDetails = Texts.T("action.hideDetails");
+        string closeDetailsTip = closeDetails + " · Esc";
+        ToolTip.SetTip(InspectorCloseButton, closeDetailsTip);
+        AutomationProperties.SetName(InspectorCloseButton, closeDetails);
+        AutomationProperties.SetHelpText(InspectorCloseButton, closeDetailsTip);
+        string inspectorResize = Texts.T("detail.panel.resize");
+        AutomationProperties.SetName(WorkspaceInspectorSplitter, inspectorResize);
+        ToolTip.SetTip(WorkspaceInspectorSplitter, inspectorResize);
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
         UpdateWindowControls();
         RefreshSourcesPage();

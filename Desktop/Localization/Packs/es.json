@@ -7024,6 +7024,8 @@
     "work.guidance.waitingAuto": "No hace falta hacer nada — MeowChan volverá a intentarlo automáticamente. Si quieres, puedes adelantar el intento abajo.",
     "work.guidance.waitingThrottled": "No hace falta hacer nada — la fuente pidió reducir el ritmo (HTTP 429) y MeowChan reintentará automáticamente tras la pausa.",
     "work.guidance.expired": "Los reintentos automáticos terminaron al desaparecer el hilo de la fuente. Los archivos guardados siguen en tu archivo; aún es posible un reintento manual.",
-    "diagnostics.mediaWaiting": "Medios en espera"
+    "diagnostics.mediaWaiting": "Medios en espera",
+    "detail.panel.resize": "Arrastre para cambiar el ancho del panel de detalles, o use las teclas de flecha cuando este borde tenga el foco",
+    "plugins.probeResult": "Resultado de la prueba"
   }
 }

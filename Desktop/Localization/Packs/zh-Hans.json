@@ -6896,6 +6896,8 @@
     "work.guidance.waitingAuto": "无需操作——MeowChan 会自动重试。你也可以在下方提前触发一次重试。",
     "work.guidance.waitingThrottled": "无需操作——来源请求放慢频率（HTTP 429），MeowChan 会在冷却结束后自动重试。",
     "work.guidance.expired": "主题从来源消失后自动重试已结束。已保存的文件会留在归档中；仍可手动再试一次。",
-    "diagnostics.mediaWaiting": "媒体等待中"
+    "diagnostics.mediaWaiting": "媒体等待中",
+    "detail.panel.resize": "拖动可调整详情面板的宽度；焦点在此边缘时也可使用方向键",
+    "plugins.probeResult": "探测结果"
   }
 }

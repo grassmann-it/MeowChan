@@ -131,7 +131,9 @@ public partial class PluginsPage : UserControl, IDisposable
         if (_statusTimer.IsEnabled) StartCatalogWatchers();
         else { StopCatalogWatchers(); _catalogWatchersParked = true; }
         if (catalogChanged) InvalidateCatalog();
-        ToolTip.SetTip(C<Button>("PluginsFolder"), services.PluginDirectory);
+        Button folder = C<Button>("PluginsFolder");
+        ToolTip.SetTip(folder, services.PluginDirectory);
+        AutomationProperties.SetHelpText(folder, services.PluginDirectory);
         C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
         C<Button>("PluginsLocalTagger").IsVisible = services.LocalTaggerModels != null;
     }
@@ -242,9 +244,10 @@ public partial class PluginsPage : UserControl, IDisposable
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginSelectCandidate"), CommandCatalog.Get("plugins.select-candidate").Icon);
         CommandBindings.EnsureIconBeforeText(C<Button>("PluginRollback"), CommandCatalog.Get("plugins.rollback").Icon);
         Button add = C<Button>("PluginsAdd");
-        add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, Texts.T("plugins.add.help"));
+        string addHelp = Texts.T("plugins.add.help");
+        add.Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("plus"), new TextBlock { Text = Texts.T("plugins.add") } } }; AutomationProperties.SetName(add, Texts.T("plugins.add")); ToolTip.SetTip(add, addHelp); AutomationProperties.SetHelpText(add, addHelp);
         Button emptyAdd = C<Button>("PluginsEmptyAdd");
-        emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, Texts.T("plugins.add.help"));
+        emptyAdd.Content = IconAndLabel("plus", Texts.T("plugins.add")); AutomationProperties.SetName(emptyAdd, Texts.T("plugins.add")); ToolTip.SetTip(emptyAdd, addHelp); AutomationProperties.SetHelpText(emptyAdd, addHelp);
         C<Button>("PluginsReviewRepairs").Content = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { CommandBindings.NamedIcon("check"), new TextBlock { Text = Texts.T("plugins.repair.review") } } };
         C<TextBlock>("PluginInventoryHeader").Text = Texts.T("plugins.inventoryProblems");
         AutomationProperties.SetName(PluginList, Texts.T("nav.plugins"));
@@ -254,8 +257,14 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Expander>("PluginEditorExpander").Header = Texts.T("plugins.editorConfiguration");
         C<TextBox>("PluginProbeUrl").PlaceholderText = Texts.T("plugins.probeUrl");
         AutomationProperties.SetName(C<TextBox>("PluginProbeUrl"), Texts.T("plugins.probeUrl"));
-        AutomationProperties.SetName(C<TextBox>("PluginEditorExecutable"), Texts.T("plugins.editorExecutable"));
-        AutomationProperties.SetName(C<TextBox>("PluginEditorArguments"), Texts.T("plugins.editorArguments"));
+        AutomationProperties.SetName(C<TextBox>("PluginProbeResult"), Texts.T("plugins.probeResult"));
+        string editorHint = C<TextBlock>("PluginEditorHint").Text ?? string.Empty;
+        TextBox editorExecutable = C<TextBox>("PluginEditorExecutable");
+        TextBox editorArguments = C<TextBox>("PluginEditorArguments");
+        AutomationProperties.SetName(editorExecutable, Texts.T("plugins.editorExecutable"));
+        AutomationProperties.SetHelpText(editorExecutable, editorHint);
+        AutomationProperties.SetName(editorArguments, Texts.T("plugins.editorArguments"));
+        AutomationProperties.SetHelpText(editorArguments, editorHint);
         SetTestStatus(_testStatusKey, _testStatusArguments);
         LocalizeListTools();
         LocalizeOpenSections();
@@ -265,7 +274,12 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ComboBox>("PluginCategory").SelectedIndex = selected < 0 ? 2 : selected;
         AutomationProperties.SetName(C<ComboBox>("PluginCategory"), Texts.T("sources.show"));
         C<TextBlock>("SourcesShowLabel").Text = Texts.T("sources.show");
-        if (_services != null) ToolTip.SetTip(C<Button>("PluginsFolder"), CommandBindings.Tooltip("plugins.folder") + "\n" + _services.PluginDirectory);
+        if (_services != null)
+        {
+            Button folderButton = C<Button>("PluginsFolder");
+            ToolTip.SetTip(folderButton, CommandBindings.Tooltip("plugins.folder") + "\n" + _services.PluginDirectory);
+            AutomationProperties.SetHelpText(folderButton, _services.PluginDirectory);
+        }
         _refreshing = false;
     }
     private bool Included(PluginCatalogEntry entry) => SourcesPluginsFilterPolicy.Includes(entry, Filter);

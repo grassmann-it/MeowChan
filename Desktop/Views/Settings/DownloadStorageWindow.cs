@@ -78,10 +78,14 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         AutomationProperties.SetName(_threads, Texts.T("downloadStorage.threads"));
         AutomationProperties.SetAutomationId(_booru, "DownloadStorageIncludeBooru");
         AutomationProperties.SetAutomationId(_privateDestination, "DownloadStoragePrivateDestination");
+        AutomationProperties.SetName(_privateDestination, Texts.T("downloadStorage.privateDestination"));
+        AutomationProperties.SetHelpText(_privateDestination, Texts.T("downloadStorage.privateHint"));
+        AutomationProperties.SetHelpText(_newOnly, Texts.T("downloadStorage.newOnlyHint"));
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_previewText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_working, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_volumeStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_destinationBlocked, AutomationLiveSetting.Assertive);
         _volumeStatus.IsVisible = saveDestination == null;
         _volumeStatus.Text = Texts.T(confirmedRoot == null ? "downloadStorage.volumeUnconfirmed" : "downloadStorage.volumeNotChecked");
         _checkVolume.IsVisible = saveDestination == null && confirmedRoot != null;

@@ -1132,6 +1132,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             _ => string.Empty
         };
         _watchersState.Classes.Set("workspace-error", view.Status == BooruWatcherListStatus.Failed);
+        AutomationProperties.SetLiveSetting(_watchersState, view.Status == BooruWatcherListStatus.Failed
+            ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
+        AutomationProperties.SetName(_watchers, Texts.T("booru.ui.watchers.tab"));
         string resetLabel = Texts.T("booru.ui.watchers.resetCooldown", provider);
         _resetCooldown.Content = resetLabel;
         _resetCooldown.IsEnabled = !view.Resetting && (view.Status is BooruWatcherListStatus.Ready or BooruWatcherListStatus.Empty);
@@ -1839,14 +1842,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             });
             WrapPanel confirmActions = new() { Classes = { "workspace-toolbar" } };
             // Safe answer first; it also gets the focus when the question opens (RenderWatchers).
+            string removeHelp = Texts.T("booru.ui.watcher.removeAsk", watcher.Query) + " " + Texts.T("booru.ui.watchers.removeNote");
             Button no = new() { Name = RemoveCancelPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.cancel") };
             CommandBindings.EnsureIconBeforeText(no, "x");
-            AutomationProperties.SetHelpText(no, Texts.T("booru.ui.watcher.removeAsk", watcher.Query) + " " + Texts.T("booru.ui.watchers.removeNote"));
+            AutomationProperties.SetHelpText(no, removeHelp);
             no.Click += (_, _) => model.CancelRemoval(watcher.WatcherId);
             Button yes = new() { Name = RemoveConfirmPrefix + watcher.WatcherId, Content = Texts.T("booru.ui.watcher.removeConfirm") };
             CommandBindings.EnsureIconBeforeText(yes, removeIcon);
             yes.Classes.Add("danger");
             AutomationProperties.SetName(yes, Texts.T("booru.ui.watcher.removeFor", watcher.Query));
+            AutomationProperties.SetHelpText(yes, removeHelp);
             yes.IsEnabled = model.RemoveBlock(row) == BooruWatcherBlock.None;
             yes.Click += async (_, _) =>
             {

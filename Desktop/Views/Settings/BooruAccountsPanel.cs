@@ -157,6 +157,7 @@ internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
                 var label = Paragraph();
                 var input = new TextBox { PasswordChar = '●', IsUndoEnabled = false, MaxLength = 512 };
                 AutomationProperties.SetAutomationId(input, "BooruAccountField-" + field.Id);
+                AutomationProperties.SetLabeledBy(input, label);
                 AutomationProperties.SetIsRequiredForForm(input, field.Required);
                 _inputs.Add(field, (label, input));
                 _fields.Children.Add(label);

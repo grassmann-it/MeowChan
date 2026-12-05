@@ -53,7 +53,7 @@ internal sealed partial class BooruWorkbenchView
             ComboBoxItem item = new()
             {
                 IsEnabled = true,
-                Opacity = 0.65,
+                Opacity = 0.75,
                 Tag = disabled
             };
             item.Classes.Add("booru-source-disabled");

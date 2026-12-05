@@ -1281,8 +1281,8 @@
 
     <!-- Opt-in composition roles; native templates, selection and automation stay
          with Semi/Ursa and the existing controls. Do not nest sections for decoration. -->
-    <!-- AX-05 (a11y package): ToggleSwitch and TabItem are listed explicitly; a type selector does not match derived types, so the ToggleButton entry never reached ToggleSwitch, and TabItem was never listed. -->
-    <Style Selector="Button, ToggleButton, ToggleSwitch, TabItem, TextBox, ComboBox, NumericUpDown, CheckBox, RadioButton, Slider, ListBoxItem, SelectableTextBlock">
+    <!-- AX-05 (a11y package): ToggleSwitch, TabItem and GridSplitter are listed explicitly; a type selector does not match derived types, so the ToggleButton entry never reached ToggleSwitch, and TabItem/GridSplitter were never listed. -->
+    <Style Selector="Button, ToggleButton, ToggleSwitch, TabItem, TextBox, ComboBox, NumericUpDown, CheckBox, RadioButton, Slider, ListBoxItem, SelectableTextBlock, GridSplitter">
         <Setter Property="FocusAdorner" Value="{StaticResource Workspace.FocusAdorner}" />
     </Style>
     <Style Selector="ListBox.workspace-selection-bar, ListBox.tagging-table">
@@ -3030,8 +3030,26 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="BorderThickness" Value="2" />
     </Style>
+    <Style Selector="Border.booru-stage-focus-inner">
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Background}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
     <Style Selector="Border.booru-stage:focus-visible Border.booru-stage-focus">
         <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector=":is(Panel).booru-preview-blur">
+        <Setter Property="FocusAdorner" Value="{StaticResource Workspace.InsetViewportFocusAdorner}" />
+    </Style>
+    <Style Selector="Border.booru-preview-notice">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Margin" Value="4" />
+    </Style>
+    <Style Selector="Border.booru-preview-notice TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="Border.workspace-card.workspace-card-active">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />

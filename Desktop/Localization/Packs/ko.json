@@ -6896,6 +6896,8 @@
     "work.guidance.waitingAuto": "조치가 필요하지 않습니다. MeowChan이 자동으로 다시 시도합니다. 원하면 아래에서 더 일찍 시도할 수 있습니다.",
     "work.guidance.waitingThrottled": "조치가 필요하지 않습니다. 소스가 대기 요청을 보냈으며(HTTP 429), 대기 시간 후 MeowChan이 자동으로 다시 시도합니다.",
     "work.guidance.expired": "스레드가 소스에서 사라져 자동 재시도가 종료되었습니다. 저장된 파일은 보관함에 유지되며 수동 재시도는 계속 가능합니다.",
-    "diagnostics.mediaWaiting": "미디어 대기 중"
+    "diagnostics.mediaWaiting": "미디어 대기 중",
+    "detail.panel.resize": "끌어서 세부 정보 패널의 너비를 바꿉니다. 이 가장자리에 포커스가 있으면 화살표 키도 사용할 수 있습니다",
+    "plugins.probeResult": "테스트 요청 결과"
   }
 }

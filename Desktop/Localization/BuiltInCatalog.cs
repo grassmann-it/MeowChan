@@ -284,6 +284,7 @@ internal static class BuiltInCatalog
         ("detail.folder", "Folder", "Ordner"),
         ("detail.browser", "Browser", "Browser"),
         ("detail.title", "Details", "Details"),
+        ("detail.panel.resize", "Drag to change the width of the details panel, or use the arrow keys when this edge has focus", "Ziehe, um die Breite der Details-Leiste zu ändern, oder nutze die Pfeiltasten, wenn dieser Rand den Fokus hat"),
         ("detail.empty", "Select a thread or board to see its details.", "Einen Thread oder ein Board für Details auswählen."),
         ("detail.url", "URL", "URL"),
         ("detail.directory", "Download folder", "Downloadordner"),

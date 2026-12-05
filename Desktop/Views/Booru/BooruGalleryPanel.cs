@@ -108,7 +108,9 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Focusable = false;
         AutomationProperties.SetControlTypeOverride(this, AutomationControlType.Group);
 
-        Border focusRing = new() { Classes = { "booru-stage-focus" }, IsHitTestVisible = false };
+        Border focusRingInner = new() { Classes = { "booru-stage-focus-inner" }, IsHitTestVisible = false };
+        AutomationProperties.SetAccessibilityView(focusRingInner, AccessibilityView.Raw);
+        Border focusRing = new() { Classes = { "booru-stage-focus" }, IsHitTestVisible = false, Child = focusRingInner };
         AutomationProperties.SetAccessibilityView(focusRing, AccessibilityView.Raw);
         _sample.AllowsMedia = post => AllowsMedia?.Invoke(post) != false && Treatment?.Invoke(post) != BooruPreviewTreatment.Hide;
         _presentation = new(_image, () => CurrentRow is { } row && AllowsMedia?.Invoke(row.Post) != false
@@ -411,6 +413,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         BooruGallerySampleLimits limits = _sample.Limits;
         _status.Text = BooruGalleryStatus.Line(row, _picture, _sample.State,
             limits.Bytes / (1024 * 1024), limits.MaximumPixels, limits.TimeoutSeconds);
+        AutomationProperties.SetHelpText(_stage, _status.Text);
         AutomationProperties.SetName(this, Texts.T("booru.gallery.listName"));
         // A button that became disabled (the first or last post) must not take the keyboard focus with it.
         if (focusedNavigation is { IsEnabled: false }) FocusStage();
