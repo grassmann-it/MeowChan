@@ -86,7 +86,9 @@ public partial class PluginsPage
             var view = member.Key == representative.Key ? representativeView : ListPresentation(member);
             if (!HasProblem(view) && member.Diagnostics.Count == 0) continue;
             string? status = RowActionStatus(member, view, out string? details);
-            return (member, view, status ?? Texts.T("plugins.problem"), PluginAttentionReason(view) ?? member.Diagnostics.FirstOrDefault()?.Message ?? details, true);
+            status ??= view.NeedsRepairReview || PluginLifecycleSteps.Create(member, view).Next is PluginNextAction.ApproveSdkTransition
+                ? Texts.T("plugins.list.review") : Texts.T("plugins.problem");
+            return (member, view, status, PluginAttentionReason(view) ?? member.Diagnostics.FirstOrDefault()?.Message ?? details, true);
         }
         string? next = RowActionStatus(representative, representativeView, out string? nextDetails);
         return (representative, representativeView, next, nextDetails, representativeView.NeedsRepairReview ||

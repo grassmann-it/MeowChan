@@ -207,6 +207,89 @@ public sealed class PluginPageUxGapsTests
         }
     });
 
+    [Fact]
+    public void PrimaryActionsAppearOnlyWhenNeededInHeaderStatusCardAndDisabledBuilds() => OnUiAsync(async () =>
+    {
+        string previous = Texts.Language;
+        Texts.SetLanguage("en");
+        using TempDirectory temp = new();
+        // Start with one healthy active plugin and one never-activated disabled plugin.
+        PluginProfileStore store = new(temp.Path, id => id == PluginId);
+        const string disabledPluginId = "fixture.ux.disabled";
+        PluginCandidateObservation activeObs = Observation("cand-healthy", "444444444444", "1.0.0", Path.Combine(temp.Path, "healthy.cs"));
+        PluginCandidateObservation disabledObs = Observation("cand-off", "555555555555", "1.0.0", Path.Combine(temp.Path, "off.cs"), disabledPluginId);
+        PluginCandidateObservation olderObs = Observation("cand-old-healthy", "666666666666", "0.9.0", Path.Combine(temp.Path, "old.cs"));
+        PluginProfileSnapshot state = await store.ApplyStartupAsync([activeObs, disabledObs], 0);
+        await store.ObserveCandidateAsync(olderObs, state.Revision);
+
+        bool simulateSdkMismatch = false;
+        PluginManagementServices services = new(store, new PassiveCompiler(), new PassiveInventory(
+            new PluginInstallationCandidate(activeObs.CandidateId, activeObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new PluginInstallationCandidate(olderObs.CandidateId, olderObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()),
+            new PluginInstallationCandidate(disabledObs.CandidateId, disabledObs.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>())),
+            temp.Path,
+            (_, _) => throw new InvalidOperationException("Passive UX test described a worker."),
+            (_, _, _) => throw new InvalidOperationException("Passive UX test started a worker."),
+            (_, _, _, _, _) => throw new InvalidOperationException("Passive UX test probed a source."))
+        {
+            HasSdkMismatch = (id, _) => simulateSdkMismatch && id == PluginId
+        };
+
+        using PluginsPage page = new();
+        Window window = Show(page, width: 1414);
+        try
+        {
+            page.Attach(services);
+            page.SetFilter(SourcesPluginsFilter.AllPlugins);
+            await page.ActivateAsync();
+
+            Button headerRepair = page.FindControl<Button>("PluginsReviewRepairs")!;
+            WrapPanel statusActions = page.FindControl<WrapPanel>("PluginStatusActions")!;
+            Button selectCandidate = page.FindControl<Button>("PluginSelectCandidate")!;
+            Button reviewRepair = page.FindControl<Button>("PluginReviewRepair")!;
+            Button sdkButton = page.FindControl<Button>("PluginApproveSdkTransition")!;
+
+            // Healthy profile: header repair button stays reachable without primary emphasis.
+            Assert.False(page.HasPendingBundledRepairs());
+            Assert.DoesNotContain("primary", headerRepair.Classes);
+
+            // Healthy active build: zero primary buttons in status card; status action row collapses.
+            page.Select(activeObs.CandidateId);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(reviewRepair.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.False(statusActions.IsVisible);
+
+            // Disabled never-activated plugin already pointing at its selected build: no redundant "Use this version" button.
+            page.Select(disabledObs.CandidateId);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(statusActions.IsVisible);
+
+            // Selecting an older alternative build exposes exactly one primary action ("Use this version next start").
+            page.Select(olderObs.CandidateId);
+            Assert.True(selectCandidate.IsVisible);
+            Assert.False(reviewRepair.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.True(statusActions.IsVisible);
+
+            // When a plugin needs repair review (e.g. sdk-mismatch), header repair lights up as primary and detail shows only Review.
+            simulateSdkMismatch = true;
+            await page.RefreshAsync();
+            page.Select(activeObs.CandidateId);
+            Assert.True(page.HasPendingBundledRepairs());
+            Assert.Contains("primary", headerRepair.Classes);
+            Assert.True(reviewRepair.IsVisible);
+            Assert.False(selectCandidate.IsVisible);
+            Assert.False(sdkButton.IsVisible);
+            Assert.True(statusActions.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Texts.SetLanguage(previous);
+        }
+    });
+
     private static void OnUi(Action test) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

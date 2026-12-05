@@ -378,6 +378,7 @@ public partial class PluginsPage : UserControl, IDisposable
         draftSummary.IsVisible = hasDraft;
         draftSummary.Classes.Set("workspace-error", stale);
         SetAction("PluginSave", stale ? "plugins.stale" : "plugins.reason.unchanged", draft?.Dirty == true && !stale);
+        C<Button>("PluginSave").Classes.Set("primary", draft?.Dirty == true && !stale);
         SetAction("PluginDiscard", "plugins.reason.noDraft", draft != null);
         ShowReasons("PluginDraftReasons", "PluginSave", "PluginDiscard");
         RefreshPluginActions();
