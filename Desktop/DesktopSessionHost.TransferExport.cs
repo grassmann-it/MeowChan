@@ -338,8 +338,8 @@ internal sealed partial class DesktopSessionHost
         token.ThrowIfCancellationRequested();
     }
 
-    // One read per summary and per media-folder list; no thread view, post or media byte is materialized.
-    private static async Task<(ResourceId[] Ids, ArchiveTransferExportCount Count)> CountArchiveTransferCoreAsync(
+    // One read snapshot for whole-archive selection, or per-summary reads for explicit selections; no thread view, post or media byte is materialized.
+    internal static async Task<(ResourceId[] Ids, ArchiveTransferExportCount Count)> CountArchiveTransferCoreAsync(
         ArchiveReader reader, IReadOnlyList<ResourceId>? threads, ArchiveTransferExportMedia media,
         IProgress<ArchiveTransferExportProgress>? progress, bool estimate, CancellationToken token)
     {
@@ -347,17 +347,14 @@ internal sealed partial class DesktopSessionHost
         int missing = 0;
         if (threads == null)
         {
-            int total = -1;
-            HashSet<ResourceId> seen = new();
-            for (int offset = 0; total < 0 || offset < total; offset += 500)
-            {
-                token.ThrowIfCancellationRequested();
-                ArchiveThreadPage page = await reader.ListThreadsAsync(offset, 500, token).ConfigureAwait(false);
-                if (total < 0) total = page.TotalCount;
-                if (page.Items.Count == 0) break;
-                foreach (ArchiveThreadSummary summary in page.Items) if (seen.Add(summary.Id)) summaries.Add(summary);
-                progress?.Report(new(ArchiveTransferExportPhase.Counting, summaries.Count, Math.Max(total, summaries.Count)));
-            }
+            // Read the whole archive in one SQLite snapshot transaction instead of offset-paging across
+            // transactions, where concurrent captures reorder rows and can silently drop threads past offset 500.
+            IReadOnlyList<ArchiveThreadSummary> all = await reader
+                .SelectThreadSummariesBySpecAsync(ArchiveSearchRequest.Create(new ArchiveSearchSpec()), token)
+                .ConfigureAwait(false);
+            summaries.AddRange(all);
+            if (summaries.Count > 0)
+                progress?.Report(new(ArchiveTransferExportPhase.Counting, summaries.Count, summaries.Count));
         }
         else
         {
