@@ -301,7 +301,7 @@ internal sealed class SchedulerProfile : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        try { if (Queue != null) await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
+        try { if (Queue != null) await Queue.DisposeAsync().AsTask().WaitAsync(TestWait.Timeout); }
         finally
         {
             _client?.Dispose();

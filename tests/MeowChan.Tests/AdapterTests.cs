@@ -112,7 +112,7 @@ public sealed class AdapterTests
         _ = provider.GetBoard(new Uri(boardUrl));
         Assert.Equal(0, handler.TotalRequests);
         Assert.Same(client, provider.GetHttpClient());
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
 
         AdmissionResult firstThread = await registry.AddAsync(threadUrl);
@@ -145,7 +145,7 @@ public sealed class AdapterTests
         using HttpClient client = new HttpClient(handler);
         IImageBoard four = Provider(false, client);
         IImageBoard eight = Provider(true, client);
-        DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(1, 1024 * 1024);
         await using Registry registry = new Registry([four, eight], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         try
         {
@@ -254,7 +254,7 @@ public sealed class AdapterTests
         using AdapterHandler handler = new() { IncludeMedia = true, UseSharedOriginalFilename = true };
         using HttpClient client = new(handler);
         IImageBoard provider = Provider(eightKun, client);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600);
         AdmissionResult result = await registry.AddAsync(ThreadUrl(eightKun));
         AsyncStepGate clock = Assert.IsAssignableFrom<IManualThread>(result.Thread).Clock;

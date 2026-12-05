@@ -232,7 +232,7 @@ public sealed class WorkChangeAndHostRecoveryTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"posts":[{"no":123}]}""") });
         });
         using StubImageBoard provider = new(handler);
-        DownloadQueue queue = new(1, 1024 * 1024)
+        await using DownloadQueue queue = new(1, 1024 * 1024)
         {
             AdaptiveRecheck = new(10, 60, 900) { FollowUpJitter = TimeSpan.FromSeconds(30), JitterSample = () => 1.0 }
         };

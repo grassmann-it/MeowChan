@@ -570,7 +570,7 @@ public sealed class DownloadQueueRangeRetryTests
 
         private async Task CloseQueueAsync()
         {
-            await Queue.StopAllAsync();
+            await Queue.DisposeAsync();
             await _epoch.Close();
             _epoch.Dispose();
             _board.Dispose();

@@ -51,7 +51,7 @@ public sealed class ValidatorRestartTests(ITestOutputHelper output)
             await using SourceAdapterTests.TestWorker worker = new((request, operation, token) => plugin.ReadThreadAsync(request,
                 new PluginCallContext(null!, new OperationHttp(host, operation), null!, null!, null!), token));
             using PluginSourceImageBoard provider = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));
-            DownloadQueue scheduled = new(1, 1 << 20);
+            await using DownloadQueue scheduled = new(1, 1 << 20);
             await scheduled.SetPausedAsync(true);
             await using Registry registry = new([provider], scheduled, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
@@ -62,7 +62,7 @@ public sealed class ValidatorRestartTests(ITestOutputHelper output)
                     Assert.Equal(AdmissionStatus.Added, (await registry.AddAsync($"https://boards.4chan.org/g/thread/{id}")).Status);
 
             Assert.Equal(watches, registry.Threads.Count);
-            DownloadQueue manual = new(1, 1 << 20, timeProvider: clock);
+            await using DownloadQueue manual = new(1, 1 << 20, timeProvider: clock);
             try
             {
                 foreach (IThread thread in registry.Threads)

@@ -24,7 +24,8 @@ public sealed class PublicStandaloneStartupRaceTests
         using CancellationTokenSource cancellation = new();
         ProbeProvider provider = new();
         GatedSessionStore store = new(Snapshot(profile.Path));
-        Registry registry = CreateRegistry(profile.Path, provider, store);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Registry registry = CreateRegistry(profile.Path, provider, store, queue);
         Task? startup = null;
         Task? stopping = null;
         try
@@ -86,7 +87,8 @@ public sealed class PublicStandaloneStartupRaceTests
         cancellation.Cancel();
         ProbeProvider provider = new();
         GatedSessionStore store = new(Snapshot(profile.Path));
-        Registry registry = CreateRegistry(profile.Path, provider, store);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Registry registry = CreateRegistry(profile.Path, provider, store, queue);
         Task? startup = null;
         try
         {
@@ -124,7 +126,8 @@ public sealed class PublicStandaloneStartupRaceTests
         ProbeProvider provider = new();
         IOException failure = new("Synthetic session load failure after startup claim.");
         GatedSessionStore store = new(Snapshot(profile.Path), failure);
-        Registry registry = CreateRegistry(profile.Path, provider, store);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Registry registry = CreateRegistry(profile.Path, provider, store, queue);
         Task? startup = null;
         try
         {
@@ -164,7 +167,8 @@ public sealed class PublicStandaloneStartupRaceTests
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         ProbeProvider provider = new();
         GatedSessionStore store = new(Snapshot(profile.Path));
-        Registry registry = CreateRegistry(profile.Path, provider, store);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
+        Registry registry = CreateRegistry(profile.Path, provider, store, queue);
         Task? startup = null;
         try
         {
@@ -190,7 +194,8 @@ public sealed class PublicStandaloneStartupRaceTests
         Assert.Equal(new[] { BoardUrl }, (await independent.LoadAsync().WaitAsync(Watchdog)).Snapshot.BoardUrls);
 
         ProbeProvider successorProvider = new();
-        Registry successor = CreateRegistry(profile.Path, successorProvider, independent);
+        await using DownloadQueue successorQueue = new(1, 1024 * 1024);
+        Registry successor = CreateRegistry(profile.Path, successorProvider, independent, successorQueue);
         try
         {
             // Deliberately NOT StartAsync: the already-Ready lease uses the public
@@ -207,8 +212,8 @@ public sealed class PublicStandaloneStartupRaceTests
         }
     }
 
-    private static Registry CreateRegistry(string root, ProbeProvider provider, ISessionStore store)
-        => new(new[] { provider }, new DownloadQueue(1, 1024 * 1024), root,
+    private static Registry CreateRegistry(string root, ProbeProvider provider, ISessionStore store, DownloadQueue queue)
+        => new(new[] { provider }, queue, root,
             TimeSpan.FromMinutes(1), 60, sessionStore: store);
 
     private static SessionSnapshot Snapshot(string root) => new()

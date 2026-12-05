@@ -34,7 +34,7 @@ public sealed class RegistryCompletionSignalTests
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         WorkStateStore store = new(directory.Path, lease);
         using StubImageBoard board = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         await registry.StartAsync(lease);
         ProbeThread thread = Assert.IsType<ProbeThread>((await registry.AddAsync(Url)).Thread);

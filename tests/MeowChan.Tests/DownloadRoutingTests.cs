@@ -42,7 +42,7 @@ public sealed partial class DownloadRoutingTests
         string oldPath = StorageLayout.GetMediaPath(a, id.Source, id.Board, "123", "777", ".png");
         string newPath = StorageLayout.GetMediaPath(b, id.Source, id.Board, "123", "778", ".png");
         string stalePath = StorageLayout.GetMediaPath(a, id.Source, id.Board, "123", "778", ".png");
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([provider], queue, a, TimeSpan.FromHours(1), 60,
             persistSession: false, contentRuntime: runtime, workStore: work);
@@ -109,7 +109,7 @@ public sealed partial class DownloadRoutingTests
         await using ThreadContentRuntime runtime = new(profile.Path, lease);
         using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
         await registry.StartAsync(lease);
@@ -155,7 +155,7 @@ public sealed partial class DownloadRoutingTests
         WorkStateStore work = new(profile.Path, lease);
         using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.TargetGate.VolumeOverride = path => path == ThreadDirectory(a) ? null : DownloadVolumeIdentity.Read(path);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = new([new FourChanImageBoard(client)], queue, a, TimeSpan.FromHours(1), 60,
@@ -209,7 +209,7 @@ public sealed partial class DownloadRoutingTests
         {
             WorkStateStore work = new(profile.Path, lease);
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
-            DownloadQueue queue = new(3, 1L << 30);
+            await using DownloadQueue queue = new(3, 1L << 30);
             queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
                 path == ThreadDirectory(a) && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
             await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
@@ -241,7 +241,7 @@ public sealed partial class DownloadRoutingTests
         {
             WorkStateStore work = new(profile.Path, lease);
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
-            DownloadQueue queue = new(3, 1L << 30);
+            await using DownloadQueue queue = new(3, 1L << 30);
             queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
                 path == ThreadDirectory(a) && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
             await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
@@ -323,7 +323,7 @@ public sealed partial class DownloadRoutingTests
         {
             WorkStateStore work = new(profile.Path, lease);
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
-            DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+            await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
             queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
             await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
             await registry.StartAsync(lease);
@@ -344,7 +344,7 @@ public sealed partial class DownloadRoutingTests
         {
             WorkStateStore work = new(profile.Path, lease);
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
-            DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+            await using DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
             int replaced = 1;
             queue.TargetGate.VolumeOverride = path => path == ThreadDirectory(a) && Volatile.Read(ref replaced) == 1
                 ? "exposed-parent" : DownloadVolumeIdentity.Read(path);
@@ -394,7 +394,7 @@ public sealed partial class DownloadRoutingTests
         await new SessionStore(profile.Path, lease).SaveAsync(new SessionSnapshot { ThreadUrls = [Url] });
         using RoutingTransport transport = new([777, 778, 779], (_, _) => Task.FromResult(HttpStatusCode.OK));
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new(2, 1L << 30);
+        await using DownloadQueue queue = new(2, 1L << 30);
         queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
         await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
         await registry.StartAsync(lease);

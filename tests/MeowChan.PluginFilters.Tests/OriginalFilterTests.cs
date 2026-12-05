@@ -809,7 +809,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         DownloadItem item = await h.ItemAsync(new() { ["orientation"] = "portrait" });
         await h.Content.BindAsync(h.Thread, h.Root.Path, restored: false);
         WorkStateStore work = new(h.Root.Path, h.Profile);
-        DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
+        await using DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
         await using Registry registry = new(Array.Empty<IImageBoard>(), queue, h.Root.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, contentRuntime: h.Content, workStore: work);
         // Start the actual queue/runtime composition before any profile-bound producer work.
@@ -830,7 +830,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         finally { await queue.StopAllAsync(); await registry.StopAsync(); }
         ContentThread restored = new(h.Thread.Board, h.Thread.ThreadUri);
         await h.Content.BindAsync(restored, h.Root.Path, restored: true);
-        DownloadQueue restarted = new(2, long.MaxValue); restarted.ConfigureWorkState(new WorkStateStore(h.Root.Path, h.Profile)); restarted.BindWork(restored, resource);
+        await using DownloadQueue restarted = new(2, long.MaxValue); restarted.ConfigureWorkState(new WorkStateStore(h.Root.Path, h.Profile)); restarted.BindWork(restored, resource);
         try { Assert.Empty(restored.MediaFailures); Assert.Equal(0, restarted.RequestMediaRetry(restored)); await restarted.WaitForIdleAsync(); Assert.Equal(1, h.Transfers); }
         finally { await restarted.StopAllAsync(); }
     }
@@ -842,7 +842,7 @@ public sealed class OriginalFilterTests(ITestOutputHelper output)
         DownloadItem item = await h.ItemAsync(new());
         await h.Content.BindAsync(h.Thread, h.Root.Path, restored: false);
         WorkStateStore work = new(h.Root.Path, h.Profile); DateTimeOffset end = DateTimeOffset.UtcNow.AddHours(-2);
-        DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
+        await using DownloadQueue queue = new(2, long.MaxValue); queue.ConfigureWorkState(work);
         await using Registry registry = new(Array.Empty<IImageBoard>(), queue, h.Root.Path, TimeSpan.FromMinutes(1), 60,
             persistSession: false, contentRuntime: h.Content, workStore: work);
         // Finish real startup before installing the archived repair intent; do not activate a Registry watch.

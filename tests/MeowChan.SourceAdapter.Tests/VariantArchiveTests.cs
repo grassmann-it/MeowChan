@@ -29,12 +29,13 @@ public sealed class VariantArchiveTests
         await using (PluginWorkerManager manager = new())
         {
             await using IPluginWorkerClient worker = await manager.StartAsync(launch, artifact, configuration, new NoServices());
-            using HttpClient media = new(new Images());
+            using Images mediaHandler = new();
+            using HttpClient media = new(mediaHandler, disposeHandler: false);
             using PluginSourceImageBoard source = new(description, "variants", _ => Task.FromResult(worker), media);
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
             await registry.StartAsync(lease);
@@ -48,7 +49,7 @@ public sealed class VariantArchiveTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard source = new(description, "variants", _ => throw new Exception("No worker on terminal restore"));
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);

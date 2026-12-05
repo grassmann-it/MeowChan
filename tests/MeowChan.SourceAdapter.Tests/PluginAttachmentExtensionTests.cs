@@ -24,15 +24,16 @@ public sealed class PluginAttachmentExtensionTests
         await using ThreadContentRuntime content = new(profile.Path, lease);
         await content.InitializeAsync();
         PluginDescription description = new FourChanPlugin().Describe();
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(
             new PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
                 new Uri("https://boards.4chan.org/g/thread/123"), "Extension fixture", SourceThreadState.Active,
                 [new SourcePost("123", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments, Text: "body", TextFormat: SourceTextFormat.PlainText,
                     Attachments: [new SourceAttachment(0, "456", Url: new Uri("https://i.4cdn.org/g/456.png"), Extension: ".png"),
                         new SourceAttachment(1, "789", Url: new Uri(badUrl))])]))), description);
-        using HttpClient media = new(new Images());
+        using Images mediaHandler = new();
+        using HttpClient media = new(mediaHandler, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"),
             TimeSpan.FromHours(1), 3600, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
         await registry.StartAsync(lease);

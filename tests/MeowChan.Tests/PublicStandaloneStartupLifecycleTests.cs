@@ -57,7 +57,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
         using StubImageBoard provider = new();
         LifecycleThread thread = new(provider.Board, new Uri(Url("123")));
         provider.ThreadFactory = _ => thread;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         AsyncGate gap = new();
         int hookCalls = 0;
@@ -149,7 +149,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             }
         };
         provider.ThreadFactory = uri => uri.AbsoluteUri == Url("123") ? first : second;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         TaskCompletionSource rollbackEntered = NewSignal();
         registry.BeforeProfileProducerFailureDrain = () =>
@@ -234,7 +234,7 @@ public sealed class PublicStandaloneStartupLifecycleTests
             }
         };
         provider.ThreadFactory = uri => uri.AbsoluteUri == Url("123") ? first : second;
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new([provider], queue, profile.Path, TimeSpan.FromHours(1), 3600, workStore: work);
         Task start = registry.StartAsync(lease);
         try

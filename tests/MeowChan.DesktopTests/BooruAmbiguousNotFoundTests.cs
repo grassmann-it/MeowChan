@@ -28,7 +28,7 @@ public sealed class BooruAmbiguousNotFoundTests
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
         BooruCatalogStore catalog = new(root.Path, lease);
         catalog.Read();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             queue.ConfigureWorkState(new WorkStateStore(root.Path, lease));
@@ -109,7 +109,7 @@ public sealed class BooruAmbiguousNotFoundTests
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
         BooruCatalogStore catalog = new(root.Path, lease);
         catalog.Read();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         try
         {
             queue.ConfigureWorkState(new WorkStateStore(root.Path, lease));

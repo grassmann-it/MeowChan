@@ -44,7 +44,7 @@ public sealed class OpaqueIdentityTests
             using Images images = new();
             using HttpClient media = new(images, disposeHandler: false);
             using PluginSourceImageBoard source = new(description, sourceId, _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
@@ -72,7 +72,7 @@ public sealed class OpaqueIdentityTests
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
             using PluginSourceImageBoard source = new(description, sourceId, _ => throw new Exception("Terminal restore cannot acquire a worker"));
-            DownloadQueue queue = new(2, 1048576);
+            await using DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
                 new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
@@ -119,7 +119,7 @@ public sealed class OpaqueIdentityTests
             (request, _, _) => Task.FromResult<CatalogReadResult>(new CatalogSnapshot(new SourceCatalogSnapshot(request.Board,
                 Array.Empty<SourceThreadReference>(), true))));
         using PluginSourceImageBoard source = new(description, "safe-source", _ => Task.FromResult<IPluginWorkerClient>(worker));
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, profile.Path, TimeSpan.FromHours(1), 3600);
         const string boardId = "../board/雪";
         AdmissionResult admitted = await registry.AddAsync(source.Router.Canonical(SourceResourceKind.Board, boardId).AbsoluteUri);
@@ -160,7 +160,7 @@ public sealed class OpaqueIdentityTests
         using Images images = new();
         using HttpClient media = new(images, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
-        DownloadQueue queue = new(1, 1048576);
+        await using DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600);
         AdmissionResult admitted = await registry.AddAsync(canonical.AbsoluteUri);
         await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == 1);

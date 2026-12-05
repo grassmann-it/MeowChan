@@ -10,7 +10,7 @@ public sealed class LifetimeCancellationTests
     {
         using TempDirectory directory = new();
         using StubImageBoard provider = new();
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource releaseCleanup = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -125,7 +125,7 @@ public sealed class LifetimeCancellationTests
                 }
             }
         };
-        DownloadQueue queue = new(2, 1024 * 1024);
+        await using DownloadQueue queue = new(2, 1024 * 1024);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60);
         try
         {

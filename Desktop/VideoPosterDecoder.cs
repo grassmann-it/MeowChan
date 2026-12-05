@@ -102,6 +102,7 @@ internal static class VideoPosterDecoder
         private Task? _dispose;
         private readonly VideoCleanupWatch _cleanupWatch = new("video.poster.cleanup");
         private readonly VideoPosterAttemptDiagnostics? _diagnostics;
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "The scrub session owns and disposes this borrowed context. DecodeCoreAsync holds its usage guard until this decoder is disposed.")]
         private readonly VideoDecodeContext? _context;
         private bool _ownsEngine = true;
         private LibVLC? _engine;

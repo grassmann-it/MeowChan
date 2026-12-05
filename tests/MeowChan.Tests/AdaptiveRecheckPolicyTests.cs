@@ -53,7 +53,7 @@ public sealed class AdaptiveRecheckPolicyTests
             return Task.FromResult(response);
         });
         using StubImageBoard provider = new(handler);
-        DownloadQueue queue = new(1, 1024 * 1024);
+        await using DownloadQueue queue = new(1, 1024 * 1024);
         if (adaptive) queue.AdaptiveRecheck = new(10, 60, 900);
         ClockedThread thread = new(provider.Board);
         try

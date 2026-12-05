@@ -39,7 +39,7 @@ public sealed class OfficialCatalogEndgameTests
             });
         using PluginSourceImageBoard provider = new(description, source, _ => Task.FromResult<IPluginWorkerClient>(worker));
         var board = (BaseBoard)provider.GetBoard(new Uri(eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/"));
-        var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock);
+        await using var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock);
         var adaptiveType = typeof(DownloadQueue).GetProperty("AdaptiveRecheck", BindingFlags.Instance | BindingFlags.NonPublic)!;
         adaptiveType.SetValue(queue, Activator.CreateInstance(adaptiveType.PropertyType,
             BindingFlags.Instance | BindingFlags.NonPublic, null, [10, 60, 900], null));

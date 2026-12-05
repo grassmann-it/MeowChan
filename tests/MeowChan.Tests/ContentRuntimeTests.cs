@@ -35,7 +35,7 @@ public sealed class ContentRuntimeTests
         await runtime.InitializeAsync();
         await runtime.Rules.SaveAsync(new[] { new MediaRule(MediaRuleScope.Global,
             types: new MediaTypeSelection(MediaTypeSelectionMode.Selected, new[] { ".png" })) });
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = Registry(client, queue, Path.Combine(profile.Path, "media"), runtime);
         await registry.StartAsync(lease);
         IThread thread = (await registry.AddAsync(Url)).Thread!;
@@ -65,7 +65,7 @@ public sealed class ContentRuntimeTests
             await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
             await runtime.InitializeAsync();
             await runtime.Rules.SaveAsync(new[] { new MediaRule(MediaRuleScope.Global, types: new MediaTypeSelection(MediaTypeSelectionMode.Selected)) });
-            DownloadQueue queue = new DownloadQueue(2, 1L << 30);
+            await using DownloadQueue queue = new DownloadQueue(2, 1L << 30);
             await using Registry registry = Registry(client, queue, output, runtime);
             await registry.StartAsync(lease);
             IThread thread = (await registry.AddAsync(Url)).Thread!;
@@ -89,7 +89,7 @@ public sealed class ContentRuntimeTests
         {
             await using ThreadContentRuntime runtime = new ThreadContentRuntime(profile.Path, lease);
             await runtime.InitializeAsync();
-            DownloadQueue queue = new DownloadQueue(2, 1L << 30);
+            await using DownloadQueue queue = new DownloadQueue(2, 1L << 30);
             await using Registry registry = Registry(client, queue, output, runtime);
             await registry.StartAsync(lease);
             IThread restored = (await registry.AddAsync(Url)).Thread!;
@@ -118,7 +118,7 @@ public sealed class ContentRuntimeTests
         Sql(profile.Path, "CREATE TRIGGER fail_capture BEFORE INSERT ON archive_posts BEGIN SELECT RAISE(ABORT, 'Fixture capture failure'); END;");
         using ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "retained", 777)) };
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = Registry(client, queue, Path.Combine(profile.Path, "media"), runtime);
         await registry.StartAsync(lease);
         IThread thread = (await registry.AddAsync(Url)).Thread!;
@@ -153,7 +153,7 @@ public sealed class ContentRuntimeTests
         await runtime.InitializeAsync();
         using ContentTransport transport = new ContentTransport { Json = ThreadJson(Post(123, "previous watch", 777)) };
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new FourChanImageBoard(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, sessions, contentRuntime: runtime);
         await registry.StartAsync(lease);
@@ -184,7 +184,7 @@ public sealed class ContentRuntimeTests
                 new { no = 124, com = "text only" })
         };
         using HttpClient client = new(transport, disposeHandler: false);
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30);
         await using Registry registry = new Registry(new IImageBoard[] { new EightKunImageBoard(client) }, queue,
             Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 60, persistSession: false, contentRuntime: runtime);
         await registry.StartAsync(lease);

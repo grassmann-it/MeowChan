@@ -28,7 +28,7 @@ public sealed class QueueDurableCommitIsolationTests
         using StubImageBoard provider = StubImageBoardFactory.Create((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         { Content = new ByteArrayContent([1, 3, 5, 7, 9]) }));
         ProbeThread thread = new(provider.Board, new Uri(url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         Task<bool> admission = Task.CompletedTask.ContinueWith(_ => queue.TryEnqueue(new DownloadItem(
@@ -82,7 +82,7 @@ public sealed class QueueDurableCommitIsolationTests
         using StubImageBoard provider = StubImageBoardFactory.Create((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         { Content = new ByteArrayContent([1]) }));
         ProbeThread thread = new(provider.Board, new Uri(url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store);
         queue.BindWork(thread, owner);
         Task<bool> admission = Task.Factory.StartNew(() => queue.TryEnqueue(new DownloadItem(

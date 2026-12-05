@@ -14,7 +14,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using BodyGateHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(configured, 10 * 1024 * 1024);
+        await using DownloadQueue queue = new(configured, 10 * 1024 * 1024);
         try
         {
             IThread[] threads = Enumerable.Range(1, 25).Select(id => Thread(board, id)).ToArray();
@@ -96,7 +96,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new();
         using GatedMediaHandler handler = new();
         using StubImageBoard board = new(handler);
-        DownloadQueue queue = new(configured, 10 * 1024 * 1024);
+        await using DownloadQueue queue = new(configured, 10 * 1024 * 1024);
         int effective = Math.Min(configured, DownloadQueue.ProtectiveParallelDownloadsCeiling);
         long allocatedBefore = GC.GetTotalAllocatedBytes();
         Stopwatch elapsed = Stopwatch.StartNew();

@@ -161,7 +161,7 @@ public sealed class DownloadWorkerTests
             Path.Combine(directory.Path, "second", "456.bin"), board, first.Thread, first.MediaIdentifier,
             first.ExpectedSize, first.ExpectedMd5, first.OriginalFileName);
         MediaStore store = new MediaStore();
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30, store);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30, store);
         try
         {
             Assert.True(queue.TryEnqueue(first));
@@ -482,7 +482,7 @@ public sealed class DownloadWorkerTests
             Path.Combine(directory.Path, "1", "stall.bin"), board, firstThread, "stall");
         DownloadItem second = new DownloadItem(new Uri("https://stub.test/media/next.bin"),
             Path.Combine(directory.Path, "2", "next.bin"), board, secondThread, "next", Payload.Length);
-        DownloadQueue queue = new DownloadQueue(1, 1L << 30, bodyIdleTimeout: TimeSpan.FromSeconds(1), timeProvider: clock);
+        await using DownloadQueue queue = new DownloadQueue(1, 1L << 30, bodyIdleTimeout: TimeSpan.FromSeconds(1), timeProvider: clock);
         try
         {
             Assert.True(queue.TryEnqueue(first));

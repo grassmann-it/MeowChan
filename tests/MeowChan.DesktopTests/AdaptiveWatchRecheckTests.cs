@@ -78,7 +78,7 @@ public sealed class AdaptiveWatchRecheckTests
         using var client = new HttpClient(transport, disposeHandler: false);
         var board = new ClockedBoard(client, clock);
         var thread = new ClockedThread(board.GetBoard(new Uri("https://boards.4chan.org/g/")), new Uri(ThreadUrl), clock);
-        var queue = new DownloadQueue(1, 1024 * 1024, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
+        await using var queue = new DownloadQueue(1, 1024 * 1024, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
         int[] expectedSeconds = [60, 10, 20, 40, 80, 160, 320, 640, 900, 900, 1800, 20, 40];
         try
         {

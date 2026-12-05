@@ -12,7 +12,7 @@ namespace MeowChan.DesktopTests;
 public sealed class BooruSearchMemoryDialogTests
 {
     [Fact]
-    public void A latePinKeepsAChangedDraftAndTheUsersNewFocus() => BooruComponentDispatcher.Run(async () =>
+    public void ALatePinKeepsAChangedDraftAndTheUsersNewFocus() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();

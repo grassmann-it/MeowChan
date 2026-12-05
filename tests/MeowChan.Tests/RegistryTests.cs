@@ -14,7 +14,7 @@ public sealed class RegistryTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
         await using Registry registry = CreateRegistry(provider, queue, directory.Path);
         TaskCompletionSource changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         registry.StateChanged += () => changed.TrySetResult();
@@ -38,7 +38,7 @@ public sealed class RegistryTests
     {
         using TempDirectory directory = new TempDirectory();
         using StubImageBoard provider = new StubImageBoard();
-        DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
+        await using DownloadQueue queue = new DownloadQueue(2, 1024 * 1024);
         ConcurrentBag<ProbeThread> createdThreads = new ConcurrentBag<ProbeThread>();
         provider.ThreadFactory = uri =>
         {

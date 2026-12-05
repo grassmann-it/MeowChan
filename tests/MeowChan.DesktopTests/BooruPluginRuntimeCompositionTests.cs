@@ -47,7 +47,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
@@ -66,7 +66,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         FakeTimeProvider clock = new();
         StageDanbooru(profile.Path);
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
@@ -109,7 +109,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         FakeTimeProvider clock = new();
         StageDanbooru(profile.Path);
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
@@ -201,7 +201,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         using AccountTransport network = new();
         FakeTimeProvider clock = new();
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile, lease, config, queue, Serilog.Core.Logger.None,
@@ -248,7 +248,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         GelbooruClock clock = new();
         using GelbooruTransport network = new(clock);
         Config config = new();
-        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        await using DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,

@@ -58,7 +58,7 @@ public sealed class WorkStateTransitionTests
         MediaWork b = Work(Item(board, thread, directory.Path, "b")) with { Status = MediaWorkStatus.NeedsIntervention };
         inner.CommitMedia(a);
         SnapshotStore store = new(inner);
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
         try
         {
@@ -91,7 +91,7 @@ public sealed class WorkStateTransitionTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
         });
         ProbeThread thread = new(board.Board, new Uri(Url));
-        DownloadQueue queue = new(1, 1L << 30, 4);
+        await using DownloadQueue queue = new(1, 1L << 30, 4);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (!memory) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
@@ -147,7 +147,7 @@ public sealed class WorkStateTransitionTests
         ProbeThread thread = new(board.Board, new Uri(Url));
         DownloadItem a = Item(board, thread, directory.Path, "a");
         DownloadItem b = Item(board, thread, directory.Path, "b");
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (!memory) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
@@ -199,7 +199,7 @@ public sealed class WorkStateTransitionTests
             }
             File.Move(from, to, overwrite);
         });
-        DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
+        await using DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (!memory) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
@@ -265,7 +265,7 @@ public sealed class WorkStateTransitionTests
         });
         ProbeThread old = new(board.Board, new Uri(Url));
         ProbeThread next = new(board.Board, new Uri(Url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         if (!memory) lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(old, first);
@@ -318,7 +318,7 @@ public sealed class WorkStateTransitionTests
             }
             File.Move(from, to, overwrite);
         });
-        DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
+        await using DownloadQueue queue = new(1, 1L << 30, mediaStore: mediaStore);
         await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         registry.BeforeCompletionScan = () =>
         {
@@ -398,7 +398,7 @@ public sealed class WorkStateTransitionTests
             entered.TrySetResult();
             if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("Restore gate not released.");
         });
-        DownloadQueue queue = new(1, 1L << 30, mediaStore: restoring);
+        await using DownloadQueue queue = new(1, 1L << 30, mediaStore: restoring);
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
         try
         {
@@ -425,7 +425,7 @@ public sealed class WorkStateTransitionTests
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         RecordingStore store = new(new WorkStateStore(directory.Path, lease));
         using StubImageBoard board = new();
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([board], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
         ProbeThread first = Assert.IsType<ProbeThread>((await registry.AddAsync(Url)).Thread);
         string other = "https://stub.test/g/thread/456";
@@ -448,7 +448,7 @@ public sealed class WorkStateTransitionTests
         WorkResource owner = Owner(store, directory.Path);
         using StubImageBoard board = new();
         ProbeThread thread = new(board.Board, new Uri(Url));
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);
         int quarantines = 0;
         queue.PersistenceFailed += _ => Interlocked.Increment(ref quarantines);
@@ -499,7 +499,7 @@ public sealed class WorkStateTransitionTests
             WorkResource other = store.CommitIntent(owner with { Url = $"https://stub.test/g/thread/{1000 + i}" });
             store.CommitMedia(Work(Item(board, thread, directory.Path, "a")) with { ResourceUrl = other.Url });
         }
-        DownloadQueue queue = new(1, 1L << 30);
+        await using DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
         lease.Admission.CompleteStartup();
         queue.ConfigureWorkState(store); queue.BindWork(thread, owner);

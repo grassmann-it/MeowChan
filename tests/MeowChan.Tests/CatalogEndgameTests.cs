@@ -47,7 +47,7 @@ public sealed class CatalogEndgameTests
     {
         using TempDirectory folder = new();
         BudgetTime clock = new();
-        var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(15, 60, 900) };
+        await using var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(15, 60, 900) };
         using DelegateHandler transport = new((_, _) => throw new InvalidOperationException("No provider HTTP."));
         using HttpClient client = new(transport, disposeHandler: false);
         var provider = new FourChanImageBoard(client);
@@ -97,7 +97,7 @@ public sealed class CatalogEndgameTests
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
         var board = (BaseBoard)provider.GetBoard(new Uri(eightKun ? "https://8kun.top/g/" : "https://boards.4chan.org/g/"));
         BudgetTime clock = new();
-        var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
+        await using var queue = new DownloadQueue(1, 1 << 20, timeProvider: clock) { AdaptiveRecheck = new(10, 60, 900) };
         board.AttachSessionQueue(queue);
         List<ObservedCatalogPages?> observations = new();
         board.CatalogPagesChanged = observations.Add;
@@ -141,7 +141,7 @@ public sealed class CatalogEndgameTests
         });
         using HttpClient client = new(transport, disposeHandler: false);
         IImageBoard provider = eightKun ? new EightKunImageBoard(client) : new FourChanImageBoard(client);
-        var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
+        await using var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
         await using var registry = new Registry([provider], queue, folder.Path, TimeSpan.FromMinutes(15), 900);
         IThread g = (await registry.AddAsync(providerRoot + "g" + threadSuffix)).Thread!;
         IThread a = (await registry.AddAsync(providerRoot + "a" + threadSuffix)).Thread!;
@@ -191,7 +191,7 @@ public sealed class CatalogEndgameTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
         });
         using HttpClient client = new(transport, disposeHandler: false);
-        var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
+        await using var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
         await using var registry = new Registry([new FourChanImageBoard(client)], queue, folder.Path,
             TimeSpan.FromMinutes(15), 900, contentRuntime: content);
         await registry.StartAsync(lease);

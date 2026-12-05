@@ -12,7 +12,7 @@ public sealed partial class DownloadQueueTests
         using TempDirectory directory = new TempDirectory();
         GatedMediaHandler handler = new GatedMediaHandler();
         using StubImageBoard board = new StubImageBoard(handler);
-        DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
+        await using DownloadQueue queue = new DownloadQueue(1, UnthrottledBandwidth, maxPendingDownloads: 1);
         try
         {
             Assert.True(queue.TryEnqueue(CreateItem(board, Thread(board, 1), directory, "1/active.bin", "active")));

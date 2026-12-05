@@ -47,6 +47,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     private readonly Registry _registry;
     private readonly ThreadContentRuntime _content;
     private readonly ILogger _logger;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "Engine shutdown awaits disposal of the download queue, and DisposeAsync joins that shutdown. Constructor failure disposes the local queue.")]
     private readonly DownloadQueue _downloadQueue;
     private readonly CancellationTokenSource _startupCancellation = new CancellationTokenSource();
     internal PluginSession? Plugins { get; }
@@ -219,7 +220,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             try
             {
-                TryCleanup("download queue", () => queue?.StopAll());
+                TryCleanup("download queue", () => queue?.DisposeAsync().AsTask().GetAwaiter().GetResult());
+                TryCleanup("folder sources", () => StopFolderSourcesAsync().GetAwaiter().GetResult());
                 // The probe may already be running describe workers and writing its cache.
                 TryCleanup("startup cancellation", _startupCancellation.Cancel);
                 TryCleanup("plugin session", () => Plugins?.DisposeAsync().AsTask().GetAwaiter().GetResult());
@@ -1004,7 +1006,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Task startupCanceled = _startupCancellation.CancelAsync();
         // Danbooru watchers stop first, while the shared queue still runs and the profile still accepts writes.
         Task booruStopped = await StopBooruBeforeQueueAsync().ConfigureAwait(false);
-        Task queueStopped = _downloadQueue.StopAllAsync();
+        Task queueStopped = _downloadQueue.DisposeAsync().AsTask();
         RetireSourceMediaIntegrityPolicies();
         List<Exception> errors = new();
         async Task Drain(Task task)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -26,9 +27,12 @@ internal sealed partial class DesktopSessionHost
 {
     private readonly object _folderSourceSync = new();
     private FolderSourceCatalog? _folderSourceCatalog;
+    [SuppressMessage("Usage", "CA2213", Justification = "StopFolderSourcesAsync disposes the hasher after draining scans. DisposeAsync joins engine shutdown, which awaits that method.")]
     private FolderSourceHasher? _folderSourceHasher;
     private IDisposable? _folderSourceManifests;
+    [SuppressMessage("Usage", "CA2213", Justification = "StopFolderSourcesAsync seals entry, drains existing users and disposes the gate. DisposeAsync joins that engine shutdown.")]
     private readonly SemaphoreSlim _folderSourceScanGate = new(1, 1);
+    [SuppressMessage("Usage", "CA2213", Justification = "StopFolderSourcesAsync cancels the lifetime and disposes it in finally. DisposeAsync joins that engine shutdown.")]
     private CancellationTokenSource? _folderSourceLifetime;
     private Guid? _folderSourceScanning;
     private FolderSourceScanProgress? _folderSourceScanProgress;
@@ -176,20 +180,26 @@ internal sealed partial class DesktopSessionHost
             (manifests, rescan, notify) = (_folderSourceManifests, _folderSourceRescanTimer, _folderSourceNotify);
             _folderSourceManifests = null;
         }
-        _folderSourceLifetime?.Cancel();
-        rescan?.Dispose();
-        notify?.Dispose();
-        // The stop flag prevents any new waiters. Drain requests that already entered before disposing the gate.
-        await _folderSourceScanGate.WaitAsync().ConfigureAwait(false);
-        _folderSourceScanGate.Dispose();
         try
         {
-            if (_folderSourceHasher != null) await _folderSourceHasher.DisposeAsync().ConfigureAwait(false);
+            _folderSourceLifetime?.Cancel();
         }
         finally
         {
-            manifests?.Dispose();
-            _folderSourceLifetime?.Dispose();
+            try
+            {
+                rescan?.Dispose();
+                notify?.Dispose();
+                // The stop flag prevents new waiters. Drain requests that already entered before disposing the gate.
+                await _folderSourceScanGate.WaitAsync().ConfigureAwait(false);
+                _folderSourceScanGate.Dispose();
+                if (_folderSourceHasher != null) await _folderSourceHasher.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                try { manifests?.Dispose(); }
+                finally { _folderSourceLifetime?.Dispose(); }
+            }
         }
     }
 

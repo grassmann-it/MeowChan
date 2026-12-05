@@ -34,7 +34,7 @@ public sealed class LoggerRoutingTests
             using TempDirectory directory = new TempDirectory();
             using StubImageBoard provider = new StubImageBoard();
             ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
-            DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
+            await using DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
             queue.UpdateMaxBandwidth(long.MaxValue - 1);
             Assert.True(queue.TryEnqueue(CreateItem(provider, thread, directory.Path, "silent")));
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
@@ -74,8 +74,8 @@ public sealed class LoggerRoutingTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         ProbeThread firstThread = new ProbeThread(firstProvider.Board, new Uri("https://stub.test/g/thread/123"));
         ProbeThread secondThread = new ProbeThread(secondProvider.Board, new Uri("https://stub.test/g/thread/456"));
-        DownloadQueue firstQueue = new DownloadQueue(1, long.MaxValue, logger: firstLogger);
-        DownloadQueue secondQueue = new DownloadQueue(1, long.MaxValue, logger: secondLogger);
+        await using DownloadQueue firstQueue = new DownloadQueue(1, long.MaxValue, logger: firstLogger);
+        await using DownloadQueue secondQueue = new DownloadQueue(1, long.MaxValue, logger: secondLogger);
         firstQueue.UpdateMaxBandwidth(long.MaxValue - 1);
         Assert.True(firstQueue.TryEnqueue(CreateItem(firstProvider, firstThread, directory.Path, "first")));
         Assert.True(secondQueue.TryEnqueue(CreateItem(secondProvider, secondThread, directory.Path, "second")));
@@ -154,9 +154,10 @@ public sealed class LoggerRoutingTests
     {
         using TempDirectory directory = new TempDirectory();
         TaskCompletionSource<HttpResponseMessage> download = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using HttpResponseMessage body = new(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
         using StubImageBoard provider = StubImageBoardFactory.Create((_, _) => download.Task);
         ProbeThread thread = new ProbeThread(provider.Board, new Uri("https://stub.test/g/thread/123"));
-        DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
+        await using DownloadQueue queue = new DownloadQueue(1, long.MaxValue);
         using ManualResetEventSlim release = new ManualResetEventSlim(false);
         TaskCompletionSource blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -174,7 +175,7 @@ public sealed class LoggerRoutingTests
         {
             Assert.True(queue.TryEnqueue(CreateItem(provider, thread, directory.Path, "event")));
             await Task.WhenAll(blocked.Task, healthy.Task).WaitAsync(TestWait.Timeout);
-            download.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+            download.SetResult(body);
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
             Assert.False(returned.Task.IsCompleted);
@@ -185,7 +186,7 @@ public sealed class LoggerRoutingTests
             queue.StateChanged -= blockingObserver;
             queue.StateChanged -= healthyObserver;
             if (!download.Task.IsCompleted)
-                download.SetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
+                download.SetResult(body);
             release.Set();
             if (blocked.Task.IsCompleted) await returned.Task.WaitAsync(TestWait.Timeout);
             await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
