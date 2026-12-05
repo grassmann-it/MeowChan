@@ -885,37 +885,7 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
     private async Task RestoreContentCandidatesCoreAsync(Dictionary<string, DownloadItem> media, CancellationToken cancellationToken, bool tupleKeys)
     {
         string Key(string id, string variant) => tupleKeys || variant != "original" ? MediaKey(id, variant) : id;
-        if (_restoredFinalSnapshot != null)
-            foreach (CapturedPost post in _restoredFinalSnapshot.Posts)
-                foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
-                {
-                    if (attachment.MediaId == null || attachment.Url == null || ArchivesOnce && attachment.IsDeleted) continue;
-                    if (attachment.PlannedPath == null)
-                    {
-                        if (ArchivesOnce) ReportRejectedMedia(attachment.MediaId, attachment.Variant, null,
-                            "The frozen attachment does not have a usable destination.");
-                        continue;
-                    }
-                    DownloadItem candidate = new DownloadItem(new Uri(attachment.Url), attachment.PlannedPath,
-                        Board.ImageBoard, this, attachment.MediaId, attachment.ExpectedSize, attachment.ExpectedMd5,
-                        attachment.OriginalFileName, null, attachment.Variant)
-                    {
-                        ContentProfileLease = _content?.ProfileLease,
-                        ExpectedSha256 = attachment.ExpectedSha256, ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint,
-                        AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(_restoredFinalSnapshot.Id, new MediaProviderMetadata(
-                            attachment.MediaId, attachment.Variant, attachment.Url, attachment.OriginalFileName, attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint }),
-                        AttachmentReferences = _restoredFinalSnapshot.Posts.SelectMany(savedPost =>
-                            (savedPost.Attachments ?? Array.Empty<CapturedAttachment>()).Where(saved => saved.MediaId == attachment.MediaId
-                                && saved.Variant == attachment.Variant && saved.Url == attachment.Url && saved.ExpectedSize == attachment.ExpectedSize
-                                && saved.ExpectedMd5 == attachment.ExpectedMd5 && saved.ExpectedSha256 == attachment.ExpectedSha256
-                                && saved.ExpectedSha1 == attachment.ExpectedSha1 && saved.ProviderSizeHint == attachment.ProviderSizeHint
-                                && saved.OriginalFileName == attachment.OriginalFileName && saved.AttachmentRevisionKey != null)
-                            .Select(saved => new AttachmentRevisionReference(_restoredFinalSnapshot.Id, savedPost.PostId, saved.Position, saved.AttachmentRevisionKey!))).ToArray()
-                    };
-                    string key = Key(attachment.MediaId, attachment.Variant);
-                    if (ArchivesOnce && LatestMediaObservationWins) media[key] = candidate;
-                    else media.TryAdd(key, candidate);
-                }
+        if (_restoredFinalSnapshot is { } final) RestoreFinalMedia(final, media, tupleKeys, cancellationToken);
         if (ArchivesOnce || _content == null || _contentCandidatesRestored) return;
         IReadOnlyList<DownloadItem> restored = await _content.RestoreCandidatesAsync(this, cancellationToken).ConfigureAwait(false);
         foreach (DownloadItem item in restored) media.TryAdd(Key(item.MediaIdentifier, item.Variant), item);
