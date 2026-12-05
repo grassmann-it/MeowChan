@@ -9,7 +9,7 @@ using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop.Controls;
 
-internal sealed class GalleryToolbarPanel : GeometricCenterPanel
+internal sealed class GalleryToolbarPanel : GeometricCenterPanel, ILabelFitHost
 {
     private const double RegionGap = 8;
     private bool _wrap;
@@ -69,6 +69,10 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel
     }
 }
 
+/// <summary>
+/// Icon and label of an action whose label a panel shows only while there is room (<see cref="ILabelFitHost"/>: the gallery toolbar and
+/// the details action row). The label is measured also while hidden, so the panel knows its width without showing it first.
+/// </summary>
 internal sealed class GalleryToolbarActionContent : Panel
 {
     private const double LabelGap = 4;
@@ -83,7 +87,7 @@ internal sealed class GalleryToolbarActionContent : Panel
         Children.Add(_label);
     }
 
-    internal string Text { set => _label.Text = value; }
+    internal string Text { get => _label.Text ?? string.Empty; set => _label.Text = value; }
     internal double LabelWidth { get; private set; }
     internal bool ShowLabel
     {
@@ -101,7 +105,10 @@ internal sealed class GalleryToolbarActionContent : Panel
         if (LabelWidth != width)
         {
             LabelWidth = width;
-            this.FindAncestorOfType<GalleryToolbarPanel>()?.InvalidateMeasure();
+            // The label may be hidden, so this content's own size did not change: tell the panel that fits the labels (gallery toolbar,
+            // details action row) that the width it decides on is another one now.
+            foreach (Visual ancestor in this.GetVisualAncestors())
+                if (ancestor is ILabelFitHost and Layoutable host) { host.InvalidateMeasure(); break; }
         }
         return new Size(icon.DesiredSize.Width + (ShowLabel ? LabelWidth : 0),
             Math.Max(icon.DesiredSize.Height, _label.DesiredSize.Height));

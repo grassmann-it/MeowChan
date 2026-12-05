@@ -1436,12 +1436,6 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="Button.inspector-labeled:not(.icon-square)">
-        <Setter Property="Padding" Value="2,0" /><Setter Property="MaxWidth" Value="74" />
-    </Style>
-    <Style Selector="Button.inspector-labeled StackPanel > TextBlock">
-        <Setter Property="TextTrimming" Value="CharacterEllipsis" /><Setter Property="MaxWidth" Value="48" />
-    </Style>
     <Style Selector="ListBox.inspector-media-grid">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
     </Style>
@@ -2274,6 +2268,14 @@
         <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
         <Setter Property="MinWidth" Value="0" /><Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- detail-action (ActionLabelRow, Tom 05.12.2026): an action of a details row that shows icon and label while the row has room and
+         only its icon when it does not. Without the label it is the icon-square (16 icon, 7 + 7 padding, 1 + 1 edge = the input height),
+         with it the label follows the icon inside the same padding. The row decides which labels show; nothing here caps a width. -->
+    <Style Selector="Button.detail-action">
+        <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+        <Setter Property="MinHeight" Value="0" /><Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Padding" Value="7,0" /><Setter Property="HorizontalContentAlignment" Value="Center" /><Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <!-- HB1 tooltips: a long text wraps inside the 360 dip tooltip (ToolTipMaxWidth above) instead of running off as one line; a text
          may carry line breaks (CommandBindings.Tooltip: "Label · shortcut" on the first line, hint or reason on the second). -->

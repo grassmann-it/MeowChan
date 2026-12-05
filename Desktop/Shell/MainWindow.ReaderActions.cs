@@ -41,7 +41,7 @@ public partial class MainWindow
         ToolTip.SetShowOnDisabled(InspectorReadPosts, true);
         Avalonia.Automation.AutomationProperties.SetHelpText(InspectorReadPosts, readTip);
         InspectorGallery.IsEnabled = ready;
-        InspectorHtmlExport.IsEnabled = ready;
+        InspectorHtmlExport.IsEnabled = InspectorExportAction.IsEnabled = ready;
     }
 
     private async void OnInspectorReadPosts(object? sender, RoutedEventArgs e)
@@ -63,6 +63,7 @@ public partial class MainWindow
     {
         DownloadMenuTarget? target = CaptureDownloadMenu(false);
         if (target == null || WorkspaceCommandBusy || _selectionCommandRunning) return;
-        await ExportFrozenThreadsAsync(new[] { target.Lead }, InspectorMoreActions);
+        // Focus returns to the control that opened the dialog: the row's own button, else "More" for the menu entry.
+        await ExportFrozenThreadsAsync(new[] { target.Lead }, ReferenceEquals(sender, InspectorExportAction) ? InspectorExportAction : InspectorMoreActions);
     }
 }

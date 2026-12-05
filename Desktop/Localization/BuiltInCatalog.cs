@@ -278,6 +278,8 @@ internal static class BuiltInCatalog
         ("detail.tileCount", "Maximum tiles", "Maximale Kachelzahl"),
         ("detail.tileSize", "Tile size (px)", "Kachelgröße (px)"),
         ("detail.read", "Read", "Lesen"),
+        ("detail.folder", "Folder", "Ordner"),
+        ("detail.browser", "Browser", "Browser"),
         ("detail.title", "Details", "Details"),
         ("detail.empty", "Select a thread or board to see its details.", "Einen Thread oder ein Board für Details auswählen."),
         ("detail.url", "URL", "URL"),

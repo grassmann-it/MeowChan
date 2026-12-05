@@ -341,8 +341,6 @@ public partial class MainWindow
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         RefreshCopyListUrlsButton();
-        CommandBindings.Apply(InspectorOpenFolderButton, "location.open-folder", iconOnly: true);
-        CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source", iconOnly: true);
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
@@ -563,6 +561,7 @@ public partial class MainWindow
             && (retryThread.NeedsIntervention || retryThread.HasExceptionHint);
         InspectorErrorSection.IsVisible = InspectorError.IsVisible || showRetry;
         InspectorMediaRetryButton.IsVisible = showRetry;
+        RefreshInspectorOptions(threads, showRetry);
         InspectorNextStep.IsVisible = showRetry;
         bool confirmLocation = selected is ThreadRow { Snapshot.Work.UnconfirmedTargets: > 0 };
         string retryLabel = Texts.T(confirmLocation ? "work.confirmLocation" : "work.retry");

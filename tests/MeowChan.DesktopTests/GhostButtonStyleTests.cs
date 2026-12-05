@@ -76,7 +76,12 @@ public sealed class GhostButtonStyleTests
         foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
             Assert.Contains("ghost", Classes(name));
         Assert.Contains("subtle", Classes("InspectorCheckButton"));
-        Assert.Contains("icon-square", Classes("InspectorCheckButton"));
+        // The details row shows icon and label while it has room (ActionLabelRow), so its actions are detail-action, not the fixed icon-square.
+        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorCheckButton", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
+        {
+            Assert.Contains("detail-action", Classes(name));
+            Assert.DoesNotContain("icon-square", Classes(name));
+        }
         Assert.Contains("primary", Classes("InspectorMediaRetryButton"));
         Assert.Contains(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "MenuItem"),
             item => (string?)item.Attribute(X + "Name") == "InspectorHtmlExport" && item.Ancestors(A + "MenuFlyout").Any());
