@@ -12,7 +12,7 @@ internal static class WorkCatalog
         ("work.runout", "Finishing remaining media", "Restliche Medien werden geladen"),
         ("work.confirmLocation", "Confirm storage location", "Speicherort bestätigen"),
         ("work.unconfirmedFiles", "Files with an unconfirmed storage location: {0}", "Dateien mit unbestätigtem Speicherort: {0}"),
-        ("work.confirmLocationSummary", "Confirm the download folder to check {0} files locally.", "Bestätige den Download-Ordner, um {0} Dateien lokal zu prüfen."),
+        ("work.confirmLocationSummary", "Confirm the download folder to check local files ({0}).", "Bestätige den Download-Ordner, um die lokalen Dateien zu prüfen ({0})."),
         ("work.adoptStorage", "Confirm storage location and adopt existing files", "Speicherort bestätigen und vorhandene Dateien übernehmen"),
         ("work.storagePrompt", "Use this download folder? Matching files will count as saved. Missing files will be queued for download.\n{0}", "Diesen Download-Ordner verwenden? Passende Dateien zählen als gespeichert. Fehlende Dateien werden zum Download eingeplant.\n{0}"),
         ("work.storageSelected", "Selected threads ({0})", "Ausgewählte Threads ({0})"),

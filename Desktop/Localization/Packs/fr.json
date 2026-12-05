@@ -5,7 +5,7 @@
   "strings": {
     "work.confirmLocation": "Confirmer l’emplacement de stockage",
     "work.unconfirmedFiles": "Fichiers dont l’emplacement reste à confirmer : {0}",
-    "work.confirmLocationSummary": "Confirmez le dossier de téléchargement pour vérifier {0} fichiers localement.",
+    "work.confirmLocationSummary": "Confirmez le dossier de téléchargement pour vérifier les fichiers locaux ({0}).",
     "work.adoptStorage": "Confirmer l’emplacement et reprendre les fichiers existants",
     "work.storagePrompt": "Utiliser ce dossier de téléchargement ? Les fichiers correspondants seront comptés comme enregistrés. Les fichiers manquants seront mis en file d’attente.\n{0}",
     "work.storageSelected": "Fils sélectionnés ({0})",

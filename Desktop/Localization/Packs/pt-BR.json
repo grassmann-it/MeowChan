@@ -5,7 +5,7 @@
   "strings": {
     "work.confirmLocation": "Confirmar local de armazenamento",
     "work.unconfirmedFiles": "Arquivos com local não confirmado: {0}",
-    "work.confirmLocationSummary": "Confirme a pasta de downloads para verificar {0} arquivos localmente.",
+    "work.confirmLocationSummary": "Confirme a pasta de downloads para verificar os arquivos locais ({0}).",
     "work.adoptStorage": "Confirmar local e aproveitar os arquivos existentes",
     "work.storagePrompt": "Usar esta pasta de downloads? Os arquivos correspondentes contarão como salvos. Os arquivos ausentes entrarão na fila de download.\n{0}",
     "work.storageSelected": "Tópicos selecionados ({0})",
