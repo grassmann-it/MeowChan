@@ -2,10 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
@@ -148,18 +153,23 @@ public partial class PluginsPage
         _filesSignature = signature;
 
         StackPanel choices = C<StackPanel>("PluginFileChoices");
+        StackPanel previous = C<StackPanel>("PluginOlderBuilds");
+        string? focusKey = _focusFileChoice ? entry.Key : choices.Children.Concat(previous.Children).OfType<Button>()
+            .FirstOrDefault(button => button.IsKeyboardFocusWithin)?.Tag as string;
+        _focusFileChoice = false;
         choices.Children.Clear();
         choices.Children.Add(BuildButton(top));
         if (startup != null) choices.Children.Add(BuildButton(startup));
-        StackPanel previous = C<StackPanel>("PluginOlderBuilds");
         previous.Children.Clear();
         foreach (BuildChoice choice in older) previous.Children.Add(BuildButton(choice));
 
-        if (_focusFileChoice && choices.Children.Concat(previous.Children).OfType<Button>()
-            .FirstOrDefault(button => (string?)button.Tag == entry.Key) is { } shown)
+        if (focusKey != null && choices.Children.Concat(previous.Children).OfType<Button>()
+            .FirstOrDefault(button => (string?)button.Tag == focusKey) is { } shown)
         {
-            _focusFileChoice = false;
-            Dispatcher.UIThread.Post(() => { if (!_ended && shown.IsAttachedToVisualTree()) shown.Focus(); }, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_ended && shown.IsEffectivelyVisible && shown.IsAttachedToVisualTree()) shown.Focus();
+            }, DispatcherPriority.Loaded);
         }
     }
 
@@ -168,19 +178,33 @@ public partial class PluginsPage
     private Button BuildButton(BuildChoice choice)
     {
         bool shown = choice.Entry.Key == _selectedKey;
-        var content = new Grid { ColumnDefinitions = new("16,*"), ColumnSpacing = 8, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-        if (choice.IsCurrent) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("check"));
-        else if (shown) content.Children.Add(MeowChan.Desktop.Commands.CommandBindings.NamedIcon("arrow-right"));
+        // A fixed icon slot keeps all titles on the same line, including rows without a state icon.
+        var icon = new Border { Width = WorkspaceMetrics.Space16, VerticalAlignment = VerticalAlignment.Center };
+        if (choice.IsCurrent) icon.Child = CommandBindings.NamedIcon("check");
+        else if (shown) icon.Child = CommandBindings.NamedIcon("arrow-right");
         var label = new TextBlock
         {
             Text = choice.Label,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            FontWeight = shown ? Avalonia.Media.FontWeight.SemiBold : Avalonia.Media.FontWeight.Normal
+            TextWrapping = TextWrapping.Wrap,
+            FontWeight = shown ? FontWeight.SemiBold : FontWeight.Normal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var content = new Grid
+        {
+            ColumnDefinitions = new("Auto,*"),
+            ColumnSpacing = WorkspaceMetrics.Space8,
+            Children = { icon, label }
         };
         Grid.SetColumn(label, 1);
-        content.Children.Add(label);
-        var button = new Button { Content = content, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left, Tag = choice.Key };
+        var button = new Button
+        {
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Tag = choice.Key,
+            Classes = { "plugin-build" }
+        };
+        button.Classes.Set("shown", shown);
         string buildHelp = choice.Path ?? choice.Key;
         ToolTip.SetTip(button, buildHelp);
         AutomationProperties.SetName(button, shown ? choice.Label + " · " + Texts.T("plugins.fileShown") : choice.Label);

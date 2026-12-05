@@ -204,6 +204,10 @@ public partial class PluginsPage
         AutomationProperties.SetHelpText(reviewRepair, !view.NeedsRepairReview ? string.Empty
             : view.HasBundledChangeReview ? Texts.T("plugins.step.next.review", Texts.T("plugins.repair.review"))
             : view.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : view.ActivationProblem ?? string.Empty);
+        bool saveIsPrimary = C<Border>("PluginDraftFooter").IsVisible && C<Button>("PluginSave").Classes.Contains("primary");
+        selectCandidate.Classes.Set("primary", !saveIsPrimary);
+        sdkTransition.Classes.Set("primary", !saveIsPrimary);
+        reviewRepair.Classes.Set("primary", !saveIsPrimary);
         C<WrapPanel>("PluginStatusActions").IsVisible = reviewRepair.IsVisible || sdkTransition.IsVisible || selectCandidate.IsVisible;
         // Watches: under the plugin's More actions in Barebones (the menu lists them in every view).
         WorkViewGate.Apply(C<Button>("PluginWatches"), _workView, view.Sources.Count > 0);

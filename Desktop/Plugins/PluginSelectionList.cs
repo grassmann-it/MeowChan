@@ -273,7 +273,7 @@ public sealed class PluginSelectionList : ListBox
 
     private sealed class RowView : Panel
     {
-        private readonly TextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TrimTipTextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly StatusLabel _status = new();
         private readonly StatusLabel _repairStatus = new();
         private readonly Button _repair = new() { Classes = { "bar-flat", "plugin-row-review" }, Focusable = false };
@@ -294,13 +294,13 @@ public sealed class PluginSelectionList : ListBox
             };
             var identity = new Grid { ColumnDefinitions = new("Auto,*"), Children = { _mark, _name } };
             Grid.SetColumn(_name, 1);
-            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = 8, Children = { identity, statusSlot, _toggle } };
+            var rowGrid = new Grid { ColumnDefinitions = new("*,Auto,40"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { identity, statusSlot, _toggle } };
             Grid.SetColumn(statusSlot, 1);
             Grid.SetColumn(_toggle, 2);
-            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(12, 4), Classes = { "plugin-list-row" } };
-            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8, Children = { _groupName, _groupCount } };
+            var rowBody = new Border { Child = rowGrid, MinHeight = 40, Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4), Classes = { "plugin-list-row" } };
+            var groupGrid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = WorkspaceMetrics.Space8, Children = { _groupName, _groupCount } };
             Grid.SetColumn(_groupCount, 1);
-            var groupBody = new Border { Child = groupGrid, MinHeight = 32, Padding = new Thickness(12, 0) };
+            var groupBody = new Border { Child = groupGrid, MinHeight = WorkspaceMetrics.CompactRowHeight, Padding = new Thickness(WorkspaceMetrics.Space12, 0) };
             Children.AddRange([rowBody, groupBody]);
             AutomationProperties.SetAutomationId(_toggle, "PluginRowSwitch");
             AutomationProperties.SetAutomationId(_mark, "PluginRowMark");
@@ -334,13 +334,13 @@ public sealed class PluginSelectionList : ListBox
                 _name.Text = row.Name + (row.Dirty ? " *" : "");
                 _name.FontWeight = row.Enabled == true ? FontWeight.SemiBold : FontWeight.Normal;
                 _name.Classes.Set("muted", row.Enabled == false);
-                ToolTip.SetTip(_name, row.Name);
                 _status.IsVisible = !row.Repair;
                 _repair.IsVisible = row.Repair;
                 if (row.Repair)
                 {
                     _repairStatus.Present(row);
                     AutomationProperties.SetName(_repair, row.Name + " · " + Texts.T("plugins.repair.review"));
+                    ToolTip.SetTip(_repair, row.Details ?? row.Status);
                 }
                 else _status.Present(row);
                 ToolTip.SetTip(statusSlot, row.Details ?? row.Status);
@@ -357,21 +357,21 @@ public sealed class PluginSelectionList : ListBox
             };
         }
     }
-    private sealed class StatusLabel : StackPanel
+    private sealed class StatusLabel : Grid
     {
         private readonly TextBlock _label = new()
         {
-            MaxWidth = 132, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+            TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
         };
         private readonly Avalonia.Controls.Shapes.Path _icon = WorkspaceIcons.Create(WorkspaceIcons.SeverityError, inheritForeground: false);
 
         internal StatusLabel()
         {
             _label[!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Text.Meta");
-            Orientation = Orientation.Horizontal;
-            Spacing = 4;
+            ColumnDefinitions = new("Auto,*");
             VerticalAlignment = VerticalAlignment.Center;
-            _icon.Width = _icon.Height = 14;
+            _icon.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(_label, 1);
             Children.AddRange([_icon, _label]);
         }
 
@@ -382,6 +382,7 @@ public sealed class PluginSelectionList : ListBox
             _label.Classes.Set("workspace-error", warning);
             _label.Classes.Set("muted", !warning);
             _icon.IsVisible = row.Warning;
+            ColumnSpacing = row.Warning ? WorkspaceMetrics.Space4 : 0;
             _icon.Classes.Set("plugin-row-error", warning);
             _icon.Classes.Set("plugin-row-muted", !warning);
         }

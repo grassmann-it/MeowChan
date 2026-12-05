@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -194,7 +195,7 @@ public partial class PluginsPage
         try
         {
             if (path != null && File.Exists(path))
-                return File.GetLastWriteTime(path).ToString("d", Texts.Culture);
+                return DisplayTime.Exact(File.GetLastWriteTimeUtc(path));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
         return Texts.T("plugins.build.dateUnknown");
