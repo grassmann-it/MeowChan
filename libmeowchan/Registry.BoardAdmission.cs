@@ -35,7 +35,9 @@ public sealed partial class Registry
     {
         if (Resolve(url, out Resource? resource) != AdmissionStatus.Added || resource == null) return null;
         lock (_state) return new(resource.Url, resource.Board != null,
-            _watches.TryGetValue(resource.Key, out Watch? watch) && watch.Thread is not BaseThread { ArchivesOnce: true });
+            _watches.TryGetValue(resource.Key, out Watch? watch)
+                && watch is { Ready: true, Stopping: false }
+                && watch.Thread is not BaseThread { ArchivesOnce: true });
     }
 
     internal ResourceId? ResolveBoardAdmissionIdentity(string url) =>
@@ -53,10 +55,15 @@ public sealed partial class Registry
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
-            var threads = entries.Select(thread => new BoardCatalogThread(thread.ThreadId, thread.ThreadUri.AbsoluteUri,
-                thread.Title, thread.CatalogOpeningText, _suppressed.Contains(Key(thread))
-                    || _workResources.TryGetValue(Key(thread), out WorkResource? work) && work.Intent == WorkIntent.Suppressed,
-                _watches.ContainsKey(Key(thread)), _watches.ContainsKey(Key(thread)) && !_session.DiscoveredThreadUrls.Contains(thread.ThreadUri.AbsoluteUri, StringComparer.Ordinal))).ToArray();
+            var threads = entries.Select(thread =>
+            {
+                ResourceKey key = Key(thread);
+                bool watching = _watches.TryGetValue(key, out Watch? watch) && watch is { Ready: true, Stopping: false };
+                string threadUrl = thread.ThreadUri.AbsoluteUri;
+                return new BoardCatalogThread(thread.ThreadId, threadUrl, thread.Title, thread.CatalogOpeningText,
+                    _suppressed.Contains(key) || _workResources.TryGetValue(key, out WorkResource? work) && work.Intent == WorkIntent.Suppressed,
+                    watching, watching && !_session.DiscoveredThreadUrls.Contains(threadUrl, StringComparer.Ordinal));
+            }).ToArray();
             return new(resource.Url, board.NiceName, GetBoardAdmissionPolicy(resource.Url), Array.AsReadOnly(threads))
             { BoardCode = board.BoardCode };
         }

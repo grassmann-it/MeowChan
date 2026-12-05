@@ -317,10 +317,19 @@ public sealed partial class Registry
         if (epoch == null) return;
         await _queue.SuspendProfileProducersAsync().ConfigureAwait(false);
         Watch[] watches;
+        Task[] retiring;
         await _gate.WaitAsync().ConfigureAwait(false);
-        try { lock (_state) watches = _watches.Values.Where(watch => !watch.Stopping).ToArray(); }
+        try
+        {
+            lock (_state)
+            {
+                watches = _watches.Values.Where(watch => !watch.Stopping).ToArray();
+                retiring = _watches.Values.Select(watch => watch.StopAttempt?.Task).OfType<Task>().ToArray();
+            }
+        }
         finally { _gate.Release(); }
-        await Task.WhenAll(watches.Select(StopWatchProducerAsync)).ConfigureAwait(false);
+        // Surface a retirement failure before closing the epoch; the failed monitor still owns its use.
+        await Task.WhenAll(watches.Select(StopWatchProducerAsync).Concat(retiring)).ConfigureAwait(false);
         await epoch.Close().ConfigureAwait(false);
         await DrainBackgroundTasksAsync().ConfigureAwait(false);
         await TryCompleteAsync(epoch.Admission).ConfigureAwait(false);

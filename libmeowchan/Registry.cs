@@ -6,6 +6,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
@@ -26,14 +27,24 @@ public sealed partial class Registry : IAsyncDisposable
 {
     private sealed record ResourceKey(string Source, string Board, string? Thread = null);
     private sealed record Resource(ResourceKey Key, string Url, IThread? Thread, IBoard? Board);
+    // Carries a reserved retirement across the caller's gate boundary.
+    private sealed class WatchSetupFailure(ResourceKey key, Watch watch, List<Exception> failures)
+        : Exception(failures[0].Message, failures[0])
+    {
+        public ResourceKey Key { get; } = key;
+        public Watch Watch { get; } = watch;
+        public List<Exception> Failures { get; } = failures;
+    }
+
     private sealed class Watch
     {
         public IThread? Thread { get; init; }
         public IBoard? Board { get; init; }
         public required string OutputRoot { get; init; }
-        public bool Stopping { get; set; }
+        public bool Stopping => StopAttempt != null;
         public bool Ready { get; set; }
-        public TaskCompletionSource Stopped { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A faulted attempt still reserves this watch. Shutdown can install a new attempt.
+        public TaskCompletionSource? StopAttempt { get; set; }
         public IDisposable? OwnerRegistration { get; set; }
         public ObservedCatalogPages? CatalogPages { get; set; }
         public PropertyChangedEventHandler? StateHandler { get; set; }
@@ -288,9 +299,9 @@ public sealed partial class Registry : IAsyncDisposable
         {
             Task? oldLifetime = null;
             AdmissionResult? result = null;
-            await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
+                using var gate = await _gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
                 ObjectDisposedException.ThrowIf(_stopping, this);
                 EnsureRestoredForPersistence();
                 AdmissionStatus status = Resolve(url, out Resource? resource, out bool isArchiveThread);
@@ -304,7 +315,7 @@ public sealed partial class Registry : IAsyncDisposable
                     oldLifetime = cleanup.Task;
                 else if (current != null)
                 {
-                    if (current.Stopping) oldLifetime = current.Stopped.Task;
+                    if (current.StopAttempt is { } stop) oldLifetime = stop.Task;
                     else if (!effectiveArchiveOnce && current.Thread is BaseThread { ArchivesOnce: true })
                         return new AdmissionResult(AdmissionStatus.ArchiveOncePending, current.Thread);
                     else
@@ -343,7 +354,11 @@ public sealed partial class Registry : IAsyncDisposable
                     }
                 }
             }
-            finally { _gate.Release(); }
+            catch (WatchSetupFailure failure)
+            {
+                ExceptionDispatchInfo.Throw(await DrainFailedWatchSetupAsync(failure).ConfigureAwait(false));
+                throw;
+            }
             if (oldLifetime != null) { await oldLifetime.ConfigureAwait(false); continue; }
             if (result!.Status == AdmissionStatus.Added) SignalChanged();
             return result;
@@ -373,6 +388,7 @@ public sealed partial class Registry : IAsyncDisposable
         using IDisposable? sharedJournal = (_workStore as WorkStateStore)?.ShareValidatedPayloads(JournalStartupCacheMiB);
         List<AdmissionResult> added = new List<AdmissionResult>();
         List<string> warnings = new List<string>();
+        List<(string Url, WatchSetupFailure Failure)> failedSetups = new();
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -559,6 +575,11 @@ public sealed partial class Registry : IAsyncDisposable
                     added.Add(await AdmitAsync(resource, roots[resource.Url], persist: false, discovered: discovered.Contains(resource.Url),
                         admission: admission, restoreJournalVersion: restoreJournalVersion, preboundArchive: preboundArchive).ConfigureAwait(false));
                 }
+                catch (WatchSetupFailure failure)
+                {
+                    allRestoredAdmitted = false;
+                    failedSetups.Add((resource.Url, failure));
+                }
                 catch (Exception exception)
                 {
                     allRestoredAdmitted = false;
@@ -578,7 +599,15 @@ public sealed partial class Registry : IAsyncDisposable
                 && !WorkStateAccess.For(_workStore).HasDirtyChanges
                 && finalSqlite.ReadJournalVersion() == clean ? clean : null;
         }
-        finally { _gate.Release(); }
+        finally
+        {
+            _gate.Release();
+            foreach (var (url, failure) in failedSetups)
+            {
+                Exception exception = await DrainFailedWatchSetupAsync(failure).ConfigureAwait(false);
+                warnings.Add($"Could not start restored watch '{url}': {exception.Message}. Its saved entry was retained.");
+            }
+        }
         foreach (string warning in warnings) Warn(warning);
         if (added.Count > 0 || warnings.Count > 0) SignalChanged();
     }
@@ -697,7 +726,7 @@ public sealed partial class Registry : IAsyncDisposable
                 if (snapshot.Intent == WorkIntent.Suppressed || !OperatingSystem.IsLinux() && !snapshot.NeedsStorageCheck) continue;
                 Resolve(snapshot.Url, out Resource? resource);
                 if (resource != null && _archiveCleanupReservations.ContainsKey(resource.Key)) continue;
-                selected.Add((LiveStorageThread(resource) ?? resource?.Thread, snapshot.Media));
+                selected.Add((LiveStorageThread(resource, out _) ?? resource?.Thread, snapshot.Media));
             }
         }
         foreach (var (thread, rows) in selected) _queue.QueueLegacyTargets(thread, rows, root, epoch);
@@ -715,7 +744,7 @@ public sealed partial class Registry : IAsyncDisposable
         IDisposable ownerRegistration = RegisterWatchOwner(resource, watch, _producerEpoch);
         watch.OwnerRegistration = ownerRegistration;
         try { return await AdmitOwnedAsync(resource, watch, persist, discovered, admission, archiveOnce, restoreJournalVersion, preboundArchive).ConfigureAwait(false); }
-        catch
+        catch when (!watch.Stopping)
         {
             // A pre-activation commit failure releases the reservation without cancelling the resource.
             ownerRegistration.Dispose();
@@ -847,18 +876,11 @@ public sealed partial class Registry : IAsyncDisposable
         catch (Exception setupFailure)
         {
             List<Exception> failures = new List<Exception> { setupFailure };
-            DetachObservers(watch);
-            try
-            {
-                await StopWatchAsync(watch).ConfigureAwait(false);
-            }
+            // Keep both the watch and its owner reserved until the producer is drained.
+            // Shutdown can join this attempt, or retry it if the stop fails.
+            lock (_state) watch.StopAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try { DetachObservers(watch); }
             catch (Exception cleanupFailure) { failures.Add(cleanupFailure); }
-            finally
-            {
-                lock (_state) { _watches.Remove(resource.Key); }
-                InvalidateDiscovery();
-                watch.Stopped.TrySetResult();
-            }
             if (persist && !_durableWork)
             {
                 try
@@ -869,17 +891,25 @@ public sealed partial class Registry : IAsyncDisposable
                 }
                 catch (Exception rollbackFailure) { failures.Add(rollbackFailure); }
             }
-            if (failures.Count > 1) throw new AggregateException("Watch setup failed and cleanup or session rollback also failed.", failures);
-            throw;
+            throw new WatchSetupFailure(resource.Key, watch, failures);
         }
+    }
+
+    // A partially started monitor may need either gate to finish its callbacks.
+    private async Task<Exception> DrainFailedWatchSetupAsync(WatchSetupFailure failure)
+    {
+        try { await DrainRetiringWatchAsync(failure.Key, failure.Watch).ConfigureAwait(false); }
+        catch (Exception cleanupFailure) { failure.Failures.Add(cleanupFailure); }
+        return failure.Failures.Count == 1 ? failure.Failures[0]
+            : new AggregateException("Watch setup failed and cleanup or session rollback also failed.", failure.Failures);
     }
 
     private async Task AdmitDiscoveryAsync(Watch parent, IThread thread, ProfileAdmissionToken? admission, CancellationToken cancellationToken)
     {
         AdmissionResult? result = null;
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            using var gate = await _gate.EnterAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (_stopping || parent.Stopping) return;
             ResourceKey boardKey = Key(parent.Board!);
@@ -898,13 +928,18 @@ public sealed partial class Registry : IAsyncDisposable
                 && (prior.ArchiveOnce || prior.Intent is WorkIntent.Completed or WorkIntent.Repairing or WorkIntent.Suppressed)) return;
             result = await AdmitAsync(resource, outputRoot, persist: true, discovered: true, admission: admission).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
-            InvalidateDiscovery();
-            Warn($"Session change failed: {exception.Message}");
+            Exception failure = exception is WatchSetupFailure setup
+                ? await DrainFailedWatchSetupAsync(setup).ConfigureAwait(false) : exception;
+            if (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                InvalidateDiscovery();
+                Warn($"Session change failed: {failure.Message}");
+            }
+            if (!ReferenceEquals(failure, exception)) ExceptionDispatchInfo.Throw(failure);
             throw;
         }
-        finally { _gate.Release(); }
         if (result != null) SignalChanged();
     }
 
@@ -971,6 +1006,7 @@ public sealed partial class Registry : IAsyncDisposable
     }
 
     /// <summary>Repairs a completed thread from saved retrieval metadata without polling its endpoint.</summary>
+    /// <remarks>If a previous watch is retiring, waits for its stop before rechecking eligibility.</remarks>
     public async Task<int> RetryCompletedMediaAsync(string threadUrl, string? mediaIdentifier = null)
     {
         using ProfileAdmissionToken? admission = EnterRegistryWriter();
@@ -980,61 +1016,78 @@ public sealed partial class Registry : IAsyncDisposable
     internal async Task<int> RetryCompletedMediaAdmittedAsync(string threadUrl, string? mediaIdentifier, ProfileAdmissionToken? admission,
         IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
     {
-        ValidateRegistryAdmission(admission);
-        if (_workStore == null) return 0;
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
+        while (true)
         {
-            ObjectDisposedException.ThrowIf(_stopping, this);
-            if (Resolve(threadUrl, out Resource? resource) != AdmissionStatus.Added || resource?.Thread == null) return 0;
-            if (_archiveCleanupReservations.ContainsKey(resource.Key)) return 0;
-            if (!_workResources.TryGetValue(resource.Key, out WorkResource? state))
-            {
-                state = WorkStateAccess.For(_workStore).FindResource(resource.Url);
-                if (state == null) return 0;
-                state = state.RuntimeCopy();
-                _workResources[resource.Key] = state;
-            }
-            if (state.Intent != WorkIntent.Completed || ArchiveCleanupWait(resource, state.OutputRoot) != null) return 0;
-            bool admitted = false;
+            ValidateRegistryAdmission(admission);
+            if (_workStore == null) return 0;
+            Task stopping;
+            (ResourceKey Key, Watch Watch)? retiring = null;
             try
             {
-                // Bind the still-completed authority first: an empty/rejected selection is only a passive
-                // eligibility probe and must not persist a Repairing watch that no accepted attempt owns.
-                await AdmitAsync(resource, state.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
-                admitted = true;
-                int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission, confirmedTargets);
-                if (accepted == 0) return 0;
-                WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
-                if (repairing == null) return 0;
-                _workResources[resource.Key] = repairing;
-                _queue.UpdateWorkOwner(resource.Thread, repairing);
-                return accepted;
-            }
-            finally
-            {
-                // If no durable Repairing authority was published, retire the temporary completed watch.
-                // This also cancels any tentatively accepted rows if the subsequent intent commit failed.
-                if (admitted && (!_workResources.TryGetValue(resource.Key, out WorkResource? current)
-                        || current.Intent != WorkIntent.Repairing))
+                using var gate = await _gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+                ObjectDisposedException.ThrowIf(_stopping, this);
+                if (Resolve(threadUrl, out Resource? resource) != AdmissionStatus.Added || resource?.Thread == null) return 0;
+                if (_archiveCleanupReservations.ContainsKey(resource.Key)) return 0;
+                Watch? existing;
+                lock (_state) _watches.TryGetValue(resource.Key, out existing);
+                if (existing == null)
                 {
-                    Watch? watch;
-                    lock (_state) _watches.TryGetValue(resource.Key, out watch);
-                    if (watch != null)
+                    if (!_workResources.TryGetValue(resource.Key, out WorkResource? state))
                     {
-                        DetachObservers(watch);
-                        await StopWatchAsync(watch).ConfigureAwait(false);
-                        watch.OwnerRegistration?.Dispose();
-                        lock (_state)
+                        state = WorkStateAccess.For(_workStore).FindResource(resource.Url);
+                        if (state == null) return 0;
+                        state = state.RuntimeCopy();
+                        _workResources[resource.Key] = state;
+                    }
+                    if (state.Intent != WorkIntent.Completed || ArchiveCleanupWait(resource, state.OutputRoot) != null) return 0;
+                    bool admitted = false;
+                    try
+                    {
+                        // Bind the still-completed authority first: an empty/rejected selection is only a passive
+                        // eligibility probe and must not persist a Repairing watch that no accepted attempt owns.
+                        await AdmitAsync(resource, state.OutputRoot, persist: false, admission: admission).ConfigureAwait(false);
+                        admitted = true;
+                        int accepted = _queue.RequestMediaRetryAdmitted(resource.Thread, mediaIdentifier, admission, confirmedTargets);
+                        if (accepted == 0) return 0;
+                        WorkResource? repairing = CommitWorkState(state with { Intent = WorkIntent.Repairing }, admission);
+                        if (repairing == null) return 0;
+                        _workResources[resource.Key] = repairing;
+                        _queue.UpdateWorkOwner(resource.Thread, repairing);
+                        return accepted;
+                    }
+                    finally
+                    {
+                        // Without durable Repairing authority, retire the temporary watch and any tentatively accepted rows.
+                        if (admitted && (!_workResources.TryGetValue(resource.Key, out WorkResource? current)
+                                || current.Intent != WorkIntent.Repairing))
                         {
-                            _watches.Remove(resource.Key);
-                            watch.Stopped.TrySetResult();
+                            Watch watch;
+                            lock (_state)
+                            {
+                                watch = _watches[resource.Key];
+                                watch.StopAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            }
+                            retiring = (resource.Key, watch);
+                            DetachObservers(watch);
                         }
                     }
                 }
+                if (existing.StopAttempt is not { } stop) return 0;
+                stopping = stop.Task;
             }
+            catch (WatchSetupFailure failure)
+            {
+                ExceptionDispatchInfo.Throw(await DrainFailedWatchSetupAsync(failure).ConfigureAwait(false));
+                throw;
+            }
+            finally
+            {
+                // Terminal monitor callbacks can need _gate even on an already completed thread.
+                if (retiring is { } rollback) await DrainRetiringWatchAsync(rollback.Key, rollback.Watch).ConfigureAwait(false);
+            }
+            // A different media selection may still be eligible once the old watch has drained.
+            await stopping.ConfigureAwait(false);
         }
-        finally { _gate.Release(); }
     }
 
     public CheckRequestStatus RequestCheck(IBoard board)
@@ -1081,7 +1134,8 @@ public sealed partial class Registry : IAsyncDisposable
         return RemoveAsync(Key(board), null, board, admission: admission);
     }
 
-    private async Task RemoveAsync(ResourceKey key, IThread? thread, IBoard? board, bool shutdown = false, ProfileAdmissionToken? admission = null)
+    private async Task RemoveAsync(ResourceKey key, IThread? thread, IBoard? board, bool shutdown = false,
+        ProfileAdmissionToken? admission = null, bool retryFailedStop = false)
     {
         Watch? watch;
         Task? alreadyStopping = null;
@@ -1092,7 +1146,7 @@ public sealed partial class Registry : IAsyncDisposable
             lock (_state)
             {
                 if (!_watches.TryGetValue(key, out watch) || !ReferenceEquals(watch.Thread, thread) || !ReferenceEquals(watch.Board, board)) return;
-                if (watch.Stopping) alreadyStopping = watch.Stopped.Task;
+                alreadyStopping = watch.StopAttempt?.Task;
             }
             if (alreadyStopping == null)
             {
@@ -1129,27 +1183,48 @@ public sealed partial class Registry : IAsyncDisposable
                 lock (_state)
                 {
                     if (watch.CatalogPages is not null) PublishBoardEndgame(watch, null);
-                    watch.Stopping = true;
+                    watch.StopAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 }
                 DetachObservers(watch);
             }
         }
         finally { _gate.Release(); }
-        if (alreadyStopping != null) { await alreadyStopping.ConfigureAwait(false); return; }
-        try { await StopWatchAsync(watch!).ConfigureAwait(false); }
-        finally
+        if (alreadyStopping != null)
         {
-            watch!.OwnerRegistration?.Dispose();
+            try { await alreadyStopping.ConfigureAwait(false); return; }
+            catch when (retryFailedStop)
+            {
+                // Only StopCore retries a failed retirement, once, after joining the previous attempt.
+                await _gate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    lock (_state) watch!.StopAttempt = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+                finally { _gate.Release(); }
+            }
+        }
+        await DrainRetiringWatchAsync(key, watch!).ConfigureAwait(false);
+    }
+
+    private async Task DrainRetiringWatchAsync(ResourceKey key, Watch watch)
+    {
+        TaskCompletionSource attempt = watch.StopAttempt!;
+        try
+        {
+            await StopWatchAsync(watch).ConfigureAwait(false);
+            watch.OwnerRegistration?.Dispose();
             await _gate.WaitAsync().ConfigureAwait(false);
             try
             {
                 lock (_state) { _watches.Remove(key); }
                 InvalidateDiscovery();
-                watch!.Stopped.TrySetResult();
+                attempt.SetResult();
             }
             finally { _gate.Release(); }
-            SignalChanged();
         }
+        catch (Exception exception) { attempt.SetException(exception); }
+        SignalChanged();
+        await attempt.Task.ConfigureAwait(false);
     }
 
     private Task StopWatchAsync(Watch watch)
@@ -1289,8 +1364,8 @@ public sealed partial class Registry : IAsyncDisposable
         finally { _gate.Release(); }
         Task queueStopped = _queue.StopAllAsync();
         Task[] removals = watches.Select(w => w.Thread != null
-            ? RemoveAsync(Key(w.Thread), w.Thread, null, shutdown: true)
-            : RemoveAsync(Key(w.Board!), null, w.Board, shutdown: true)).ToArray();
+            ? RemoveAsync(Key(w.Thread), w.Thread, null, shutdown: true, retryFailedStop: true)
+            : RemoveAsync(Key(w.Board!), null, w.Board, shutdown: true, retryFailedStop: true)).ToArray();
         await Task.WhenAll(removals.Append(queueStopped)).ConfigureAwait(false);
         Task[] background;
         lock (_state) { background = _backgroundTasks.ToArray(); }
