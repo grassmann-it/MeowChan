@@ -194,6 +194,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             || options.HeapLimitBytes < 64L * 1024 * 1024 || options.HeapLimitBytes > 2L * 1024 * 1024 * 1024
             || options.SourceHeapLimitBytes < 128L * 1024 * 1024 || options.SourceHeapLimitBytes > 1024L * 1024 * 1024
             || options.FilterHeapLimitBytes < 256L * 1024 * 1024 || options.FilterHeapLimitBytes > 2048L * 1024 * 1024
+            || options.Gen0BudgetBytes < PluginWorkerOptions.Gen0BudgetMiBMinimum * 1024L * 1024
+            || options.Gen0BudgetBytes > PluginWorkerOptions.Gen0BudgetMiBMaximum * 1024L * 1024
             || options.WorkspaceByteQuota is < 1 or > 2L * 1024 * 1024 * 1024
             || options.MaximumTemporaryBytes < 1 || options.MaximumTemporaryBytes > 2L * 1024 * 1024 * 1024
             || options.MaximumAutomaticRestarts is < PluginWorkerOptions.AutomaticRestartsMinimum or > PluginWorkerOptions.AutomaticRestartsMaximum

@@ -145,6 +145,7 @@ public static class SettingsTransfer
             DirtyResourceBudget = source.DirtyResourceBudget,
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog,
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours,
+            PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB,
             TrayHostProbeMinutes = source.TrayHostProbeMinutes,
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds,
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds,

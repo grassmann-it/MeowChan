@@ -53,6 +53,9 @@ public sealed record PluginWorkerOptions
     internal const int RestartWindowMinutesDefault = 10;
     internal const int RestartWindowMinutesMinimum = 1;
     internal const int RestartWindowMinutesMaximum = 60;
+    internal const int Gen0BudgetMiBDefault = 4;
+    internal const int Gen0BudgetMiBMinimum = 0;
+    internal const int Gen0BudgetMiBMaximum = 64;
 
     /// <summary>Automatic process start attempts after failure. Zero requires explicit retry after each failure.</summary>
     public int MaximumAutomaticRestarts { get; init; } = AutomaticRestartsDefault;
@@ -71,6 +74,12 @@ public sealed record PluginWorkerOptions
     public long HeapLimitBytes { get; init; } = 256L * 1024 * 1024;
     public long SourceHeapLimitBytes { get; init; } = 256L * 1024 * 1024;
     public long FilterHeapLimitBytes { get; init; } = 512L * 1024 * 1024;
+    /// <summary>
+    /// Upper bound, in bytes, of what a worker allocates between two collections of short-lived objects (the
+    /// runtime's generation 0 budget); 0 leaves the runtime's own size. The runtime sizes that budget after the
+    /// processor cache (often 8 to 48 MiB), and each worker keeps about that much memory committed for it.
+    /// </summary>
+    public long Gen0BudgetBytes { get; init; } = Gen0BudgetMiBDefault * 1024L * 1024;
     public long MaximumTemporaryBytes { get; init; } = 512L * 1024 * 1024;
     // Accepted before process creation and held until confirmed process/workspace cleanup.
     // Null partitions the shared limit across configured workers, capped at 64 MiB each.

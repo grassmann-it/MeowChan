@@ -393,6 +393,11 @@ namespace MeowChan
         internal const int SessionVerifiedMediaHoursMinimum = Downloader.DownloadQueue.SessionVerifiedOriginalHoursMinimum;
         internal const int SessionVerifiedMediaHoursMaximum = Downloader.DownloadQueue.SessionVerifiedOriginalHoursMaximum;
         [JsonInclude]
+        internal int PluginWorkerGen0BudgetMiB { get; set; } = PluginWorkerGen0BudgetMiBDefault;
+        internal const int PluginWorkerGen0BudgetMiBDefault = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBDefault;
+        internal const int PluginWorkerGen0BudgetMiBMinimum = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBMinimum;
+        internal const int PluginWorkerGen0BudgetMiBMaximum = global::MeowChan.PluginHost.Contracts.PluginWorkerOptions.Gen0BudgetMiBMaximum;
+        [JsonInclude]
         internal int TrayHostProbeMinutes { get; set; } = TrayHostProbeMinutesDefault;
         internal const int TrayHostProbeMinutesDefault = Desktop.LinuxTrayHostMonitor.ProbeMinutesDefault;
         internal const int TrayHostProbeMinutesMinimum = Desktop.LinuxTrayHostMonitor.ProbeMinutesMinimum;
@@ -1343,6 +1348,7 @@ namespace MeowChan
             CompletedMediaVerificationBacklog = Math.Clamp(CompletedMediaVerificationBacklog,
                 CompletedMediaVerificationBacklogMinimum, CompletedMediaVerificationBacklogMaximum);
             SessionVerifiedMediaHours = Math.Clamp(SessionVerifiedMediaHours, SessionVerifiedMediaHoursMinimum, SessionVerifiedMediaHoursMaximum);
+            PluginWorkerGen0BudgetMiB = Math.Clamp(PluginWorkerGen0BudgetMiB, PluginWorkerGen0BudgetMiBMinimum, PluginWorkerGen0BudgetMiBMaximum);
             TrayHostProbeMinutes = Math.Clamp(TrayHostProbeMinutes, TrayHostProbeMinutesMinimum, TrayHostProbeMinutesMaximum);
             CompletionScanVisibleMilliseconds = Math.Clamp(CompletionScanVisibleMilliseconds,
                 Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum);
@@ -2093,6 +2099,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(CompletedMediaVerificationBacklog), $"The waiting background rechecks must be between {CompletedMediaVerificationBacklogMinimum} and {CompletedMediaVerificationBacklogMaximum} files.");
             if (SessionVerifiedMediaHours is < SessionVerifiedMediaHoursMinimum or > SessionVerifiedMediaHoursMaximum)
                 throw new ArgumentOutOfRangeException(nameof(SessionVerifiedMediaHours), $"The hours for files checked in this session must be between {SessionVerifiedMediaHoursMinimum} and {SessionVerifiedMediaHoursMaximum}.");
+            if (PluginWorkerGen0BudgetMiB is < PluginWorkerGen0BudgetMiBMinimum or > PluginWorkerGen0BudgetMiBMaximum)
+                throw new ArgumentOutOfRangeException(nameof(PluginWorkerGen0BudgetMiB), $"The plugin process memory for short-lived data must be between {PluginWorkerGen0BudgetMiBMinimum} and {PluginWorkerGen0BudgetMiBMaximum} MiB.");
             if (TrayHostProbeMinutes is < TrayHostProbeMinutesMinimum or > TrayHostProbeMinutesMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TrayHostProbeMinutes), $"The tray host control probe must be between {TrayHostProbeMinutesMinimum} and {TrayHostProbeMinutesMaximum} minutes.");
             if (CompletionScanVisibleMilliseconds is < Registry.CompletionScanVisibleMillisecondsMinimum or > Registry.CompletionScanVisibleMillisecondsMaximum)
@@ -2448,6 +2456,7 @@ namespace MeowChan
                 DirtyResourceBudget = DirtyResourceBudget,
                 CompletedMediaVerificationBacklog = CompletedMediaVerificationBacklog,
                 SessionVerifiedMediaHours = SessionVerifiedMediaHours,
+                PluginWorkerGen0BudgetMiB = PluginWorkerGen0BudgetMiB,
                 TrayHostProbeMinutes = TrayHostProbeMinutes,
                 CompletionScanVisibleMilliseconds = CompletionScanVisibleMilliseconds,
                 CompletionScanTrayMilliseconds = CompletionScanTrayMilliseconds,
@@ -2807,6 +2816,7 @@ namespace MeowChan
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
+            PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
@@ -3112,6 +3122,7 @@ namespace MeowChan
             DirtyResourceBudget = source.DirtyResourceBudget;
             CompletedMediaVerificationBacklog = source.CompletedMediaVerificationBacklog;
             SessionVerifiedMediaHours = source.SessionVerifiedMediaHours;
+            PluginWorkerGen0BudgetMiB = source.PluginWorkerGen0BudgetMiB;
             TrayHostProbeMinutes = source.TrayHostProbeMinutes;
             CompletionScanVisibleMilliseconds = source.CompletionScanVisibleMilliseconds;
             CompletionScanTrayMilliseconds = source.CompletionScanTrayMilliseconds;
