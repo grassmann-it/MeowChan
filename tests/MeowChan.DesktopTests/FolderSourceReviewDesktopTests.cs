@@ -58,6 +58,42 @@ public sealed class FolderSourceReviewDesktopTests : IDisposable
     }
 
     [Fact]
+    public async Task RescanReadsTheCatalogOffTheCallerEvenWhenTheScanGateIsFree()
+    {
+        using TempDirectory temp = new();
+        string downloads = Path.Combine(temp.Path, "downloads"), profile = Path.Combine(temp.Path, "profile");
+        string source = Path.Combine(temp.Path, "source");
+        Directory.CreateDirectory(downloads);
+        Directory.CreateDirectory(source);
+        new Config { DownloadPath = downloads, DownloadsPaused = true, AutomaticUpdateChecks = false, FolderSourceBackgroundHashing = false }.SaveConfig(profile);
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+
+        var catalog = host.FolderSourceCatalogForTests;
+        var root = catalog.AddRoot(source, "Source", includeSubfolders: true, DateTimeOffset.UtcNow);
+        int caller = Environment.CurrentManagedThreadId;
+        var catalogThread = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        catalog.BeforeFileAccessForTests = () =>
+        {
+            if (catalogThread.TrySetResult(Environment.CurrentManagedThreadId) && Environment.CurrentManagedThreadId != caller)
+                Assert.True(release.Wait(TimeSpan.FromSeconds(10)));
+        };
+        try
+        {
+            Task<FolderSourceScanResult?> scan = host.RescanFolderSourceAsync(root.Id);
+            try
+            {
+                Assert.NotEqual(caller, await catalogThread.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+                Assert.False(scan.IsCompleted);
+            }
+            finally { release.Set(); }
+            Assert.NotNull(await scan.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally { catalog.BeforeFileAccessForTests = null; }
+    }
+
+    [Fact]
     public void FolderSourceFailuresAreLocalizedSentencesThatNeverNameAPath()
     {
         const string secret = "/home/someone/Pictures/private-holiday";

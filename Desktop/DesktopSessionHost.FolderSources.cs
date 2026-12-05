@@ -342,7 +342,10 @@ internal sealed partial class DesktopSessionHost
         {
             lock (_folderSourceSync) if (onTimer && !AdmitTimedFolderRescanLocked()) return null;
             FolderSourceCatalog catalog = FolderSourceCatalog;
-            FolderSourceRoot? root = catalog.ReadRoots().FirstOrDefault(candidate => candidate.Id == rootId);
+            // A free scan gate completes synchronously. Catalog I/O can still wait for
+            // a hash commit or profile database maintenance; never do it on the caller.
+            FolderSourceRoot? root = await Task.Run(
+                () => catalog.ReadRoots().FirstOrDefault(candidate => candidate.Id == rootId), linked.Token).ConfigureAwait(false);
             if (root == null) throw new FolderSourceException(FolderSourceError.UnknownRoot);
             lock (_folderSourceSync)
             {
