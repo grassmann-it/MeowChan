@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -37,6 +38,27 @@ public sealed class BooruTabTitleSettingsTests
         defaults.Validate();
         defaults.BooruTabTitleFormat += "x";
         Assert.Throws<ArgumentOutOfRangeException>(defaults.Validate);
+    }
+
+    [Fact]
+    public void TabCountFollowsTheAppLanguageNotTheSystemNumberFormat()
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        string originalLanguage = Texts.Language;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+            Texts.SetLanguage("de");
+            Assert.Equal("wolf (1.234)", BooruTabTitles.Format("{query} ({count})", "Site", "wolf", 1234));
+            Texts.SetLanguage("en");
+            Assert.Equal("wolf (1,234)", BooruTabTitles.Format("{query} ({count})", "Site", "wolf", 1234));
+            Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
+        }
+        finally
+        {
+            Texts.SetLanguage(originalLanguage);
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

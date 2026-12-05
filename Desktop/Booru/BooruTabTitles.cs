@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using MeowChan.Booru;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -52,7 +53,7 @@ internal static partial class BooruTabTitles
         {
             "{source}" => prefix,
             "{query}" => query,
-            "{count}" => count.ToString("N0", CultureInfo.CurrentCulture),
+            "{count}" => count.ToString("N0", Texts.Culture),
             _ => markUnknown ? "⚠ " + match.Value : match.Value
         });
         return string.IsNullOrWhiteSpace(title) ? query : title;
