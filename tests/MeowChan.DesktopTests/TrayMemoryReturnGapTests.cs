@@ -12,7 +12,7 @@ public sealed class TrayMemoryReturnGapTests
         int hiddenReturns = 0;
         int openLeases = 1;
         int releaseCalls = 0;
-        PixelBufferRelease release = new(() => now, () => hiddenReturns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => hiddenReturns++);
         release.Configure(30);
         Assert.Equal(TimeSpan.FromSeconds(30), release.Delay);
         using IDisposable reg = release.Register(() => openLeases, () => { releaseCalls++; return 2; });
@@ -43,7 +43,7 @@ public sealed class TrayMemoryReturnGapTests
         long now = 0;
         int hiddenReturns = 0;
         int goodReleases = 0;
-        PixelBufferRelease release = new(() => now, () => hiddenReturns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => hiddenReturns++);
         release.Configure(10);
 
         using IDisposable badLeases = release.Register(() => throw new InvalidOperationException("lease probe failed"), () => 1);
@@ -70,7 +70,7 @@ public sealed class TrayMemoryReturnGapTests
         long now = 0;
         int returns = 0;
         (int Active, long Finished) downloads = (0, 10);
-        PixelBufferRelease release = new(() => now, () => returns++);
+        PixelBufferRelease release = CreateRelease(() => now, () => returns++);
         release.Configure(20, downloadTrimAfterJobs: 3);
 
         release.SetWindowHidden(true, () => downloads);
@@ -81,7 +81,7 @@ public sealed class TrayMemoryReturnGapTests
         release.Check();
         Assert.Equal(1, returns);
 
-        // Cycle 2: 2 finished jobs are below threshold (3); the 3rd job plus 20 s quiet triggers trim #2.
+        // Two finished jobs are below threshold. The third must also satisfy the cooldown and quiet delay.
         downloads = (0, 12);
         now = 30_000;
         release.Check();
@@ -93,26 +93,37 @@ public sealed class TrayMemoryReturnGapTests
         now = 65_000;
         release.Check();
         Assert.Equal(1, returns);
-        now = 85_000;
+        now = 139_999;
+        release.Check();
+        Assert.Equal(1, returns);
+        now = 140_000;
         release.Check();
         Assert.Equal(2, returns);
 
-        // Cycle 3: another 3 jobs plus quiet window triggers trim #3.
+        // The next wave needs a fresh idle window and a full cooldown.
         downloads = (1, 15);
-        now = 90_000;
+        now = 240_000;
         release.Check();
         downloads = (0, 16);
-        now = 95_000;
+        now = 250_000;
+        release.Check();
+        now = 269_999;
         release.Check();
         Assert.Equal(2, returns);
-        now = 115_000;
+        now = 270_000;
         release.Check();
         Assert.Equal(3, returns);
 
-        // Negative delay clamps to 0; RearmHiddenMemoryReturn fires immediately at delay 0 when hidden.
+        // A zero delay from a negative setting still respects the wave cooldown.
         release.Configure(-5, downloadTrimAfterJobs: 3);
         Assert.Equal(TimeSpan.Zero, release.Delay);
+        now = 380_000;
         release.RearmHiddenMemoryReturn();
+        now = 394_999;
+        release.Check();
+        Assert.Equal(3, returns);
+        now = 395_000;
+        release.Check();
         Assert.Equal(4, returns);
 
         // While visible, RearmHiddenMemoryReturn is a no-op even at delay 0.
@@ -170,4 +181,12 @@ public sealed class TrayMemoryReturnGapTests
         Assert.Equal(Config.DownloadTrimAfterJobsMinimum, clampedLow.DownloadTrimAfterJobs);
         Assert.Equal(Config.DownloadTrimAfterJobsMaximum, clampedHigh.DownloadTrimAfterJobs);
     }
+
+    private static PixelBufferRelease CreateRelease(Func<long> now, Action returned)
+        => new(now, work => work(), canTrim =>
+        {
+            if (!canTrim()) return false;
+            returned();
+            return true;
+        });
 }
