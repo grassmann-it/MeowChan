@@ -40,6 +40,8 @@ public sealed partial class MediaPage
     /// <summary>Starts (or restarts, for a newer index) the low-priority sound check of the videos in the index.</summary>
     private void StartAudioProbe(MediaLibrarySnapshot snapshot)
     {
+        // A save/build that finished after the page gave its index up for the tray must not start a new scan.
+        if (!ReferenceEquals(_snapshot, snapshot)) return;
         CancellationTokenSource scan;
         lock (_audioScanLock)
         {
