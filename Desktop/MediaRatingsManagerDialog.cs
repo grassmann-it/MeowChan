@@ -16,6 +16,7 @@ using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
@@ -159,7 +160,14 @@ internal sealed class MediaRatingsManagerDialog : Window
 
     private void Reload()
     {
-        try { _entries = _host.GetMediaRatings(); Filter(); }
+        try
+        {
+            // The manager reads metadata only, but a blocked provider medium is not listed and cannot be selected for removal.
+            _entries = _host.GetMediaRatings()
+                .Where(entry => !BooruMediaIdentity.IsBooruThread(entry.Key.Thread) || _host.AllowsLocalMediaThread(entry.Key.Thread))
+                .ToArray();
+            Filter();
+        }
         catch (Exception error)
         {
             _errorDetails = error.Message;
@@ -203,7 +211,7 @@ internal sealed class MediaRatingsManagerDialog : Window
         if (_busy || _frozen is not MediaRatingEntry entry) return;
         _busy = true; _confirm.IsEnabled = _cancel.IsEnabled = _close.IsEnabled = false; _errorLabel = null; _errorDetails = null; RefreshErrorText();
         bool success = false;
-        try { await _host.SetMediaRatingAsync(entry.Key, null); success = true; }
+        try { await _host.SetMediaRatingAsync(entry.Key, null, checkLocalContent: true); success = true; }
         catch (Exception error)
         {
             _errorDetails = error.Message;
