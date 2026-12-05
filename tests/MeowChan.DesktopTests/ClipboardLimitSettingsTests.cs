@@ -67,6 +67,114 @@ public sealed class ClipboardLimitSettingsTests
     }
 
     [Fact]
+    public async Task ChangingTheUrlLimitReclassifiesTheSameThreeUrlsInBothDirections()
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true);
+        string[] urls = [Url + "1", Url + "2", Url + "3"];
+        string text = string.Join('\n', urls);
+        Task Poll() => monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), Hosts, Classify);
+
+        monitor.Configure(1, 4 * 1024);
+        await Poll();
+        Assert.Equal(urls[0], Assert.Single(monitor.Pending));
+        Assert.Equal(ClipboardNotice.UrlsCut, monitor.Notice);
+
+        var offer = monitor.Pending;
+        monitor.Configure(1, 4 * 1024); // The shell reapplies the same settings on every refresh.
+        Assert.Same(offer, monitor.Pending);
+        Assert.Equal(ClipboardNotice.UrlsCut, monitor.Notice);
+
+        monitor.Configure(3, 4 * 1024);
+        Assert.Empty(monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+        await Poll();
+        Assert.Equal(urls, monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+
+        monitor.Configure(1, 4 * 1024);
+        Assert.Empty(monitor.Pending);
+        await Poll();
+        Assert.Equal(urls[0], Assert.Single(monitor.Pending));
+        Assert.Equal(ClipboardNotice.UrlsCut, monitor.Notice);
+    }
+
+    [Fact]
+    public async Task LateClassificationUnderTheOldLimitCannotReplaceTheNewOffer()
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true);
+        monitor.Configure(1, 4 * 1024);
+        string[] urls = [Url + "1", Url + "2", Url + "3"];
+        string text = string.Join('\n', urls);
+        TaskCompletionSource<BoardAdmissionTarget?> delayed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task Poll(Func<string, Task<BoardAdmissionTarget?>> classify) =>
+            monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), Hosts, classify);
+
+        Task stale = Poll(_ => delayed.Task);
+        Assert.False(stale.IsCompleted);
+        monitor.Configure(3, 4 * 1024);
+        await Poll(Classify);
+        Assert.Equal(urls, monitor.Pending);
+        var offer = monitor.Pending;
+
+        delayed.SetResult(new(urls[0], false, false));
+        await stale;
+        Assert.Same(offer, monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+        await Poll(_ => throw new InvalidOperationException("The new poll's result must still be cached."));
+        Assert.Same(offer, monitor.Pending);
+    }
+
+    [Fact]
+    public async Task ChangingTheTextLimitRechecksTheSameTextAndKeepsDismissedBatchesSuppressed()
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true);
+        string url = Url + "1";
+        string text = url + "\n" + new string('x', 4 * 1024);
+        Task Poll(Func<string, Task<BoardAdmissionTarget?>> classify) =>
+            monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), Hosts, classify);
+
+        monitor.Configure(3, 8 * 1024);
+        await Poll(Classify);
+        Assert.Equal(url, Assert.Single(monitor.Pending));
+        monitor.Dismiss();
+
+        monitor.Configure(3, 4 * 1024);
+        await Poll(_ => throw new InvalidOperationException("The lower text budget must prevent classification."));
+        Assert.Empty(monitor.Pending);
+        Assert.Equal(ClipboardNotice.TextTooLong, monitor.Notice);
+
+        monitor.Configure(3, 8 * 1024);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+        int classified = 0;
+        await Poll(candidate => { classified++; return Classify(candidate); });
+        Assert.Equal(1, classified);
+        Assert.Empty(monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangingLimitsDoesNotOfferStartupTextOrOwnCopies(bool startupBaseline)
+    {
+        ClipboardUrlMonitor monitor = new();
+        monitor.SetEnabled(true, baselineOnly: startupBaseline);
+        string text = Url + "1";
+        Task Poll() => monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), Hosts,
+            _ => throw new InvalidOperationException("Suppressed clipboard text must not be classified."));
+        if (startupBaseline) await Poll();
+        else await monitor.WriteOwnTextAsync(text, _ => Task.CompletedTask);
+
+        monitor.Configure(3, 4 * 1024);
+        await Poll();
+        Assert.Empty(monitor.Pending);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+    }
+
+    [Fact]
     public async Task AnOversizedTextIsNotSearchedAndSaysSoOncePerText()
     {
         ClipboardUrlMonitor monitor = new();
