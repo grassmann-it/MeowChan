@@ -71,6 +71,14 @@ public partial class MainWindow
             // The feedback shows the canonical post page, not the pasted text (which may have carried a search).
             string url = BooruPostLinks.TryCanonical(BooruPostKey.FromLegacy(address.SourceId, address.PostId ?? string.Empty), out string canonical)
                 ? canonical : address.CanonicalText;
+            // No content choice (or an unreadable/missing profile) means no provider request, even for a
+            // direct post URL from the clipboard or the Add line. The search path already enforces this.
+            if (services.Content?.HasChoice != true)
+            {
+                _admissionResults.Add(new AdmissionFeedback(url, AdmissionStatus.Unsupported,
+                    BooruText.CodeText(BooruCodes.ContentBlocked)));
+                return false;
+            }
             BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, address.PostId!, _booruAddLifetime.Token);
             _admissionResults.Add(new AdmissionFeedback(url, outcome.Status, outcome.Text));
             return outcome.Status is AdmissionStatus.Added or AdmissionStatus.AlreadyPresent;
