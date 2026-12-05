@@ -59,7 +59,11 @@ internal sealed class ProfileSqliteSession
     /// <summary>The writer connection; dispose the result to release it (it closes only when short-lived).</summary>
     internal SessionConnection Write() => Enter(write: true);
 
-    private SessionConnection Enter(bool write)
+    // data_version ignores this connection's own commits. Observe the existing writer so
+    // routine journal updates don't invalidate the work cache; never open a writer for a read.
+    internal SessionConnection ObserveExternalChanges() => Enter(write: false, preferExistingWriter: true);
+
+    private SessionConnection Enter(bool write, bool preferExistingWriter = false)
     {
         Monitor.Enter(_gate);
         try
@@ -70,6 +74,8 @@ internal sealed class ProfileSqliteSession
                 return new SessionConnection(this, OpenConnection(write ? _writerMode : SqliteOpenMode.ReadOnly), transient: true,
                     ++_connectionGeneration);
             }
+            if (preferExistingWriter && _writer is { } writer)
+                return new SessionConnection(this, writer, transient: false, _writerGeneration);
             if (write ? _writer == null : _reader == null)
             {
                 if (write) { _writer = OpenWriter(); _writerGeneration = ++_connectionGeneration; }
