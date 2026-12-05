@@ -18,6 +18,13 @@ namespace MeowChan.Desktop;
 /// Enter inside one of the three inputs is the keyboard form of the Accept button; Escape is the keyboard form of Later.</summary>
 internal partial class FirstRunSetupWindow : Window
 {
+    // Both footer actions carry an icon before the label. The L step's 480 dip minimum is
+    // narrower than the pair in German, French, Polish, Portuguese and Russian, so the
+    // WrapPanel used to move the primary action onto a second row and shift the footer.
+    // This dialog's own minimum keeps both actions on one line in every bundled language;
+    // it stays below the width at which the wrapped destination error would lose its
+    // second line. The preferred 760 x 640 opening size is unchanged.
+    internal const double FooterActionsMinimumWidth = 576;
     private readonly Config _baseline;
     private readonly Func<FirstRunSetupValues, Task<FirstRunSetupCommitResult>> _accept;
     private readonly DownloadDestinationValidator _validator;
@@ -54,6 +61,7 @@ internal partial class FirstRunSetupWindow : Window
         WindowChrome.Apply(this);
         // Modals plan MD3 & rule 2.12 (F4): modal dialog on the L step, fixed task without maximize button.
         MeowChan.Desktop.Controls.DialogWindow.Configure(this, DialogSize.L, modal: true, maximize: false);
+        MinWidth = Math.Max(MinWidth, FooterActionsMinimumWidth);
         AppCaption.OmitMaximizeButton = true;
         AppCaption.Kind = MeowChan.Desktop.Controls.DialogWindow.KindFor(modal: true);
         AppCaption.Attach(this);
